@@ -74,6 +74,8 @@ export interface MenuItem {
   checked?: boolean;
   type?: "normal" | "separator" | "checkbox";
   submenu?: MenuItem[];
+  /** The place in the app the person's pick of it opens (the capability `shell.control`). */
+  opens?: OpenTarget;
 }
 
 /** Data a part offers for a drag to another part, through the core (the drag broker). */
@@ -100,6 +102,29 @@ export interface SurfaceRequest {
   bounds?: Rect;
   /** In the window's own space. */
   regions?: readonly Rect[];
+  /** Where it takes clicks, as a shape: the window cut in `columns` by `rows` equal cells, `cells` one character for each, row by row
+   *  from the top left (`1` takes clicks, `0` lets them through). At most 128 a side. Wins over `regions`; null takes it back. */
+  mask?: SurfaceMask | null;
+  /** The person's press here moves the window until they let go (a surface with `window.moves`). Asked on the press itself. */
+  move?: true;
+  /** Its size on this display, as a factor of `width` and `height` (0.4 to 3), kept for the display (a surface with `window.moves`). */
+  zoom?: number;
+  /** It stands on the display's lower edge (on a taskbar or panel; on a Mac behind the Dock): the person slides it along that, and it grows
+   *  upward (a surface with `window.moves`). */
+  stands?: boolean;
+  /** Put away until the person calls it back (its line in the tray), or called back. */
+  away?: boolean;
+  /** Also over another app's full screen, and also in pictures and recordings of the screen (a surface with `window.moves`; both off
+   *  until asked). */
+  overFullScreen?: boolean;
+  inPictures?: boolean;
+}
+
+/** Where a surface takes clicks, as a grid of cells. */
+export interface SurfaceMask {
+  readonly columns: number;
+  readonly rows: number;
+  readonly cells: string;
 }
 
 /** Where a surface window lives (lane G's ask): the OS, on Linux the display server, and its display in screen CSS
@@ -111,6 +136,8 @@ export interface SurfaceEnvironment {
   readonly display: { readonly bounds: Rect; readonly workArea: Rect; readonly notch: Rect | null };
   /** Whether MOSS's main window is the front window now (a surface that `steers aside` or draws cards by that rule reads it). */
   readonly mainFront?: boolean;
+  /** A surface with `window.moves`: its size on the display it stands on (`SurfaceRequest.zoom`). */
+  readonly zoom?: number;
 }
 
 /** A place in the main window a part asks the app to open (the island's Usage and Devices tabs open Settings there). */

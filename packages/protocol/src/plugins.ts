@@ -70,7 +70,7 @@ const SmallPng = utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 export const KnownConnector = z.object({
   id: utf16(64, 1), name: utf16(80, 1),
   /** The maker's own address, as `plugin.install` takes it. */
-  address: z.string().url().max(500),
+  address: utf16(500).url(),
   /** What it is for, one plain sentence. */
   about: utf16(200, 1),
   /** What the maker asks for once it is added. */
@@ -78,7 +78,7 @@ export const KnownConnector = z.object({
   /** What has to be so at the maker's first, one sentence for the person. */
   limit: utf16(200, 1).optional(),
   /** The maker's page the address was read on, and the day it was read. */
-  docs: z.string().url().max(500), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  docs: utf16(500).url(), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** The plugin it is already added as, whatever its state. */
   plugin: AnyPluginId.optional(),
   /** Its maker's logo as MOSS ships it, never one the service sent: a small PNG in base64, at most 64 KiB so. Without one its first letter stands for it. */
@@ -148,7 +148,7 @@ export const PluginSummary = z.object({
   /** What the person does once, by hand, before it works, for a client that can't read its manifest (a phone's Settings): its steps, the id its
    *  connector has on a card (`access.row`, after `connector:`), and `signIn` where a sign-in follows. That one ends on this environment. */
   setUp: z.object({
-    steps: z.array(z.object({ text: Text, url: z.string().url().max(4096).optional() })).min(1).max(16),
+    steps: z.array(z.object({ text: Text, url: utf16(4096).url().optional() })).min(1).max(16),
     connector: utf16(64, 1), signIn: z.literal(true).optional(),
   }).optional(),
   /** One of the person's own apps on this Mac: macOS asks here, on this environment, before it works. */
@@ -272,6 +272,12 @@ export const PluginSettingView = z.object({
   options: z.array(z.union([utf16(256, 1), z.object({ value: utf16(256, 1), title: Text })])).max(256).optional(),
   /** A `string` field whose choices the plugin names when asked: `settings.choices` with the list `plugin:<id>.<key>`. */
   choices: z.literal(true).optional(),
+  /** A bot's value about how it looks: shown on its look page. */
+  about: z.enum(["look"]).optional(),
+  /** Another of the bot's settings, which this one depends on, is at its default: this one means nothing now, and isn't shown. */
+  idle: z.literal(true).optional(),
+  /** Read with no bot named, a bot's `boolean`: it is on for a bot that is there. */
+  someBot: z.literal(true).optional(),
   /** A `number` field's bounds, as the manifest sets them. */
   min: z.number().optional(),
   max: z.number().optional(),
@@ -557,6 +563,9 @@ export const PLUGINS_METHODS = {
       /** Never a `secret` field (the app sets it for its Plugins page: a key is entered only in the app's own key
        *  dialog). */
       noSecret: z.literal(true).optional(),
+      /** The person's own hand in a window of MOSS on this environment (main sets it): a setting only they switch on takes it, and what goes on with
+       *  a value they pick goes on. Never from a tool. */
+      byHand: z.literal(true).optional(),
     }),
     /** From a paired phone: a plain field alone (a key goes through the settings list's own entry), never a bot's here. */
     roleParams: { remote: z.strictObject({ id: AnyPluginId, key: utf16(128, 1), value: z.unknown().nullable(), noSecret: z.literal(true) }) },
@@ -937,6 +946,8 @@ export const PLUGINS_METHODS = {
       // `notYet`) goes through the same capability gate, fence and limits as its host half's call, as the plugin from
       // the `ui` side; a member that takes a listener is `plugin.layer.watch`'s. The core refuses any other name (the
       // protocol can't read the SDK's catalog: the core holds the list to it, and a test holds the core to the catalog).
+      /** The person's own press in the plugin's page (main sets it): a `settings.set` that turns on a setting only they switch on takes it. */
+      byHand: z.literal(true).optional(),
       call: utf16(128, 1),
       /** The call's parameters in order: `host.call` takes the handler's name, its args and options (`timeoutMs`);
        *  `storage.synced.get` the key; `settings.get` a key, or nothing for every key; `settings.set` the key and the

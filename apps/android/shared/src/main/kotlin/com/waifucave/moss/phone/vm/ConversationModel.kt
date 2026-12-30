@@ -56,6 +56,9 @@ class ConversationModel(
         data class OfSession(val session: SessionRow) : Source()
     }
 
+    /** The computer it uses now (`ComputerCard`). */
+    internal val computer = ComputerInUse(when (source) { is Source.OfBot -> ScreenWorker.OfBot(source.bot.id); is Source.OfSession -> ScreenWorker.OfSession(source.session.id) }, client)
+
     /** What the library says of the files in this conversation. */
     val keptFiles = KeptFiles(client)
 
@@ -127,9 +130,12 @@ class ConversationModel(
                                 val reply: String?, val on: HeldBubble?)
     private data class Failed(val message: Outgoing, val id: String, val waits: Boolean)
     private var failed by mutableStateOf<Failed?>(null)
-    val failedSend: Pair<String, String>? get() = failed?.takeIf {
-        anew == null && question == null && it.message == outgoing()
-    }?.let { it.message.text to it.id }
+    private fun markOfMessage(it: Outgoing) = markOf(listOf(it.session, it.text, it.images.joinToString("\u0002"), it.files.joinToString("\u0002")).joinToString("\u0001"))
+    /** The try that [now] is another try of, if it is one: it goes under that try's id, and answers what that answered. */
+    private fun failedFor(now: Outgoing): Failed? = failed?.takeIf { it.message == now }
+        ?: carried?.takeIf { it.mark == markOfMessage(now) && (answering == null || now.reply == it.reply) }
+            ?.let { Failed(now.copy(reply = it.reply, on = it.piece?.let { piece -> HeldBubble(piece, it.pieceWords) }), it.id, it.waits) }
+    val failedSend: Pair<String, String>? get() = (if (anew == null && question == null) failedFor(outgoing()) else null)?.let { it.message.text to it.id }
     private var failedTurn by mutableStateOf<Long?>(null)
     private var retriedThrough = -1L
     var retryingTurn by mutableStateOf(false)
@@ -221,6 +227,8 @@ class ConversationModel(
         draftStore?.setQuote(quote, hostID, draftSessionID)
     }
 
+    /** What was on its way when the app was ended: its id and what it answered. Its words are the ones in the box. */
+    private var carried by mutableStateOf(draftStore?.sending(hostID, draftSessionID))
     private var _draft by mutableStateOf(draftStore?.draft(hostID, draftSessionID) ?: "")
     var draft: String
         get() = _draft
@@ -234,10 +242,14 @@ class ConversationModel(
     /** The question waiting in this conversation: the composer's place is taken by it. */
     var question by mutableStateOf<AskQuestion?>(null)
         private set
-    var staged by mutableStateOf<List<StagedImage>>(emptyList())
-        private set
-    var stagedFiles by mutableStateOf<List<StagedFile>>(emptyList())
-        private set
+    private var _staged by mutableStateOf<List<StagedImage>>(emptyList())
+    var staged: List<StagedImage>
+        get() = _staged
+        private set(value) { _staged = value; keepAttached() }
+    private var _stagedFiles by mutableStateOf<List<StagedFile>>(emptyList())
+    var stagedFiles: List<StagedFile>
+        get() = _stagedFiles
+        private set(value) { _stagedFiles = value; keepAttached() }
     var isInterrupting by mutableStateOf(false)
         private set
     /** The tab this conversation drives on the computer, if the computer offers watching and there is one: the Browser button shows only then. */
@@ -477,6 +489,7 @@ class ConversationModel(
     suspend fun reopen() {
         load()
         loadComposer()
+        computer.list()
         refreshBrowser()
     }
 
@@ -589,6 +602,7 @@ class ConversationModel(
                 }
                 if (m.role == MessageRole.user) refreshBox()
             }
+            is EngineEvent.ScreenWorkChanged -> computer.changed(event.worker, event.computer, event.now)
             is EngineEvent.Retrying -> if (event.subject == sessionID && ownSession) retry = event.retry?.takeIf { isRunning }
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
@@ -731,6 +745,7 @@ class ConversationModel(
         runningActions = emptySet()
         asks(null)
         failed = null
+        carried = null
         errorText = notice
     }
 
@@ -798,8 +813,13 @@ class ConversationModel(
         val sent = draft
         val sentQuote = quote
         val to = answering
-        val message = outgoing()
-        val id = failed?.takeIf { it.message == message }?.id ?: makeID()
+        val written = outgoing()
+        val before = failedFor(written)
+        val message = before?.message ?: written
+        val id = before?.id ?: makeID()
+        // Held before it goes: the app may be ended before the environment answers, and it must not arrive twice.
+        carried = null
+        draftStore?.setSending(Sending(id, markOfMessage(message), waits, message.reply, message.on?.piece, message.on?.words), hostID, draftSessionID)
         val previousFailure = failedTurn
         val sentImages = staged
         val sentFiles = stagedFiles
@@ -822,13 +842,15 @@ class ConversationModel(
             dropCopies()
             errorText = null
             failed = null
+            draftStore?.setSending(null, hostID, draftSessionID)
             nextHint()
             true
         } catch (e: Exception) {
             awaitingEcho = (awaitingEcho - 1).coerceAtLeast(0)
             if (!gone) {
                 failed = Failed(message, id, waits)
-                errorText = "Your message wasn't sent. It is still here."
+                errorText = if (e is EnvironmentRefused && e.words == EnvironmentRefused.ARCHIVED_SESSION) e.words
+                    else "Your message wasn't sent. It is still here."
             }
             if (e is CancellationException) throw e
             false
@@ -1111,27 +1133,50 @@ class ConversationModel(
 
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
     suspend fun refreshBrowser(prefer: String? = null) {
+        val found = tabs()
+        if (found == null) { browserTab = null; return }
+        browserOn = found.second
+        val mine = found.first.firstOrNull { it.id == (prefer ?: browserTab?.id) } ?: found.first.firstOrNull()
+        if (mine != browserTab) browserTab = mine
+    }
+
+    /** The tab a card is about, watched where the card is ([at]) and nowhere else; [tab]: the one that is meant, where it has several. [shown]: the watching there is, kept while it is that tab's. */
+    internal suspend fun watchCard(at: String, tab: String?, shown: TabWatchModel? = null): TabWatchModel? {
+        val (owned, on) = tabs(at) ?: return null
+        return owned.firstOrNull { tab == null || it.id == tab }?.let { if (it.id == shown?.tab?.id) shown else TabWatchModel(it, client, on = on, into = ::stagePointed) }
+    }
+
+    /** The tabs this conversation drives, and the other environment they are on; null: it can't be asked. [at]: the environment it is known to be on, and no other is asked. */
+    private suspend fun tabs(at: String? = null): Pair<List<ViewableTab>, String?>? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
-        val place = when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
+        val place = at ?: when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
         var on = place?.takeIf { it.isNotEmpty() && client.hosts().firstOrNull { h -> h.isActive }?.name?.equals(it, ignoreCase = true) == false }
         suspend fun list(): List<ViewableTab>? = try { client.watchableTabs(on) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         var tabs = list()
         // (That one's MOSS, or this one's, is older: the page is shown if it is here after all.)
-        if (tabs == null && on != null) { on = null; tabs = list() }
-        if (tabs == null) { browserTab = null; return }
-        browserOn = on
-        val owned = tabs.filter { t ->
+        if (tabs == null && on != null && at == null) { on = null; tabs = list() }
+        return tabs?.filter { t ->
             when (val s = source) {
                 is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
                 is Source.OfSession -> (t.owner as? ViewableTab.Owner.Session)?.id == s.session.id
             }
-        }
-        val mine = owned.firstOrNull { it.id == (prefer ?: browserTab?.id) } ?: owned.firstOrNull()
-        if (mine != browserTab) browserTab = mine
+        }?.let { it to on }
     }
 
     /** The watching of the conversation's tab, for the Browser screen. */
-    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn) }
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn, into = ::stagePointed) }
+
+    /** A part of a page the person pointed at: its picture and the page's words, both or neither. */
+    internal suspend fun stagePointed(part: PointedPart): Boolean {
+        if (offers?.let { it.pictures && it.files } == false || staged.size >= PICTURES_MOST || stagedFiles.size >= minOf(offers?.fileCount ?: FILES_MOST, FILES_MOST)) return false
+        val pictures = staged; val files = stagedFiles
+        stage(part.picture, part.thumbnail)
+        if (staged.size == pictures.size) error("not added")
+        val words = part.words.encodeToByteArray()
+        stageFile(part.file, words.size.toLong()) { words }
+        if (stagedFiles.size == files.size) { staged = staged.filter { s -> pictures.any { it.path == s.path } }; error("not added") }
+        return true
+    }
 
     // Composer
 
@@ -1141,6 +1186,7 @@ class ConversationModel(
         if (!firstRead && kept.isEmpty()) { read(); fill() }
         else if (missed || readAgain || errorText == UNREACHABLE_TEXT) reread()
         loadComposer()
+        computer.list()
         refreshBrowser()
     }
 
@@ -1205,11 +1251,40 @@ class ConversationModel(
     /** What is attached and can be shown whole, on this phone until it is sent or taken out. */
     private val copies = mutableStateMapOf<String, java.io.File>()
     fun copy(staged: String): java.io.File? = copies[staged]
+    /** Where each staged picture's thumbnail is written: it is read back after the app was ended. */
+    private val smalls = HashMap<String, java.io.File>()
+    private suspend fun keepSmall(staged: String, data: ByteArray) {
+        if (draftStore == null) return
+        withContext(Dispatchers.IO) { runCatching { java.io.File.createTempFile("attached-small-", ".png").apply { writeBytes(data) } }.getOrNull() }?.let { smalls[staged] = it }
+    }
+    /** What is attached goes where the unsent words go, and for as long: by where it is, never its bytes. */
+    private fun keepAttached() {
+        draftStore?.setAttached(
+            _staged.map { Attached(true, it.path, copy = copies[it.path]?.path.orEmpty(), small = smalls[it.path]?.path.orEmpty()) } +
+                _stagedFiles.map { Attached(false, it.path, it.name, it.size, copies[it.path]?.path.orEmpty()) },
+            hostID, draftSessionID,
+        )
+    }
+    // What was attached before the app was ended: a few small files, read at once so that nothing can be sent without them.
+    init {
+        val kept = draftStore?.attached(hostID, draftSessionID).orEmpty()
+        for (one in kept) {
+            java.io.File(one.copy).takeIf { one.copy.isNotEmpty() && it.isFile }?.let { copies[one.path] = it }
+            java.io.File(one.small).takeIf { one.small.isNotEmpty() && it.isFile }?.let { smalls[one.path] = it }
+        }
+        _staged = kept.filter { it.picture }.map { StagedImage(it.path, smalls[it.path]?.let { file -> runCatching { file.readBytes() }.getOrNull() } ?: ByteArray(0)) }
+        _stagedFiles = kept.filter { !it.picture }.map { StagedFile(it.path, it.name, it.size) }
+    }
     private suspend fun keepCopy(staged: String, name: String, data: ByteArray) {
         withContext(Dispatchers.IO) { runCatching { java.io.File.createTempFile("attached-", "." + name.substringAfterLast('.', "jpg")).apply { writeBytes(data) } }.getOrNull() }?.let { copies[staged] = it }
         dropCopies()
+        keepAttached()
     }
-    private fun dropCopies() { (copies.keys - staged.map { it.path }.toSet() - stagedFiles.map { it.path }.toSet()).forEach { copies.remove(it)?.delete() } }
+    private fun dropCopies() {
+        val here = staged.map { it.path }.toSet() + stagedFiles.map { it.path }.toSet()
+        (copies.keys - here).forEach { copies.remove(it)?.delete() }
+        (smalls.keys - here).forEach { smalls.remove(it)?.delete() }
+    }
     // Include queued picks and the gaps between items. A press never races the last file into the message.
     private var adding by mutableStateOf(0)
     private val picking = Mutex()
@@ -1218,19 +1293,44 @@ class ConversationModel(
         try { picking.withLock { add() } } finally { adding-- }
     }
 
-    suspend fun stage(data: ByteArray, thumbnail: ByteArray) = addingFiles { addPicture(data, thumbnail) }
+    /** One still on its way to the environment: its file's name, or null for a picture without one. It stands in the box with a cross. */
+    class Coming(val name: String?) { internal var going: kotlinx.coroutines.Job? = null }
+    var coming by mutableStateOf(listOf<Coming>()); private set
+    /** The cross: it leaves the box and stops going, so nothing waits for it. */
+    fun stopComing(one: Coming) { coming = coming - one; one.going?.cancel() }
+    /** What [add] puts into the box, unless the cross was pressed while it went. (One goes at a time, so what is new here is its own.) */
+    private suspend fun onItsWay(name: String?, add: suspend () -> Unit) {
+        val one = Coming(name)
+        val had = (staged.map { it.path } + stagedFiles.map { it.path }).toSet()
+        coming = coming + one
+        try { kotlinx.coroutines.coroutineScope { one.going = launch { add() } } } finally {
+            val stopped = one !in coming
+            coming = coming - one
+            if (stopped) { staged = staged.filter { it.path in had }; stagedFiles = stagedFiles.filter { it.path in had }; dropCopies() }
+        }
+    }
+
+    suspend fun stage(data: ByteArray, thumbnail: ByteArray) = addingFiles { onItsWay(null) { addPicture(data, thumbnail) } }
     private suspend fun addPicture(data: ByteArray, thumbnail: ByteArray) {
         if (staged.size >= PICTURES_MOST) { errorText = "A message can carry $PICTURES_MOST pictures. Send these first."; return }
         try {
             val image = StagedImage(client.stageImage(sessionID, data), thumbnail)
+            keepSmall(image.path, thumbnail)
             staged = staged + image
             errorText = null
             keepCopy(image.path, if (com.waifucave.moss.phone.ui.gifBytes(data)) "picture.gif" else "picture", data)
         }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That picture couldn't be added." }
     }
+    /** A photo the person just took, in all its pixels. */
+    suspend fun addPhoto(uri: android.net.Uri, from: HandedReader) = addingFiles {
+        onItsWay(null) {
+            val picture = from.picture(uri, FILE_MOST, whole = true)
+            if (picture == null) errorText = "That picture couldn't be added." else addPicture(picture.full, picture.small)
+        }
+    }
     /** A picked file: refused with a plain line when it is over the limit, before any of it is read or sent. */
-    suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { addFile(name, size) { data() } }
+    suspend fun stageFile(name: String, size: Long, data: () -> ByteArray?) = addingFiles { onItsWay(name) { addFile(name, size) { data() } } }
     private suspend fun addFile(name: String, size: Long, data: suspend (Long) -> ByteArray?) {
         val count = minOf(offers?.fileCount ?: FILES_MOST, FILES_MOST)
         if (stagedFiles.size >= count) { errorText = "A message can carry $count files. Send these first."; return }
@@ -1240,6 +1340,7 @@ class ConversationModel(
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
         if (d == null) { errorText = "That file couldn't be read."; return }
+        if (d.isEmpty()) { errorText = "That file is empty."; return }
         if (d.size > limit) { errorText = "That file is too big. The limit is ${byteCount(limit)}."; return }
         try {
             val file = client.stageFile(sessionID, name, d)
@@ -1286,23 +1387,26 @@ class ConversationModel(
         for (uri in uris) {
             errorText = null
             val about = from.about(uri)
-            val asPicture = media && about.picture && takes.pictures
-            val picture = if (asPicture && staged.size < PICTURES_MOST && about.size <= limit) from.picture(uri, limit) else null
-            if (picture != null) {
-                val had = staged.size
-                addPicture(picture.full, picture.small)
-                put?.pictures?.addAll(staged.drop(had))
-            } else if (asPicture && put == null) {
-                errorText = when {
-                    staged.size >= PICTURES_MOST -> "A message can carry $PICTURES_MOST pictures. Send these first."
-                    about.size > limit -> "That file is too big. The limit is ${byteCount(limit)}."
-                    else -> "That picture couldn't be added."
+            onItsWay(about.name) {
+                val asPicture = media && about.picture && takes.pictures
+                val picture = if (asPicture && staged.size < PICTURES_MOST && about.size <= limit) from.picture(uri, limit) else null
+                if (picture != null) {
+                    val had = staged.size
+                    addPicture(picture.full, picture.small)
+                    put?.pictures?.addAll(staged.drop(had))
+                } else if (asPicture && put == null) {
+                    errorText = when {
+                        staged.size >= PICTURES_MOST -> "A message can carry $PICTURES_MOST pictures. Send these first."
+                        about.size > limit -> "That file is too big. The limit is ${byteCount(limit)}."
+                        else -> "That picture couldn't be added."
+                    }
+                } else if (!takes.files) errorText = "Files can't be added here."
+                else {
+                    val had = stagedFiles.size
+                    addFile(about.name, about.size) { from.bytes(uri, it, about.size) }
+                    put?.files?.addAll(stagedFiles.drop(had))
                 }
-            } else if (!takes.files) errorText = "Files can't be added here."
-            else {
-                val had = stagedFiles.size
-                addFile(about.name, about.size) { from.bytes(uri, it, about.size) }
-                put?.files?.addAll(stagedFiles.drop(had))
+                Unit
             }
             said = said ?: errorText
         }
@@ -1389,7 +1493,7 @@ class ConversationModel(
 
     /** Only the very same message. A new question or a newly offered command must never take a retry. */
     suspend fun retry() {
-        if (canSend && failedSend != null) deliver(failed?.waits == true && isRunning && box != null)
+        if (canSend && failedSend != null) deliver(failedFor(outgoing())?.waits == true && isRunning && box != null)
     }
 
     suspend fun stop() {

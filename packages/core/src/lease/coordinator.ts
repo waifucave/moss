@@ -143,7 +143,8 @@ export class LeaseCoordinator {
   #chosenWaitUntil = 0;
   /** Where the person sees that a chosen computer's bot side isn't up yet (raised with the computer's name, cleared when the bots move). */
   #waiting: { raise(computer: string): void; clear(): void } | undefined;
-  #waitingRaised = false;
+  /** The computer it was raised for, while it holds. */
+  #waitingRaised: string | undefined;
   /** Linked computers that asked whether this one is ready, by when (monotonic): each one holds the bots and waits to give them. */
   readonly #askedBy = new Map<string, number>();
   #lastRenew = Number.NEGATIVE_INFINITY;
@@ -293,17 +294,19 @@ export class LeaseCoordinator {
   /** The notice that a chosen computer can't run the bots yet and they stay where they are, once the engine's notice door exists. */
   setWaitingNotice(n: { raise(computer: string): void; clear(): void } | undefined): void {
     this.#waiting = n;
+    // Raised before the door was there: said now.
+    if (this.#waitingRaised !== undefined) n?.raise(this.#waitingRaised);
   }
 
   #raiseWaiting(computer: string): void {
-    if (this.#waitingRaised) return;
-    this.#waitingRaised = true;
+    if (this.#waitingRaised !== undefined) return;
+    this.#waitingRaised = computer;
     this.#waiting?.raise(computer);
   }
 
   #clearWaiting(): void {
-    if (!this.#waitingRaised) return;
-    this.#waitingRaised = false;
+    if (this.#waitingRaised === undefined) return;
+    this.#waitingRaised = undefined;
     this.#waiting?.clear();
   }
 
@@ -431,7 +434,7 @@ export class LeaseCoordinator {
       const [peer, scope] = beside[0]!;
       const x = this.#nameOf(peer);
       const on = scope === "account" ? "its account's lease" : "the lease of its group";
-      throw new ContractError("refused", `${who.Subject} can't become the main computer: ${who.it} has no account and no group with ${x}, and ${x} is on ${on}. Sign ${who.subject} in to the same account as ${x}.`);
+      throw new ContractError("refused", `${who.Subject} can't become the main environment: ${who.it} has no account and no group with ${x}, and ${x} is on ${on}. Sign ${who.subject} in to the same account as ${x}.`);
     }
     await this.lease.refresh().catch(() => undefined);
     // A record this computer doesn't vote in yet: it can lead a new one, but not past a holder that can't be asked to let go,

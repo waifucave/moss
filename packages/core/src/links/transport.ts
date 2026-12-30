@@ -86,6 +86,8 @@ export interface LinkTransportOptions {
   /** The person's devices as one group (links/one-group.ts): what a computer that is out hears at this door in place of a
    *  bare refusal, and what this one makes of it when it is told so elsewhere. A removed device gets no link either way. */
   group?: {
+    /** A new session took over an up link, without a new up event. */
+    replaced?(peer: string): void;
     /** The hello feature a computer names that takes such an answer. */
     feature: string;
     /** Whether that removed computer is told why. */
@@ -258,7 +260,7 @@ export class MossLinkTransport implements LinkTransport {
     return this.#o;
   }
 
-  async connect(peer: string, opts: { signal?: AbortSignal } = {}): Promise<Link> {
+  async connect(peer: string, opts: { signal?: AbortSignal; fresh?: boolean } = {}): Promise<Link> {
     if (this.#closed) throw new ContractError("closed", "this transport is closed");
     if (opts.signal?.aborted) throw new ContractError("cancelled", "the dial was cancelled");
     if (peer === this.self) throw new ContractError("invalid", "a device has no link to itself");
@@ -267,7 +269,7 @@ export class MossLinkTransport implements LinkTransport {
     const link = this.#link(peer);
     // A peer that told this device it was revoked is not wanted again by anything but a new pairing: `ready` below answers so.
     if (!link.revokedByPeer) link.wanted = true;
-    await link.ready(opts.signal);
+    await link.ready(opts.signal, opts.fresh);
     return link;
   }
 
@@ -420,6 +422,11 @@ export class MossLinkTransport implements LinkTransport {
   /** @internal When this device's record of `peer` was made (a new pairing makes a new record), undefined when there is none. */
   pairingOf(peer: string): number | undefined {
     return this.#o.registry.get(peer)?.addedAt;
+  }
+
+  /** @internal A close or a door answer belongs to the link and the pairing that received it. */
+  currentPair(link: PeerLink, pairing: number | undefined): boolean {
+    return !this.#closed && this.#links.get(link.peer) === link && this.pairingOf(link.peer) === pairing;
   }
 
   /** @internal */
@@ -604,11 +611,11 @@ class PeerLink implements Link {
   }
 
   /** A ready session, dialling one if needed; `offline` when none comes. */
-  async ready(signal?: AbortSignal): Promise<Session> {
+  async ready(signal?: AbortSignal, fresh = false): Promise<Session> {
     if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer, revoked: true });
     if (this.revokedByPeer) throw new ContractError("refused", `${this.peer} revoked this device`, { peer: this.peer, revoked: true });
     if (this.#best) return this.#best;
-    if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) {
+    if (!fresh && !this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) {
       // The caller hears at once; a link that is wanted (again) still has its next dial planned.
       this.#scheduleRedial();
       throw offline(this.peer);
@@ -714,7 +721,8 @@ class PeerLink implements Link {
     this.sessions.add(s);
     this.#t.sessionAdopted();
     this.lastSeq = Math.max(this.lastSeq, s.seq);
-    const wasUp = this.#best !== undefined;
+    const previous = this.#best;
+    const wasUp = previous !== undefined;
     // The peer's engine started again while this side still held the link as up (it was gone and back before the silence
     // limit): its hello carries another start mark than the last one seen. Only the views are told: who is let in
     // is decided by the hello's checks and which connection is best by `rank`, never by a mark. A hello with no mark (a
@@ -741,6 +749,7 @@ class PeerLink implements Link {
     if (!wasUp || restarted) this.#since = this.#t.opts.clock.now();
     this.#changed();
     if (best) for (const w of [...this.#bestWaiters]) w(best);
+    if (previous && best && best !== previous && !restarted) this.#t.opts.group?.replaced?.(this.peer);
   }
 
   /** Whether the peer is known to use a connection that outranks `old`: it has sent something on it that only a side with its hello done sends. */
@@ -817,6 +826,8 @@ class PeerLink implements Link {
     // network, or a person's action dialled now (`dialNow`). A device that has been unreachable long enough to be
     // at the ladder's ceiling wait is therefore retried within seconds of any of those, not after the ceiling.
     this.#windowStart = this.#t.opts.clock.monotonic();
+    // A disconnect before the reset says nothing about reachability on this network.
+    if (!this.#best && this.#since !== undefined) this.#since = this.#t.opts.clock.now();
     this.#attempt = 0;
     this.#fullDueAt = undefined;
     if (this.#redialTimer) {
@@ -866,9 +877,10 @@ class PeerLink implements Link {
   }
 
   /** The peer said this device is revoked there (its door, or its close): stop wanting the link. */
-  peerRevoked(): void {
+  peerRevoked(pairing = this.#t.pairingOf(this.peer)): void {
+    if (!this.#t.currentPair(this, pairing)) return;
     const known = this.revokedByPeer;
-    this.#revokedMark = this.#t.pairingOf(this.peer) ?? -1;
+    this.#revokedMark = pairing ?? -1;
     this.wanted = false;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
@@ -880,6 +892,7 @@ class PeerLink implements Link {
   /** One dial at a time, unless `fresh`: then another joins the one in flight, and the first to answer wins. */
   #dial(fresh = false): Promise<Session> {
     if (this.#dialing && !fresh) return this.#dialing;
+    const pairing = this.#t.pairingOf(this.peer);
     const attempt = this.#runDial();
     const prev = this.#dialing;
     const either: Promise<Session> = prev ? Promise.any([prev, attempt]).catch((e: unknown) => {
@@ -896,7 +909,7 @@ class PeerLink implements Link {
         if (this.#dialing === p) this.#dialing = undefined;
         const unpaired = isContractError(err) && err.detail?.unpaired === true && this.#t.inUnpairedGrace(this.peer);
         const revoked = isContractError(err) && err.detail?.revoked === true;
-        if (revoked) this.peerRevoked();
+        if (revoked) this.peerRevoked(pairing);
         // Past the grace, a peer that still doesn't know this device has unpaired it: stop dialling it.
         if (isContractError(err) && err.detail?.unpaired === true && !unpaired) this.wanted = false;
         if (!unpaired) this.#lastDialFailedAt = this.#t.opts.clock.monotonic();
@@ -912,6 +925,8 @@ class PeerLink implements Link {
 
   /** Says a failed dial: its reason the first time, and again only for a kind of reason not said yet in this outage. */
   #dialFailed(err: unknown): void {
+    // At startup a peer may never have been up. Date that outage from the first failed dial.
+    this.#since ??= this.#t.opts.clock.now();
     this.#failures++;
     const kind = dialFailureKind(err);
     const why = dialErrorText(err);
@@ -1087,9 +1102,11 @@ class Session {
 
   /** Set for a removed computer's connection: its hello is answered with why, and nothing else is ever served on it. */
   readonly #door: NonNullable<LinkTransportOptions["group"]> | undefined;
+  readonly #pairing: number | undefined;
 
   constructor(conn: WireConn, link: PeerLink, t: MossLinkTransport, door?: NonNullable<LinkTransportOptions["group"]>) {
     this.#door = door;
+    this.#pairing = t.pairingOf(link.peer);
     this.conn = conn;
     this.#link = link;
     this.#t = t;
@@ -1117,7 +1134,7 @@ class Session {
     });
     void this.conn.closed.then((c) => {
       // The peer closed it as revoked: it revoked this device, so the link stops being wanted.
-      if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked();
+      if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked(this.#pairing);
       // Calls end with it: the log says how it closed. Method names, never params.
       const waiting = [...this.#pending].filter(([id]) => id !== 0).map(([, p]) => p.method);
       if (!this.#ended && waiting.length > 0) {
@@ -1163,9 +1180,9 @@ class Session {
   async #turnedAway(e: Error): Promise<void> {
     const g = this.#t.opts.group;
     const said = isContractError(e) ? e.detail?.group : undefined;
-    if (g !== undefined && said !== undefined && said !== null) {
+    if (g !== undefined && said !== undefined && said !== null && this.#t.currentPair(this.#link, this.#pairing)) {
       const out = await g.turnedAway(this.#link.peer, said).catch(() => false);
-      if (out) this.#link.peerRevoked();
+      if (out) this.#link.peerRevoked(this.#pairing);
       else this.#link.wanted = this.#link.wanted && this.#t.opts.group?.shows(this.#link.peer) !== undefined;
     }
     this.#fail(e);
@@ -1379,8 +1396,9 @@ class Session {
     this.#link.starting.delete(this);
     for (const [, p] of this.#pending) {
       if (p.timer) this.#t.opts.clock.clearTimeout(p.timer);
+      // A call still waiting had gone out, however the connection ended (silence, the peer, the network): it may have run there.
       p.reject(p.method === "tool.run" && this.#link.computer && isContractError(err, "offline")
-        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method }));
+        ? toolUnanswered(this.#link.peer) : endedFor(err, { method: p.method, ...(isContractError(err, "offline") ? { lostInFlight: true } : {}) }));
     }
     this.#pending.clear();
     for (const s of [...this.#streams]) s.finishWith(endedFor(err, { label: s.label }));
@@ -1485,7 +1503,7 @@ class Session {
         if (method === "tool.run" && this.#link.computer) {
           const uncertain = toolUnanswered(this.#link.peer);
           p.reject(new ContractError("timeout", `The reply timed out. ${uncertain.message}`, uncertain.detail));
-        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`));
+        } else p.reject(new ContractError("timeout", `\`${method}\` to ${this.#link.peer} ran past ${opts.timeoutMs} ms`, { peer: this.#link.peer, method, lostInFlight: true }));
       }, opts.timeoutMs);
       opts.signal?.addEventListener("abort", () => p.reject(new ContractError("cancelled", "the request was cancelled")), { once: true });
       this.#pending.set(id, p);

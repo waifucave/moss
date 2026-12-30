@@ -47,7 +47,10 @@ test("phone talks use only the opening connection's audio and stop on disconnect
     const choose = phoneTalkMethods(w.talks, () => hub, () => [second, VOICE]);
     expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
     w.may.add(second);
-    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: false });
+    expect(await choose["talk.phoneReady"]!(first, {})).toEqual({ on: true, available: true });
+    const chosen = await choose["talk.phoneOpen"]!(first, { session: "s1" }) as { id: string };
+    expect(w.talks.list()[0]?.plugin).toBe(second);
+    await choose["talk.phoneEnd"]!(first, { id: chosen.id });
     otherProvider(); w.may.delete(second);
     const talk = await methods["talk.phoneOpen"]!(first, { session: "s1" }) as { id: string; rate: number };
     const { id } = talk;
@@ -261,4 +264,26 @@ describe("what the agent is told", () => {
     const { spoken: _, ...typed } = input;
     expect([(await promptOf(typed)).text, formatTurnInput(typed, "bot")]).toEqual(["And then?", "And then?"]);
   });
+});
+
+test("only an opened phone talk announces a stand-in voice, once until the choice works again", async () => {
+  const w = world(), hub = new StreamHub(), said: string[] = [];
+  w.may.add("chosen");
+  const methods = phoneTalkMethods(w.talks, () => hub, () => ["chosen", VOICE], (from, to) => said.push(from + "/" + to));
+  const phone = { connId: 7, role: "remote", caller: { kind: "user", client: "ios", device: "phone7" }, follows: new Map() } as unknown as MossConn;
+  const listen = (pluginId: string) => hub.accept({ pluginId, side: "moss" }, "phone-mic", () => {});
+  const off = listen(VOICE);
+  const call = async () => {
+    const { id } = await methods["talk.phoneOpen"]!(phone, { session: "s1" }) as { id: string };
+    await methods["talk.phoneEnd"]!(phone, { id });
+  };
+  await methods["talk.phoneReady"]!(phone, {});
+  expect(said).toEqual([]);
+  await call(); await call();
+  expect(said).toEqual(["chosen/" + VOICE]);
+  const preferred = listen("chosen");
+  await call(); preferred();
+  await call();
+  expect(said).toHaveLength(2);
+  off();
 });

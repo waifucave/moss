@@ -26,7 +26,7 @@ export const UsageRow = z.object({
   model: utf16(200).optional(),
   bot: BotId.optional(),
   session: SessionId.optional(),
-  /** `own`: a bot's turn nobody asked for (its first words, a look for something to do and what came of it). */
+  /** `own`: a bot's turn nobody asked for (its first words, and until 2026-12-29 its looks for something to do). */
   kind: z.enum(["own"]).optional(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),

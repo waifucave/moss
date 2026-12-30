@@ -30,6 +30,17 @@ describe("moving the window by its title area", () => {
     expect(d.end(1)).toBeUndefined();
     expect(d.start(1, ok).ok).toBe(false);
   });
+  test("a surface the person can move is taken by a press anywhere on it, and by none that wasn't seen", () => {
+    const d = new TitleDrag(() => 0);
+    expect(d.startSurface(1, { cardPending: false, window: ok.window }).ok).toBe(false);
+    d.down(1, { button: "left", x: 50, y: 900, screen });
+    expect(d.startSurface(1, { cardPending: false, window: ok.window })).toEqual({ ok: true });
+    expect(d.move(1, { x: 410, y: 320 }, false)).toEqual({ x: 110, y: 220 });
+    // The other button opens its menu and moves nothing.
+    d.end(1);
+    d.down(1, { button: "right", x: 50, y: 900, screen });
+    expect(d.startSurface(1, { cardPending: false, window: ok.window }).ok).toBe(false);
+  });
   test("refused: not the shell", () => {
     const d = new TitleDrag(() => 0);
     d.down(1, { button: "left", x: 50, y: 10, screen });

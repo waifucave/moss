@@ -52,6 +52,12 @@ describe("the usual failures", () => {
     expect(agentFailureWords(raw)).toContain(wordsToFind);
   });
 
+  test("a coding session whose chat no longer fits reads the same sentence as a bot's, never the runtime's own account of it", () => {
+    const raw = "The conversation no longer fits the model's context window: the reactive compaction did not run (there is nothing to compact: the whole conversation (1 message(s)) already fits inside the 4-pair retention window).";
+    expect(agentFailureWords(raw, "anthropic")).toBe("This chat is too long for the model. Shorten it to make room.");
+    expect(agentFailureWords(raw, "local")).toBe("That was too much for the local model at once. Send less, or choose another model.");
+  });
+
   test("a malformed tool history has one safe diagnostic and no provider echo in the event or report", () => {
     const { projector, warnings } = makeProjector();
     beginTurn(projector, "private prompt");
@@ -123,7 +129,8 @@ describe("the provider's own message", () => {
   test("a long one ends with a sentence", () => {
     const said = providerSaid(`HTTP 400 — ${body(`The first sentence says what is wrong with it. ${"And then it goes on ".repeat(30)}.`)}`)!;
     expect(said).toBe("The first sentence says what is wrong with it.");
-    expect(providerSaid(`HTTP 400 — ${body("word ".repeat(200))}`)!.length).toBeLessThanOrEqual(PROVIDER_SAID_MAX + 1);
+    expect(providerSaid(`HTTP 400 — ${body("word ".repeat(200))}`)).toBeUndefined();
+    expect(said.length).toBeLessThanOrEqual(PROVIDER_SAID_MAX);
   });
 });
 

@@ -2,7 +2,6 @@ package com.waifucave.moss.phone.ui
 
 import androidx.compose.ui.semantics.heading
 import androidx.compose.runtime.saveable.rememberSaveable
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -53,6 +52,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.AskQuestion
 import com.waifucave.moss.phone.model.BoxPanel
@@ -62,9 +62,9 @@ import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.vm.CodeQuestionRun
-import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.HandedReader
 import com.waifucave.moss.phone.vm.PICTURES_MOST
+import com.waifucave.moss.phone.vm.TakenPhoto
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
 
@@ -96,6 +96,25 @@ object ComposerRules {
 private fun hasCamera(context: android.content.Context): Boolean =
     context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
 
+private const val CAMERA_REFUSED = "Allow the camera in Settings to take a picture."
+private const val NO_CAMERA_APP = "No app on this phone takes pictures."
+
+/** A refused or missing camera, with the way to the app's own settings where that helps. */
+@Composable
+private fun NoPicture(why: String, close: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(onDismissRequest = close, title = { Text(phoneText("Camera")) }, text = { Text(phoneText(why)) },
+        confirmButton = {
+            if (why == CAMERA_REFUSED) TextButton(onClick = {
+                close()
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", context.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) { Text(phoneText("Open Settings")) }
+            else TextButton(onClick = close) { Text("OK") }
+        },
+        dismissButton = if (why == CAMERA_REFUSED) ({ TextButton(onClick = close) { Text(phoneText("Not now")) } }) else null)
+}
+
 /** One input slot keeps focus while the coding controls move below it. */
 @Composable
 fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, /** The bot's colour, which Send wears; a coding session has none. */ accent: String? = null, onControls: (String) -> Unit = {},
@@ -126,7 +145,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val offers = model.offers ?: ComposerOffers()
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
     val hasRows = if (model.anew != null) false else if (twoRow) model.opensSessions || offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
-    val attached = model.attached
+    val attached = model.attached || model.coming.isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null, attached = attached, bot = !twoRow)
     val dictation = rememberDictation(model, covered = pickerOpen || voicePanel)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
@@ -163,14 +182,16 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = (if (twoRow) MossType.body else MossType.chat).copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onPreviewKeyEvent { event ->
-                    // A hardware keyboard on a tablet. Plain Return and composing text stay with the editor.
+                    // An attached keyboard: Return sends, with Shift it is a line, Escape stops. The keys on the screen stay with the editor.
                     val k = event.nativeKeyEvent
-                    if ((k.keyCode != android.view.KeyEvent.KEYCODE_ENTER && k.keyCode != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) ||
-                        !(k.isCtrlPressed || k.isMetaPressed) || k.isAltPressed || box.value.composition != null) return@onPreviewKeyEvent false
-                    val queue = k.isShiftPressed
+                    val does = BoxKey.of(k, PhoneKeys.attached(k), box.value.composition != null, model.isRunning) ?: return@onPreviewKeyEvent false
+                    if (k.action != android.view.KeyEvent.ACTION_DOWN || k.repeatCount != 0) return@onPreviewKeyEvent true
                     val working = model.isRunning && model.box != null
-                    if (k.action == android.view.KeyEvent.ACTION_DOWN && k.repeatCount == 0 && !pickerOpen &&
-                        model.canSend && (!twoRow || !model.isRunning || working) && (!queue || working)) send(queue)
+                    when (does) {
+                        BoxKey.stop -> scope.launch { model.stop() }
+                        BoxKey.line -> { dictation.off(); box.value = box.value.let { v -> androidx.compose.ui.text.input.TextFieldValue(v.text.replaceRange(v.selection.min, v.selection.max, "\n"), androidx.compose.ui.text.TextRange(v.selection.min + 1)) } }
+                        BoxKey.send, BoxKey.queue -> if (!pickerOpen && model.canSend && (!twoRow || !model.isRunning || working) && (does == BoxKey.send || working)) send(does == BoxKey.queue)
+                    }
                     true
                 }.onFocusChanged {
                     focused = it.isFocused
@@ -305,14 +326,17 @@ private fun AttachedSquares(model: ConversationModel) {
             .clickable(role = Role.Button) { zoom.show(file, ZoomRow({ attachedWhole(model) })) }.semantics { contentDescription = phoneText("Show {0}", name) }
         Box(Modifier.size(56.dp)) {
             Box(Modifier.fillMaxSize().then(opens).clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
-            Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = remove).semantics { contentDescription = phoneText("Remove {0}", name) }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(20.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(MossIcon.Close.vector, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp))
-                }
-            }
+            SquareCross(phoneText("Remove {0}", name), Modifier.align(Alignment.TopEnd), remove)
         }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp).testTag("attachments"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (one in model.coming) Box(Modifier.size(56.dp)) {
+            val name = one.name ?: phoneText("Picture")
+            Box(Modifier.fillMaxSize().clip(shape).background(c.fileGround).bubbleRim(shape).semantics { contentDescription = phoneText("{0}, on its way", name) }, contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = c.secondary, strokeWidth = 2.dp)
+            }
+            SquareCross(phoneText("Stop {0}", name), Modifier.align(Alignment.TopEnd)) { model.stopComing(one) }
+        }
         for (image in model.staged) {
             val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
             square("picture", image.path, { model.unstage(image) }) {
@@ -328,12 +352,35 @@ private fun AttachedSquares(model: ConversationModel) {
     }
 }
 
+/** The cross in a square's corner. */
+@Composable
+private fun SquareCross(label: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(20.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(MossIcon.Close.vector, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp))
+        }
+    }
+}
+
+/** A coding session's picked file or picture that isn't there yet. */
+@Composable
+private fun ComingChip(name: String, onStop: () -> Unit) {
+    val c = MossTheme.colors
+    Row(Modifier.background(c.softButton, RoundedCornerShape(18.dp)).border(0.5.dp, c.stroke, RoundedCornerShape(18.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(Modifier.size(18.dp), color = c.secondary, strokeWidth = 2.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(name, Modifier.widthIn(max = 200.dp).semantics { contentDescription = phoneText("{0}, on its way", name) }, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+        SquareCross(phoneText("Stop {0}", name), Modifier.padding(horizontal = 8.dp, vertical = 8.dp), onStop)
+    }
+}
+
 @Composable
 private fun StagedStrip(model: ConversationModel) {
     val c = MossTheme.colors
     val zoom = LocalFileZoom.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 40.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (one in model.coming) ComingChip(one.name ?: phoneText("Picture")) { model.stopComing(one) }
         for (image in model.staged) {
             Box {
                 val bmp = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size) }
@@ -369,8 +416,7 @@ private fun FileChip(file: com.waifucave.moss.phone.model.StagedFile, modifier: 
             Icon(MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.widthIn(max = 200.dp).semantics(mergeDescendants = true) {}) {
-                Text(file.name, style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                FadingText(file.name, style = MossType.line.copy(fontWeight = FontWeight.SemiBold), color = c.text, maxLines = 1)
                 Text(com.waifucave.moss.phone.model.byteCount(file.size), style = MossType.caption, color = c.secondary)
             }
         }
@@ -398,10 +444,6 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     var page by remember(open) { mutableStateOf(Page.rows) }
     val camera = remember { hasCamera(context) } || LocalStill.current
 
-    fun stage(bmp: Bitmap) {
-        val picture = BoxPicture.of(bmp)
-        scope.launch { model.stage(picture.full, picture.small) }
-    }
     fun picked(uris: List<android.net.Uri>, media: Boolean) {
         if (uris.isNotEmpty()) scope.launch { model.pick(uris, HandedReader(context.contentResolver), media) }
     }
@@ -409,15 +451,29 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     fun pickMedia() = photos.launch(PickVisualMediaRequest(
         if (offers.files) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly
     ))
-    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
+    // The camera app writes the whole photo into this file: named here so that it is found again when this app was ended behind the camera.
+    var taking by rememberSaveable { mutableStateOf<String?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val photo = taking?.let { TakenPhoto.file(context, it) }
+        taking = null
+        if (photo != null) scope.launch { try { if (taken) model.addPhoto(android.net.Uri.fromFile(photo), HandedReader(context)) } finally { photo.delete() } }
+    }
+    // Why no picture could be taken, said once: the panel is closed by the time the answer comes.
+    var noPicture by remember { mutableStateOf<String?>(null) }
+    fun openCamera() {
+        val name = TakenPhoto.name()
+        taking = name
+        try { takePicture.launch(TakenPhoto.uri(context, name)) } catch (_: android.content.ActivityNotFoundException) { taking = null; noPicture = NO_CAMERA_APP }
+    }
     // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
     // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
-    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) takePicture.launch(null) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) openCamera() else noPicture = CAMERA_REFUSED }
     fun takePhoto() {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) openCamera()
         else askCamera.launch(android.Manifest.permission.CAMERA)
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked(it, false) }
+    noPicture?.let { why -> NoPicture(why) { noPicture = null } }
 
     if (!open) return
     val sessionRows: @Composable ColumnScope.() -> Unit = {

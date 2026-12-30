@@ -158,15 +158,15 @@ export function sourceLabel(card: IslandCard): string | null {
 /** A question card's header line: who asks. */
 export function questionHeader(card: QuestionCard): string {
   const who = sourceLabel(card);
-  return who ? `${who} asks` : "A question for you";
+  return who ? t("moss.island.asks", { name: who }) : t("moss.island.aQuestion");
 }
 
 /** "2 of 3" on a card with several questions. */
 export function questionPosition(index: number, count: number): string | null {
-  return count > 1 ? `${index + 1} of ${count}` : null;
+  return count > 1 ? t("moss.island.position", { index: index + 1, count }) : null;
 }
 
-const KIND_WORD: Record<CardKind, string> = { approval: "Approval", link: "Link", question: "Question" };
+const KIND_WORD: Record<CardKind, string> = { approval: "moss.island.approval", link: "moss.island.link", question: "moss.island.question" };
 
 /**
  * The waiting pill's one short line: what kind of card, and whose. Only what the island may know — a
@@ -174,7 +174,8 @@ const KIND_WORD: Record<CardKind, string> = { approval: "Approval", link: "Link"
  */
 export function waitingLine(card: IslandCard): string {
   const who = sourceLabel(card);
-  return who ? `${KIND_WORD[card.kind]} · ${who}` : KIND_WORD[card.kind];
+  const kind = t(KIND_WORD[card.kind]);
+  return who ? `${kind} · ${who}` : kind;
 }
 
 /** What a screen reader hears for the ✕ and the ✓. */

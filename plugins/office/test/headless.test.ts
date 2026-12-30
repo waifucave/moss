@@ -1,17 +1,17 @@
-// The Office tools with no panel showing: the app's command-line program does the work on a copy, asked for (a sealed card) before
-// it is downloaded, the file written back through the save guard, and a file a panel holds is never touched. The program is a
+// The Office tools with no panel showing: the app's command-line program, which comes with MOSS, does the work on a copy, the file
+// written back through the save guard, and a file a panel holds is never touched. The program is a
 // stand-in that edits the copy the way a real one would; one test starts a real process to see what it is given.
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
+import type { Channel, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { SaveGuards } from "../host/files";
-import { bundledProgramPath, Headless, OUTPUT_CAP, programPath, spawnProgram, spawnWith, type RunResult, type Runner } from "../host/headless";
+import { Headless, OUTPUT_CAP, spawnProgram, spawnWith, type RunResult, type Runner } from "../host/headless";
 import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
-import { appById, CLI_SIZES, type AppId } from "../shared/apps";
+import { appById, type AppId } from "../shared/apps";
 import type { PanelState } from "../shared/wire";
 import { CT, makePackage } from "./package";
 
@@ -45,17 +45,16 @@ function fakeFiles(initial: Record<string, Uint8Array>) {
   };
 }
 
-/** The downloads of a computer where the program (`<app>-cli-linux-x64`) is, or isn't, there yet. */
-function fakeDownloads(app: AppId, ready = false) {
-  const calls: string[] = [];
-  const name = `${app}-cli-linux-x64`;
-  let state: DownloadStatus["state"] = ready ? "ready" : "absent";
+/** Where MOSS ships its programs, as the engine answers it; `missing`: a MOSS without them. */
+function shipped(missing = false) {
+  const asked: string[] = [];
   return {
-    calls,
-    list: async () => [`${app}`, name],
-    status: async (): Promise<DownloadStatus> => ({ state, size: 1 }),
-    fetch: async (n: string) => { calls.push(`fetch ${n}`); state = "ready"; return { base: "/x/" }; },
-    program: async (n: string, path: string) => { calls.push(`program ${n} ${path}`); return { path: `/downloads/${n}/${path}`, dir: `/downloads/${n}` }; },
+    asked,
+    program: async (folder: string, name: string) => {
+      asked.push(`${folder}/${name}`);
+      if (missing) throw new Error(`${folder}/${name} isn't a file MOSS's build staged, so it doesn't run`);
+      return { path: `/moss/${folder.slice("staged:".length)}/${name}` };
+    },
   };
 }
 
@@ -82,16 +81,15 @@ function runner(o: { dropPicture?: boolean } = {}) {
   return { ran, run };
 }
 
-function setup(app: AppId, o: { ready?: boolean; answer?: boolean; files?: Record<string, Uint8Array>; dropPicture?: boolean; frames?: Frames; run?: Runner; tmpRoot?: string; timeoutMs?: number; bundled?: string } = {}) {
+function setup(app: AppId, o: { missing?: boolean; files?: Record<string, Uint8Array>; dropPicture?: boolean; frames?: Frames; run?: Runner; tmpRoot?: string; timeoutMs?: number } = {}) {
   const files = fakeFiles(o.files ?? {});
-  const downloads = fakeDownloads(app, o.ready === true);
-  const cards: string[] = [];
+  const moss = shipped(o.missing);
   const r = runner({ dropPicture: o.dropPicture });
   const guards = new SaveGuards();
-  const headless = new Headless({ files, guards, downloads, confirm: async (t) => { cards.push(t); return o.answer !== false; }, run: o.run ?? r.run, tmpRoot: o.tmpRoot ?? temp(), platform: "linux", ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}), ...(o.bundled !== undefined ? { bundled: () => o.bundled } : {}) });
+  const headless = new Headless({ files, guards, program: moss.program, run: o.run ?? r.run, tmpRoot: o.tmpRoot ?? temp(), ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}) });
   const frames = o.frames ?? new Frames();
-  const d: ToolDeps = { frames, files, guards, checkWaitMs: 0, downloads: { status: async () => ({ state: "absent", size: 1 }) }, headless };
-  return { d, files, downloads, cards, ran: r.ran, headless, frames };
+  const d: ToolDeps = { frames, files, guards, checkWaitMs: 0, headless };
+  return { d, files, asked: moss.asked, ran: r.ran, headless, frames };
 }
 
 const state = (app: AppId, patch: Partial<PanelState> = {}): PanelState => ({ app, fetched: "ready", ready: true, hidden: false, dirty: false, activeAt: 1, ...patch });
@@ -105,7 +103,7 @@ async function panel(frames: Frames, app: AppId, s: Partial<PanelState>) {
 }
 
 test("Documents signs a comment on a copy with the caller's name", async () => {
-  const s = setup("wordcraft", { ready: true, files: { "home/Report.docx": await original("docx") } });
+  const s = setup("wordcraft", { files: { "home/Report.docx": await original("docx") } });
   s.d.caller = async () => ({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName: "MOSS" });
   await runTool(s.d, "OfficeOpen", { path: "home/Report.docx" });
   await runTool(s.d, "OfficeExecute", { app: "documents", command: "review.newComment", params: { text: "When?" } });
@@ -115,7 +113,7 @@ test("Documents signs a comment on a copy with the caller's name", async () => {
 });
 
 test("the Sheets program gets the display name in each comment command", async () => {
-  const s = setup("gridcraft", { files: { "home/Report.xlsx": await original() }, bundled: "/plugin/editors/gridcraft-cli/gridcraft-cli" });
+  const s = setup("gridcraft", { files: { "home/Report.xlsx": await original() } });
   let botName = "MOSS";
   s.d.caller = async () => ({ sessionId: "s1", sessionKind: "bot", bot: "alpha", botName });
   await runTool(s.d, "OfficeOpen", { path: "home/Report.xlsx" });
@@ -132,22 +130,29 @@ test("the Sheets program gets the display name in each comment command", async (
   ]);
 });
 
-describe("MOSS's own GridCraft program, shipped in the plugin", () => {
-  test("with Sheets closed, OfficeOpen uses it as it is: no card, nothing downloaded, and OfficeStatus says it comes with MOSS", async () => {
-    const s = setup("gridcraft", { files: { "home/Budget.xlsx": await original() }, bundled: "/plugin/editors/gridcraft-cli/gridcraft-cli" });
-    expect(textOf(await runTool(s.d, "OfficeOpen", { path: "home/Budget.xlsx" }))).toContain("Opened Budget.xlsx");
-    expect(textOf(await runTool(s.d, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A1", input: "hi" } }))).toContain('{"ok":true}');
-    expect(s.cards).toEqual([]);
-    expect(s.downloads.calls.filter((c) => c.startsWith("fetch") || c.startsWith("program"))).toEqual([]);
-    expect(s.ran.every((r) => r.program === "/plugin/editors/gridcraft-cli/gridcraft-cli")).toBe(true);
-    expect(s.ran.length).toBeGreaterThan(0);
-    expect((await s.headless.status()).sheets).toMatchObject({ program: "comes with MOSS" });
+describe("the programs come with MOSS", () => {
+  test("with its panel closed, each app's own program is used where MOSS ships it, and is asked for once", async () => {
+    for (const [app, tool, file, format, command] of [["gridcraft", "sheets", "Budget.xlsx", "xlsx", "home.bold"], ["wordcraft", "documents", "Report.docx", "docx", "edit.selectAll"], ["deckcraft", "slides", "Deck.pptx", "pptx", "slide.new"]] as const) {
+      const s = setup(app, { files: { [`home/${file}`]: await original(format) } });
+      expect(textOf(await runTool(s.d, "OfficeOpen", { path: `home/${file}` }))).toContain(`Opened ${file}`);
+      expect(textOf(await runTool(s.d, "OfficeExecute", { app: tool, command }))).toContain('{"ok":true}');
+      expect(s.asked).toEqual([`staged:editors/${app}-cli/${app}-cli`]);
+      expect(s.ran.map((r) => r.program)).toEqual([`/moss/editors/${app}-cli/${app}-cli`]);
+      expect((await s.headless.status())[tool]).toMatchObject({ program: "comes with MOSS" });
+    }
   });
 
-  test("where it ships: editors/gridcraft-cli, with .exe on Windows; the other apps ship none", () => {
-    expect(bundledProgramPath("gridcraft", "linux")).toBe("editors/gridcraft-cli/gridcraft-cli");
-    expect(bundledProgramPath("gridcraft", "win32")).toBe("editors/gridcraft-cli/gridcraft-cli.exe");
-    expect(bundledProgramPath("wordcraft", "darwin")).toBeUndefined();
+  test("a MOSS without the program says it is damaged and to install it again, for each tool; nothing runs, and it is looked for again", async () => {
+    const s = setup("wordcraft", { missing: true, files: { "home/R.docx": await original("docx") } });
+    const said = "This MOSS is damaged: the program it works on Documents files with is missing or was changed. Nothing was done. Tell the person to install MOSS again. Documents still works with its panel showing.";
+    for (const [tool, args] of [["OfficeOpen", { path: "home/R.docx" }], ["OfficeExecute", { app: "documents", command: "edit.selectAll", path: "home/R.docx" }], ["OfficeInspect", { app: "documents", path: "home/R.docx" }], ["OfficeCommands", { app: "documents" }]] as const) {
+      const r = await runTool(s.d, tool, args);
+      expect(r.isError, tool).toBe(true);
+      expect(textOf(r), tool).toBe(said);
+    }
+    expect(s.asked).toHaveLength(4);
+    expect(s.ran).toEqual([]);
+    expect((await s.headless.status()).documents).toMatchObject({ program: said });
   });
 });
 
@@ -164,14 +169,14 @@ describe("with Sheets closed, the program does the work (row a)", () => {
     expect(textOf(saved)).toContain("Saved Budget.xlsx");
     expect(s.files.store.get("home/Budget.xlsx")).not.toEqual(before);
     expect(s.ran.map((r) => r.args[0])).toEqual(["run"]);
-    expect(s.ran[0]!.program).toBe("/downloads/gridcraft-cli-linux-x64/bin/gridcraft-cli");
+    expect(s.ran[0]!.program).toBe("/moss/editors/gridcraft-cli/gridcraft-cli");
     expect(s.ran[0]!.args).toEqual(["run", "--in", "doc.xlsx", "--cmd", 'cell.set={"cell":"A1","input":"hi"}', "--out", "next.xlsx"]);
     // Never the MCP server.
     expect(s.ran.some((r) => r.args.includes("mcp"))).toBe(false);
   });
 
   test("OfficeExecute with a path opens the file itself; OfficeInspect and OfficeCommands run the program too", async () => {
-    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
+    const s = setup("gridcraft", { files: { "home/B.xlsx": await original() } });
     expect(textOf(await runTool(s.d, "OfficeCommands", { app: "sheets", search: "bold" }))).toContain("home.bold");
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
     expect(textOf(await runTool(s.d, "OfficeInspect", { app: "sheets" }))).toBe("In B.xlsx (without the panel):\ninfo of doc.xlsx");
@@ -182,7 +187,7 @@ describe("with Sheets closed, the program does the work (row a)", () => {
 
   test("a save that would lose content the original had is refused by the guard, and the file stays as it was", async () => {
     const before = await original();
-    const s = setup("gridcraft", { ready: true, dropPicture: true, files: { "home/B.xlsx": before } });
+    const s = setup("gridcraft", { dropPicture: true, files: { "home/B.xlsx": before } });
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "cell.set", path: "home/B.xlsx" });
     const r = await runTool(s.d, "OfficeSave", { app: "sheets" });
     expect(r.isError).toBe(true);
@@ -192,7 +197,7 @@ describe("with Sheets closed, the program does the work (row a)", () => {
   });
 
   test("the screenshot and the editor's own request need the panel showing, and say so", async () => {
-    const s = setup("gridcraft", { ready: true });
+    const s = setup("gridcraft", {});
     for (const [tool, args] of [["OfficeScreenshot", { app: "sheets" }], ["OfficeRequest", { app: "sheets", method: "cell.get" }], ["OfficeInspect", { app: "sheets", what: "ui" }]] as const) {
       const r = await runTool(s.d, tool, args);
       expect(r.isError).toBe(true);
@@ -202,78 +207,18 @@ describe("with Sheets closed, the program does the work (row a)", () => {
   });
 });
 
-describe("the program is asked for on first use (row b)", () => {
-  test("the card names the program and its size; a yes downloads it, then the program runs; a second use asks nothing", async () => {
-    const s = setup("gridcraft", { files: { "home/B.xlsx": await original() } });
-    await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" });
-    expect(s.cards.length).toBe(1);
-    expect(s.cards[0]).toContain("GridCraft's command-line program, 64 MB");
-    expect(s.cards[0]).toContain("github.com");
-    expect(s.downloads.calls[0]).toBe("fetch gridcraft-cli-linux-x64");
-    await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold" });
-    expect(s.cards.length).toBe(1);
-  });
-
-  test("a no refuses plainly, downloads nothing, runs nothing; a later call asks again (the person may have changed their mind)", async () => {
-    const s = setup("gridcraft", { answer: false, files: { "home/B.xlsx": await original() } });
-    const r = await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" });
-    expect(r.isError).toBe(true);
-    expect(textOf(r)).toContain("you said no to GridCraft's command-line program. Nothing was downloaded.");
-    const again = await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
-    expect(textOf(again)).toContain("Nothing was downloaded");
-    expect(s.cards.length).toBe(2);
-    expect(s.downloads.calls).toEqual([]);
-    expect(s.ran).toEqual([]);
-  });
-
-  test("the card's sizes are the manifest's, for every program on every platform", () => {
-    const m = JSON.parse(readFileSync(join(import.meta.dir, "..", "moss.json"), "utf8")) as { downloads: Record<string, { size: number }> };
-    for (const [name, size] of Object.entries(CLI_SIZES)) expect(m.downloads[name]?.size).toBe(size);
-    expect(Object.keys(m.downloads).filter((n) => n.includes("-cli-")).sort()).toEqual(Object.keys(CLI_SIZES).sort());
-  });
-
-  test("where each program is in its download, by platform", () => {
-    expect(programPath("wordcraft", "linux")).toBe("bin/wordcraft-cli");
-    expect(programPath("wordcraft", "darwin")).toBe("wordcraft-cli");
-    expect(programPath("wordcraft", "win32")).toBe("wordcraft-cli.exe");
-  });
-});
-
-describe("a read-only call never raises the card (row b)", () => {
-  test("OfficeCommands and OfficeInspect with no panel and no program say it isn't downloaded yet: no card, no download, no run", async () => {
-    const s = setup("gridcraft", { files: { "home/B.xlsx": await original() } });
-    const cmds = await runTool(s.d, "OfficeCommands", { app: "sheets" });
-    expect(cmds.isError).toBe(true);
-    expect(textOf(cmds)).toBe("GridCraft's command-line program isn't downloaded yet; it is asked for at the first OfficeOpen or OfficeExecute without the Sheets panel.");
-    const withFile = await runTool(s.d, "OfficeCommands", { app: "sheets", path: "home/B.xlsx" });
-    expect(textOf(withFile)).toContain("isn't downloaded yet");
-    const insp = await runTool(s.d, "OfficeInspect", { app: "sheets", path: "home/B.xlsx" });
-    expect(textOf(insp)).toContain("isn't downloaded yet");
-    expect((await runTool(s.d, "OfficeStatus", {})).isError).toBeUndefined();
-    expect(s.cards).toEqual([]);
-    expect(s.downloads.calls).toEqual([]);
-    expect(s.ran).toEqual([]);
-  });
-
-  test("with the program on disk, OfficeCommands lists its commands without a card", async () => {
-    const s = setup("gridcraft", { ready: true });
-    expect(textOf(await runTool(s.d, "OfficeCommands", { app: "sheets" }))).toContain("cell.set");
-    expect(s.cards).toEqual([]);
-  });
-});
-
 describe("routing: the panel when it shows, the program when it doesn't, never two editors on one file (row c)", () => {
   test("a showing panel gets the call, as before; the program isn't run", async () => {
     const frames = new Frames();
     const p = await panel(frames, "gridcraft", { target: "home/B.xlsx" });
-    const s = setup("gridcraft", { ready: true, frames });
+    const s = setup("gridcraft", { frames });
     const r = await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold" });
     expect(r.isError).toBeUndefined();
     expect(p.asked.length).toBe(1);
     expect(s.ran).toEqual([]);
   });
 
-  test("the same file open in a panel that isn't showing is refused with the sentence; nothing is asked, downloaded or run", async () => {
+  test("the same file open in a panel that isn't showing is refused with the sentence; nothing is run", async () => {
     const frames = new Frames();
     await panel(frames, "gridcraft", { hidden: true, target: "home/Budget.xlsx", name: "Budget.xlsx" });
     const s = setup("gridcraft", { frames, files: { "home/Budget.xlsx": await original() } });
@@ -282,19 +227,19 @@ describe("routing: the panel when it shows, the program when it doesn't, never t
       expect(r.isError).toBe(true);
       expect(textOf(r)).toBe(`Budget.xlsx is open in the Sheets panel, which isn't showing, so the command-line program won't touch it (two editors on one file). Bring the panel into view (its "Sheets" button in the session's bar) or close the file there.`);
     }
-    expect(s.cards).toEqual([]);
+    expect(s.asked).toEqual([]);
     expect(s.ran).toEqual([]);
   });
 
   test("another file with the panel not showing goes to the program", async () => {
     const frames = new Frames();
     await panel(frames, "gridcraft", { hidden: true, target: "home/Other.xlsx" });
-    const s = setup("gridcraft", { ready: true, frames, files: { "home/Budget.xlsx": await original() } });
+    const s = setup("gridcraft", { frames, files: { "home/Budget.xlsx": await original() } });
     expect(textOf(await runTool(s.d, "OfficeOpen", { path: "home/Budget.xlsx" }))).toContain("Opened Budget.xlsx");
   });
 
   test("a panel that shows later opens the file as the program's saved it: unsaved program changes block that open", async () => {
-    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
+    const s = setup("gridcraft", { files: { "home/B.xlsx": await original() } });
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
     const pair = await channelPair("office", { app: "gridcraft" });
     s.frames.add(pair.host, pair.host.meta);
@@ -309,7 +254,7 @@ describe("routing: the panel when it shows, the program when it doesn't, never t
 describe("Word and Deck (row d)", () => {
   test("Documents: a .docx exported to .pdf by the program; the .docx itself is left alone", async () => {
     const before = await original("docx");
-    const s = setup("wordcraft", { ready: true, files: { "home/R.docx": before } });
+    const s = setup("wordcraft", { files: { "home/R.docx": before } });
     await runTool(s.d, "OfficeOpen", { path: "home/R.docx" });
     const r = await runTool(s.d, "OfficeSave", { app: "documents", path: "home/R.pdf" });
     expect(textOf(r)).toContain("Saved R.pdf");
@@ -319,7 +264,7 @@ describe("Word and Deck (row d)", () => {
   });
 
   test("Documents: run takes --file and --save", async () => {
-    const s = setup("wordcraft", { ready: true, files: { "home/R.docx": await original("docx") } });
+    const s = setup("wordcraft", { files: { "home/R.docx": await original("docx") } });
     await runTool(s.d, "OfficeExecute", { app: "documents", command: "edit.pasteText", params: { text: "Hello" }, path: "home/R.docx" });
     expect(s.ran[0]!.args).toEqual(["run", "--file", "doc.docx", "--cmd", 'edit.pasteText={"text":"Hello"}', "--save", "next.docx"]);
     expect((await runTool(s.d, "OfficeSave", { app: "documents" })).isError).toBeUndefined();
@@ -327,7 +272,7 @@ describe("Word and Deck (row d)", () => {
 
   test("Slides: a slide added and saved to the .pptx", async () => {
     const before = await original("pptx");
-    const s = setup("deckcraft", { ready: true, files: { "home/D.pptx": before } });
+    const s = setup("deckcraft", { files: { "home/D.pptx": before } });
     await runTool(s.d, "OfficeExecute", { app: "slides", command: "slide.new", params: { layout: "titleOnly", title: "Hello" }, path: "home/D.pptx" });
     expect(s.ran[0]!.args).toEqual(["run", "--in", "doc.pptx", "--cmd", 'slide.new={"layout":"titleOnly","title":"Hello"}', "--save", "next.pptx"]);
     expect(textOf(await runTool(s.d, "OfficeSave", { app: "slides" }))).toContain("Saved D.pptx");
@@ -337,21 +282,17 @@ describe("Word and Deck (row d)", () => {
 
 describe("OfficeStatus", () => {
   test("says where each program stands and the copy that is open without a panel", async () => {
-    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
+    const s = setup("gridcraft", { files: { "home/B.xlsx": await original() } });
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
     const st = JSON.parse(textOf(await runTool(s.d, "OfficeStatus", {}))) as { withoutPanel: Record<string, unknown> };
-    expect(st.withoutPanel.sheets).toEqual({ program: "ready", file: "home/B.xlsx", unsaved: true });
+    expect(st.withoutPanel.sheets).toEqual({ program: "comes with MOSS", file: "home/B.xlsx", unsaved: true });
   });
 });
 
 describe("letting go of every copy when the host stops", () => {
-  const allApps = (): ReturnType<typeof fakeDownloads> => {
-    const d = fakeDownloads("gridcraft", true);
-    return { ...d, list: async () => ["wordcraft-cli-linux-x64", "gridcraft-cli-linux-x64", "deckcraft-cli-linux-x64"] };
-  };
   const make = (root: string) => new Headless({
     files: fakeFiles({ "home/A.docx": new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "home/B.xlsx": new Uint8Array([0x50, 0x4b, 0x03, 0x04]), "home/C.pptx": new Uint8Array([0x50, 0x4b, 0x03, 0x04]) }),
-    guards: new SaveGuards(), downloads: allApps(), confirm: async () => true, run: runner().run, tmpRoot: root, platform: "linux",
+    guards: new SaveGuards(), program: shipped().program, run: runner().run, tmpRoot: root,
   });
 
   test("forgetAll removes the copy folders of Documents, Sheets and Slides, and a new open makes a fresh copy", async () => {
@@ -422,17 +363,19 @@ describe("a run that fails, times out or prints too much changes nothing (row a)
     ["a non-zero exit", { code: 2, stdout: "", stderr: "bad parameters for cell.set" }],
     ["a timeout", { code: 143, stdout: "", stderr: "", timedOut: true }],
     ["output over the cap", { code: 0, stdout: "x", stderr: "", overCap: true }],
+    ["a run that ends well and leaves no file", { code: 0, stdout: "Done", stderr: "No space left on device" }],
   ];
   for (const [what, result] of cases) {
     test(`${what}: the answer says why; the file on disk and the copy are as they were, and nothing is written`, async () => {
       const before = await original();
-      const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before }, run: async (_p, args, cwd) => { if (args[0] === "run") { writeFileSync(join(cwd, "next.xlsx"), new Uint8Array([1, 2, 3])); return result; } return { code: 0, stdout: "", stderr: "" }; }, timeoutMs: 7_000 });
+      const s = setup("gridcraft", { files: { "home/B.xlsx": before }, run: async (_p, args, cwd) => { if (args[0] === "run") { if (!what.endsWith("no file")) writeFileSync(join(cwd, "next.xlsx"), new Uint8Array([1, 2, 3])); return result; } return { code: 0, stdout: "", stderr: "" }; }, timeoutMs: 7_000 });
       await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" });
       const r = await runTool(s.d, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A1" } });
       expect(r.isError).toBe(true);
       const said = textOf(r);
       if (what === "a timeout") expect(said).toContain("timed out after 7 s");
       else if (what === "output over the cap") expect(said).toContain(`printed more than ${Math.round(OUTPUT_CAP / 1024 / 1024)} MB`);
+      else if (what.endsWith("no file")) expect(said).toContain("ended without leaving a file, so nothing was changed: No space left on device");
       else expect(said).toContain("failed (exit 2): bad parameters for cell.set");
       expect(s.files.store.get("home/B.xlsx")).toEqual(before);
       const st = JSON.parse(textOf(await runTool(s.d, "OfficeStatus", {}))) as { withoutPanel: { sheets: { unsaved: boolean } } };
@@ -446,7 +389,7 @@ describe("a run that fails, times out or prints too much changes nothing (row a)
 describe("OfficeCommands called first, in a fresh plugin process", () => {
   test("its folder is made for it: the bot gets the commands, not a missing-folder error", async () => {
     const root = join(temp(), "not", "made", "yet");
-    const s = setup("gridcraft", { ready: true, tmpRoot: root });
+    const s = setup("gridcraft", { tmpRoot: root });
     expect(textOf(await runTool(s.d, "OfficeCommands", { app: "sheets" }))).toContain("cell.set");
   });
 });
@@ -454,7 +397,7 @@ describe("OfficeCommands called first, in a fresh plugin process", () => {
 describe("never two writers, with or without a path (row c)", () => {
   test("the bot has unsaved program edits to B.xlsx, then the person opens B.xlsx in the panel and hides it: a path-less OfficeExecute and OfficeSave are refused plainly, and nothing is written", async () => {
     const before = await original();
-    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before } });
+    const s = setup("gridcraft", { files: { "home/B.xlsx": before } });
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
     await panel(s.frames, "gridcraft", { hidden: true, target: "home/B.xlsx", name: "B.xlsx" });
     const sentence = `B.xlsx is open in the Sheets panel, which isn't showing, so the command-line program won't touch it (two editors on one file). Bring the panel into view (its "Sheets" button in the session's bar) or close the file there.`;
@@ -468,7 +411,7 @@ describe("never two writers, with or without a path (row c)", () => {
 
   test("the panel is showing the file the bot has unsaved program edits to: refused plainly, naming the panel and the unsaved edits; the edits are kept, and OfficeOpen with discard drops them", async () => {
     const before = await original();
-    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before } });
+    const s = setup("gridcraft", { files: { "home/B.xlsx": before } });
     await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
     const p = await panel(s.frames, "gridcraft", { target: "home/B.xlsx", name: "B.xlsx" });
     for (const [tool, args] of [["OfficeSave", { app: "sheets" }], ["OfficeExecute", { app: "sheets", command: "home.bold" }]] as const) {
@@ -487,19 +430,12 @@ describe("never two writers, with or without a path (row c)", () => {
   });
 
   test("a showing panel with the file and no program edits: the copy is let go and the panel is used", async () => {
-    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
+    const s = setup("gridcraft", { files: { "home/B.xlsx": await original() } });
     await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" });
     const p = await panel(s.frames, "gridcraft", { target: "home/B.xlsx", name: "B.xlsx" });
     const r = await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold" });
     expect(r.isError).toBeUndefined();
     expect(p.asked.length).toBe(1);
-  });
-});
-
-describe("which program ran", () => {
-  test("the open answer names the program's file in its download, by platform", async () => {
-    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
-    expect(textOf(await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" }))).toContain("(bin/gridcraft-cli; no panel;");
   });
 });
 
@@ -511,7 +447,7 @@ test("two edits of one document at once both stay: one waits for the other", asy
     writeFileSync(at("--out"), `${had}|${args[args.indexOf("--cmd") + 1]}`);
     return { code: 0, stdout: "", stderr: "" };
   };
-  const s = setup("gridcraft", { ready: true, files: { "home/Trips.xlsx": await original() }, run: slow });
+  const s = setup("gridcraft", { files: { "home/Trips.xlsx": await original() }, run: slow });
   const sheets = appById("gridcraft")!;
   await s.headless.open(sheets, "home/Trips.xlsx", false);
   await Promise.all([s.headless.execute(sheets, "cell.first", undefined, undefined), s.headless.execute(sheets, "cell.second", undefined, undefined)]);

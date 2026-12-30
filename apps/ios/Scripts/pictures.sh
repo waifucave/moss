@@ -157,7 +157,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       branch-*) test=testBranch ;;
       side-ask-slash-off) ;;
       side-ask-*) test=testSideAsk ;;
-      nest-menu|nest-under|nest-put) test=testNest ;;
+      nest-menu|nest-organize|nest-under|nest-put) test=testNest ;;
+      full-menu|full-menu-organize|full-menu-more) test=testFullMenu ;;
       nest-menu-largest|nest-under-largest) test=testMenuLargest ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
@@ -252,6 +253,11 @@ fi
 # Same conversations, app builds and text sizes on the phone and tablet, before and after.
 title_pictures() {
   local SIM="$1" device="$2" look="$3"
+  if [ "$LABEL" = after ]; then
+    shoot "$look" moss "$MOSS" "private-entry-$device" -screen conversation -scenario privateEntry -open alpha
+    shoot "$look" moss "$MOSS" "private-entry-$device-ja" -screen conversation -scenario privateEntry -open alpha -moss.phone.language system -AppleLanguages '(ja,en)'
+    shoot "$look" moss "$MOSS" "private-entry-$device-largest" -screen conversation -scenario privateEntry -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
   shoot "$look" moss "$MOSS" "title-$device" -screen conversation -scenario longNames -open longbot -scrollTop
   shoot "$look" code "$CODE" "title-$device" -screen session -scenario longNames -open ln1 -scrollTop
   shoot "$look" moss "$MOSS" "title-$device-largest" -screen conversation -scenario longNames -open longbot -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
@@ -490,6 +496,9 @@ for AP in light dark; do
   shoot $AP code $CODE list-foot -screen sessions -scenario threeHosts
   shoot $AP code $CODE list-foot-largest -screen sessions -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
+  if [ "$LABEL" = after ] || grep -q 'func testFullMenu(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for n in nest-organize full-menu full-menu-organize full-menu-more; do shoot $AP code $CODE $n; done
+  fi
   if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE nest-menu
     shoot $AP code $CODE nest-menu-largest
@@ -590,6 +599,11 @@ for AP in light dark; do
     shoot $AP code $CODE settings-telemetry -screen settings -settingsTab telemetry
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP code $CODE settings-opensky -screen settings -settingsTab opensky
+    shoot $AP moss $MOSS settings-opensky-ja -screen settings -settingsTab opensky -moss.phone.language ja
+    shoot $AP moss $MOSS settings-opensky-largest -screen settings -settingsTab opensky -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    for look in "-ja -moss.phone.language ja" "-largest -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL"; do
+      shoot $AP moss $MOSS settings-tab-alpha$look -screen conversation -open alpha -settingsTab bot
+    done
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
@@ -600,7 +614,8 @@ for AP in light dark; do
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
-  # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
+  shoot $AP moss $MOSS pair-words-largest -screen pairWords -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # The app opened by the phone's own Camera link (the same call as the system's open): the words, as after a scan, then the other app's link.
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
@@ -616,9 +631,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-language-ja -screen settings -scenario quiet -settingsTab phone -moss.phone.language system -AppleLanguages '(fr,ja,en)'
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # The local model's download, its one line in Settings, Models.
-  for STATE in waiting coming paused no-room; do
+  for STATE in waiting coming paused no-room proxy folder tight; do
     shoot $AP moss $MOSS "settings-local-$STATE" -screen settings -scenario quiet -settingsTab models -localModel "$STATE"
   done
+  shoot $AP moss $MOSS settings-local-folder-ja -screen settings -scenario quiet -settingsTab models -localModel folder -moss.phone.language ja
+  shoot $AP moss $MOSS settings-local-folder-largest -screen settings -scenario quiet -settingsTab models -localModel folder -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
@@ -756,8 +773,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
-  shoot $AP moss $MOSS bot-looks -screen conversation -open alpha -settingsTab bot -botTab conversation
-  shoot $AP moss $MOSS bot-looks-open -screen conversation -open alpha -settingsTab bot -botTab conversation -botLooks open
+  shoot $AP moss $MOSS bot-conversation -screen conversation -open alpha -settingsTab bot -botTab conversation
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
   # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).
@@ -785,6 +801,7 @@ for AP in light dark; do
   # What a bot can't say itself: a card of every kind, the lower ones, the upper ones, and at the largest letters.
   shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
   shoot $AP moss $MOSS warnings-bell -screen cards -scenario warnings
+  shoot $AP moss $MOSS warnings-ja -screen conversation -scenario warnings -moss.phone.language ja
   shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
   shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
@@ -819,6 +836,9 @@ for AP in light dark; do
   shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
   shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
   shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP code $CODE settings-tab-levels-largest -screen settings -settingsTab levels -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS settings-tab-levels -screen settings -settingsTab levels
+  shoot $AP moss $MOSS settings-tab-levels-largest -screen settings -settingsTab levels -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE settings-tab-devices -screen settings -settingsTab devices
   shoot $AP code $CODE host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP code $CODE host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
@@ -845,11 +865,12 @@ for AP in light dark; do
   shoot $AP code $CODE notices-row -screen sessions -scenario notices
   shoot $AP code $CODE notices -screen notices -scenario notices
   # MOSS Code's tab bar (the system's own: at most four session tabs and the search tab): four sessions; the list with it; a
-  # session not on the bar (shown in the search tab); the icon picker; and Edit bar with a search over sixty more sessions.
+  # session not on the bar (shown in the search tab); the open tabs with their agents; and the shard editor.
   shoot $AP code $CODE bar-four -screen session -open c2 -scenario tabBar
   shoot $AP code $CODE bar-home -screen sessions -scenario tabBar
   shoot $AP code $CODE bar-seven-scrolled -screen session -open m2 -scenario tabBarMany
   shoot $AP code $CODE bar-icons -screen barIcons -open c2 -scenario tabBar
+  shoot $AP code $CODE bar-icons-largest -screen barIcons -open c2 -scenario tabBar -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE bar-edit -screen barEdit -scenario tabBarMany
   # The system's glass selection and the sessions sidebar: the selection on each of the tabs in turn; a session not on the bar
   # (in the search tab); the app opened plainly (on the latest session); the sidebar slid out over a session; no session at
@@ -896,8 +917,14 @@ for AP in light dark; do
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
   title_pictures "$SIM" phone "$AP"
   code_table_pictures "$SIM" phone "$AP"
+  shoot $AP moss $MOSS names-home-largest -screen home -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
   shoot $AP moss $MOSS names-conversation -screen conversation -scenario longNames -open longbot
+  if [ "$LABEL" = after ]; then
+    shoot $AP code $CODE arabic-title -screen session -scenario longNames -open ln-ar -scrollTop
+    shoot $AP code $CODE arabic-title-largest -screen session -scenario longNames -open ln-ar -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  fi
+  shoot $AP code $CODE names-sessions-largest -screen sessions -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE names-sessions -screen sessions -scenario longNames
   shoot $AP code $CODE names-session -screen session -scenario longNames -open ln1
   shoot $AP code $CODE names-edit -screen barEdit -scenario longNames -open ln1
@@ -1086,7 +1113,7 @@ if [ "$readable" != none ]; then
   if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
 fi
 
-if [[ "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *private-entry* || "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
   PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
   alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
@@ -1132,6 +1159,7 @@ if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PI
   if [ "$PICTURES_ONLY" = '^moss-wide-window$' ]; then wide_test=MOSSUITests/WindowPictures; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?provider-words' ]; then wide_test="$wide_test/testProviderWords"; fi
   if [[ "$PICTURES_ONLY" == *wide-formulas* ]]; then wide_test="$wide_test/testFormulas"; fi
+  if [ "$PICTURES_ONLY" = '^moss-wide-say-' ]; then wide_test=MOSSUITests/SayingUITests; wide_args+=("TARGETED_DEVICE_FAMILY=1,2"); fi
   if [ "$PICTURES_ONLY" = '^moss-(wide-)?warnings' ]; then wide_test="$wide_test/testWarnings"; fi
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
@@ -1294,6 +1322,27 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
+# The card of a computer in use (UITests/Shared/ComputerCardUITests.swift), in both apps, on the phone and on an iPad.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *computer-card* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+    for one in "MOSS:$MOSS" "MOSSCode:$CODE"; do
+      scheme="${one%%:*}"; log="$DD/computer-card-$device-$scheme.log"
+      TEST_RUNNER_MOSS_CARD_PICTURES=1 TEST_RUNNER_MOSS_CARD_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme "$scheme" -destination "id=$udid" \
+        -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:"${scheme}UITests/ComputerCardUITests" > "$log" 2>&1 \
+        || { picture_failure=1; echo "@@FAIL the computer card, $scheme on $device"; }
+      grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -40
+      container="$(xcrun simctl get_app_container "$udid" "${one#*:}.uitests.xctrunner" data)" && cp "$container"/tmp/moss-computer-card-*-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL the computer card, $scheme on $device: no pictures"; }
+    done
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
 # MOSS Code on an iPad (the same way).
 if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; }; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
@@ -1303,6 +1352,7 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents" "-only-testing:MOSSCodeUITests/CodePadPictures/testAgentSummary")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
+  [[ "$PICTURES_ONLY" == *code-ipad-rest* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \

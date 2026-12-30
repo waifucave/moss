@@ -3,7 +3,7 @@
 // of it: a sender gives words and numbers, never markup, colours, sizes or places.
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { FaceCanvas, type Mood } from "@waifucave/moss-plugin-sdk/ui";
+import { FadingText, FaceCanvas, saidWords, type Mood } from "@waifucave/moss-plugin-sdk/ui";
 import type { CardFacePins } from "../model/cards";
 import { LINE_CLOSED_POLL_MS, LINE_POLL_MS, LineBoard, lineSource, type Line, type LineDeps, type LineEntry, type LinePoll } from "../model/lines";
 import { t } from "../strings";
@@ -117,6 +117,9 @@ export interface LinesProps {
   botMood?: (id: string) => Mood | undefined;
 }
 
+/** A line's words: MOSS's own plugins' (the engine's notices among them) in the window's language, any other plugin's as it wrote them. */
+const wordsOf = (line: Line): string => (/^(?:moss(?:\/|$)|alpha$)/.test(line.pluginId) ? saidWords(line.text) : line.text);
+
 export function LineRows({ poll, botName, botFace, botMood }: LinesProps): ReactElement | null {
   if (poll.lines.length === 0) return null;
   return (
@@ -142,8 +145,8 @@ function LineRow({ line, botName, botFace, botMood }: { line: Line; botName?: (i
         ) : null}
         {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
       </span>
-      <span className="clv-line-from">{lineSource(line, botName)}</span>
-      <span className="clv-line-text">{line.text}</span>
+      <FadingText className="clv-line-from" text={lineSource(line, botName)} />
+      <FadingText className="clv-line-text" text={wordsOf(line)} cut={line.cut} />
       {percent !== undefined ? (
         <span className="clv-line-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("moss.island.lineProgress", { percent })}>
           <span style={{ width: `${percent}%` }} />
@@ -165,7 +168,7 @@ export function StripLine({ line, left, top, width, height, botName, botFace, bo
       className="clv-stripline"
       style={{ left: `calc(50% + ${left}px)`, top, width, height }}
       tabIndex={-1}
-      aria-label={t("moss.island.stripLine", { from: lineSource(line, botName), text: line.text })}
+      aria-label={t("moss.island.stripLine", { from: lineSource(line, botName), text: wordsOf(line) })}
       data-plugin={line.pluginId}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onOpen}
@@ -178,8 +181,8 @@ export function StripLine({ line, left, top, width, height, botName, botFace, bo
         ) : null}
         {line.icon !== undefined ? <Glyph name={line.icon} /> : null}
       </span>
-      <span className="clv-line-from">{lineSource(line, botName)}</span>
-      <span className="clv-line-text">{line.text}</span>
+      <FadingText className="clv-line-from" text={lineSource(line, botName)} />
+      <FadingText className="clv-line-text" text={wordsOf(line)} cut={line.cut} />
       {percent !== undefined ? (
         <span className="clv-line-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t("moss.island.lineProgress", { percent })}>
           <span style={{ width: `${percent}%` }} />

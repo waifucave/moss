@@ -183,6 +183,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
         {item.session !== undefined && !props.made && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
         {item.session === undefined && item.bot !== undefined && props.onBot !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onBot!(item.bot!.id)}>{L.chat}</button>}
         {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
+        {props.onEdit && <button type="button" className="cl-library__act" onClick={props.onEdit}>{L.edit}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && !item.id.startsWith("k.") && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
         {item.off !== true && props.source !== undefined && <button type="button" className="cl-library__act" aria-pressed={props.source.on} onClick={() => props.source!.onChange(!props.source!.on)}>{L.source}</button>}
@@ -232,7 +233,7 @@ export function Library(props: LibraryProps) {
     document.addEventListener("keydown", find);
     return () => document.removeEventListener("keydown", find);
   }, [props.made]);
-  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
+  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
   return (
     <div className="cl-library" data-made={props.made || undefined} data-beside={selected !== undefined || undefined} onKeyDown={onKey}>
       <Page className="cl-library__page" {...(props.made ? {} : { title: L.title, actions: <PageSearch inputRef={field} label={L.search} value={props.query} onChange={props.onQuery} keys={FIND} /> })}>

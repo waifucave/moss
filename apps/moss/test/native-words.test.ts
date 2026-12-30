@@ -38,7 +38,7 @@ for (const lang of ["en", "ja"]) {
       : "新しいMOSS（リリース1.2.0）の準備ができました。実行中の作業（返信1件、エージェント2件）が終わると起動します。今すぐ切り替えると、実行中の作業が停止します。");
     expect(releaseChoice({ kind: "engine-down", incoming: "1.2.0" })).toEqual({
       act: "retry", message: en ? "MOSS hasn't started" : "MOSSが起動していません",
-      detail: en ? "MOSS switched to release 1.2.0 and hasn't started again yet." : "MOSSはリリース1.2.0に切り替わりましたが、まだ再起動していません。",
+      detail: en ? "MOSS switched to release 1.2.0, and its engine hasn't started yet. If this stays, install the newest release from moss.waifucave.com. How to go back to the last one: moss.waifucave.com/docs/install" : "MOSSをリリース1.2.0に切り替えましたが、エンジンがまだ起動していません。続く場合は、moss.waifucave.comから最新版をインストールしてください。前のバージョンに戻す方法：moss.waifucave.com/docs/install",
       buttons: en ? ["Try again", "Not now"] : ["再試行", "今はしない"],
     });
     expect(releaseBanner({ ...waiting, turns: 3, agents: 1 }).reason).toContain(en ? "3 replies and 1 agent" : "返信3件、エージェント1件");
@@ -58,7 +58,7 @@ for (const lang of ["en", "ja"]) {
       expect(fresh.message).toBe(windowText("moss.bots.erase.fresh"));
       expect(fresh).toEqual({
         ok: true, message: en ? "MOSS is starting fresh on this environment." : "この環境でMOSSを初期状態から開始します。",
-        detail: en ? "The apps stay installed. Erasing MOSS data leaves the apps’ browser cookies and the key that signs your approvals in place." : "アプリはインストールされたままです。MOSSのデータを消去しても、アプリのブラウザのCookieと承認の署名に使う鍵は残ります。",
+        detail: en ? "The apps stay installed. Erasing MOSS data leaves the apps’ browser cookies and the key that signs your approvals in place." : "アプリはインストールされたままです。MOSSのデータを消去しても、アプリのブラウザのCookieと承認の署名に使うキーは残ります。",
       });
       const partial = read("partial", ["bots", "files", "other", "unknown", "bots"]);
       expect(partial.message).toBe(windowText("moss.bots.erase.partial"));

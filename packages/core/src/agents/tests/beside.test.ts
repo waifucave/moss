@@ -1,6 +1,6 @@
 // Side chats and going on from an answer in a new session (agents/beside.ts, saved-fork.ts): over the real manager, the real session
 // host, the scripted agent (another program's, which copies its own conversation) and MOSS's own agent on the embedded runtime.
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query as sdkQuery, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
@@ -16,7 +16,8 @@ import { startedId } from "../started-id";
 import { Besides, besideOf } from "../beside";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { StartPlaces } from "../places";
-import { readAgentRecord } from "../records";
+import { agentRecordPath, readAgentRecord } from "../records";
+import type { ContractError } from "../../contracts/common";
 import { answerHash, cutAfter, forkSaved } from "../saved-fork";
 import { waitFor, World, type WorldOptions } from "./world";
 
@@ -123,6 +124,20 @@ describe("a side chat", () => {
       const one = await make(once), had = t.host.list().length;
       expect([one.id, (await make(once)).id, t.host.list().length]).toEqual([startedId(once), one.id, had]);
     }
+  });
+
+  test("a session started again under the same id while it can't be read is asked for later: what its agent goes on with stays written down", async () => {
+    const t = make({ script: [[{ say: "Done." }]] });
+    const id = startedId("c".repeat(24)), w = t.w;
+    const start = () => w.manager.start({ id, caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt: "Go.", root: "home/Studio/project1" });
+    await start();
+    await t.idle(id, 1);
+    const kept = readFileSync(agentRecordPath(w.mossHome, id), "utf8"), get = t.host.get.bind(t.host);
+    const spies = [spyOn(t.host, "get").mockImplementation((s) => (s === id ? undefined : get(s))), spyOn(t.host, "unsure").mockImplementation((s) => s === id)];
+    try { expect(await start().then(() => "started", (e: ContractError) => e.code)).toBe("busy"); } finally { for (const s of spies) s.mockRestore(); }
+    expect(readFileSync(agentRecordPath(w.mossHome, id), "utf8")).toBe(kept);
+    // Readable again: it is the one made before.
+    expect((await start()).sessionId).toBe(id);
   });
 
   test("it is archived, brought back and deleted with its session, and a second one stands beside the first", async () => {

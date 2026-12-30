@@ -9,7 +9,7 @@
 // allowlisted DevTools domains; while the user holds a tab, an agent's commands on it are refused.
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { AnyPluginId, BotId, ComputerName, Ok, SessionId, Timestamp, ViewerRelayed, Whose } from "./common";
+import { AnyPluginId, BotId, ComputerName, Ok, SCREEN_BOT_PICTURE_MAX, SessionId, Timestamp, ViewerRelayed, Whose } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
@@ -93,7 +93,7 @@ export function isTabIcon(value: unknown): value is string {
   return typeof value === "string" && value.length <= TAB_ICON_MAX && TAB_ICON_RE.test(value);
 }
 /** A tab's site icon: the one its page declares, fetched once by the app through the tab's own session, as a `data:` URL. */
-export const TabIcon = z.string().max(TAB_ICON_MAX).refine(isTabIcon, { message: "a tab's icon is a base64 data: URL of an image, at most 16 KB" });
+export const TabIcon = utf16(TAB_ICON_MAX).refine(isTabIcon, { message: "a tab's icon is a base64 data: URL of an image, at most 16 KB" });
 
 export const TabView = z.object({
   id: utf16(128, 1),
@@ -129,7 +129,7 @@ export const BROWSER_POINT_PICTURE_B64_MAX = 560_000;
 export const BrowserPageReading = z.object({
   title: z.string(), url: z.string(), width: z.number(), height: z.number(), parts: z.array(BrowserPagePart),
   /** For a phone alone: the page as it stood when its parts were read, which the person points in. */
-  picture: z.object({ format: z.literal("jpeg"), data: z.string().max(BROWSER_POINT_PICTURE_B64_MAX) }).optional(),
+  picture: z.object({ format: z.literal("jpeg"), data: utf16(BROWSER_POINT_PICTURE_B64_MAX) }).optional(),
 });
 export type BrowserPageReading = z.infer<typeof BrowserPageReading>;
 /** What a chosen part or area says, and where in the page it stands. */
@@ -163,7 +163,7 @@ export const STREAM_CHUNK_B64_MAX_LENGTH = Math.ceil((16 * 1024 * 1024) / 3) * 4
  *  (`browser.stream.data`): the same three kinds as the link stream's frames, the frame's bytes in base64. */
 export const StreamChunkWire = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("config"), codec: z.enum(["h264", "vp8", "jpeg"]), width: z.number().int().positive().max(16384), height: z.number().int().positive().max(16384), codecString: utf16(64) }),
-  z.object({ kind: z.literal("frame"), key: z.boolean(), /** Microseconds. */ timestamp: z.number().int().min(-(2 ** 53)).max(2 ** 53), data: z.string().max(STREAM_CHUNK_B64_MAX_LENGTH) }),
+  z.object({ kind: z.literal("frame"), key: z.boolean(), /** Microseconds. */ timestamp: z.number().int().min(-(2 ** 53)).max(2 ** 53), data: utf16(STREAM_CHUNK_B64_MAX_LENGTH) }),
   z.object({ kind: z.literal("ended"), reason: z.enum(["stopped", "closed", "failed"]), message: utf16(1024).optional() }),
 ]);
 export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
@@ -370,6 +370,18 @@ export const BROWSER_METHODS = {
     result: z.object({ tabs: z.array(TabView), computer: utf16(128).optional() }),
     doc: "The tabs of this environment, or of another one (`computer`), that another of the person's devices may watch, read-only.",
   }),
+  browserPicture: defineMethod({
+    /** What a viewer sees of a tab before it takes it over: the newest picture there is, the agent's own or one this environment has of the tab anyway.
+     *  Nothing is streamed for it; while somebody asks, one is made every few seconds where none came by itself. `loading`: there is none yet of the page the
+     *  tab is on, and what the caller has is of another one. Who may ask is who may watch it (`browser.stream`). */
+    name: "browser.picture", owner: "L", roles: ["remote", "peer"], capability: "browser",
+    params: z.object({ id: utf16(128, 1), /** The number of the picture the caller has: the same one isn't sent again. */ after: z.number().int().min(0).optional(), ...Whose }),
+    result: z.object({
+      image: z.object({ number: z.number().int().min(1), width: z.number().int().positive(), height: z.number().int().positive(), /** A JPEG, base64. */ data: utf16(Math.ceil(SCREEN_BOT_PICTURE_MAX / 3) * 4) }).optional(),
+      loading: z.literal(true).optional(),
+    }),
+    doc: "The newest picture of a tab of this environment, or of another one (`computer`), for another of the person's devices. It starts no stream.",
+  }),
   browserStream: defineMethod({
     /** Another device's view of a tab, as video. The core's wiring takes the viewer's device from the authenticated
      *  link the call came on, never from these params, and refuses the app role: the app shows its own tabs through
@@ -445,6 +457,21 @@ export const BROWSER_METHODS = {
     name: "app.tab.list", owner: "L", roles: ["app"], direction: "from-daemon",
     params: z.object({}), result: z.object({ tabs: z.array(TabView) }),
     doc: "The app's tabs, after either side restarted.",
+  }),
+  appBrowserConfigure: defineMethod({
+    name: "app.browser.configure", owner: "L", roles: ["app"], direction: "from-daemon",
+    params: z.object({
+      /** An explicit proxy's address holds no user and no password: the engine refuses one that does. */
+      proxy: z.discriminatedUnion("mode", [
+        z.object({ mode: z.literal("off") }),
+        z.object({ mode: z.literal("system") }),
+        z.object({ mode: z.literal("explicit"), url: utf16(2048, 1), bypass: z.array(utf16(256, 1)).max(256).optional() }),
+      ]),
+      /** The bots whose tabs may reach the local network. */
+      lanBots: z.array(BotId).max(10_000),
+    }),
+    result: Ok,
+    doc: "The browser's network settings, whole: told at each change and before the first tab, to an app that lists the feature `browser.network`.",
   }),
   browserReport: defineMethod({
     name: "browser.report", owner: "L", roles: ["app"],

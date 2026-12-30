@@ -12,7 +12,8 @@
 //   * its levels, its fence, the safety reviewer and the device-answer verifier are the daemon's (injected).
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
 import { judgesAt, opensAt, type OpensOn } from "../fence/open-level";
-import { withWish } from "./wanted-by";
+import { whileCardWaits } from "./card-waits";
+import { wishNow, withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
 /** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
@@ -231,6 +232,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   /** The bot side's names (`setBotNames`), for a headline that names the bot. */
   #botNames: ((id: string) => Text | undefined) | undefined;
   #isPrivate: ((id: string) => boolean) | undefined;
+  #notHis: ((session: string) => boolean) | undefined;
   #unasked: ((id: string) => boolean) | undefined;
   readonly #localComputer: string | undefined;
   readonly #opensOn: (() => OpensOn) | undefined;
@@ -240,6 +242,16 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #resolved = new Map<string, CardRecord>();
   readonly #rules: HeldRule[];
   readonly #listeners = new Listeners<ApprovalEvent>();
+  readonly #events: ApprovalEvent[] = [];
+
+  /** A listener can settle the card immediately. Finish telling everyone it opened
+   *  before telling anyone it closed, including the router that places it. */
+  #emit(event: ApprovalEvent): void {
+    if (this.#events.push(event) > 1) return;
+    try {
+      for (const next of this.#events) this.#listeners.emit(next);
+    } finally { this.#events.length = 0; }
+  }
 
   constructor(opts: MossApprovalBrokerOptions) {
     this.#routineRun = opts.routineRun;
@@ -272,10 +284,11 @@ export class MossApprovalBroker implements ApprovalBroker {
     const req = wished.session !== undefined && this.#isPrivate?.(wished.session) === true ? { ...wished, computersOnly: { thisOnly: true as const } } : wished;
     if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
     const auto = await this.#decide(req);
+    if (this.#closed) return { allowed: false, by: "cancelled" };
     if (auto) return auto;
     // Stopped while the reviewer judged it: no card is raised, so none is left open (#267's review item 3).
     if (opts.signal?.aborted) return { allowed: false, by: "cancelled" };
-    return this.#showCard(req, opts.signal, opts.onCard, opts.held === true);
+    return whileCardWaits(() => this.#showCard(req, opts.signal, opts.onCard, opts.held === true));
   }
 
   cards(): Card[] {
@@ -383,7 +396,9 @@ export class MossApprovalBroker implements ApprovalBroker {
    *  raises a card; the reviewer is asked as `request` asks it. A closed broker answers `cancelled`. */
   async decideOnly(req: ApprovalRequest): Promise<ApprovalDecision | undefined> {
     if (this.#closed) return { allowed: false, by: "cancelled" };
-    return this.#decide(req);
+    const decision = await this.#decide(req);
+    // Shutdown may have drained the pending cards while the reviewer was working.
+    return this.#closed ? { allowed: false, by: "cancelled" } : decision;
   }
 
   /** Raises the card for a request `decideOnly` left to a card, without waiting for it (lane M4: a bot's command that
@@ -466,6 +481,16 @@ export class MossApprovalBroker implements ApprovalBroker {
   setBotNames(fn: (id: string) => Text | undefined): () => void {
     this.#botNames = fn;
     return () => { if (this.#botNames === fn) this.#botNames = undefined; };
+  }
+
+  /** Whether what a session does now was begun by somebody else than the person (`beganByOther`): its card about MOSS isn't one they started. */
+  setNotHis(fn: (session: string) => boolean): () => void {
+    this.#notHis = fn;
+    return () => { if (this.#notHis === fn) this.#notHis = undefined; };
+  }
+  #byOther(req: ApprovalRequest): boolean {
+    if ((req.kind !== "change" && req.kind !== "plugin-ok") || req.binds !== undefined || req.boundCard !== undefined) return false;
+    return wishNow()?.wantedByOther === true || (req.session !== undefined && this.#notHis?.(req.session) === true);
   }
 
   /** The private chats (`SessionView.private`): their cards stay on this environment, seen and answered nowhere else. */
@@ -636,6 +661,7 @@ export class MossApprovalBroker implements ApprovalBroker {
       ...(req.pluginId === undefined ? {} : { pluginId: req.pluginId }),
       ...ownedByOf(req),
       origin: req.origin,
+      ...(this.#byOther(req) ? { wantedByOther: true as const } : {}),
       issuedAt,
       expiresAt: expires ? issuedAt + UNATTENDED_CARD_TIMEOUT_MS : null,
       ...(req.change === undefined ? {} : { change: req.change }),
@@ -688,7 +714,8 @@ export class MossApprovalBroker implements ApprovalBroker {
       }
       signal?.addEventListener("abort", () => this.#settle(p, "cancelled", { allowed: false, by: "cancelled", cardId: card.id }), { once: true });
       try { onCard?.(card.id); } catch { /* the requester's own */ }
-      this.#listeners.emit({ type: "requested", card: structuredClone(card), ...(req.aboutDevice === undefined ? {} : { aboutDevice: req.aboutDevice }) });
+      if (p.done) return;
+      this.#emit({ type: "requested", card: structuredClone(card), ...(req.aboutDevice === undefined ? {} : { aboutDevice: req.aboutDevice }) });
       if (signal?.aborted) this.#settle(p, "cancelled", { allowed: false, by: "cancelled", cardId: card.id });
     });
   }
@@ -783,7 +810,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     const about = p.req.aboutDevice === undefined ? {} : { aboutDevice: p.req.aboutDevice };
     this.#resolved.set(p.card.id, { card: p.card, outcome, ...how, ...about, ...(p.req.computersOnly === undefined ? {} : { computersOnly: p.req.computersOnly }), resolvedAt: this.#clock.now() });
     this.#pruneResolved();
-    this.#listeners.emit({ type: "resolved", cardId: p.card.id, outcome, ...how, ...about });
+    this.#emit({ type: "resolved", cardId: p.card.id, outcome, ...how, ...about });
     p.resolve(decision);
   }
 

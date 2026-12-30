@@ -1,0 +1,46 @@
+diff --git a/crates/model/src/lib.rs b/crates/model/src/lib.rs
+--- a/crates/model/src/lib.rs
++++ b/crates/model/src/lib.rs
+@@ -142,3 +142,26 @@
+-    pub fn prompt(self) -> &'static str {
++    pub fn japanese_prompts() -> &'static std::thread::LocalKey<std::cell::Cell<bool>> {
++        std::thread_local! {
++            static ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++        }
++        &ENABLED
++    }
++    pub fn prompt(self) -> &'static str {
++        if Self::japanese_prompts().get() {
++            return match self {
++                PhType::Title | PhType::CtrTitle => "クリックしてタイトルを追加",
++                PhType::SubTitle => "クリックしてサブタイトルを追加",
++                PhType::Body | PhType::Obj => "クリックしてテキストを追加",
++                PhType::Chart => "アイコンをクリックしてグラフを追加",
++                PhType::Table => "アイコンをクリックして表を追加",
++                PhType::Diagram => "アイコンをクリックして図を追加",
++                PhType::Media => "アイコンをクリックしてメディアを追加",
++                PhType::Picture | PhType::ClipArt => "アイコンをクリックして画像を追加",
++                PhType::Date => "日付",
++                PhType::Footer => "フッター",
++                PhType::Header => "ヘッダー",
++                PhType::SlideNum => "‹#›",
++                PhType::SlideImage => "",
++            };
++        }
+         match self {
+             PhType::Title | PhType::CtrTitle => "Click to add title",
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -58,2 +58,3 @@
++    deckcraft_model::PhType::japanese_prompts().set(parts::japanese());
+     parts::on_paper();
+     MAC.set(ctx.os() == egui::os::OperatingSystem::Mac);
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -903,2 +903,3 @@
+-    let (resp, end) = parts::field(ui, w, parts::caption("Layout"), &layout, &font, p);
++    let shown = if layout == "Title Slide" && parts::japanese() { "タイトル スライド" } else { layout.as_str() };
++    let (resp, end) = parts::field(ui, w, parts::caption("Layout"), shown, &font, p);
+     widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);

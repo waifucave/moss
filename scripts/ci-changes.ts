@@ -87,6 +87,8 @@ const READ_BY_CORE_LINUX: readonly Pattern[] = [
   "apps/moss/src/main/settings-calls.ts", "apps/moss/src/main/window-settings.ts", "apps/moss/src/main/app-icon.ts", "apps/moss/src/main/engine.ts", "apps/moss/src/shared/view.ts",
   "apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Models/HostSettings.swift",
   "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/model/HostSettings.kt", "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt",
+  // the words of the local-network row in MOSS and on Android, which settings-list/app-rows.test.ts holds against each other
+  "apps/moss/src/window/locales/", "apps/android/shared/src/main/assets/locales/ja.json",
   // a password the phones' core sealed, which the engine's row opens (approvals/unlock-sealed.test.ts)
   "native/phone-core/tests/fixtures/",
   // the real mount launcher the Linux live-folder rows run (core · linux installs it with this script)
@@ -110,6 +112,8 @@ const READ_BY_WORKSPACES: readonly Pattern[] = [
   "scripts/acceptance/evidence-lines.ts",
   // the opensky plugin's tests and its fetch script use the release's build-file reader and the plugins tree's signing plan
   "scripts/release/plugin-staging.ts", "scripts/release/plugin-signing.ts",
+  // the screen view's test of its Japanese reads the lines the screen helpers say
+  "native/screen/windows/src/helper.rs", "native/screen/windows/src/injector.rs", "native/screen/linux/src/wayland/lines.rs",
   // the Creative and Office plugins' tests import the Craft editors' shared host theme
   "vendor/craft/",
 ];
@@ -987,6 +991,7 @@ if (import.meta.main) {
     : onlyNone ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>)
     : own !== undefined ? own.areas
     : areaMap(changed, parked);
+  if (onlyArea === "link" && flag("--areas") === "typecheck") areas.typecheck = true;
   const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : own !== undefined ? own.units : areas.acceptance ? acceptanceUnits(changed) : [];
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;

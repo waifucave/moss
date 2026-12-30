@@ -21,13 +21,17 @@ public final class HostSettingsModel {
     public private(set) var signIns: [String: [ServiceSignIn]] = [:]
     public private(set) var providers: [KeylessProvider]?
     public private(set) var bots: [String: String] = [:]
+    private(set) var archivedBots: [ArchivedBot] = []
     public private(set) var busy: Set<String> = []
     public private(set) var notes: [String: String] = [:]
     /// The engine's card for the last change, until it is answered or put away.
     public var raisedCard: String?
+    /// The rows whose line says to look for the card.
+    @ObservationIgnored private var cardRows: Set<String> = []
 
     public static let cardNote = "Look for the card to confirm."
-    public static func notChanged(_ what: String) -> String { "\(what) wasn't changed. Try again." }
+    /// (A time-out, or a link lost after sending: it may have been kept.)
+    public static func notChanged(_ what: String) -> String { phoneText("{0} may not have been changed. Look before you try again.", phoneText(what)) }
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored let app: PhoneApp
@@ -45,9 +49,9 @@ public final class HostSettingsModel {
     func reset() {
         turn += 1
         checked = false; offered = false
-        plugins = []; devices = []; rules = []; bots = [:]
+        plugins = []; devices = []; rules = []; bots = [:]; archivedBots = []
         muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
-        busy = []; notes = [:]; raisedCard = nil
+        busy = []; notes = [:]; cardRows = []; raisedCard = nil
     }
 
     // MARK: Reading
@@ -78,6 +82,7 @@ public final class HostSettingsModel {
         guard mine == turn else { return }
         checked = true
         guard offered else { return }
+        if app == .moss { await read(.archivedBots) { archivedBots = $0 } }
         if muted != nil { await loadMuted() }
         if tools != nil { await loadTools() }
         if secrets != nil { await loadSecrets() }
@@ -138,16 +143,17 @@ public final class HostSettingsModel {
         let mine = turn
         busy.insert(row)
         notes[row] = nil
+        cardRows.remove(row)
         do {
             let outcome = try await work()
             guard mine == turn else { return false }
             busy.remove(row)
-            if case .card(let id) = outcome { notes[row] = Self.cardNote; raisedCard = id }
+            if case .card(let id) = outcome { notes[row] = phoneText(Self.cardNote); cardRows.insert(row); raisedCard = id }
             return true
         } catch {
             guard mine == turn else { return false }
             busy.remove(row)
-            notes[row] = (error as? SettingsRefused)?.words ?? Self.notChanged(what)
+            notes[row] = (error as? SettingsRefused).map { engineWords($0.words) } ?? (error is HostSettingsNotOffered ? phoneText(HostSettingsNotOffered.line) : Self.notChanged(what))
             return false
         }
     }
@@ -169,6 +175,18 @@ public final class HostSettingsModel {
         }
     }
     /// The engine asks on its own card; nothing goes before the person's answer there.
+    func archive(_ bot: Bot) async -> Bool {
+        let row = "archive:" + bot.id
+        let sent = await change(row, bot.name) { try await client.host(.archiveBot(bot.id)) }
+        return sent && notes[row] == nil
+    }
+    func restore(_ bot: ArchivedBot) async {
+        let row = "restore:" + bot.id
+        if await change(row, bot.name, { try await client.host(.restoreBot(bot.id)) }), notes[row] == nil {
+            archivedBots.removeAll { $0.id == bot.id }
+        }
+    }
+
     public func remove(_ plugin: HostPlugin) async {
         if await change("remove:" + plugin.id, plugin.name, { try await client.host(.removePlugin(plugin.id)) }), notes["remove:" + plugin.id] == nil { await refresh() }
     }
@@ -222,9 +240,7 @@ public final class HostSettingsModel {
     public func addPrivate(_ place: String) async -> Bool {
         let typed = place.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return false }
-        let done = await change("reads.add", "Private files") { rules = try await client.host(.denyRead(typed)); return .applied }
-        if !done { notes["reads.add"] = "Type a folder or file, like ~/Private." }
-        return done
+        return await change("reads.add", "Private files") { rules = try await client.host(.denyRead(typed)); return .applied }
     }
     public func removePrivate(_ rule: ReadRule) async {
         await change("reads:" + rule.rule, "Private files") { rules = try await client.host(.allowRead(rule.rule)); return .applied }
@@ -233,7 +249,7 @@ public final class HostSettingsModel {
     /// Sends a typed secret once. Neither this model nor its line ever holds it.
     public func saveSecret(name: String, purpose: String, value: String) async -> Bool {
         let done = await change("secret", "Saved secrets") { try await client.saveSecret(name: name, purpose: purpose, value: value); return .applied }
-        if done { await loadSecrets() } else { notes["secret"] = "The secret wasn't saved. Try again." }
+        if done { await loadSecrets() } else { unsure("secret", "Saved secrets", phoneText("The secret may not have been saved. Look before you try again.")) }
         return done
     }
     public func removeSecret(_ name: String) async -> Bool {
@@ -243,7 +259,8 @@ public final class HostSettingsModel {
     public func saveKey(_ provider: KeylessProvider, key: String) async -> Bool {
         var taken = false
         let done = await change("key", provider.name) { taken = try await client.saveProviderKey(plugin: provider.plugin, index: provider.index, key: key); return .applied }
-        guard done, taken else { notes["key"] = "The key wasn't taken."; return false }
+        guard done else { unsure("key", provider.name, phoneText("The key may not have been saved. Look before you try again.")); return false }
+        guard taken else { notes["key"] = phoneText("The key wasn't taken."); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }
@@ -251,13 +268,18 @@ public final class HostSettingsModel {
     public func useSavedKey(_ provider: KeylessProvider) async -> Bool {
         guard let saved = provider.saved else { return false }
         let done = await change("key", provider.name) { _ = try await client.providerBrowser(plugin: provider.plugin, index: saved); return .applied }
-        guard done else { notes["key"] = "The key wasn't taken."; return false }
+        guard done else { unsure("key", provider.name, phoneText("The key may not have been saved. Look before you try again.")); return false }
         providers?.removeAll { $0.id == provider.id }
         return true
     }
+    /// A save that went unanswered is named for what was typed. A reason the environment gave, and a line that stands already, stay.
+    private func unsure(_ row: String, _ what: String, _ line: String) {
+        if notes[row] == Self.notChanged(what) { notes[row] = line }
+    }
     func cardSettled() {
         raisedCard = nil
-        notes = notes.filter { $0.value != Self.cardNote }
+        for row in cardRows { notes[row] = nil }
+        cardRows = []
     }
     public func clearNote(_ row: String) { notes[row] = nil }
 

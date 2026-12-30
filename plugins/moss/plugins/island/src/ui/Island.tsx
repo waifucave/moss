@@ -325,7 +325,8 @@ export function Island(props: IslandProps): ReactElement {
   useEffect(() => {
     if (!isOpen || morph.closing) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      // (An Escape that only cancels a word's conversion closes nothing.)
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -574,10 +575,11 @@ export function Island(props: IslandProps): ReactElement {
             label={t(current.kind === "question" ? "moss.island.question" : current.kind === "link" ? "moss.island.linkRequest" : "moss.island.approval")}
           >
             <div ref={contentRef}>
+              {/* A card starts as itself: what was opened in the one before it (its other answers, everything it says) stays with that one. */}
               {isSealed(current) ? (
-                <SealedCardContent card={current} onReady={(ready) => setWhole((w) => (w[current.id] === ready ? w : { ...w, [current.id]: ready }))} />
+                <SealedCardContent key={current.id} card={current} onReady={(ready) => setWhole((w) => (w[current.id] === ready ? w : { ...w, [current.id]: ready }))} />
               ) : (
-                <QuestionCardContent card={current} draft={draftOf(current)} error={errors[current.id]} sending={sending.has(current.id)} {...questionHandlers(current)} />
+                <QuestionCardContent key={current.id} card={current} draft={draftOf(current)} error={errors[current.id]} sending={sending.has(current.id)} {...questionHandlers(current)} />
               )}
             </div>
           </LiquidCard>

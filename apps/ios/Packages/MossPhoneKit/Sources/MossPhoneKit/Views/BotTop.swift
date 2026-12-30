@@ -18,6 +18,8 @@ struct BotControls {
     var appSettings: (() -> Void)? = nil
     /// Shows a file a reply sent in the strip beside the page.
     var showFile: ((ChatReplyFile, ChatMessage) -> Void)? = nil
+    /// Shows the bot's screen in that strip.
+    var showScreen: ((ScreenWork?) -> Void)? = nil
 }
 
 struct SessionControls {
@@ -153,7 +155,8 @@ struct BotTopBar: View {
                 if let openVoice, let bot {
                     Button(action: openVoice) {
                         MossGlyph(.voiceWave, size: 22).foregroundStyle(CardPalette.reply(bot.voiceAccent, .figure))
-                            .frame(width: 44, height: 44)
+                            .dynamicTypeSize(...ComposerMetrics.iconCap)
+                            .frame(width: 44, height: 44).contentShape(.circle)
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
@@ -162,7 +165,8 @@ struct BotTopBar: View {
                 }
                 Spacer()
                 if let onBrowser {
-                    Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44) }
+                    // The whole circle takes the finger: of a drawing in lines only the lines would.
+                    Button(action: onBrowser) { SiteMark(icon: siteIcon).frame(width: 44, height: 44).contentShape(.circle) }
                         .buttonStyle(.plain)
                         .glassEffect(.regular.interactive(), in: .circle)
                         .accessibilityLabel("Browser")

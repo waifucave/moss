@@ -51,7 +51,8 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /**
- * First run (and adding another host from Settings): scan the code shown on the computer, check the four words, confirm.
+ * First run (and adding another host from Settings): scan the code shown on the computer or open its link, then the four words while
+ * the environment is asked. The phone asks nothing.
  * The same screen in both apps. The real build reads the code with the camera ([PairingCamera]) and always keeps a field to
  * paste it into; the fake build's pictures pass a `sampleCode` and show the sample code's button instead, and never open the camera.
  */
@@ -65,9 +66,9 @@ fun PairingScreen(
     onPaired: (PairedComputer) -> Unit,
 ) {
     val waiting = model.step is PairingModel.Step.Confirming
-    androidx.activity.compose.BackHandler(enabled = waiting) { /* The computer owns the pending decision. */ }
-    LaunchedEffect(model, waiting) { if (waiting) model.confirm() }
     val scope = rememberCoroutineScope()
+    androidx.activity.compose.BackHandler(enabled = waiting) { scope.launch { model.cancel() } }
+    LaunchedEffect(model, waiting) { if (waiting) model.confirm() }
     val current = model.step
     var first by remember(model) { mutableStateOf(welcome) }
     LaunchedEffect(current) { if (current != PairingModel.Step.Scanning) first = false }
@@ -103,10 +104,9 @@ fun PairingScreen(
         },
         bottomBar = {
             when (val step = model.step) {
-                is PairingModel.Step.Confirming -> Unit
-                PairingModel.Step.AskingLink -> BottomButtons {
-                    PrimaryButton(phoneText("Go on")) { scope.launch { model.goOn() } }
-                    OutlinedButton(onClick = { model.declineLink() }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(phoneText("Cancel"), color = c.text) }
+                is PairingModel.Step.Confirming -> BottomButtons {
+                    OutlinedButton(onClick = { scope.launch { model.cancel() } }, enabled = !model.cancelling,
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("pair-cancel")) { Text(phoneText("Cancel"), color = c.text) }
                 }
                 is PairingModel.Step.Paired -> Unit
                 is PairingModel.Step.Failed -> BottomButtons { PrimaryButton(phoneText("Try again")) { model.retry() } }
@@ -121,9 +121,8 @@ fun PairingScreen(
             when (val step = model.step) {
                 PairingModel.Step.Scanning, PairingModel.Step.Checking -> Unit
                 is PairingModel.Step.Confirming -> Words(step.proposal)
-                PairingModel.Step.AskingLink -> Done(MossIcon.Scan.vector, phoneText("Pair this phone with an environment?"), phoneText("Go on only if this code is on your own environment's screen."))
                 is PairingModel.Step.Paired -> Unit
-                is PairingModel.Step.Failed -> Done(MossIcon.Alert.vector, null, step.error.message)
+                is PairingModel.Step.Failed -> Done(MossIcon.Alert.vector, null, phoneText(step.error.message))
             }
         }
     }
@@ -161,7 +160,8 @@ private fun Words(p: PairingProposal) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary)
+    Text(phoneText("Check these words and confirm on your environment."), style = MossType.footnote, color = c.secondary,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
 
 @Composable
@@ -170,7 +170,8 @@ private fun Done(icon: androidx.compose.ui.graphics.vector.ImageVector, title: S
     Spacer(Modifier.height(48.dp))
     Icon(icon, null, tint = c.text, modifier = Modifier.size(64.dp))
     Spacer(Modifier.height(16.dp))
-    if (title != null) Text(title, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = c.text, modifier = Modifier.semantics { heading() })
+    if (title != null) Text(title, style = MossType.title.copy(fontSize = 22.sp, lineHeight = 28.sp), color = c.text,
+        textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp).semantics { heading() })
     Spacer(Modifier.height(8.dp))
     Text(text, style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
@@ -295,6 +296,10 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
     val focus = remember { FocusRequester() }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(model) { model.load(); runCatching { focus.requestFocus() } }
+    // (The first says the sheet is open: it comes back with the words.)
+    KeptField("new-bot/open", "open", {})
+    KeptField("new-bot/name", model.name, { model.name = it })
+    KeptField("new-bot/task", model.task, { model.task = it })
     ModalBottomSheet(onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
             Text(phoneText("New bot"), style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })

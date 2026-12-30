@@ -48,6 +48,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import type { KeyItemId, KeyRenewsOn } from "./key-origin";
+import { copiesListed, copiesOwed, formerIds } from "../devices/new-key";
 import { LeftCopies } from "./left-copies";
 import { isSyncComputer, RecordStream, type RecordLimits, type RecordStreamOptions } from "./record-stream";
 import { keyItemOf } from "./key-items";
@@ -880,9 +881,23 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
     await roles.ready();
     return (await left.remove()).map(keyItemOf).filter((i): i is KeyItemId => i !== undefined);
   };
-  const stream = await RecordStream.start<SignInValue>({
+  // Judged on every computer that ever wrote a version, not on the last writer: a renewal, a takeover or a hand-over by another computer makes it that
+  // computer's last version.
+  const copy = (writers: readonly string[], id: string) => signInRefOf(id) !== undefined && !(writers.length > 0 && writers.every((w) => w === deps.self));
+  const stream: RecordStream<SignInValue> = await RecordStream.start<SignInValue>({
     home: deps.home, prefix: SIGN_IN_PREFIX, fileName: SIGN_IN_FILE, self: deps.self, key: deps.key, store: deps.stores.contract,
     transport: deps.transport, registry: deps.registry, now: deps.now, source, leftBehind: (id, mac) => left.has(id, mac),
+    loaded: async (records) => {
+      await roles.ready();
+      // This computer was removed, and nobody wrote down yet which sign-ins are the others': before any is offered.
+      const owed = copiesOwed(deps.home, "signIns");
+      if (owed !== undefined) {
+        await records.letGo((id) => copy(records.writers(id), id), (items) => left.keep(owed.by ?? "", items));
+        copiesListed(deps.home, "signIns");
+      }
+      // (A copy that is still to go is known by the refresher it came with.)
+      roles.renamed(formerIds(deps.home), deps.self, (id) => left.lists(id));
+    },
     ...(deps.scanEveryMs !== undefined ? { scanEveryMs: deps.scanEveryMs } : {}),
     ...(deps.limits ? { limits: deps.limits } : {}),
     ...(deps.log ? { log: deps.log } : {}),
@@ -925,6 +940,18 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
   }
   const r = router;
   const s = stream;
+  const revokedBy = async (peer = ""): Promise<KeyItemId[]> => {
+    revoked = true;
+    for (const off of offs.splice(0)) off();
+    r.revoked();
+    if (!gaveUp) {
+      gaveUp = await s.leave((id) => copy(s.writers(id), id), (items) => left.keep(peer, items));
+      if (!gaveUp) return [];
+      copiesListed(deps.home, "signIns");
+      s.close();
+    }
+    return removeLeft();
+  };
   return {
     stream: s,
     source,
@@ -938,21 +965,17 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
         off();
       };
     },
-    async revokedBy(peer = "") {
-      revoked = true;
-      for (const off of offs.splice(0)) off();
-      r.revoked();
-      if (!gaveUp) {
-        // Judged on every computer that ever wrote a version, not on the last writer: a renewal, a takeover or a hand-over
-        // by another computer makes it that computer's last version.
-        const copy = (id: string) => signInRefOf(id) !== undefined && !(s.writers(id).length > 0 && s.writers(id).every((w) => w === deps.self));
-        gaveUp = await s.leave(copy, (items) => left.keep(peer, items));
-        if (!gaveUp) return [];
-        s.close();
-      }
-      return removeLeft();
+    revokedBy,
+    left: {
+      owed: () => left.size > 0 || (revoked && !gaveUp) || copiesOwed(deps.home, "signIns") !== undefined,
+      // (Noted since the records were read: this run was removed.)
+      remove: async () => {
+        const owed = copiesOwed(deps.home, "signIns");
+        if (owed !== undefined && !(await s.load())) return [];
+        const still = copiesOwed(deps.home, "signIns");
+        return still === undefined ? removeLeft() : revokedBy(still.by ?? "");
+      },
     },
-    left: { owed: () => left.size > 0 || (revoked && !gaveUp), remove: removeLeft },
     heldItems() {
       const out: KeyItemId[] = [];
       for (const id of s.ids()) {

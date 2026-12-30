@@ -47,7 +47,6 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
       async run(raw) {
         const maker = caller();
         const store = deps.bots.records;
-        if (deps.readOnly?.() === true) return fail("MakeBot was refused: this environment's level is read-only.");
         if (maker === undefined || store === undefined || !store.has(maker)) return fail("MakeBot works only in a bot's own conversation.");
         const parsed = MakeInput.safeParse(raw);
         if (!parsed.success) return fail(`MakeBot takes a name, and optionally instructions, a face and a model: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);
@@ -58,7 +57,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
         if (typeof found === "string") return fail(`The bot wasn't made: ${found}.`);
         const rest = [...(input.effort === undefined ? [] : [row("Effort", input.effort)]), ...(input.greeting === undefined ? [] : [row("Greeting", input.greeting)]),
           ...(input.visualAnswers === undefined ? [] : [row("Visual answers", said(input.visualAnswers))]),
-          ...(input.ownWork === undefined ? [] : [row("Starts things by itself", said(input.ownWork))]),
+          ...(input.ownWork === undefined ? [] : [row("Sets routines by itself", said(input.ownWork))]),
           ...found.rows.map((r) => row(r.title, r.entry.choices?.find((c) => c.value === r.to)?.title ?? said(r.to)))];
         const long = [input.greeting, ...found.rows.map((r) => r.to)].some((v) => typeof v === "string" && v.length > CARD_ROW_MAX);
         if (long) return fail(`The bot wasn't made: a greeting or a setting is too long to show the person on a card (at most about ${CARD_ROW_MAX} characters).`);
@@ -100,7 +99,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
           if (made.outcome !== "made") return fail("The bot wasn't made.");
           let left = "";
           for (const r of found.rows) {
-            try { await deps.settings!.set({ kind: "app" }, { computer: found.computer, id: `bot:${made.id}.${r.key}`, value: r.to, byBot: true }); } catch { left += ` Its ${r.title} wasn't set; try EditBot.`; }
+            try { await deps.settings!.set({ kind: "app" }, { computer: found.computer, id: `bot:${made.id}.${r.key}`, value: r.to, byBot: true, confirmed: true }); } catch { left += ` Its ${r.title} wasn't set; try EditBot.`; }
           }
           return { text: `Made ${made.id}.${left} It has its own conversation now: message it with SendMessage, and change its instructions with Write and Edit.`, isError: false };
         } finally {

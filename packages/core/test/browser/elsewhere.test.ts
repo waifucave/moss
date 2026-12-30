@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { LinkView, TabInputEvent, TabView } from "@waifucave/moss-protocol";
 import type { Link, LinkPriority, LinkStream } from "../../src/contracts/link-transport";
 import { BrowserService } from "../../src/browser";
+import { ContractError } from "../../src/contracts/common";
 import { browserTakeHandlers, browserViewerHandlers } from "../../src/browser/methods";
 import { serveBrowserPeers } from "../../src/browser/peers";
 import { RemoteTake } from "../../src/browser/remote-take";
@@ -93,16 +94,20 @@ afterEach(() => { for (const d of disposers.splice(0)) d(); });
 const PERSON = { kind: "user" } as const;
 const SIZE = { width: 460, height: 700 };
 
+const shot = (bytes: number[]) => ({ format: "jpeg", width: 1280, height: 800, data: Buffer.from(bytes).toString("base64") });
+const DOWN: TabInputEvent = { kind: "mouse", type: "down", x: 1, y: 1, button: "left", clicks: 1 };
+
 /** Notebook's MOSS is an older one, which answers `peer.call` alone. */
 let older = false;
 
 /** The person sits at Studio; the session `s_1` runs on Notebook, with its browser there. */
-async function pair() {
+async function pair(o: { noPictures?: true } = {}) {
   const wire = link();
   const app = new FarApp();
   const told: string[] = [];
   const input: TabInputEvent[] = [];
-  const there = new BrowserService({ computer: "Notebook", app: () => app } as never);
+  app.answers.screenshot = shot([9]);
+  const there = new BrowserService({ computer: "Notebook", app: () => app, shrinkPicture: async (bytes) => ({ width: 640, height: 400, data: Buffer.from(bytes).toString("base64") }) });
   app.service = there;
   there.serveStreams({ transport: wire.transport("notebook", "studio") } as never);
   there.onPersonOpened((tab, page) => told.push(`${tab.owner.kind === "session" ? tab.owner.session : ""} ${page.was ?? "new"} -> ${page.url}`));
@@ -110,14 +115,18 @@ async function pair() {
   const take = new RemoteTake({ service: there, transport: wire.transport("notebook", "studio"), hostInput: async (_tab, events) => { input.push(...events); return true; } });
   disposers.push(() => take.dispose());
   const doors = { ...browserViewerHandlers({ service: there }), ...browserTakeHandlers({ take }) } as Record<string, MethodHandler>;
+  if (o.noPictures) doors["browser.picture"] = async () => { throw new ContractError("refused", "browser.picture can't be called from another environment as remote"); };
   servesPerson(wire.transport("notebook", "studio"), doors, { older });
   const events: string[] = [];
+  const asks: string[] = [];
+  const asPerson = callsAsPerson(wire.transport("studio", "notebook"), (name) => (name === "Notebook" ? "notebook" : undefined));
   const here = new BrowserService({ computer: "Studio", app: () => new FakeApp(), emit: (e: { type: string; tab?: TabView; id?: string }) => events.push(e.type === "tab_changed" ? `${e.tab!.url} ${e.tab!.place}${e.tab!.heldByUser ? " held" : ""}` : `closed ${e.id}`) } as never);
   let online = true;
   const away = here.serveElsewhere({
     transport: wire.transport("studio", "notebook"),
     computer: (name) => (name === "Notebook" ? { device: "notebook", online } : undefined),
-    call: callsAsPerson(wire.transport("studio", "notebook"), (name) => (name === "Notebook" ? "notebook" : undefined)),
+    call: (computer, method, params) => { asks.push(method); return asPerson(computer, method, params); },
+    pictureMs: 5,
     open: (session, page) => there.openForPerson(session, page, "studio"),
   });
   disposers.push(() => here.dispose(), () => there.dispose());
@@ -129,7 +138,7 @@ async function pair() {
       there.streamData(s, { kind: "frame", key: true, timestamp: Date.now() * 1000, data: new Uint8Array(bytes) });
     }
   };
-  return { wire, there, here, away, app, told, input, events, open, picture, offline: () => { online = false; wire.set(false); }, back: () => { online = true; wire.set(true); } };
+  return { wire, there, here, away, app, asks, told, input, events, open, picture, offline: () => { online = false; wire.set(false); }, back: () => { online = true; wire.set(true); } };
 }
 
 for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on another environment${way}, in this one's panel`, () => {
@@ -155,31 +164,81 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     expect(p.told[1]).toBe("s_1 http://localhost:5173/ -> http://localhost:5173/about");
   });
 
-  test("its picture comes while the panel shows it, in the page's own size, and stops when nobody looks", async () => {
+  test("the panel shows its newest picture and each new one, in the page's own size, and nothing is streamed; nobody looks, nothing is asked", async () => {
     const p = await pair();
     const tab = await p.open();
     const seen: string[] = [];
     const off = p.away.subscribe(tab.id, (f) => seen.push(`${f.width}x${f.height} ${f.format} ${Buffer.from(f.data, "base64").join(",")}`));
-    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
-    p.picture([1, 2, 3]);
-    await until("a picture", () => seen.length > 0);
-    expect(seen[0]).toBe("1280x800 jpeg 1,2,3");
+    await until("the picture that was asked for", () => seen.length === 1);
+    expect(seen[0]).toBe("1280x800 jpeg 9");
+    // Asked for once; then the agent takes one as it works.
+    await wait(1_050);
+    expect(p.app.commands.filter((c) => c.command.kind === "screenshot")).toHaveLength(1);
+    p.app.answers.screenshot = shot([1, 2, 3]);
+    await p.there.screenshot({ kind: "agent", session: "s_1" }, p.there.tabs(PERSON)[0]!.id);
+    await until("the agent's picture", () => seen.length === 2);
+    expect(seen[1]).toBe("1280x800 jpeg 1,2,3");
+    expect(p.app.commands.some((c) => c.command.kind === "stream")).toBe(false);
     off();
-    await until("the far app stops", () => p.app.streams().length === 0);
+    await wait(20);
+    const asks = p.asks.length;
+    await wait(40);
+    expect([p.asks.length, p.app.commands.some((c) => c.command.kind === "stream")]).toEqual([asks, false]);
   });
 
-  test("a move or a scroll takes nothing over; the first press does, and what is typed goes there; given back, the agent has it again", async () => {
+  test("a hidden panel and a disposed panel ask for no pictures even with a reader attached", async () => {
     const p = await pair();
     const tab = await p.open();
     p.away.subscribe(tab.id, () => {});
-    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
-    p.picture([1]);
-    await wait(10);
+    const count = () => p.asks.filter((m) => m === "browser.picture").length;
+    await until("pictures", () => count() > 1);
+    p.away.leave("browser");
+    const hidden = count();
+    await wait(40);
+    expect(count()).toBe(hidden);
+    p.away.show(tab.id, "browser");
+    await until("pictures again", () => count() > hidden);
+    p.away.dispose();
+    const gone = count();
+    await wait(40);
+    expect(count()).toBe(gone);
+  });
+
+  test("the first press streams the page, given back it is pictures again and nothing is streamed", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    const seen: string[] = [];
+    p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+    await until("a picture", () => seen.length === 1);
+    await p.away.input(tab.id, [DOWN]);
+    expect([p.app.streams().length, p.there.tabs(PERSON)[0]!.heldByUser]).toEqual([1, true]);
+    p.picture([4, 4]);
+    await until("the live page", () => seen.at(-1) === "4,4");
+    p.app.answers.screenshot = shot([5]);
+    p.here.hold(tab.id, false);
+    await until("the stream ended there", () => p.app.streams().length === 0);
+    // The person used the page: what it looks like now is asked for.
+    await until("pictures again", () => seen.at(-1) === "5");
+    expect(p.there.tabs(PERSON)[0]!.heldByUser).toBe(false);
+  });
+
+  test("a move or a scroll takes nothing over; the first press does and no more, and what is done in the live page goes there; given back, the agent has it again", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.away.subscribe(tab.id, () => {});
     const move: TabInputEvent = { kind: "mouse", type: "move", x: 5, y: 5 }, down: TabInputEvent = { kind: "mouse", type: "down", x: 640, y: 400, button: "left", clicks: 1 };
     await p.away.input(tab.id, [move, { kind: "wheel", x: 5, y: 5, dx: 0, dy: -10 }]);
     expect([p.there.tabs(PERSON)[0]!.heldByUser, p.away.view(tab.id)!.heldByUser]).toEqual([false, false]);
     await p.away.input(tab.id, [move, down]);
-    await p.away.input(tab.id, [{ kind: "ime", text: "héllo" }]);
+    // That press was made on a picture: the page may be another by now, so it does nothing there, nor does what follows until the live page is seen.
+    await p.away.input(tab.id, [{ ...down, type: "up" }, { kind: "ime", text: "too early" }]);
+    await wait(20);
+    expect(p.input).toEqual([]);
+    const seen: string[] = [];
+    p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+    p.picture([4]);
+    await until("the live page", () => seen.at(-1) === "4");
+    await p.away.input(tab.id, [down, { kind: "ime", text: "héllo" }]);
     await until("the input is there", () => p.input.length === 2);
     expect(p.input).toEqual([down, { kind: "ime", text: "héllo" }]);
     expect([p.there.tabs(PERSON)[0]!.heldByUser, p.away.view(tab.id)!.heldByUser]).toEqual([true, true]);
@@ -188,13 +247,24 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     expect(p.away.view(tab.id)!.heldByUser).toBe(false);
   });
 
+  test("giving back on the host ends control here even before the tab notices arrive", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.wire.sides.studio!.notes.delete("tab_changed");
+    p.away.subscribe(tab.id, () => {});
+    await p.away.input(tab.id, [DOWN]);
+    expect(p.away.view(tab.id)?.heldByUser).toBe(true);
+    p.there.hold(p.there.tabs(PERSON)[0]!.id, false);
+    await until("given back here", () => p.away.view(tab.id)?.heldByUser === false);
+    expect(p.app.streams()).toHaveLength(0);
+    await p.away.input(tab.id, [{ kind: "key", type: "char", key: "a" }]);
+    expect(p.input).toEqual([]);
+  });
+
   test("what that environment said of the tab before the press, arriving after it, ends nothing: the typing goes on in one line, in order", async () => {
     const p = await pair();
     const tab = await p.open();
     p.away.subscribe(tab.id, () => {});
-    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
-    p.picture([1]);
-    await wait(10);
     const heard = p.wire.sides.studio!.notes, told = heard.get("tab_changed")!, before = p.there.tabs(PERSON)[0]!;
     const says = (heldByUser: boolean) => { for (const fn of told) fn({ tab: { ...before, heldByUser } }, "notebook"); };
     // Its notices are slower than its answers here.
@@ -203,27 +273,43 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     const door = p.wire.sides.notebook!.streams.get("browser.input")!;
     p.wire.sides.notebook!.streams.set("browser.input", (...a) => { lines++; door(...a); });
     const letter = (key: string): TabInputEvent => ({ kind: "key", type: "char", key });
-    const typed = [p.away.input(tab.id, [{ kind: "mouse", type: "down", x: 1, y: 1, button: "left", clicks: 1 }]), ...[..."typed"].map((k) => p.away.input(tab.id, [letter(k)]))];
-    await Promise.all(typed);
+    await p.away.input(tab.id, [DOWN]);
+    const seen: string[] = [];
+    p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+    p.picture([4]);
+    await until("the live page", () => seen.at(-1) === "4");
+    await Promise.all([..."typed"].map((k) => p.away.input(tab.id, [letter(k)])));
     says(false);
     expect(p.away.view(tab.id)!.heldByUser).toBe(true);
     await Promise.all([..."from"].map((k) => p.away.input(tab.id, [letter(k)])));
     says(true);
     await Promise.all([..."here"].map((k) => p.away.input(tab.id, [letter(k)])));
-    await until("all of it is there", () => p.input.length === 14);
+    await until("all of it is there", () => p.input.length === 13);
     expect([p.input.map((e) => (e.kind === "key" ? e.key : "")).join(""), lines]).toEqual(["typedfromhere", 1]);
     // Said after its own word that the person has it, it is over.
     says(false);
     expect(p.away.view(tab.id)!.heldByUser).toBe(false);
   });
 
+  test("a page with no picture yet is loading here, and the one before is not shown for it", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    const seen: string[] = [];
+    p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+    await until("a picture", () => seen.at(-1) === "9");
+    const slow = Promise.withResolvers<unknown>();
+    p.app.answers.screenshot = slow.promise;
+    await p.here.navigate(PERSON, tab.id, "http://localhost:5173/other");
+    await until("it says that it loads", () => p.away.view(tab.id)!.loading && seen.at(-1) !== "9");
+    slow.resolve(shot([6]));
+    await until("the new page", () => seen.at(-1) === "6");
+    expect(p.away.view(tab.id)!.loading).toBe(false);
+  });
+
   test("leaving the view gives a taken page back; closing the tab here leaves the session's page there", async () => {
     const p = await pair();
     const tab = await p.open();
     p.away.subscribe(tab.id, () => {});
-    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
-    p.picture([1]);
-    await wait(10);
     await p.away.input(tab.id, [{ kind: "key", type: "down", key: "a" }]);
     expect(p.there.tabs(PERSON)[0]!.heldByUser).toBe(true);
     await p.here.hide(PERSON, tab.id);
@@ -239,14 +325,30 @@ for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on a
     const tab = await p.open();
     let pictures = 0;
     p.away.subscribe(tab.id, () => { pictures++; });
-    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
+    await until("a picture", () => pictures === 1);
     p.offline();
     await expect(p.open()).rejects.toThrow("Notebook can't be reached now");
     p.back();
-    await wait(20);
-    p.picture([2]);
-    await until("a picture again", () => pictures > 0);
+    await until("a picture again", () => pictures > 1);
     await p.there.close(PERSON, p.there.tabs(PERSON)[0]!.id);
     await until("closed here", () => !p.away.has(tab.id));
   });
+});
+
+test("an environment whose MOSS gives no single pictures streams the page while the panel shows it, as before", async () => {
+  older = true;
+  const p = await pair({ noPictures: true });
+  const tab = await p.open();
+  const seen: string[] = [];
+  const off = p.away.subscribe(tab.id, (f) => seen.push(Buffer.from(f.data, "base64").join(",")));
+  await until("the far app streams it", () => p.app.streams().length === 1);
+  await wait(10);
+  p.picture([7]);
+  await until("the live page", () => seen.at(-1) === "7");
+  await p.away.input(tab.id, [DOWN]);
+  p.here.hold(tab.id, false);
+  await until("given back there", () => p.there.tabs(PERSON)[0]!.heldByUser === false);
+  expect(p.app.streams()).toHaveLength(1);
+  off();
+  await until("the far app stops", () => p.app.streams().length === 0);
 });

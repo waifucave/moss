@@ -277,7 +277,7 @@ final class SessionWorkTests: XCTestCase {
         t.receive(TerminalText("1mfirst\u{1b}[0m\u{1b}[3;2Habc\u{1b}[2D!\u{1b}[K"))
         XCTAssertTrue(t.alternate && t.applicationKeys)
         XCTAssertEqual(t.display, "first\n\n a!")
-        XCTAssertEqual(t.spans.first?.ink.foreground, 1)
+        XCTAssertEqual(t.spans.first?.ink.foreground, .palette(1))
         t.receive(TerminalText("\u{1b}[2J\u{1b}[Hnew\u{1b}]8;;hidden\u{1b}\\"))
         XCTAssertEqual(t.display, "new")
         t.receive(TerminalText("\u{1b}[?1l\u{1b}[?1049l"))
@@ -659,11 +659,11 @@ final class SessionWorkTests: XCTestCase {
         let (first, stream) = try await client.watchTerminal("c3", tab: tab)
         XCTAssertEqual(first.data, "$ ")
         try await client.terminalAction("c3", tab: tab, .resize(cols: 60, rows: 15))
-        try await client.terminalAction("c3", tab: tab, .write("hello", paste: false))
+        try await client.terminalAction("c3", tab: tab, .write("hello\r", paste: false))
         try await client.terminalAction("c3", tab: tab, .close)
         var output = ""
         for await part in stream { output += part.data }
-        XCTAssertEqual(output, "hello\n$ ")
+        XCTAssertEqual(output, "hello\r\n$ ")
         do {
             _ = try await client.watchTerminal("c3", tab: tab)
             XCTFail("Closed terminal was still available")
@@ -708,7 +708,7 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(totals.groups.first?.costUsd)
         XCTAssertEqual(totals.groups.first?.outputTokens, 444_000)
         let own = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "kind", bot: "alpha")
-        XCTAssertEqual(own.groups.map(\.key), ["-", "own"])
+        XCTAssertEqual(own.groups.map(\.key), ["-", "own", "service:Voice"])
     }
 
     func testCompareAndMarkTheSameRevision() async throws {

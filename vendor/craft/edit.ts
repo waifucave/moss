@@ -17,11 +17,13 @@ export interface EditProps {
   path?: string;
   /** What `onPlace` was answered: no `path`, not saved. */
   place?: { ask: number; path?: string; name?: string };
+  /** The person puts the file away with its changes: the editor lets its copy of them go (plugins/office/client/kept.ts) and says it holds nothing any more. */
+  closing?: boolean;
   /** Another number: the person pressed Save outside the editor. */
   save?: number;
   onPlace?: (id: string, ask: number, extension: string) => void;
-  /** `saved`: the `save` that is through; `dirty` then says whether it was saved. */
-  onState?: (id: string, state: { dirty: boolean; saved?: number }) => void;
+  /** `saved`: the `save` that is through; `dirty` then says whether it was saved. `kept`: the changes have their copy, or one that is behind them for longer (plugins/office/client/kept.ts). */
+  onState?: (id: string, state: { dirty: boolean; saved?: number; kept?: boolean | "older" }) => void;
   /** The person gave the file another name in the editor: it lies at `path` now, and is the same document still. */
   onRenamed?: (id: string, path: string) => void;
   /** A completed open or save. Lets the host distinguish its own writes from changes on disk. */
@@ -59,6 +61,9 @@ export class EditPlace {
     this.#file = grantOf(path);
     this.props().onRenamed?.(this.props().id, path);
   }
+
+  /** Its file isn't there any more: the document is a new one again, and its next save asks the page for a place. */
+  lost(): void { this.#file = undefined; this.#written = false; }
 
   file(path: string, version?: string): void { this.props().onFile?.(path, version); }
 

@@ -1,4 +1,4 @@
-import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -10,14 +10,16 @@ import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
 import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
 import { QuietBar, stepNames } from "./quiet-bar";
+import { KeptOffer } from "./kept-offer";
+import { inWords, saidParts } from "./said";
 
-type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
+type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string; tab?: string; privateChat?: boolean; closing?: boolean } };
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
 /** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS
  *  (`app.bundled`) and starts from the plugin's own folder, in MOSS's look (the layer's tokens, live), its own chrome off. */
-export function OfficePanel({ aside, save, app, documentId, usedLast, session, editor, bundle }: { /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; onDirty(dirty: boolean): void; onSaved(save: number, saved: boolean): void }; /** Another number: Save, pressed outside the editor. */ save?: number; app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
+export function OfficePanel({ tab, privateChat, closing, aside, save, app, documentId, usedLast, session, editor, bundle }: { /** The shell's word for the tab it is in, whether that chat is a private one, and that the person closes it with its changes (kept.ts). */ tab?: string; privateChat?: boolean; closing?: boolean; /** A file of the person's own (`file.edit`): where its saves go, and what hears of unsaved changes. */ aside?: { place: EditPlace; awaits?: true; onDirty(dirty: boolean, kept?: boolean | "older"): void; onSaved(save: number, saved: boolean): void }; /** Another number: Save, pressed outside the editor. */ save?: number; app: OfficeApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found (`null`: none is looked for). */ bundle?: (() => Promise<Bundled | undefined>) | null }) {
   const own = usePluginApi();
   const api = useMemo(() => (aside === undefined ? own : aside.place.api(own)), [own, aside?.place]);
   const pluginId = useEntry()?.pluginId ?? "office";
@@ -26,7 +28,7 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
   const ctl = useMemo(() => {
     const find = bundle === null ? undefined : bundle ?? (app.bundled !== undefined ? () => findBundled(app, pluginId) : undefined);
     return new PanelController({
-      api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const, onRenamed: (path: string) => aside.place.renamed(path) } : {}), editor: ed,
+      api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const, ...(aside.awaits === true ? { awaits: true as const } : {}), onRenamed: (path: string) => aside.place.renamed(path) } : {}), editor: ed,
       // The editor's own title row, File tab and ribbon never show: the strip names the file, and the bar's More has the rest.
       ...(find !== undefined ? { bundle: find, beforeStart: async () => {
         ed.setChrome?.("none");
@@ -42,6 +44,7 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
   const appearance = appearanceOf(tokens);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
+  useEffect(() => ctl.setPlace(tab, privateChat), [ctl, tab, privateChat, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
 
@@ -58,15 +61,19 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
-  useEffect(() => aside?.onDirty(view.dirty), [view.dirty]);
+  const [away, setAway] = useState(false);
+  useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
+  const holds = (view.dirty || view.held !== undefined) && !away, kept = view.held !== undefined || view.kept === undefined ? false : view.kept === "older" ? view.kept : true;
+  useEffect(() => aside?.onDirty(view.dirty && !away, kept), [view.dirty, away, kept]);
   const target = view.target?.path ?? (view.target?.kind === "grant" ? view.target.token : undefined);
   useEffect(() => { if (target) aside?.place.file(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
-  useEffect(() => { if (save !== undefined) void ctl.save().then((r) => aside?.onSaved(save, r.saved)); }, [save]);
-  useHoldAwake(view.dirty || view.held !== undefined);
+  useEffect(() => { if (save !== undefined) void ctl.save().then((r) => aside?.onSaved(save, r.saved && !ctl.view.dirty)); }, [save]);
+  useHoldAwake(holds, { kept });
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
-    <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
+    <div className="office" data-office-panel={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} data-kept={view.dirty ? view.kept ?? "none" : undefined} onPointerDown={() => ctl.touched()}>
+      <KeptOffer offer={view.offer} why={view.offer?.why} onKeep={() => void ctl.keepOffer()} onDiscard={() => ctl.discardOffer()} />
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="office__held" role="status" data-office-held={view.held.name}>
@@ -77,6 +84,7 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
       ) : null}
       {view.editor === "loading" ? <p className="office__line">{editorText("moss.kit.editor.starting", { app: app.title })}</p> : null}
       {view.editor === "failed" ? <p className="office__line office__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
+      <EditorLanguageNote started={ed.canvas?.lang} className="office__held" quiet="office__quiet" />
       <div className="office__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="office__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
@@ -150,12 +158,12 @@ function Notes({ app, view, ctl, about }: { app: OfficeApp; view: PanelView; ctl
     <>
       {about ? <p className="office__note" data-office-about="">{creditOf(app)}{editorText("moss.kit.editor.licence")}</p> : null}
       {view.busy !== undefined || view.note !== undefined ? (
-        <p className={`office__note${view.note?.error === true ? " office__note--error" : ""}`} role="status" data-office-note="">{view.busy ?? view.note?.text}</p>
+        <p className={`office__note${view.note?.error === true ? " office__note--error" : ""}`} role="status" data-office-note="">{inWords(view.busy ?? view.note?.text ?? "")}</p>
       ) : null}
       {view.busy === undefined && view.note?.saveAs === true ? (
         <button type="button" className="office__primary" disabled={!ready} onClick={() => void ctl.saveAs()} data-office-saveas-offer="">{editorText("moss.kit.editor.saveAs")}</button>
       ) : null}
-      {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">{editorText("moss.kit.editor.missing", { name: view.note.missing })}</p> : null}
+      {view.busy === undefined && view.note?.missing !== undefined ? <p className="office__note office__note--detail" data-office-missing="">{editorText("moss.kit.editor.missing", { name: saidParts(view.note.missing) })}</p> : null}
     </>
   );
 }
@@ -163,7 +171,7 @@ function Notes({ app, view, ctl, about }: { app: OfficeApp; view: PanelView; ctl
 const panelFor = (id: AppId) => {
   const app = appById(id)!;
   return function Panel({ props }: PanelProps) {
-    return <OfficePanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} />;
+    return <OfficePanel app={app} documentId={props?.documentId} usedLast={props?.usedLast} {...(props?.session !== undefined ? { session: props.session } : {})} tab={props?.tab} privateChat={props?.privateChat} closing={props?.closing} />;
   };
 };
 
@@ -219,7 +227,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
     <section className="office__preview" data-office-preview={app.id}>
       <p className="office__name">{baseName(props.path)}</p>
       <button type="button" className="office__primary" onClick={press}>{editorText("moss.kit.editor.openIn", { app: app.title })}</button>
-      {said !== undefined ? <p className={`office__line${said.error === true ? " office__line--error" : ""}`} role="status">{said.text}</p> : null}
+      {said !== undefined ? <p className={`office__line${said.error === true ? " office__line--error" : ""}`} role="status">{inWords(said.text)}</p> : null}
     </section>
   );
 }
@@ -289,7 +297,7 @@ export function OfficeEdit({ app, props, editor }: { app: OfficeApp; props: Edit
   const place = useMemo(() => new EditPlace(() => latest.current, () => false), [props.id]);
   useEffect(() => place.given(props.place), [place, props.place]);
   useEffect(() => () => place.end(), [place]);
-  const aside = useMemo(() => ({ place, onDirty: (dirty: boolean) => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty }); }, onSaved: (save: number, saved: boolean) => { if (saved) place.saved(); latest.current.onState?.(latest.current.id, { dirty: !saved, saved: save }); } }), [place]);
+  const aside = useMemo(() => ({ place, ...((props.path ?? props.place?.path) !== undefined ? { awaits: true as const } : {}), onDirty: (dirty: boolean, kept?: boolean | "older") => { if (!dirty) place.saved(); latest.current.onState?.(latest.current.id, { dirty, ...(dirty && kept ? { kept } : {}) }); }, onSaved: (save: number, saved: boolean) => { if (saved) place.saved(); latest.current.onState?.(latest.current.id, { dirty: !saved, saved: save }); } }), [place]);
   const documentId = useMemo(() => crypto.randomUUID(), [props.id]);
   const [why, setWhy] = useState<string | undefined>(undefined);
   // The file, or after the editor had to start again the one this document was saved as.
@@ -302,7 +310,7 @@ export function OfficeEdit({ app, props, editor }: { app: OfficeApp; props: Edit
   return (
     <>
       {why !== undefined ? <p className="office__line office__line--error" role="alert">{at === undefined ? why : editorText("moss.kit.editor.openFailed", { file: baseName(at), why })}</p> : null}
-      <OfficePanel key={props.id} aside={aside} {...(props.save !== undefined ? { save: props.save } : {})} app={app} documentId={documentId} {...(editor !== undefined ? { editor } : {})} />
+      <OfficePanel key={props.id} aside={aside} closing={props.closing} {...(props.save !== undefined ? { save: props.save } : {})} app={app} documentId={documentId} {...(editor !== undefined ? { editor } : {})} />
     </>
   );
 }

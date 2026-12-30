@@ -114,3 +114,9 @@ test("the list of every plugin's sign-ins goes over one connection; one plugin's
   await runAuthCommand(["credentials", "list", "p1"], call, held, never);
   expect([opened, single]).toEqual([2, 1]);
 });
+
+test("signing in with no engine running says that MOSS isn't running, not that the plugin is unknown", async () => {
+  const stopped = async (): Promise<never> => { throw new Error("MOSS isn't running on this environment: start it, then try again"); };
+  for (const argv of [["login"], ["login", "deepseek"], ["logout"], ["credentials", "set", "deepseek"], ["credentials", "list", "deepseek"]])
+    await expect(runAuth(argv, stopped, never)).rejects.toThrow("MOSS isn't running on this environment");
+});

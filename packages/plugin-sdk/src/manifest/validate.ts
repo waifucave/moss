@@ -9,7 +9,7 @@
 // the plugin runs. A child that fails is invalid alone (`validateTree`).
 import type { z } from "zod";
 import {
-  BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, isAnyPluginId, isPluginId, type ValidationIssue,
+  BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, cutText, isAnyPluginId, isPluginId, type ValidationIssue,
 } from "@waifucave/moss-protocol";
 import { capabilityOkText, isCapability, parseCapability, parseSettingHost } from "../catalogs/capabilities";
 import { RETIRED_BOT_AVATAR, RETIRED_TAB_LAYOUT, retiredCapability, retiredMessage, retiredPoint } from "../catalogs/retired";
@@ -155,6 +155,12 @@ class Findings {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** A value of the manifest as a finding's words show it: a string as it is, anything else as its JSON, cut at 80. Never
+ *  `String(v)`: a JSON object may hold a `toString` key of its own, and `String` then throws. */
+const shown = (v: unknown): string => {
+  const text = typeof v === "string" ? v : JSON.stringify(v) ?? typeof v;
+  return text.length > 80 ? `${cutText(text, 80)}…` : text;
+};
 
 interface FlatIssue { path: Seg[]; message: string }
 
@@ -270,27 +276,32 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
   return true;
 }
 
-function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean): void {
+function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean, all: Record<string, unknown>): void {
   const at = ["settings", key];
   const type = s.type as string;
-  const options = Array.isArray(s.options) ? s.options.map((o) => (typeof o === "string" ? o : isObject(o) ? String(o.value) : "")) : undefined;
+  const options = Array.isArray(s.options) ? s.options.map((o) => (typeof o === "string" ? o : isObject(o) && (typeof o.value === "string" || typeof o.value === "number") ? String(o.value) : "")) : undefined;
   if (type === "enum" && (!options || options.length === 0)) f.error("plugin", "setting_options", at, "an `enum` setting needs `options`");
   if (type === "secret" && s.hidden === true) f.error("plugin", "setting_hidden_secret", [...at, "hidden"], "a secret can't be hidden: the person enters it in the key dialog, so Settings must list it");
   if (type !== "enum" && s.options !== undefined) f.warn("setting_options", at, "`options` applies only to an `enum` setting");
   if (s.choices !== undefined && type !== "string") f.warn("setting_options", at, "`choices` applies only to a `string` setting");
   if (s.choices !== undefined && !hasHost) f.error("plugin", "handler_needs_host", [...at, "choices"], "`choices` names a handler of `host.entry`, and the plugin has no `host`");
   if (type !== "number" && (s.min !== undefined || s.max !== undefined)) f.warn("setting_range", at, "`min` and `max` apply only to a `number` setting");
+  const perBot = (x: unknown) => isObject(x) && (x.scope === "bot" || x.scope === "bot-device");
+  if (s.about !== undefined && !perBot(s)) f.warn("setting_about", at, "`about` applies only to a setting of scope `bot` or `bot-device`");
+  if (s.about === "portrait" && !(type === "string" && s.scope === "bot" && s.hidden === true && s.dependsOn !== undefined)) f.warn("setting_portrait", at, "`about: \"portrait\"` applies only to a `hidden` `string` of scope `bot` that names in `dependsOn` what it is a picture of");
+  if (s.dependsOn !== undefined && !(perBot(s) && perBot(all[s.dependsOn as string]))) f.warn("setting_depends_on", at, "`dependsOn` names another setting of this plugin, and both are of scope `bot` or `bot-device`");
+  if (s.userOnly === true && !(type === "boolean" && (s.scope === "device" || s.scope === "bot-device") && s.default !== true)) f.error("plugin", "setting_user_only", at, "`userOnly` is for a `boolean` setting of scope `device` or `bot-device` that isn't on by default: one that syncs would be switched on from another device");
   if (s.default === undefined) return;
   if (type === "secret") {
     f.error("plugin", "setting_secret_default", [...at, "default"], "a secret has no default: secrets go to the credential store only");
     return;
   }
   const d = s.default;
-  const ok = type === "number" ? typeof d === "number" && (s.min === undefined || d >= (s.min as number)) && (s.max === undefined || d <= (s.max as number))
+  const ok = type === "number" ? typeof d === "number" && (typeof s.min !== "number" || d >= s.min) && (typeof s.max !== "number" || d <= s.max)
     : type === "boolean" ? typeof d === "boolean"
     : type === "enum" ? typeof d === "string" && (options ?? []).includes(d)
     : typeof d === "string";
-  if (!ok) f.error("plugin", "setting_default", [...at, "default"], `the default doesn't fit a \`${type}\` setting`);
+  if (!ok) f.error("plugin", "setting_default", [...at, "default"], `the default doesn't fit a \`${shown(type)}\` setting`);
 }
 
 /** A declaration as JSON with sorted keys, to tell one spot's repeats apart. */
@@ -599,7 +610,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     else if (capabilities.indexOf(c) !== i) f.warn("capability_duplicate", ["capabilities", i], `"${c}" is listed twice`);
   });
 
-  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host));
+  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host), top.settings);
   // A helper (§5.2): a macOS app in the plugin's tree that the engine starts through Launch Services and supervises,
   // which holds the OS permissions its plugin's programs need. macOS only, top-level only, and spoken to over the socket
   // the engine names (`--socket`): an app Launch Services starts has no pipes to anyone.
@@ -643,10 +654,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   if (outsideField !== undefined) {
     (Array.isArray(outsideField.programs) ? outsideField.programs as unknown[] : []).forEach((p, i) => {
       if (typeof p === "string" && (p.startsWith(DOWNLOAD_PROGRAM_PREFIX) || p.startsWith(STAGED_PROGRAM_PREFIX))) return; // a download's or the build's file: outsideServerProblems below
-      if (typeof p !== "string" || !outsideProgramOk(p)) f.error("plugin", "outside_program_invalid", ["host", "outside", "programs", i], `"${String(p)}" isn't a program: a name found on the PATH (letters, digits, ".", "_", "+", "-") or an absolute path, with no ".."`);
+      if (typeof p !== "string" || !outsideProgramOk(p)) f.error("plugin", "outside_program_invalid", ["host", "outside", "programs", i], `"${shown(p)}" isn't a program: a name found on the PATH (letters, digits, ".", "_", "+", "-") or an absolute path, with no ".."`);
     });
     (Array.isArray(outsideField.read) ? outsideField.read as unknown[] : []).forEach((p, i) => {
-      if (typeof p !== "string" || !outsideFolderOk(p)) f.error("plugin", "outside_folder_invalid", ["host", "outside", "read", i], `"${String(p)}" isn't a folder it may read: "~/" and a folder, or an absolute path below the disk's top folders (not "/Users" or "/Volumes" themselves, nothing under "/System"), with no ".."; never the whole home or the whole disk`);
+      if (typeof p !== "string" || !outsideFolderOk(p)) f.error("plugin", "outside_folder_invalid", ["host", "outside", "read", i], `"${shown(p)}" isn't a folder it may read: "~/" and a folder, or an absolute path below the disk's top folders (not "/Users" or "/Volumes" themselves, nothing under "/System"), with no ".."; never the whole home or the whole disk`);
     });
     // Its download programs (`download:<name>/<path>`, in `programs` and `servers`) and its servers (`servers`).
     const downloadNames = isObject(top.downloads) ? Object.keys(top.downloads) : [];
@@ -661,8 +672,8 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   }
   if (top.built === true) {
     const js = (p: unknown) => typeof p !== "string" || /\.(?:js|mjs)$/.test(p);
-    if (isObject(top.host) && !js(top.host.entry)) f.error("plugin", "built_entry", ["host", "entry"], `a built plugin's host entry is a .js module, not "${String(top.host.entry)}"`);
-    if (isObject(top.client) && !js(top.client.entry)) f.error("plugin", "built_entry", ["client", "entry"], `a built plugin's client entry is a .js module, not "${String(top.client.entry)}"`);
+    if (isObject(top.host) && !js(top.host.entry)) f.error("plugin", "built_entry", ["host", "entry"], `a built plugin's host entry is a .js module, not "${shown(top.host.entry)}"`);
+    if (isObject(top.client) && !js(top.client.entry)) f.error("plugin", "built_entry", ["client", "entry"], `a built plugin's client entry is a .js module, not "${shown(top.client.entry)}"`);
   }
 
   // Paths stay inside the folder (§5.9), lexically.
@@ -775,6 +786,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
 
   // Tool names are unique within a top-level plugin and contain no `__` (§5.9, §6.7).
   const toolNames: string[] = [];
+  if (isObject(kept.mcpServers)) for (const [server, m] of Object.entries(kept.mcpServers)) {
+    const key = isObject(m) ? m.preloadWith : undefined, own = typeof key === "string" && isObject(top.settings) ? top.settings[key] : undefined;
+    if (key !== undefined && !(isObject(own) && (own.scope === "bot" || own.scope === "bot-device"))) f.warn("mcp_preload_with", ["contributes", "mcpServers", server, "preloadWith"], "`preloadWith` names one of this plugin's settings of scope `bot` or `bot-device`");
+  }
   if (isObject(kept.mcpServers) && namespace !== undefined) {
     const seenTools = new Map<string, string>();
     for (const [server, s] of Object.entries(kept.mcpServers)) {
@@ -865,7 +880,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
       // A tool offered only while the plugin holds a capability: one it declares.
       if (isObject(s.needs)) {
         for (const [tool, cap] of Object.entries(s.needs)) {
-          if (typeof cap !== "string" || !capabilities.includes(cap)) f.error("plugin", "tool_needs_undeclared", ["contributes", "mcpServers", name, "needs", tool], `${tool} needs "${String(cap)}", which this plugin doesn't declare in its capabilities`);
+          if (typeof cap !== "string" || !capabilities.includes(cap)) f.error("plugin", "tool_needs_undeclared", ["contributes", "mcpServers", name, "needs", tool], `${tool} needs "${shown(cap)}", which this plugin doesn't declare in its capabilities`);
         }
       }
     }
@@ -1335,6 +1350,7 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
     f.error("entry", "ui_background_component", [...at, "component"], "a background part is a `component` of the plugin's client: it has no page of its own to show");
     return false;
   }
+  if (isObject(e.when) && e.when.anySetting !== undefined && spotName !== "app.surface") f.warn("ui_any_setting", [...at, "when", "anySetting"], "`when.anySetting` applies only to an `app.surface` entry");
   if (e.window !== undefined && spotName !== "app.surface") {
     f.error("entry", "ui_window_not_surface", [...at, "window"], "`window` is for `app.surface` entries");
     return false;
@@ -1348,6 +1364,10 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
       return false;
     };
     if (e.window.alwaysOnTop === true && !needs("alwaysOnTop", "overlay", "an always-on-top surface")) return false;
+    if (e.window.moves === true && e.window.cards === true) {
+      f.error("entry", "ui_window_moves", [...at, "window", "moves"], "a surface that draws the pending cards has its own place: the person doesn't move it");
+      return false;
+    }
     if (e.window.cards === true && !needs("cards", "approvals.all", "a surface that draws the pending cards")) return false;
     if (e.window.cards === true && !ctx.capabilities.includes("approvals")) {
       f.error("entry", "ui_window_capability", [...at, "window", "cards"], "a surface that draws the pending cards needs the `approvals` capability");
@@ -1488,7 +1508,8 @@ export function classify(m: Manifest): PluginClassName {
 function urlFields(m: Manifest): string[] {
   const out: string[] = [];
   const auth = (list: readonly unknown[] | undefined) => {
-    for (const a of list ?? []) if (isObject(a) && a.method === "oauth-pkce") out.push(String(a.authorizeUrl), String(a.tokenUrl));
+    // The manifest may be one the schema refused: `auth` is then whatever its JSON held.
+    for (const a of Array.isArray(list) ? list : []) if (isObject(a) && a.method === "oauth-pkce") for (const url of [a.authorizeUrl, a.tokenUrl]) if (typeof url === "string") out.push(url);
   };
   auth(m.auth);
   const c = m.contributes ?? {};
@@ -1574,8 +1595,8 @@ export const PILL_TARGET_OK_LINE = "It can be picked as a target in the Dispatch
 
 export const HOST_START_OK_LINES = {
   each: "It runs in the background from the moment MOSS or MOSS Code starts, on every environment it's installed on.",
-  main: "It runs in the background from the moment MOSS or MOSS Code starts, on your main computer.",
-  chosen: "It runs in the background from the moment MOSS or MOSS Code starts, on the computer you add it on.",
+  main: "It runs in the background from the moment MOSS or MOSS Code starts, on your main environment.",
+  chosen: "It runs in the background from the moment MOSS or MOSS Code starts, on the environment you add it on.",
 } as const;
 
 /** What a plugin tree runs without being asked, for its OK (§5.2, §7): the routine triggers it adds (a routine that
@@ -1620,7 +1641,7 @@ const FILLS_NAME_MAX = 80;
 /** Text as one plain line: control, line-break, zero-width, direction-mark and direction-override characters to one
  *  space, runs of space to one, trimmed and cut to `max`. A declarer's words are shown as text, never as markup. */
 export function plainLine(s: string, max: number): string {
-  return s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  return cutText(s.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim(), max);
 }
 
 /** One filler's line for a point with `fills`, attributed to its declarer so it can't pass as MOSS's words: a
@@ -2037,7 +2058,7 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
     }
     const of = helper.of;
     if (typeof of !== "string" || !isAnyPluginId(of) || of === o.id) {
-      f.error("plugin", "helper_of_invalid", ["helper", "of"], `"${String(of)}" isn't another plugin's id: \`of\` names the plugin whose helper this one uses`);
+      f.error("plugin", "helper_of_invalid", ["helper", "of"], `"${shown(of)}" isn't another plugin's id: \`of\` names the plugin whose helper this one uses`);
       return undefined;
     }
     if (helper.asks !== undefined && (o.parent !== BUNDLED_ROOT_PLUGIN || !o.bundled || typeof helper.asks !== "string" || !HELPER_ASKS_RE.test(helper.asks))) {
@@ -2087,14 +2108,14 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
       f.error("plugin", "helper_identifier_platform", ["helper", "identifier", key], `\`identifier\` names the bundle identifier of the app \`bin\` names, which is for macOS only (\`${HELPER_PLATFORM}\`)`);
       ok = false;
     } else if (typeof value !== "string" || !HELPER_IDENTIFIER_RE.test(value)) {
-      f.error("plugin", "helper_identifier_invalid", ["helper", "identifier", key], `"${String(value)}" isn't a bundle identifier: reverse-DNS, letters, digits, dots and hyphens, like "com.example.helper"`);
+      f.error("plugin", "helper_identifier_invalid", ["helper", "identifier", key], `"${shown(value)}" isn't a bundle identifier: reverse-DNS, letters, digits, dots and hyphens, like "com.example.helper"`);
       ok = false;
     }
   }
   const clients: string[] = [];
   (Array.isArray(helper.clients) ? helper.clients as unknown[] : []).forEach((c, i) => {
     if (typeof c !== "string" || !isAnyPluginId(c) || c === o.id) {
-      f.error("plugin", "helper_client_invalid", ["helper", "clients", i], `"${String(c)}" isn't another plugin's id: \`clients\` lists the plugins this one lets use its helper`);
+      f.error("plugin", "helper_client_invalid", ["helper", "clients", i], `"${shown(c)}" isn't another plugin's id: \`clients\` lists the plugins this one lets use its helper`);
       ok = false;
     } else if (clients.includes(c)) f.warn("helper_client_duplicate", ["helper", "clients", i], `"${c}" is listed twice`);
     else clients.push(c);
@@ -2288,7 +2309,7 @@ export function readOnlyOkLines(r: { server: string; tools: readonly string[] },
  *  file its instructions are in. */
 export function agentDefinitionsOf(m: Manifest | undefined): { id: string; name: string; file?: string }[] {
   const list = (m?.contributes as { agents?: (string | { id: string; name?: unknown; instructions?: string })[] } | undefined)?.agents ?? [];
-  const plain = (t: string) => t.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim();
+  const plain = (t: string) => cutText(t.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim(), 80).trim();
   return list.map((e) => {
     if (typeof e === "string") {
       const id = e.split("/").pop()!.replace(/\.md$/i, "");

@@ -79,7 +79,7 @@ describe("plugin.* RPCs (WS-21, Contract B)", () => {
   let stop: (() => void) | undefined;
   afterEach(() => { stop?.(); stop = undefined; });
 
-  async function boot(opts: { withSupervisor?: boolean; withHookRegistry?: boolean } = {}) {
+  async function boot(opts: { withSupervisor?: boolean; withHookRegistry?: boolean; approve?: boolean; onTitle?: (title: string) => void; onSource?: (source: string) => void } = {}) {
     const home = mkdtempSync(join(tmpdir(), "moss-plugin-rpc-"));
     writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: "codex-oauth/gpt-5.4" } }));
     const store = new SessionStore(home);
@@ -98,14 +98,36 @@ describe("plugin.* RPCs (WS-21, Contract B)", () => {
     // test can prove the plugin RPCs never feed it (DECISION 22) rather than just asserting an
     // absence of source-level calls.
     const hooks = opts.withHookRegistry ? new HookRegistry() : undefined;
-    const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossHome: home, registry, supervisor, hooks });
+    const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossHome: home, registry, supervisor, hooks,
+      pluginApprovals: { request: async (req) => {
+        expect(req.kind).toBe("plugin-ok");
+        if (req.fields.source?.type === "text") opts.onSource?.(req.fields.source.text);
+        if (req.fields.title?.type === "text") opts.onTitle?.(req.fields.title.text);
+        return { by: "card", allowed: opts.approve ?? true };
+      } },
+    });
     stop = () => { supervisor?.stopAll(); server.stop(); store.close(); };
     const c = await TestClient.connect(socketPath);
     await c.hello(tokens.harness, "plugin-rpc");
     return { home, socketPath, c, store, supervisor, hooks };
   }
 
-  test("plugin.marketplace.add + plugin.install + plugin.list: a directory marketplace installs and lists, enabled by default", async () => {
+  test("declining the Claude plugin card leaves the installed list empty", async () => {
+    const titles: string[] = [], sources: string[] = [];
+    const { c, home } = await boot({ approve: false, onSource: s => sources.push(s), onTitle: title => titles.push(title) });
+    mkdirSync(join(home, "settings"), { recursive: true });
+    writeFileSync(join(home, "settings", "ui.json"), JSON.stringify({ language: "ja", picks: [], lists: [] }));
+    const source = mkdtempSync(join(tmpdir(), "moss-plugin-mkt-"));
+    writeMarketplace(source);
+    await c.request(METHODS.pluginMarketplaceAdd, { source });
+    expect((await c.request(METHODS.pluginInstall, { spec: "p@m", scope: "user" })).error?.code).toBe(ERR.UNAUTHORIZED);
+    expect(sources).toEqual([source]);
+    expect(titles).toEqual(["プラグインをインストールして有効にしますか？"]);
+    expect((await c.request(METHODS.pluginList, {})).result.plugins).toEqual([]);
+    c.close();
+  });
+
+  test("plugin.marketplace.add + plugin.install + plugin.list: a directory marketplace installs and lists, enabled after approval", async () => {
     const { home, c } = await boot();
     const mktDir = mkdtempSync(join(tmpdir(), "moss-plugin-mkt-"));
     writeMarketplace(mktDir);

@@ -49,22 +49,42 @@ export function joinerInName(chars: readonly string[], i: number): boolean {
   return !isAscii(chars[j]!) && !isAscii(chars[i + 1]!);
 }
 
+const EMOJI = /\p{RGI_Emoji}/gv;
+
+/** The places in `text` (UTF-16) inside an emoji as Unicode lists them, one of several signs joined into one too (a family, a flag): its joiners and marks
+ *  are part of what shows. */
+export function insideEmoji(text: string): ReadonlySet<number> {
+  const at = new Set<number>();
+  for (const m of text.matchAll(EMOJI)) for (let i = m.index; i < m.index + m[0].length; i++) at.add(i);
+  return at;
+}
+
 /** The one escape rule of every sealed value (a card's title, sentence, command, path, host, rows, labels): the text with every
  *  character `UNSHOWN_CHAR` holds drawn as its escape, `U+00AD`, `U+2064`, `U+3164`, so what a person approves is what is there and
  *  nothing reads as nothing or as a blank. Tab, line feed and carriage return stay (a command and a file have lines). Nothing else is
- *  touched: a Hebrew letter, a dash, a curly quote, an ellipsis is as it was. A joiner (U+200D, U+200C) stays as written only when `name`
- *  (the value is a human name a builder marked: a device's, a bot's, a person's) and `joinerInName` says it is real there. Both apps'
+ *  touched: a Hebrew letter, a dash, a curly quote, an ellipsis is as it was. A joiner (U+200D, U+200C) stays as written inside an emoji
+ *  (`insideEmoji`: it shows as the one sign it is), and else only when `name` (the value is a human name a builder marked: a device's, a bot's, a person's) and `joinerInName` says it is real there. Both apps'
  *  sealed pages call this one function (`sealedEscape`), so no list of characters is kept twice. */
 export function sealedEscape(text: string, name = false): string {
   let out = "";
-  const chars = [...text];
-  for (let i = 0; i < chars.length; i++) {
+  const chars = [...text], emoji = text.includes(ZWJ) ? insideEmoji(text) : undefined;
+  for (let i = 0, at = 0; i < chars.length; at += chars[i++]!.length) {
     const ch = chars[i]!;
-    if (name && isJoinerChar(ch) && joinerInName(chars, i)) {
+    if (isJoinerChar(ch) && (emoji?.has(at) === true || (name && joinerInName(chars, i)))) {
       out += ch;
     } else if (ch !== "\t" && ch !== "\n" && ch !== "\r" && UNSHOWN_CHAR.test(ch)) {
       out += `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
     } else out += ch;
   }
   return out;
+}
+
+/** `text` cut to at most `max` UTF-16 code units, never between the two halves of one character: a cut that would
+ *  leave the first half of a surrogate pair at the end leaves the whole character out. A bare `.slice(0, max)` there
+ *  ends the text in a lone surrogate, which JSON carries as an escape that a strict reader (Swift's, a phone's)
+ *  refuses with the whole message. */
+export function cutText(text: string, max: number): string {
+  const cut = text.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return cut.length < text.length && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }

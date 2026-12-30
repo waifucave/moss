@@ -64,7 +64,7 @@ describe("Winter's routines and memories, carried over", () => {
     const first = readFileSync(join(moss, "routines", "alpha", "winter-check-my-email.md"), "utf8");
     expect(first).toContain("paused: true");
     expect(first).toContain("schedule: \"0 9 * * 1-5\"");
-    expect(first).toContain("level: ask");
+    expect(first).toContain("level: ask-risky");
     expect(first).toContain("Carried over from Winter (its routine rt_1). It ran in `/Users/someone/work`.");
     expect(readFileSync(join(moss, "routines", "alpha", "winter-watch-the-build.md"), "utf8")).toContain("which was switched off there");
     expect(readFileSync(join(botPaths(moss, "alpha").memory, "likes-tea.md"), "utf8")).toBe("The user likes green tea.\n");

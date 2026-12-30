@@ -19,14 +19,11 @@ export const VALUES: SettingsValues = {
   theme: "moss",
   levels: [
     { computer: "Studio", here: true, level: "ask-risky" },
-    { computer: "Laptop", level: "ask", requested: "accept-edits" },
+    { computer: "Laptop", level: "ask-risky", requested: "automatic" },
     { computer: "Cloud environment", level: "automatic" },
   ],
   levelOptions: [
-    { id: "read-only", label: "Read only" },
-    { id: "ask", label: "Ask before every action" },
-    { id: "ask-risky", label: "Ask before risky actions" },
-    { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
+    { id: "ask-risky", label: "Ask if risky" },
     { id: "automatic", label: "Fully automatic" },
   ],
   devices: [

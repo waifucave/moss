@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { savedFileName } from "../../computers/mcp";
 import { peerFilesDir } from "../paths";
 import { PEER_FILES_MAX_AGE_MS, PeerFilesKeeper, ensurePeerFolder, removePeerFiles, sweepPeerFiles, writePeerFile } from "../peer-files";
 
@@ -161,6 +162,27 @@ describe("what another environment's saved files leave behind, kept by the engin
     expect(() => writePeerFile(dir, "call_2-0.png", { base64: false, data: "overwritten" })).toThrow();
     expect(readFileSync(v.file, "utf8")).toBe("mine");
     expect(() => writePeerFile(dir, "../escape.png", { base64: false, data: "x" })).toThrow("not a name");
+  });
+
+  test("a connector's file keeps its name in any language and its own kind, and the name is still one plain name", () => {
+    const of = (uri: string, mimeType?: string) => savedFileName("call_1", 0, { type: "resource", resource: { uri, mimeType, blob: "AAAA" } } as never);
+    const sheet = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    expect(of("https://example.com/%E8%A6%8B%E7%A9%8D%E6%9B%B8.xlsx", sheet)).toBe("call_1-0-見積書.xlsx");
+    // Written the Mac's way, in two parts, it is one letter here.
+    expect(of("https://example.com/U%CC%88bersicht.zip", "application/zip")).toBe("call_1-0-Übersicht.zip");
+    expect(of("https://example.com/no-kind-named")).toBe("call_1-0-no-kind-named.bin");
+    const hostile = of("https://example.com/..%2F..%2F.%E2%80%AEfdp%00%20a.pdf", "application/pdf");
+    expect(hostile).toMatch(/^call_1-0-[\p{L}\p{M}\p{N}_-]+\.pdf$/u);
+    // Long in any script, it is still a name a disk takes (255 bytes), and the other computer's folder takes it.
+    const long = of(`https://example.com/${encodeURIComponent("長".repeat(200))}.pdf`, "application/pdf");
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(160);
+    // A letter of two units at the cut goes whole or not at all.
+    const halved = of(`https://example.com/${encodeURIComponent("a".repeat(59) + "\u{20BB7}b")}.pdf`, "application/pdf");
+    expect(halved).toBe(`call_1-0-${"a".repeat(59)}\u{20BB7}.pdf`);
+    const h = home();
+    const dir = ensurePeerFolder(h, "dev_a");
+    for (const name of [long, halved, hostile, "call_1-0-見積書.xlsx"]) writePeerFile(dir, name, { base64: true, data: "AAAA" });
+    for (const name of ["../escape.png", ".hidden", "a/b.png", "a\\b.png", ""]) expect(() => writePeerFile(dir, name, { base64: false, data: "x" })).toThrow("not a name");
   });
 
   test.skipIf(!posix)("a file handed back by path is moved in under its name, never over an existing name or through a link, and its old name goes", () => {

@@ -566,6 +566,76 @@ async fn refusals_at_pairing() {
     engine.stop().await;
 }
 
+/// Starts a pairing up to its words with the phone's part sent and the computer's add card up, unanswered.
+async fn waiting_for_the_card(engine: &mut Engine, core: &Arc<PhoneCore>) -> (String, Arc<moss_phone_core::pairing::Pairing>, tokio::task::JoinHandle<Result<moss_phone_core::PairedComputer, CoreError>>) {
+    let begun = engine.ok(json!({ "cmd": "begin" })).await;
+    let id = begun["pairingId"].as_str().unwrap().to_string();
+    let pairing = core.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect("the phone reached the words");
+    engine.ok(json!({ "cmd": "words", "pairingId": id })).await;
+    let joining = pairing.clone();
+    let side = tokio::spawn(async move { joining.confirm().await });
+    (id, pairing, side)
+}
+
+/// Whether the computer lists the phone, once what it was doing is over: asked until two answers a moment apart agree.
+async fn lists(engine: &mut Engine, id: &str) -> bool {
+    let mut last = None;
+    loop {
+        let now = engine.ok(json!({ "cmd": "devices" })).await.to_string().contains(id);
+        if last == Some(now) {
+            return now;
+        }
+        last = Some(now);
+        tokio::time::sleep(Duration::from_millis(700)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pairing_stopped_on_the_phone_while_the_computer_asks() {
+    if !enabled() {
+        return;
+    }
+    let mut engine = Engine::start().await;
+
+    // Before the card is answered: it is withdrawn, and neither side has the other.
+    let storage = Arc::new(MemStorage::default());
+    let core = phone(storage.clone());
+    let (_, pairing, side) = waiting_for_the_card(&mut engine, &core).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(engine.ok(json!({ "cmd": "addCards" })).await, json!(1));
+    pairing.reject().await;
+    let ended = tokio::time::timeout(Duration::from_secs(10), side).await.expect("the wait ends").unwrap();
+    assert!(matches!(ended, Err(CoreError::Closed { .. })), "{ended:?}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(engine.ok(json!({ "cmd": "addCards" })).await, json!(0), "the card is withdrawn");
+    assert!(!lists(&mut engine, &core.identity().device_id).await);
+    assert!(core.paired_computers().unwrap().is_empty());
+    assert!(!storage.0.lock().unwrap().keys().any(|k| k.starts_with("pair-") || k.starts_with("group-key")));
+
+    // At the same moment as the yes there: whichever came first, both sides say the same.
+    for after in [0u64, 2, 5, 10, 20, 40, 80] {
+        let storage = Arc::new(MemStorage::default());
+        let core = phone(storage.clone());
+        let (id, pairing, side) = waiting_for_the_card(&mut engine, &core).await;
+        let words = pairing.words();
+        let stop = async {
+            tokio::time::sleep(Duration::from_millis(after)).await;
+            pairing.reject().await;
+        };
+        // The computer's own answer may be that the pairing is over: that is one of the two outcomes.
+        let _ = tokio::join!(engine.cmd(json!({ "cmd": "confirm", "pairingId": id, "words": words, "approve": true })), stop);
+        let ended = tokio::time::timeout(Duration::from_secs(15), side).await.expect("the wait ends").unwrap();
+        let listed = lists(&mut engine, &core.identity().device_id).await;
+        println!("stopped {after} ms after the yes: paired on the phone {}, on the computer {listed}", ended.is_ok());
+        assert_eq!(ended.is_ok(), listed, "stopped {after} ms after the yes: {ended:?}");
+        assert_eq!(core.paired_computers().unwrap().len(), usize::from(listed));
+        if !listed {
+            assert!(!storage.0.lock().unwrap().keys().any(|k| k.starts_with("pair-")));
+        }
+    }
+    engine.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn unpaired_the_phone_pairs_the_same_computer_again_as_a_new_device() {
     if !enabled() {
@@ -639,7 +709,7 @@ async fn until_group(conn: &Connection, what: &str, mut f: impl FnMut(&moss_phon
 
 /// The person's devices are one group, over real engines and the real phone core.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_is_out_everywhere_until_it_is_paired_again() {
+async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_is_out_everywhere_until_it_is_paired_with_a_new_key() {
     if !enabled() {
         return;
     }
@@ -647,7 +717,7 @@ async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_i
     let mut studio = Engine::start_with(&named("Studio")).await;
     let mut laptop = Engine::start_with(&named("Laptop")).await;
     let mut server = Engine::start_with(&named("Server")).await;
-    let (laptop_id, server_id) = (own_id(&mut laptop).await, own_id(&mut server).await);
+    let (laptop_id, mut server_id) = (own_id(&mut laptop).await, own_id(&mut server).await);
     pair_engines(&mut studio, &mut laptop).await;
     pair_engines(&mut studio, &mut server).await;
     laptop.ok(json!({ "cmd": "waitDevice", "device": server_id })).await;
@@ -682,16 +752,21 @@ async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_i
     assert!(core.clone().connect(server_id.clone(), opts()).await.is_err(), "the phone links with it no more");
     at_server.disconnect();
 
-    // A new pairing, with Laptop this time, brings it back for all of them.
+    // A removed computer starts again with a new key. Paired with Laptop this time, it is back for all of them, under its new id.
     server.ok(json!({ "cmd": "waitNoDevice", "device": me })).await;
+    server.stop().await;
+    let mut server = Engine::start_with(&named("Server")).await;
+    let old_server = std::mem::replace(&mut server_id, own_id(&mut server).await);
+    assert_ne!(server_id, old_server);
     pair_engines(&mut laptop, &mut server).await;
     studio.ok(json!({ "cmd": "waitDevice", "device": server_id })).await;
-    until_group(&at_studio, "Server back", |g| has(g, &server_id)).await;
+    // Studio says where it is once it is linked with it itself: the phone dials it from there on.
+    until_group(&at_studio, "Server back, and where it is", |g| g.environments.iter().any(|e| e.id == server_id && !e.addrs.is_empty())).await;
     server.ok(json!({ "cmd": "waitDevice", "device": me })).await;
     let at_server = core.clone().connect(server_id.clone(), opts()).await.unwrap();
     until_event(&at_server, "Server again", |e| matches!(e, ConnEvent::Up)).await;
 
-    // The phone, removed on Laptop, is out on the one it was paired with too; paired again, it has them all again.
+    // The phone, removed on Laptop, is out on the one it was paired with too; paired with a new key, it has them all again.
     laptop.ok(json!({ "cmd": "revoke", "device": me })).await;
     studio.ok(json!({ "cmd": "waitNoDevice", "device": me })).await;
     until_event(&at_studio, "out on Studio", |e| matches!(e, ConnEvent::Revoked)).await;
@@ -699,7 +774,10 @@ async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_i
     for conn in [&at_studio, &at_laptop, &at_server] {
         conn.disconnect();
     }
-    let again = pair(&mut laptop, &core, None, true).await.0.expect("paired again, with Laptop");
+    old_key_refused(&mut laptop, &core).await;
+    unpair_all(&core);
+    assert_ne!(core.identity().device_id, me);
+    let again = pair(&mut laptop, &core, None, true).await.0.expect("paired with a new key, with Laptop");
     let at_laptop = core.clone().connect(again.id.clone(), opts()).await.unwrap();
     until_event(&at_laptop, "Laptop after the new pairing", |e| matches!(e, ConnEvent::Up)).await;
     studio.ok(json!({ "cmd": "waitDevice", "device": core.identity().device_id })).await;
@@ -709,6 +787,20 @@ async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_i
     studio.stop().await;
     laptop.stop().await;
     server.stop().await;
+}
+
+/// The phone comes to pair with the key it was removed with: it is refused before any words.
+async fn old_key_refused(engine: &mut Engine, core: &Arc<PhoneCore>) {
+    let begun = engine.ok(json!({ "cmd": "begin" })).await;
+    let e = core.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect_err("a removed key");
+    assert!(matches!(e, CoreError::Refused { .. }), "{e:?}");
+}
+
+/// The person unpairs every environment on the phone: its next pairing is with new keys.
+fn unpair_all(core: &Arc<PhoneCore>) {
+    for c in core.paired_computers().unwrap() {
+        core.forget_computer(c.id).unwrap();
+    }
 }
 
 /// The environment's entry of a device: its id, and when it was added.
@@ -791,7 +883,7 @@ async fn a_phone_paired_anew_with_its_old_key_there_is_one_entry_everywhere() {
 
 /// A phone whose app knows nothing of the group, as the ones people have: it asks for no other environment, and all it had goes on.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_phone_paired_before_the_group_goes_on_where_it_was_paired_and_is_paired_anew_after_a_removal() {
+async fn a_phone_paired_before_the_group_goes_on_where_it_was_paired_and_is_paired_with_a_new_key_after_a_removal() {
     if !enabled() {
         return;
     }
@@ -817,23 +909,24 @@ async fn a_phone_paired_before_the_group_goes_on_where_it_was_paired_and_is_pair
     press(&conn, &session, "Go on").await;
     assert_eq!(laptop.ok(json!({ "cmd": "agentGot", "session": session, "turns": 1 })).await, json!(["Go on"]));
 
-    // Removed on Laptop, it is out on Studio too; paired anew, with the key it had, it goes on, with either.
+    // Removed on Laptop, it is out on Studio too. The key it had is refused; paired with a new one, it goes on, with either.
     laptop.ok(json!({ "cmd": "revoke", "device": me })).await;
     until_event(&conn, "out on Studio", |e| matches!(e, ConnEvent::Revoked)).await;
     conn.disconnect();
-    let again = pair(&mut laptop, &core, None, true).await.0.expect("paired anew, with Laptop");
-    assert_eq!(core.identity().device_id, me);
-    studio.ok(json!({ "cmd": "waitDevice", "device": me })).await;
+    old_key_refused(&mut laptop, &core).await;
+    unpair_all(&core);
+    let anew = core.identity().device_id;
+    assert_ne!(anew, me);
+    let again = pair(&mut laptop, &core, None, true).await.0.expect("paired with a new key, with Laptop");
+    studio.ok(json!({ "cmd": "waitDevice", "device": anew })).await;
     let conn = core.clone().connect(again.id.clone(), opts()).await.unwrap();
     until_event(&conn, "Laptop", |e| matches!(e, ConnEvent::Up)).await;
     until_listed(&conn, &session).await;
     press(&conn, &session, "And the rest").await;
     conn.disconnect();
-    // And as a new device, once the person unpaired it on the phone.
-    for c in core.paired_computers().unwrap() {
-        core.forget_computer(c.id).unwrap();
-    }
-    assert_ne!(core.identity().device_id, me);
+    // And as another new device, once the person unpaired it on the phone.
+    unpair_all(&core);
+    assert_ne!(core.identity().device_id, anew);
     let anew = pair(&mut studio, &core, None, true).await.0.expect("paired as a new device");
     let conn = core.clone().connect(anew.id.clone(), opts()).await.unwrap();
     until_event(&conn, "Studio again", |e| matches!(e, ConnEvent::Up)).await;

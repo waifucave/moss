@@ -30,7 +30,7 @@
 // else clears it. A plain `mv` or `cp` between tree paths takes the direct path when an end is on another computer, and
 // runs here on the real paths when both ends are here. Other paths inside a command are the shell's: the bot's prompt
 // gives it the real paths to use there (`bots/prompt.ts`).
-import { attachFirst } from "./attach-first";
+import { attachFirst, environmentFieldRefusal } from "./attach-first";
 import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
@@ -40,8 +40,8 @@ import { transferParse, treePathFor, type Transfer } from "./tools";
 import type { TreeDirectory } from "./tree";
 
 /** The file tools whose path the router reads, and the field each names it in. */
-const PATH_FIELD: Readonly<Record<string, "file_path" | "path">> = {
-  Read: "file_path", Write: "file_path", Edit: "file_path", Glob: "path", Grep: "path",
+const PATH_FIELD: Readonly<Record<string, "file_path" | "notebook_path" | "path">> = {
+  Read: "file_path", Write: "file_path", Edit: "file_path", NotebookEdit: "notebook_path", Glob: "path", Grep: "path",
 };
 
 /** The computers the tree knows, for a refusal that names them (`ComputerRegistry.list`). */
@@ -579,10 +579,23 @@ export class TreeRouter {
     return tool === "Glob" || tool === "Grep" ? this.#onAttached(at) : LOCAL;
   }
 
-  /** A legacy target can confirm the attachment but never change it. */
+  /** Where a call runs. A file tool's path is read without the blanks around it, as the runtime's own tools read it, and goes on so. */
   route(tool: string, input: unknown, o: { computer?: string } = {}): TreeRoute {
     if (input === null || typeof input !== "object" || Array.isArray(input)) return LOCAL;
-    const i = input as Record<string, unknown>;
+    const i = input as Record<string, unknown>, field = PATH_FIELD[tool], path = field === undefined ? undefined : i[field];
+    if (typeof path !== "string" || path === path.trim()) return this.#route(tool, i, o);
+    const trimmed = { ...i, [field!]: path.trim() }, r = this.#route(tool, trimmed, o);
+    return r.kind === "other" && r.input === undefined ? { ...r, input: trimmed } : r;
+  }
+
+  /** A legacy target can confirm the attachment but never change it. */
+  #route(tool: string, i: Record<string, unknown>, o: { computer?: string }): TreeRoute {
+    const named = environmentFieldRefusal(tool, i, (given) => {
+      if (this.#shell !== "attached") return "A command picks where it runs with `cd home/<Environment>/…`, a file tool with a path that starts so.";
+      const name = this.#d.directory.get(given)?.name ?? this.#phoneNamed(given)?.name ?? given;
+      return name === this.#attached ? `You are attached to ${name} already.` : `Call attach_environment with ${name} first.`;
+    });
+    if (named !== undefined) return { kind: "refused", reason: named };
     if (this.#shell === "attached") {
       const current = this.#attached;
       if (o.computer !== undefined) {
@@ -593,6 +606,8 @@ export class TreeRouter {
       if ((tool === "AppScreenshot" || tool === "PluginInstall" || tool === "PluginStatus") && current !== this.#d.directory.self()) {
         return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };
       }
+      // A script's patch is made where the session is attached (`door.ts`), and where that is here by the runtime's own tool.
+      if (tool === "apply_patch") return this.#phone ? { kind: "refused", reason: `Nothing was patched: ${current} is a phone, which takes its files one by one. Use edit_file and write_file there.` } : this.#onAttached(current);
       // Runtime-only shells have no remote executor. A running task keeps its own handle.
       if ((tool === "PowerShell" || tool === "Monitor") && current !== this.#d.directory.self()) {
         return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };

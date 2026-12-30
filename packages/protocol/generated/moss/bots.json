@@ -234,6 +234,11 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "portrait": {
+                  "type": "string",
+                  "maxLength": 16384,
+                  "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
                 }
               },
               "required": [
@@ -255,7 +260,7 @@
       }
     },
     "bot.create": {
-      "doc": "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most 5 bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
+      "doc": "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most 5 bots in any 24 hours (the desktop's own create has no such cap). The phone can archive and restore bots. Permanent deletion and user layers stay on the desktop.",
       "owner": "BT",
       "direction": "to-daemon",
       "roles": [
@@ -598,6 +603,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [
@@ -846,7 +856,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -957,7 +968,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1027,7 +1039,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -1257,6 +1270,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [
@@ -1272,89 +1290,6 @@
         },
         "required": [
           "bot"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "bot.looks": {
-      "doc": "A bot's looks for something to do by itself over the last 30 days, the newest first, and when it looks next. The environment that runs the bots has them.",
-      "owner": "BT",
-      "direction": "to-daemon",
-      "roles": [
-        "app",
-        "cli",
-        "remote"
-      ],
-      "userOnly": true,
-      "params": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9._:-]+$"
-          }
-        },
-        "required": [
-          "id"
-        ]
-      },
-      "result": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "looks": {
-            "maxItems": 300,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "at": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "endedAt": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "outcome": {
-                  "type": "string",
-                  "enum": [
-                    "running",
-                    "nothing",
-                    "did",
-                    "stopped",
-                    "failed"
-                  ]
-                },
-                "found": {
-                  "type": "string",
-                  "maxLength": 400
-                },
-                "said": {
-                  "type": "string",
-                  "maxLength": 400
-                }
-              },
-              "required": [
-                "at",
-                "outcome"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "next": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "looks"
         ],
         "additionalProperties": false
       }
@@ -1650,6 +1585,20 @@
                         }
                       },
                       "choices": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "about": {
+                        "type": "string",
+                        "enum": [
+                          "look"
+                        ]
+                      },
+                      "idle": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "someBot": {
                         "type": "boolean",
                         "const": true
                       },
@@ -2410,6 +2359,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "portrait": {
+                "type": "string",
+                "maxLength": 16384,
+                "pattern": "^data:image\\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$"
               }
             },
             "required": [

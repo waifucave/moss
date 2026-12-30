@@ -58,7 +58,7 @@ const asked = (o: Pick<BrowserMethodOptions, "self">, p: { computer?: string }):
 export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, MethodHandler> {
   const { service } = o;
   const caller = (ctx: MethodContext): BrowserCaller => browserCallerOf(ctx.caller as ProtocolCaller, o.servingToolCall?.(ctx));
-  // A viewer's two calls (`browser.watchable`, `browser.stream`): the person on their phone is the person (their link
+  // A viewer's calls (`browser.watchable`, `browser.picture`, `browser.stream`): the person on their phone is the person (their link
   // says so), and so is the person at another of their computers (`peer.call`'s `as.kind: "user"`, from the device the
   // link authenticated): all of this computer's tabs, a bot's, a coding session's and their own. Another computer's
   // session (`as.kind: "session"`) is held to its own tabs, as for every other call of a peer.
@@ -91,6 +91,7 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
   add(M.browserScreenshot.name, handler(M.browserScreenshot, async (p, ctx) => run(() => service.screenshot(caller(ctx), p.id, { ...(p.format !== undefined ? { format: p.format } : {}), ...(p.quality !== undefined ? { quality: p.quality } : {}) }))));
   add(M.browserCdp.name, handler(M.browserCdp, async (p, ctx) => ({ result: await run(() => service.cdp(caller(ctx), p.id, p.method, p.params, p.viewport !== undefined ? { viewport: p.viewport } : {})) })));
   add(M.browserWatchable.name, handler(M.browserWatchable, async (p, ctx) => { asked(o, p); return { tabs: service.tabs(viewer(ctx)), ...(o.self === undefined ? {} : { computer: o.self() }) }; }));
+  add(M.browserPicture.name, handler(M.browserPicture, async (p, ctx) => { asked(o, p); return run(() => service.picture(viewer(ctx), p.id, p.after)); }));
   add(M.browserStream.name, handler(M.browserStream, async (p, ctx) => {
     const device = o.deviceOf?.(ctx) ?? viewerOf(ctx);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a stream goes to a device: this call didn't come on a device's link");
@@ -108,12 +109,12 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
   return handlers;
 }
 
-/** The two calls another device of the person makes to watch a tab, and nothing else of `browser.*` (the app's and the
- *  layers' calls have their own doors, `rpc-handlers.ts` and `app-port.ts`): `browser.watchable` and `browser.stream`,
+/** The calls another device of the person makes to watch a tab, and nothing else of `browser.*` (the app's and the
+ *  layers' calls have their own doors, `rpc-handlers.ts` and `app-port.ts`): `browser.watchable`, `browser.picture` and `browser.stream`,
  *  for a phone's link and for `peer.call`. Register them by these names, never the whole record. */
 export function browserViewerHandlers(o: BrowserMethodOptions): Record<string, MethodHandler> {
   const all = browserMethodHandlers(o);
-  const names = [BROWSER_METHODS.browserWatchable.name, BROWSER_METHODS.browserStream.name];
+  const names = [BROWSER_METHODS.browserWatchable.name, BROWSER_METHODS.browserPicture.name, BROWSER_METHODS.browserStream.name];
   return Object.fromEntries(names.map((n) => [n, all[n]!]));
 }
 

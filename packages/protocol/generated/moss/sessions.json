@@ -12807,6 +12807,27 @@
                   ],
                   "additionalProperties": false
                 },
+                "made": {
+                  "type": "object",
+                  "properties": {
+                    "by": {
+                      "type": "string",
+                      "enum": [
+                        "itself",
+                        "conversation"
+                      ]
+                    },
+                    "at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "by"
+                  ],
+                  "additionalProperties": false
+                },
                 "pausedWhy": {
                   "type": "string",
                   "maxLength": 300
@@ -13275,6 +13296,27 @@
                 ],
                 "additionalProperties": false
               },
+              "made": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "itself",
+                      "conversation"
+                    ]
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "by"
+                ],
+                "additionalProperties": false
+              },
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
@@ -13641,6 +13683,27 @@
                 ],
                 "additionalProperties": false
               },
+              "made": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "itself",
+                      "conversation"
+                    ]
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "by"
+                ],
+                "additionalProperties": false
+              },
               "pausedWhy": {
                 "type": "string",
                 "maxLength": 300
@@ -13911,6 +13974,27 @@
                 "required": [
                   "runs",
                   "brought"
+                ],
+                "additionalProperties": false
+              },
+              "made": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "itself",
+                      "conversation"
+                    ]
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "by"
                 ],
                 "additionalProperties": false
               },
@@ -17431,11 +17515,12 @@
       }
     },
     "turn_step": {
-      "doc": "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
+      "doc": "What a bot is doing right now, in plain words, while its turn runs; null once it answered. For a code session, only that the local model is being loaded.",
       "owner": "D",
       "scope": "session",
       "roles": [
         "app",
+        "layer",
         "remote",
         "web"
       ],

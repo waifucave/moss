@@ -1,17 +1,21 @@
 // THE CONTRACT between the panel (client/, lane 3D-1) and the host half (host/, lane 3D-2). Types and names only: no
 // behaviour lives here. Change it only with both lanes.
 //
-// 1. STORAGE. One scene document (shared/doc.ts) per scope, in the plugin's synced store under `sceneKey(scope)`:
+// 1. STORAGE. One scene document (shared/doc.ts) per scope, named by `sceneKey(scope)`:
 //      `scene.s.<safe>-<hash>`      a session's scene
 //      `scene.b.<safe>-<hash>`      a bot's scene
-//    (the store refuses `/` and takes at most 128 characters, so an id is made safe and hashed: shared/key.ts). The
-//    scope is the bot when the panel's props carry a bot, else the session: the rule the host's tools use too.
-//    A missing key is an empty scene (`emptyDoc()`). The store is 1 MB for the whole plugin, so a document is held to
-//    MAX_DOC_BYTES and the host prunes the oldest scenes when it is full. ONLY the host writes the store
-//    (`storage.synced.set` is host-only); the panel reads through the `ui` table and hears changes as messages.
+//    (at most 128 plain characters, so an id is made safe and hashed: shared/key.ts). The scope is the bot when the panel's
+//    props carry a bot, else the session: the rule the host's tools use too. Each is a file of the plugin's data folder on
+//    this environment and is never deleted; the synced store (1 MB for the whole plugin) carries scenes to the person's other
+//    environments, and two changed apart from each other are both kept (host/store.ts). None kept is an empty scene (`emptyDoc()`). ONLY the host writes
+//    either; the panel reads through the `ui` table and hears changes as messages.
 //
 // 2. THE HOST'S `ui` TABLE (what the panel calls with `host.call(name, args)`; 64 KiB of args, 20 calls a second per plugin):
 //      get(GetArgs) -> GetResult                 the scene now
+//      swap(SwapArgs) -> ApplyResult             a kept copy becomes the scene, the scene a kept copy
+//      copyPage(Scope & {start})                another page of up to 20 kept copies
+//      removeCopy(SwapArgs) -> ApplyResult       remove the chosen kept version
+//      seen(Scope) -> void                       the person has been told of the kept copies
 //      apply(ApplyArgs) -> ApplyResult           one operation (shared/ops.ts `applyOp`), saved and announced
 //      snapshotDone(SnapshotDone) -> void        a piece of the panel's answer to a `snapshot` request, or its failure
 //      exportData(ExportChunk) -> ExportData     a piece of a file the panel could not write in one call (see ExportChunk)
@@ -39,7 +43,17 @@ export const EVENT_EXPORT = "scene-export";
 export const EVENT_MESH_OP = "scene-mesh-op";
 
 export type GetArgs = Scope;
-export interface GetResult { readonly doc: SceneDoc }
+/** A kept copy of a scene: changed on `by` at `at` while another environment changed the scene too. `by` is empty where a build before
+ *  this told no name. `seen`: the person has been told. */
+export interface SceneCopy { readonly id: string; readonly by: string; readonly at: number; readonly seen?: boolean }
+/** A scene (or a newer version of it) that is on another environment and hasn't reached this one. */
+export interface Elsewhere { readonly by: string; readonly at: number }
+export interface GetResult { readonly doc: SceneDoc; readonly moreCopies?: boolean; readonly copies?: readonly SceneCopy[]; readonly elsewhere?: Elsewhere }
+/** `swap` shows the kept copy `copy` as the scene (what was shown is kept in its place); `seen` says the person knows of the copies. */
+export type SwapArgs = Scope & { readonly copy: string };
+
+/** Why a stored scene is neither shown nor changed: this build doesn't read it (the store is synced, and a newer MOSS may have written it). */
+export const UNREADABLE = "This version of MOSS can't read this scene, so nothing is shown or changed. It is still kept: MOSS has to be updated on this environment to open it.";
 
 export type ApplyArgs = Scope & { readonly op: Op };
 export type ApplyResult =
@@ -47,7 +61,7 @@ export type ApplyResult =
   | { readonly ok: false; readonly error: string };
 
 /** host -> panel: the scene changed (the whole document: it is at most MAX_DOC_BYTES). */
-export interface ChangedMessage { readonly scope: Scope; readonly doc: SceneDoc }
+export interface ChangedMessage { readonly scope: Scope; readonly doc: SceneDoc; /** With a scene taken over from another environment, or two kept. */ readonly moreCopies?: boolean; readonly copies?: readonly SceneCopy[] }
 
 /** Both chunked streams (a picture, a file) go through calls of at most 64 KiB, 20 a second per plugin; a piece is at
  *  most CHUNK_B64 characters of base64 (a multiple of 4, so each piece decodes alone and the host just appends). The

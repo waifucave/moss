@@ -1,7 +1,8 @@
+import { loadFailure } from "../local-model/load-status";
 import type { ProjectedEvent } from "./types";
 import type { ResultFrame } from "./conversation";
 import { classifyResult, historyDetail } from "./errors";
-import { failureWords } from "./failure-words";
+import { failureWords, shownCode } from "./failure-words";
 
 /**
  * The terminal `result` → `turn_completed` (and, on an error, `agent_error` FIRST).
@@ -426,8 +427,9 @@ export function projectTerminal(input: TerminalInput): TerminalOutput {
     // `terminal_reason`, `api_error_status` and the 11-member provider taxonomy, in that order of
     // specificity, and composes a message that can never carry opaque provider state.
     const classified = classifyResult(result);
+    const local = loadFailure(result.provider_error_code);
     const detail = classified.code === "malformed_request" ? historyDetail(result.result) : classified.message;
-    events.push({ type: "agent_error", sessionId, threadId, message: failureWords(classified.code, result.result, input.provider), ...(detail === undefined ? {} : { detail }), code: classified.code });
+    events.push({ type: "agent_error", sessionId, threadId, message: local ?? failureWords(classified.code, result.result, input.provider), ...(detail === undefined ? {} : { detail }), code: shownCode(classified.code, input.provider) });
   }
   events.push({ type: "turn_completed", sessionId, threadId, stopReason, inputTokens, outputTokens, ...contextTokens });
   return { events, totals, stopReason };

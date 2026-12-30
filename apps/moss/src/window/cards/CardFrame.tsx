@@ -31,7 +31,7 @@ export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands 
       if (id === props.card.id && at === place) { setHeight(h); setMeasured(true); }
     });
     // Why a press on it was refused (MOSS's main process says; the words are MOSS's or the engine's, shown as text).
-    const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words.slice(0, 300)); });
+    const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words); });
     return () => { live = false; off(); offPaint?.(); offSaid(); };
   }, [props.card.id]);
   // Reserve the entire device footer inside this window even when the strip
@@ -119,8 +119,12 @@ export function wholeCards(cards: readonly { id: string; small?: true; session?:
  *  (another page, then back) must start from what it was told before. */
 const knownHeights: Record<string, number> = {};
 
-export function Strip(props: { cards: CardRow[]; botName: (id: string) => string | undefined; onOpen: (bot: string) => void }) {
-  const [opened, setOpened] = useState<string | undefined>(undefined);
+/** `newest`: over a dialog or the window, where the newest question stands first and whole, until the person opens another. */
+export function Strip(props: { cards: CardRow[]; newest?: true; botName: (id: string) => string | undefined; onOpen: (bot: string) => void }) {
+  const [pressed, setPressed] = useState<{ card: string; over: string | undefined } | undefined>(undefined);
+  const last = props.cards.at(-1)?.id;
+  const opened = pressed !== undefined && (props.newest !== true || pressed.over === last) ? pressed.card : undefined;
+  const setOpened = (card: string) => setPressed({ card, over: last });
   const [heights, setHeights] = useState<Record<string, number>>(() => ({ ...knownHeights }));
   const [windowHeight, setWindowHeight] = useState(() => (typeof window !== "undefined" ? window.innerHeight : 0));
   const [measured, setMeasured] = useState<number | undefined>(undefined);
@@ -141,7 +145,7 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
     return () => { off(); window.removeEventListener("resize", resize); watch?.disconnect(); };
   }, [props.cards.length]);
   if (props.cards.length === 0) return null;
-  const keeper = props.cards.some((c) => c.id === opened) ? opened! : props.cards[0]!.id;
+  const keeper = props.cards.some((c) => c.id === opened) ? opened! : props.newest === true ? last! : props.cards[0]!.id;
   const room = measured ?? windowHeight - UNMEASURED_ABOVE;
   const whole = props.cards.length > 1 && windowHeight > 0 ? wholeCards(props.cards, keeper, heights, room) : new Set(props.cards.map((c) => c.id));
   return (
@@ -150,10 +154,10 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
         const name = c.bot !== undefined ? props.botName(c.bot) : undefined;
         const folded = !whole.has(c.id);
         return (
-          <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? startHeight(c)}>
+          <div key={c.id} className="strip__item" style={props.newest === true && c.id === keeper ? { order: -1 } : undefined} data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? startHeight(c)}>
             {c.own === true && !folded ? null : (
               <p className="strip__who">
-                {c.own === true ? null : name !== undefined ? <><strong>{name}</strong> {windowText("moss.bots.needsYouOther")}</> : windowText("moss.bots.mOSSNeedsYou")}
+                {c.own === true ? null : name !== undefined ? <><strong dir="auto" title={name}>{name}</strong> {windowText("moss.bots.needsYouOther")}</> : windowText("moss.bots.mOSSNeedsYou")}
                 {c.bot !== undefined && c.own !== true ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>{windowText("moss.bots.open")}</button> : null}
                 {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>{windowText("moss.bots.showWhatItAsks")}</button> : null}
               </p>

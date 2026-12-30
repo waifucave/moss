@@ -102,6 +102,17 @@ test("host.front: the engine's word that a window is in front reaches the host's
   expect(() => handlers.get("host.front")!({ front: "yes" })).toThrow();
 });
 
+test("host.front also says whether MOSS or MOSS Code runs; an engine that doesn't say leaves it", () => {
+  const heard: boolean[] = [];
+  const t = deps({ apps: (running) => { heard.push(running); } });
+  const handlers = new Map<string, (p: unknown) => unknown>();
+  installHostHandlers({ handle: (m, fn) => handlers.set(m, fn) }, t.d);
+  handlers.get("host.front")!({ front: false, apps: true });
+  handlers.get("host.front")!({ front: true });
+  handlers.get("host.front")!({ front: false, apps: false });
+  expect(heard).toEqual([true, false]);
+});
+
 test("the person's press, wheel, key and typed text take the tab; a move, a release or a pointer leaving never does, so a given-back tab stays given back until the next press", () => {
   const takes = (ev: TabInputEvent) => takesTab(ev);
   expect(takes({ kind: "mouse", type: "down", x: 1, y: 1, button: "left" })).toBe(true);
@@ -118,6 +129,12 @@ test("the person's press, wheel, key and typed text take the tab; a move, a rele
   const afterGiveBack: TabInputEvent[] = [{ kind: "mouse", type: "move", x: 5, y: 5 }, { kind: "mouse", type: "up", x: 5, y: 5, button: "left" }];
   expect(afterGiveBack.some(takesTab)).toBe(false);
   expect([...afterGiveBack, { kind: "mouse", type: "down", x: 5, y: 5, button: "left" } as TabInputEvent].some(takesTab)).toBe(true);
+});
+
+test("an empty text takes the tab and reaches the page with nothing", () => {
+  const take: TabInputEvent = { kind: "ime", text: "" };
+  expect(takesTab(take)).toBe(true);
+  expect(electronInputs([take, { kind: "ime", text: "a" }])).toEqual([{ type: "insertText", text: "a" }]);
 });
 
 test("Enter as a down and an up alone submits (its down is followed by the carriage return's char); Backspace deletes on its down; a sender's own char after Enter is not doubled", () => {

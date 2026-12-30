@@ -1,15 +1,13 @@
 // A bot looks up its own conversation, and the small parts it is made of: ids, the words read out of a call as it is written, what a bot is told.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { SessionRecord } from "../../../contracts/session-host";
 import { ROUTINE_REPORT_FRAME } from "../../../runtime-sdk/turn-loop/input";
 import { BOT_FILES, BOT_WORKING, BOT_WRITING, withBotReplies, withoutBotReplies } from "../../basic-replies";
-import { removeTemps, tempDir } from "../../tests/fixtures";
+import { removeTemps } from "../../tests/fixtures";
 import { recordsAsTheyStand } from "../host";
 import { messageIdOf } from "../ledger";
 import { momentOf } from "../tools";
-import { BOT_SENDING, BOT_WORKING_OWN, inOwnThread, ROUTINE_REPORT_OWN } from "../ways";
+import { BOT_SENDING, inOwnThread, ROUTINE_REPORT_OWN } from "../ways";
 import { WordsOfCall } from "../writing";
 import { LUNA, talk, until, type Talk } from "./scripted";
 
@@ -64,6 +62,35 @@ describe("a bot looks up its conversation", () => {
     await t.close();
   });
 
+  test("search refuses dates that would silently roll into another month", async () => {
+    const t = await talk();
+    await turn(t, "When was it?", async () => {
+      for (const date of ["2027-02-29", "2026-04-31T12:00Z", "2026-13-01", "2026-01-00"]) {
+        expect((await t.model.call("SearchConversation", { from: date, to: date })).isError).toBe(true);
+      }
+      expect((await t.model.call("SearchConversation", { from: "2028-02-29", to: "2028-02-29" })).isError).toBe(false);
+    });
+    await t.close();
+  });
+
+  test("a long message found after compaction says how much can be read without sending the bot in circles", async () => {
+    const t = await talk();
+    const text = "旅".repeat(19_999) + "🍵" + "春の旅行";
+    await turn(t, text, sends("Noted."));
+    t.side.host.recordCore(LUNA, { type: "compaction", phase: "ended", reason: "cache-cold" });
+    await turn(t, "what did we plan?", async () => {
+      const found = (await t.model.call("SearchConversation", { query: "春の旅行" })).text;
+      const message = /m\d+-\w{5}/.exec(found)![0]!;
+      const around = (await t.model.call("ReadConversation", { message, before: 0, after: 0 })).text;
+      expect([found, around].some((s) => s.includes("shows the whole"))).toBe(false);
+      expect(found.includes("ReadConversation")).toBe(true);
+      expect(around.slice(-100)).toContain("20000");
+      expect(around.slice(-100)).toContain(String(text.length));
+      expect(around.includes("�")).toBe(false);
+    });
+    await t.close();
+  });
+
   test("what was corrected is found by its new words, and what was taken back not at all", async () => {
     const t = await talk();
     await turn(t, "the train?", async () => {
@@ -99,36 +126,6 @@ describe("a bot looks up its conversation", () => {
   });
 });
 
-describe("files", () => {
-  test("go with the message, as they went before; one that isn't there is told", async () => {
-    const files = tempDir("own-thread-files-");
-    mkdirSync(files, { recursive: true });
-    const report = join(files, "report.pdf");
-    writeFileSync(report, "%PDF-1.4");
-    const checks = { locateTree: () => undefined, treePathOf: () => undefined, refusal: () => undefined };
-    const tree = { directory: { self: () => "Studio", list: () => [], get: () => undefined } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Studio"] };
-    const t = await talk({ deps: { tree, replyFiles: () => checks, recordReplyFiles: (id, f, caption, sent) => t.side.host.recordReplyFiles(id, f, caption, sent) } });
-    await turn(t, "the report?", async () => {
-      const r = await t.model.call("MessagePerson", { body: "Here it is.", files: [report, join(files, "gone.pdf")], files_title: "The report" });
-      expect(r.isError).toBe(false);
-      expect(r.text).toContain("Not shown to the person");
-      expect(r.text).toContain("gone.pdf");
-      const alone = await t.model.call("MessagePerson", { files: [report] });
-      expect(alone.text).toMatch(/^Sent: message m/);
-      expect((await t.model.call("MessagePerson", { files: [join(files, "gone.pdf")] })).isError).toBe(true);
-      expect((await t.model.call("MessagePerson", { body: " " })).isError).toBe(true);
-    });
-    const events = t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files");
-    expect(events.map((e) => e.type)).toEqual(["assistant_message", "reply_files", "reply_files"]);
-    expect(events[1]).toMatchObject({ caption: "The report", of: events[0]!["message"], message: events[0]!["message"], files: [{ name: "report.pdf" }] });
-    expect(events[2]!["of"]).toBeUndefined();
-    expect(events[2]!["message"]).not.toBe(events[0]!["message"]);
-    // Taken back, a message goes with its files.
-    await t.side.host.changeSaid(LUNA, String(events[0]!["message"]), null);
-    expect(t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files")).toHaveLength(1);
-    await t.close();
-  });
-});
 
 describe("the small parts", () => {
   test("the words of a message are read out of its call, however it is cut", () => {
@@ -165,8 +162,8 @@ describe("the small parts", () => {
       expect(withoutBotReplies(before)).toBe("You are Luna.");
     }
     expect(inOwnThread("A plugin's own words.")).toBe(`A plugin's own words.\n\n${BOT_SENDING}`);
-    expect(BOT_WORKING_OWN.length).not.toBe(BOT_WORKING.length);
-    expect(BOT_WORKING_OWN).toContain("What you then tell the person");
+    // How it works is one text for both.
+    for (const forms of [true, false]) expect(inOwnThread(withBotReplies("You are Luna.", forms))).toContain(BOT_WORKING);
     expect(ROUTINE_REPORT_OWN).not.toBe(ROUTINE_REPORT_FRAME);
     expect(ROUTINE_REPORT_OWN).toContain("end your turn without a message instead");
   });

@@ -1,44 +1,23 @@
 import SwiftUI
 
-struct WorkSettings: View {
-    let board: WorkBoard
-    let controls: SessionControls
-    @Environment(SessionsListModel.self) private var sessions
-    @State private var label = ""
-    @State private var path = ""
-    @State private var usage: CodeContext?
-    @State private var working = false
-    @State private var icon: String?
-    @State private var problem: String?
-    private var row: SessionRow { sessions.rows.first { $0.id == board.id } ?? controls.row }
-    private var box: MessageBox? { board.conversation?.box }
-
-    var body: some View {
-        Form {
-            if let problem { Text(problem).foregroundStyle(Theme.subtle) }
-            if !board.features.isEmpty { organization }
-            if let choices = box?.work { agent(choices) }
-            if usage?.used != nil || box?.used != nil || box?.compacts == true || box?.work?.compactAt != nil { context }
-        }
-        .navigationTitle("Session controls").navigationBarTitleDisplayMode(.inline)
-        .disabled(working)
-        .task {
-            label = row.label ?? ""
-            icon = row.icon
-            usage = try? await board.client.context(board.id)
-        }
+extension SessionsListModel {
+    var availableLabels: [String] {
+        Set(rows.compactMap(\.label).filter { !$0.isEmpty }).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
+}
 
-    private var organization: some View {
+struct SessionOrganization: View {
+    let row: SessionRow
+    let labels: [String]
+    @Binding var label: String
+    let edit: (SessionEdit) -> Void
+    let markUnread: () -> Void
+    var body: some View {
         Section("In the session list") {
-            SessionMarkPicker(selection: $icon)
-            if icon != row.icon {
-                Button("Save icon") {
-                    working = true
-                    Task {
-                        defer { working = false }
-                        do { try await board.client.setSessionIcon(session: row.id, icon: icon); await sessions.load() }
-                        catch { problem = phoneText("Couldn’t save this icon.") }
+            if !labels.isEmpty {
+                DisclosureGroup("Labels") {
+                    ForEach(labels, id: \.self) { name in
+                        Button { label = name } label: { Text(verbatim: Sealed.visible(name)) }
                     }
                 }
             }
@@ -48,18 +27,48 @@ struct WorkSettings: View {
                 Button(name.isEmpty ? phoneText("Remove label") : phoneText("Save label")) { edit(.label(name.isEmpty ? nil : name)) }
                     .disabled(name.utf16.count > 40)
             }
-            Picker("Transcript", selection: Binding(get: { row.transcript ?? "standard" }, set: { edit(.transcript($0)) })) {
+            Picker("Transcript", selection: Binding(get: { row.transcript ?? (row.chat ? "short" : "standard") }, set: { edit(.transcript($0)) })) {
                 Text("Short").tag("short")
-                Text("Standard").tag("standard")
+                if !row.chat { Text("Standard").tag("standard") }
                 Text("Every step").tag("all")
             }
-            Button("Mark unread") {
-                run {
-                    try await sessions.organize(board.id, .unread)
-                    board.showing = nil
-                    controls.open()
+            Button("Mark unread", action: markUnread)
+        }
+    }
+}
+
+struct WorkSettings: View {
+    let board: WorkBoard
+    let controls: SessionControls
+    @Environment(SessionsListModel.self) private var sessions
+    @State private var label = ""
+    @State private var path = ""
+    @State private var usage: CodeContext?
+    @State private var working = false
+    @State private var problem: String?
+    private var row: SessionRow { sessions.rows.first { $0.id == board.id } ?? controls.row }
+    private var box: MessageBox? { board.conversation?.box }
+
+    var body: some View {
+        Form {
+            if let problem { Text(problem).foregroundStyle(Theme.subtle) }
+            if !board.features.isEmpty {
+                SessionOrganization(row: row, labels: sessions.availableLabels, label: $label, edit: edit) {
+                    run {
+                        try await sessions.organize(board.id, .unread)
+                        board.showing = nil
+                        controls.open()
+                    }
                 }
             }
+            if let choices = box?.work { agent(choices) }
+            if usage?.used != nil || box?.used != nil || box?.compacts == true || box?.work?.compactAt != nil { context }
+        }
+        .navigationTitle("Session controls").navigationBarTitleDisplayMode(.inline)
+        .disabled(working)
+        .task {
+            label = row.label ?? ""
+            usage = try? await board.client.context(board.id)
         }
     }
 

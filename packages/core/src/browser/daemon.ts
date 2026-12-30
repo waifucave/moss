@@ -2,7 +2,7 @@
 //
 //   const browser = startBrowser({ computer, home, app: () => pair.browserPort(), headless: !hasDisplay, emit, ... });
 //   ipc.serve("browser.*", (caller, p) => browser.service.<method>(browserCallerOf(caller, toolCall), …));
-//   settings.on("browser.proxy" / a bot's LAN setting, () => browser.configure({ proxy, lanBots }));
+//   when `browser.proxy` or a bot's LAN setting changes: browser.configure({ proxy, lanBots });
 //   fence.deny(browser.filterPorts());  // lane C: the filter's listeners, denied to fenced commands
 //   on quit: await browser.shutdown();
 //
@@ -21,6 +21,7 @@ import { PeerOwner, processTree } from "./peer-owner";
 import { serveBrowserPeers, type BrowserPeers } from "./peers";
 import { BrowserService, type AppTabPort, type BrowserEvent, type PersonsBrowserGrants } from "./service";
 import type { StreamChunk } from "./contract";
+import type { SeenFrame } from "./tab-pictures";
 
 export interface StartBrowserOptions {
   computer: string;
@@ -38,6 +39,8 @@ export interface StartBrowserOptions {
   devices?: Pick<DeviceRegistry, "watch">;
   grants?: PersonsBrowserGrants;
   emit?: (event: BrowserEvent) => void;
+  /** The newest frame this environment has of a tab anyway (`tab-pictures.ts`). */
+  latestFrame?: (tab: string) => SeenFrame | undefined;
   /** The headless shell's stream chunks (by default the service's own stream sender takes them). */
   streamData?: (stream: string, chunk: StreamChunk) => void;
   log?: (line: string) => void;
@@ -112,9 +115,11 @@ export function startBrowser(o: StartBrowserOptions): DaemonBrowser {
     ...(o.grants !== undefined ? { grants: o.grants } : {}),
     ...(o.devices !== undefined ? { devices: o.devices } : {}),
     ...(o.emit !== undefined ? { emit: o.emit } : {}),
+    ...(o.latestFrame !== undefined ? { latestFrame: o.latestFrame } : {}),
+    ...(o.log !== undefined ? { log: o.log } : {}),
   });
   const unserve = o.peers !== undefined ? serveBrowserPeers({ service, peers: o.peers }) : () => undefined;
-  if (headless !== undefined) void headless.configure(service.networkConfig).catch((e) => o.log?.(`browser: the network settings didn't apply: ${String(e)}`));
+  if (headless !== undefined) void service.configure(service.networkConfig).catch((e) => o.log?.(`browser: the network settings didn't apply: ${String(e)}`));
   return {
     service,
     headless,

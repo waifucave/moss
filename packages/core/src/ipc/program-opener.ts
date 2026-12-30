@@ -24,6 +24,24 @@ export function placeWindow<C extends { role: string; program?: string; features
 export const opensPlaces = (conns: Iterable<{ role: string; program?: string; features: readonly string[] }>, program: WindowProgram): boolean =>
   placeWindow(conns, program)?.features.includes(OPENS_PLACES) === true;
 
+/** A pairing code belongs in the requesting conversation. Bring it forward even when the
+ *  app is still connected with its last window closed, then look up the newly connected window. */
+export async function showSetupStep<C extends { role: string; program?: string; features: readonly string[] }>(
+  server: {
+    openPlace(program: WindowProgram, what: AppShowWhat): Promise<void>;
+    connections(): readonly C[];
+    ask(app: C, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
+  },
+  step: { bot: string; provider?: string; index?: number },
+): Promise<unknown> {
+  try {
+    await server.openPlace("moss", { kind: "bot", bot: step.bot });
+    const app = placeWindow(server.connections(), "moss");
+    if (app) return await server.ask(app, "app.setupStep", step, 45_000);
+  } catch { /* No window took the request. Never pass a sign-in error to chat. */ }
+  return { ok: false };
+}
+
 export class EngineProgramOpener implements ProgramOpener {
   readonly #starting = new Map<WindowProgram, Promise<boolean>>();
 

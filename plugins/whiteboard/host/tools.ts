@@ -8,7 +8,7 @@ import type { ToolDef, ToolResult } from "../../creative/host/tools";
 import { alignments, board, bounds, change, colors, emptyBoard, kinds, type Board, type Change } from "../shared/board";
 import { base, bytesOf, decode, extension, picture } from "../shared/files";
 import { svg } from "../shared/drawing";
-import { charts, comparisons, dataPage, emptyPage, fromTable, query, refreshed, sources, type Options, type Table } from "../shared/data";
+import { charts, comparisons, dataPage, emptyPage, fromTable, query, refreshed, sources, whetherBehind, type Options, type Table } from "../shared/data";
 import { readSource } from "./source";
 
 export const string = { type: "string" };
@@ -103,7 +103,7 @@ async function dataTool(ctx: Context, write: boolean, a: DataArgs): Promise<Tool
   if (a.data) page = fromTable(a.data);
   else if (source) {
     const table = a.table ?? (source === page.source?.path ? page.source.table : undefined);
-    const next = readSource({ path: source, name: base(source), table }, await readWhole(files, source));
+    const next = await whetherBehind(readSource({ path: source, name: base(source), table }, await readWhole(files, source)), p => files.stat(p));
     page = source === page.source?.path ? refreshed(page, next) : next;
   } else if (a.refresh || a.table) throw new Error("Give a source file to read again.");
   const { question, chart, sort, filter, label, measure, search } = dataPage({ ...page, ...a.view, ...(a.view?.measure === null ? { measure: undefined } : {}) });
@@ -116,5 +116,11 @@ async function dataTool(ctx: Context, write: boolean, a: DataArgs): Promise<Tool
   }
   const { rows, ...figures } = query(page);
   const offset = a.offset ?? 0;
-  return result({ path: a.path, inPanel: !!channel, source: page.source, columns: page.columns, view: settings, ...figures, offset, rows: rows.slice(offset, offset + (a.limit ?? 100)) });
+  const { behind, encoding } = page.source ?? {};
+  const notes = [
+    ...(encoding ? ["The CSV isn't UTF-8: it was read as Shift_JIS (as Excel saves it in Japan)."] : []),
+    ...(behind === true ? ["The newest rows may be missing: this database has a file beside it with changes that aren't read (another program may have it open). Tell the person."] : []),
+    ...(behind === "unknown" ? ["If another program has this database open, its newest rows may be missing: it couldn't be checked."] : []),
+  ];
+  return result({ ...(notes.length ? { note: notes.join(" ") } : {}), path: a.path, inPanel: !!channel, source: page.source, columns: page.columns, view: settings, ...figures, offset, rows: rows.slice(offset, offset + (a.limit ?? 100)) });
 }

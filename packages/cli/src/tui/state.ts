@@ -821,7 +821,7 @@ const WORK_LABEL_MAX = 20;
 /** Labels spelled out before the `+K` overflow summary (the `"3 running: a, b, +1"` shape). */
 const WORK_LABELS_SHOWN = 2;
 
-const shortLabel = (s: string): string => (s.length > WORK_LABEL_MAX ? `${s.slice(0, WORK_LABEL_MAX - 1)}…` : s);
+const shortLabel = (s: string): string => (s.length > WORK_LABEL_MAX ? s.slice(0, WORK_LABEL_MAX).replace(/[\uD800-\uDBFF]$/, "") : s);
 
 /** The running-work labels, in roster-then-bg order: live (non-terminal) subagents by their
  *  re-task `name` (falling back to the display label), then live bg shell tasks by command.

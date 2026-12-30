@@ -1,0 +1,110 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -200,3 +200,3 @@
+     fn name(self) -> &'static str {
+-        match self {
++        parts::caption(match self {
+             Tool::New => "New slide",
+@@ -214,3 +214,3 @@
+             Tool::Gap => "",
+-        }
++        })
+     }
+@@ -386,3 +386,3 @@
+     for (icon, label, id) in rows {
+-        ribbon::menu_item(app, ui, *icon, label, id, json!({}));
++        ribbon::menu_item(app, ui, *icon, parts::caption(label), id, json!({}));
+     }
+@@ -393,2 +393,3 @@
+     let look = parts::palette().look();
++    let name = parts::caption(name);
+     let id = ui.scope_id().with(("quiet", id));
+@@ -437,3 +438,3 @@
+     for tab in ribbon::tabs(app) {
+-        if ui.button(ribbon::tab_name(tab)).clicked() {
++        if ui.button(parts::caption(ribbon::tab_name(tab))).clicked() {
+             open_tab(app, tab);
+@@ -507,3 +508,3 @@
+             for tab in ribbon::tabs(app) {
+-                if ui.button(ribbon::tab_name(tab)).clicked() {
++                if ui.button(parts::caption(ribbon::tab_name(tab))).clicked() {
+                     app.ui.tab = tab.to_string();
+@@ -530,2 +531,3 @@
+     let count = match st.selection.target {
++        Target::Slides if parts::caption("Slide") != "Slide" => format!("スライド {} / {n}", (st.selection.slide + 1).min(n.max(1))),
+         Target::Slides => format!("Slide {} of {n}", (st.selection.slide + 1).min(n.max(1))),
+@@ -542,3 +544,3 @@
+     let x = one.max.x + 4.0;
+-    let two = Rect::from_min_max(pos2(x, cy - 15.0), pos2(if wide { word(ui, x + 40.0, "Notes") } else { x + parts::CELL }, cy + 15.0));
++    let two = Rect::from_min_max(pos2(x, cy - 15.0), pos2(if wide { word(ui, x + 40.0, parts::caption("Notes")) } else { x + parts::CELL }, cy + 15.0));
+     // Over a slide that lies there it rests on a ground of its own.
+@@ -555,6 +557,6 @@
+     let resp = parts::cell(ui, two, ui.scope_id().with("quiet_notes"), false, &look);
+-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Notes"));
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, parts::caption("Notes")));
+     icons::paint(ui.painter(), Rect::from_center_size(pos2(two.min.x + 15.0, cy), vec2(16.0, 16.0)), Icon::NotesSmall, ink, false);
+     if wide {
+-        ui.painter().text(pos2(two.min.x + 30.0, cy), egui::Align2::LEFT_CENTER, "Notes", theme::font(13.0), ink);
++        ui.painter().text(pos2(two.min.x + 30.0, cy), egui::Align2::LEFT_CENTER, parts::caption("Notes"), theme::font(13.0), ink);
+     }
+@@ -576,3 +578,3 @@
+     let inside = rect.shrink(parts::CARD_PAD);
+-    ui.painter().text(pos2(inside.min.x, inside.min.y + 9.0), egui::Align2::LEFT_CENTER, "Notes", theme::bold(13.0), t.text);
++    ui.painter().text(pos2(inside.min.x, inside.min.y + 9.0), egui::Align2::LEFT_CENTER, parts::caption("Notes"), theme::bold(13.0), t.text);
+     let x = Rect::from_center_size(pos2(inside.max.x - 9.0, inside.min.y + 9.0), vec2(26.0, 26.0));
+@@ -754,3 +756,3 @@
+     if selected {
+-        parts::heading(ui, "Color", theme::bold(13.0), t.text);
++        parts::heading(ui, parts::caption("Color"), theme::bold(13.0), t.text);
+         colours(app, ui, &p);
+@@ -768,3 +770,3 @@
+     let font = theme::font(13.0);
+-    parts::heading(ui, "Text", theme::bold(13.0), t.text);
++    parts::heading(ui, parts::caption("Text"), theme::bold(13.0), t.text);
+     let family = st.get("font").and_then(Value::as_str).unwrap_or("").to_string();
+@@ -785,3 +787,3 @@
+         ui.add(
+-            egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(theme::font(12.0)).color(t.text_dim)).wrap(),
++            egui::Label::new(egui::RichText::new(parts::caption("Not on this computer, shown in a similar font")).font(theme::font(12.0)).color(t.text_dim)).wrap(),
+         );
+@@ -790,3 +792,3 @@
+         let size = st.get("size").and_then(Value::as_f64).map(|s| widgets::fmt_num(s, "")).unwrap_or_default();
+-        let (resp, end) = parts::field(ui, (w - 6.0) / 2.0, "Size", &size, &font, p);
++        let (resp, end) = parts::field(ui, (w - 6.0) / 2.0, parts::caption("Size"), &size, &font, p);
+         widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
+@@ -800,3 +802,3 @@
+         });
+-        let (resp, end) = parts::field(ui, (w - 6.0) / 2.0, "", "Spacing", &font, p);
++        let (resp, end) = parts::field(ui, (w - 6.0) / 2.0, "", parts::caption("Spacing"), &font, p);
+         widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
+@@ -808,3 +810,3 @@
+             }
+-            if ui.button("Paragraph…").clicked() {
++            if ui.button(parts::caption("Paragraph…")).clicked() {
+                 run(app, "format.paragraphDialog", json!({}));
+@@ -889,3 +891,3 @@
+     let font = theme::font(13.0);
+-    parts::heading(ui, "Slide", theme::bold(13.0), t.text);
++    parts::heading(ui, parts::caption("Slide"), theme::bold(13.0), t.text);
+     let (layout, kind) = app
+@@ -900,3 +902,3 @@
+     let w = ui.available_width();
+-    let (resp, end) = parts::field(ui, w, "Layout", &layout, &font, p);
++    let (resp, end) = parts::field(ui, w, parts::caption("Layout"), &layout, &font, p);
+     widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
+@@ -905,3 +907,3 @@
+     let shown = list.iter().find(|x| x.0 == kind).map_or("None", |x| x.1);
+-    let (resp, end) = parts::field(ui, w, "Move on", shown, &font, p);
++    let (resp, end) = parts::field(ui, w, parts::caption("Move on"), parts::caption(shown), &font, p);
+     widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
+@@ -910,3 +912,3 @@
+             for x in list {
+-                if ui.button(x.1).clicked() {
++                if ui.button(parts::caption(x.1)).clicked() {
+                     run(app, "transition.set", json!({"kind": x.0}));
+@@ -917,3 +919,3 @@
+     });
+-    let (resp, end) = parts::field(ui, w, "", "Background…", &font, p);
++    let (resp, end) = parts::field(ui, w, "", parts::caption("Background…"), &font, p);
+     icons::paint(ui.painter(), end, Icon::ChevronRight, t.text_dim, false);

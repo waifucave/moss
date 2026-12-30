@@ -42,3 +42,39 @@ export function displayText(raw: unknown, max: number): string | undefined {
   if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
   return cut.trimEnd() || undefined;
 }
+
+/** The marks that make another sound of a kana (が from か): letters to a reader, not accents. */
+const KANA_MARKED = /[\u3040-\u30ff][\u3099\u309a]/g;
+const ACCENTS = /[^\P{M}\u3099\u309a]+/gu;
+
+/** Words as every search compares them: small letters, accents off ("Cafe" finds "café"), wide and narrow letters alike ("２０２６" is "2026"), a
+ *  run of spaces or lines as one space. */
+export function plainWords(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  const plain = /^[\x00-\x7f]*$/.test(text) ? text : text.normalize("NFKD").replace(ACCENTS, "").replace(KANA_MARKED, (k) => k.normalize("NFC"));
+  return plain.toLowerCase().replace(/\s+/g, " ");
+}
+
+/** What a person typed to find something, as the words that all have to be there. What stands between quotes is one word, spaces and all; while it is
+ *  typed the closing one may still be missing. A quote inside a word (27") is a sign like any other; the Japanese 「…」 and 『…』 stand without spaces around them. */
+export function searchWords(query: string): string[] {
+  const words: string[] = [];
+  for (const m of plainWords(query).replace(/[“”„]/g, "\"").matchAll(/「([^」]*)」?|『([^』]*)』?|(?<=^|[\s」』])"(.*?)(?:"(?=\s|$)|$)|[^\s「『]+/g)) {
+    const word = (m[1] ?? m[2] ?? m[3] ?? m[0]).trim();
+    if (word !== "") words.push(word);
+  }
+  return words;
+}
+
+/** Where in `text` the place `at` of `plainWords(text)` is. */
+export function placeInText(text: string, at: number): number {
+  let plain = 0, i = 0;
+  // (A half-width letter's voiced mark, ｶﾞ, is a letter of its own to Unicode.)
+  for (const [sign] of text.matchAll(/\s+|\P{M}[\p{M}\uff9e\uff9f]*|\p{M}+/gu)) {
+    const next = plain + plainWords(sign).length;
+    if (next > at) return i;
+    plain = next;
+    i += sign.length;
+  }
+  return i;
+}

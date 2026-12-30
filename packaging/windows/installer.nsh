@@ -10,7 +10,8 @@
 ; starts it again:
 ;   * an uninstall, the other app installed: `autostart stop` (the engine and its host stop, login start stays), then
 ;     `autostart refresh --leaving <this folder>` hands the definitions to the app that stays (the host's task runs its copy);
-;   * an uninstall of the last app: `autostart remove` (the engine and the host stop, every task is deleted);
+;   * an uninstall of the last app: `autostart remove` (the engine and the host stop, every task is deleted), then what the sandbox's
+;     setup made in Windows (`sandbox uninstall`, sandbox-remove.nsh);
 ;   * an upgrade (the installer over an existing install, and the old uninstaller it runs with --updated): `autostart stop`, login
 ;     start kept, so the old files are free to replace; the app starts the engine again at its next launch.
 ; The command is the home's engine (%USERPROFILE%\.moss\bin\daemon, the copy the login item names), else this install's own; the hand-over
@@ -28,6 +29,7 @@ Var pid
 Var mossCoreSelf
 !ifdef BUILD_UNINSTALLER
   Var mossCoreOther
+  !include "${MOSS_NSH_DIR}\sandbox-remove.nsh"
 !endif
 
 ; One line in the home's log (%USERPROFILE%\.moss\logs\installer-hooks.log), only when the home exists (never created here).
@@ -105,6 +107,7 @@ Var mossCoreSelf
       ${Else}
         !insertmacro mossCli "$mossCoreSelf" "autostart remove" "autostart remove"
         !insertmacro mossEngineGone
+        !insertmacro mossSandboxGone
       ${EndIf}
     !else
       !insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"

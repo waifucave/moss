@@ -56,13 +56,13 @@ public struct HostPlugin: Identifiable, Hashable, Sendable {
     public var removable: Bool { !part && source != "bundled" && source != "dev" }
     public var stateWords: String {
         switch state {
-        case .found: return "Waits for your OK"
-        case .refused: return "Refused"
-        case .invalid: return "Invalid"
-        case .off: return "Off"
-        case .waiting: return "Waiting"
-        case .running: return "On"
-        case .stopped: return "Stopped after an error"
+        case .found: return phoneText("Waits for your OK")
+        case .refused: return phoneText("Refused")
+        case .invalid: return phoneText("Invalid")
+        case .off: return phoneText("Off")
+        case .waiting: return phoneText("Waiting")
+        case .running: return phoneText("On")
+        case .stopped: return phoneText("Stopped after an error")
         }
     }
 }
@@ -314,6 +314,9 @@ private enum Wire {
     struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
     struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double?; let addedAt: Double?; let isCaller: Bool? }
     struct DeviceList: Decodable { let devices: Lossy<DeviceRow>; let unconfirmed: Lossy<DeviceRow>? }
+    struct BotName: Decodable { let id: String; let name: Words }
+    struct Archive: Decodable { let bots: Lossy<BotName> }
+    struct Restored: Decodable { let bot: BotName }
     struct Instructions: Decodable { let text: String }
 }
 
@@ -373,6 +376,29 @@ public extension HostRequest where Answer == HostOutcome {
     static func leaveDevices() -> Self { change("device.leave", [:]) }
     /// What a bot should do, saved whole.
     static func setInstructions(_ bot: String, _ text: String) -> Self { change("bot.instructions.set", ["id": bot, "text": text]) }
+}
+
+struct ArchivedBot: Identifiable, Sendable {
+    let id: String
+    let name: String
+}
+
+extension HostRequest where Answer == [ArchivedBot] {
+    static var archivedBots: Self {
+        make("bot.archived") { data, visible in
+            try JSONDecoder().decode(Wire.Archive.self, from: data).bots.rows.map { ArchivedBot(id: $0.id, name: visible($0.name.text)) }
+        }
+    }
+}
+
+extension HostRequest where Answer == HostOutcome {
+    static func archiveBot(_ id: String) -> Self { change("bot.remove", ["id": id]) }
+    static func restoreBot(_ id: String) -> Self {
+        make("bot.restore", ["id": id]) { data, _ in
+            guard try JSONDecoder().decode(Wire.Restored.self, from: data).bot.id == id else { throw NotSaved() }
+            return .applied
+        }
+    }
 }
 
 public extension HostRequest where Answer == String {

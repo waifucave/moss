@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.client.EngineClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,6 +46,20 @@ class HostSettingsTest {
         return client to model
     }
     private suspend fun FakeEngineClient.settle(kind: CardOption.Kind) { val card = cards().last(); answer(card, card.options.first { it.kind == kind }, emptyList()) }
+
+    @Test fun archiveAndBringBackKeepTheSameBot() = runTest {
+        val (client, model) = made()
+        val bot = client.bots().first()
+        val rows = model.botTabs("alpha").single { it.id == "conversation" }.entries.map { it.id }
+        assertTrue(rows.containsAll(listOf("bot:alpha.speed", "bot:alpha.effort")))
+        assertTrue(model.host.archive(bot))
+        model.host.refresh()
+        val archived = model.host.archivedBots.single { it.id == bot.id }
+        assertEquals(bot.name, archived.name)
+        model.host.restore(archived)
+        assertTrue(client.bots().any { it.id == bot.id })
+        assertTrue(model.host.archivedBots.isEmpty())
+    }
 
     @Test fun whatANewBotShouldDoIsItsInstructionsAndEmptyIsTheBotOfToday() = runTest {
         val c = FakeEngineClient(Scenario.quiet)
@@ -193,7 +208,19 @@ class HostSettingsTest {
         host.removePrivate(host.rules[0])
         assertEquals(listOf("~/Documents/taxes.pdf", "~/Journal"), host.rules.map { it.place })
         assertFalse(host.addPrivate("Journal"))
-        assertEquals("Type a folder or file, like ~/Private.", host.notes["reads.add"])
+        // The engine's own words for it.
+        assertEquals("Type a folder or file, like ~/Private", host.notes["reads.add"])
+    }
+
+    @Test fun aPrivateFolderThatNeverReachedTheEnvironmentIsNotCalledWronglyTyped() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        val lost = object : EngineClient by fake {
+            override suspend fun <T> host(request: HostRequest<T>): T = if (request.method == "reads.deny") throw IllegalStateException("not reached") else fake.host(request)
+        }
+        val model = SettingsModel(lost, "1.0 (1)", PhoneApp.moss)
+        model.load(); model.host.refresh()
+        assertFalse(model.host.addPrivate("~/Journal"))
+        assertEquals("Private files wasn't changed. Try again.", model.host.notes["reads.add"])
     }
 
     @Test fun aSavedSecretAndAProvidersFirstKeyAreSentOnceAndKeptNowhereHere() = runTest {

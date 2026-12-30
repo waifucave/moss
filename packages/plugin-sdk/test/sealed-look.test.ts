@@ -13,7 +13,13 @@ describe("the sealed pages' look", () => {
     // The page's root keeps one colour scheme, its frame's, and the look is the body's (sealed-scheme.test.ts); with the rules it had before, the text is what it was.
     const scheme = PAGE_CSS.slice(PAGE_CSS.indexOf("/* The root's own scheme is one word"), PAGE_CSS.indexOf(':root[data-scheme="dark"] { --seal-surface'));
     expect(scheme.split("\n")).toHaveLength(5);
-    const before = PAGE_CSS.replace(scheme, ':root[data-scheme="dark"] { color-scheme: dark }\n:root[data-scheme="light"] { color-scheme: light }\n').replace("\n  color-scheme: light;\n", "\n  color-scheme: light dark;\n");
+    // The body keeps its words' margins inside its own height (apps/desktop/test/sealed-layout.test.ts); without that rule too, the text is what it was.
+    const flow = PAGE_CSS.slice(PAGE_CSS.indexOf("  /* The words' own margins count"), PAGE_CSS.indexOf("}\n.text { margin: 0 }"));
+    expect(flow.trimEnd().endsWith("display: flow-root;")).toBe(true);
+    // A whole card page placed in MOSS Code's window is the inside of the card that holds it: three lines, for a page that says so of itself.
+    const framed = PAGE_CSS.slice(PAGE_CSS.indexOf("/* Placed in MOSS Code's window"), PAGE_CSS.indexOf(".own-head { display: flex"));
+    expect(framed.trimEnd().split("\n").slice(1).every((l) => l.startsWith(".seal-own[data-framed] "))).toBe(true);
+    const before = PAGE_CSS.replace(framed, "").replace(flow, "").replace(scheme, ':root[data-scheme="dark"] { color-scheme: dark }\n:root[data-scheme="light"] { color-scheme: light }\n').replace("\n  color-scheme: light;\n", "\n  color-scheme: light dark;\n");
     expect(before.length).toBe(14773);
     expect(digest(before)).toBe("816ad5070778749f43a3261b45e11669565f04dc0affddaaeb4abc87d288d56a");
     // One rule came with the text size, for a screen where a point isn't whole pixels; everywhere else the text is what it was before it.

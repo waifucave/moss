@@ -78,7 +78,7 @@ describe("the bot relay over the link", () => {
     const routines: Record<string, { bot: string; computer: string }> = { r_alpha: { bot: "alpha", computer: "Laptop" }, r_studio: { bot: "alpha", computer: "Studio" }, r_beta: { bot: "beta", computer: "Laptop" } };
     const wrote: Record<string, string[]> = {};
     const check = sessionDeliveryCheck({
-      host: { get: (id) => views[id] }, bots: { has: (b) => b in runs, computerFor: (b) => runs[b] }, routines: { get: (id) => routines[id] },
+      host: { get: (id) => views[id], unsure: (id) => id === "c_unread" }, bots: { has: (b) => b in runs, computerFor: (b) => runs[b] }, routines: { get: (id) => routines[id] },
       computer: () => "Studio", wroteFrom: (id) => wrote[id] ?? [],
     });
     const delivered: string[] = [];
@@ -112,6 +112,8 @@ describe("the bot relay over the link", () => {
     // Refused: an agent of Alpha's (Beta may not reach it), an uninstalled bot's, a session that isn't here, a copy of a
     // session Laptop runs.
     for (const target of ["a_helper", "b_gone", "b_nobody", "c_elsewhere"]) expect(isContractError(await send(target, fromBeta), "refused")).toBe(true);
+    // One that can't be read on Studio now is asked again, not given up.
+    expect(isContractError(await send("c_unread", fromBeta), "busy")).toBe(true);
     // Refused: a forged sender — Alpha's main conversation from Laptop (she runs on Studio), another bot's main
     // conversation named as the sender's, a bot nobody knows, a side thread whose copy here runs on Studio.
     for (const forged of [{ bot: "alpha", session: "b_alpha" }, { bot: "alpha", session: "b_beta" }, { bot: "nobody", session: "b_nobody" }, { bot: "beta", session: "t_beta3" }]) {

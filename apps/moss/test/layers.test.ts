@@ -4,7 +4,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
+// Bun shares the first mock's export names across the whole test process.
+mock.module("electron", () => ({ app: {}, nativeTheme: {}, dialog: {}, ipcMain: {} }));
 const { BAR_PROBE_TOLERANCE, CONVERSATION_FLOOR_PX, SCENES, meanOf } = await import("../src/main/test-runs");
 
 const css = readFileSync(join(import.meta.dir, "..", "src", "window", "window.css"), "utf8");
@@ -26,6 +27,11 @@ describe("the strip of cards", () => {
     expect(code).toContain(`CONVERSATION_FLOOR = ${CONVERSATION_FLOOR_PX}`);
     expect(code).toContain("export function measureRoom");
     expect(code).not.toMatch(/\b88\b[^;\n]*composer|composer[^;\n]*\b88\b/);
+  });
+  test("a long name fades in the space left by the buttons, and the refusal wraps", () => {
+    expect(rule(".strip__who strong")).toContain("animation: moss-fade-end");
+    expect(rule(".strip__who strong")).toContain("animation-timeline: scroll(self inline)");
+    expect(rule(".card__said")).toContain("overflow-wrap: anywhere");
   });
   test("a folded card's press follows Open on the who line (no auto margin sending it to the strip's far edge)", () => {
     const r = rule(".strip__who .strip__open");

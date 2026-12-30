@@ -693,7 +693,7 @@ struct VASlider: View {
             HStack(spacing: 10) {
                 if lo.isFinite, hi.isFinite, current.isFinite, hi > lo, by.isFinite,
                    (hi - lo) / by < Double(Int.max), (hi - lo) >= by {
-                    SwiftUI.Slider(value: Binding(get: { current }, set: { field.value = $0 }), in: lo...hi, step: by) {
+                    StepSlider(value: Binding(get: { current }, set: { field.value = $0 }), range: lo...hi, step: by) {
                         Text(verbatim: slot?.label ?? fieldName)
                     }
                     .tint(CardPalette.reply(accent))
@@ -708,6 +708,28 @@ struct VASlider: View {
                     .accessibilityHidden(true)
             }
             .visualFieldLine(slot: slot, fallbackLabel: fieldName, words: VisualWords.number(current))
+        }
+    }
+}
+
+/// The system's slider over numbers a reply chose. The system draws a mark for every step it is given, and a million of them hang the app: with more marks
+/// than can be told apart it slides freely, and what it gives is put on its step here.
+struct StepSlider<Label: View>: View {
+    static var marks: Double { 100 }
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    @ViewBuilder let label: () -> Label
+
+    static func onStep(_ value: Double, in range: ClosedRange<Double>, by step: Double) -> Double {
+        Swift.min(range.lowerBound + ((value - range.lowerBound) / step).rounded() * step, range.upperBound)
+    }
+
+    var body: some View {
+        if (range.upperBound - range.lowerBound) / step <= Self.marks {
+            SwiftUI.Slider(value: $value, in: range, step: step, label: { label() })
+        } else {
+            SwiftUI.Slider(value: Binding(get: { value }, set: { value = Self.onStep($0, in: range, by: step) }), in: range, label: { label() })
         }
     }
 }

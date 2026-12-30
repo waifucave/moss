@@ -18,6 +18,7 @@
 import { ENVIRONMENT_DESCRIPTIONS } from "../../tree/computer-tools";
 import { attachFirst } from "../../tree/attach-first";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { writeFileInPieces } from "../../file-pieces";
 import { isAbsolute, join, resolve } from "node:path";
 import type { ToolDisplay } from "@waifucave/moss-protocol";
 import type { ExecSession, MossExecTools } from "../../contracts/exec-tools";
@@ -204,7 +205,7 @@ export class HarnessGroup {
   }
 
   #display(tool: string, input: Record<string, unknown>): ToolDisplay | undefined {
-    const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+    const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n).replace(/[\uD800-\uDBFF]$/, "") : t);
     const label = clip(this.#where(input), 40);
     switch (tool) {
       case "exec_command": return { kind: "command", label, value: clip(String(input["cmd"] ?? "").split("\n")[0]!.trim() || "command", 120) };
@@ -224,9 +225,9 @@ export class HarnessGroup {
       await mkdir(this.#o.spillDir, { recursive: true });
       await writeFile(file, t, { mode: 0o600 });
     } catch {
-      return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the rest couldn't be saved)`;
+      return `${t.slice(0, OUTPUT_LIMIT)}\n(cut at ${OUTPUT_LIMIT} of ${t.length} characters; the rest couldn't be saved)`;
     }
-    return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the whole output is saved at ${file})`;
+    return `${t.slice(0, OUTPUT_LIMIT)}\n(cut at ${OUTPUT_LIMIT} of ${t.length} characters; the whole output is saved at ${file})`;
   }
 
   async #run(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
@@ -296,7 +297,7 @@ export class HarnessGroup {
       let line = `${path} on ${got.computer}.`;
       try {
         await mkdir(this.#o.copiesDir, { recursive: true });
-        await writeFile(file, Buffer.from(got.data, "base64"), { mode: 0o600 });
+        await writeFileInPieces(file, Buffer.from(got.data, "base64"), { mode: 0o600 });
         line = `${path} on ${got.computer}. A copy is at ${file}: open it with your own image tool.`;
       } catch { /* the picture itself still goes in the result */ }
       return { content: [{ type: "text", text: line }, { type: "image", data: got.data, mimeType: got.mimeType }], isError: false };

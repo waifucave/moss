@@ -109,7 +109,7 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
     const appId = /^\$\{setting:(.+)\}$/.exec(entry.oauth?.clientId ?? "")?.[1];
     if (appId !== undefined && (fill.setting(appId) ?? "").trim() === "") {
       const title = (this.#o.registry.get(pluginId)?.manifest?.settings as Record<string, { title?: unknown }> | undefined)?.[appId]?.title;
-      throw new ContractError("failed", `${pluginId}'s MCP server ${server} waits for ${typeof title === "string" ? title : appId}: the steps on its page say where it comes from`);
+      throw new ContractError("failed", `${pluginId}'s MCP server ${server} waits for ${typeof title === "string" ? title : appId}: the steps on its page say where it comes from`, { unset: appId });
     }
     let url: URL;
     let headers: Record<string, string>;
@@ -122,7 +122,8 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
       if (o !== undefined) app = { clientId: interpolate(o.clientId, fill).trim(), issuer: o.issuer, ...(o.scopes === undefined ? {} : { scopes: o.scopes }), ...(o.callbackPort === undefined ? {} : { callbackPort: o.callbackPort }), ...(o.callbackHost === undefined ? {} : { callbackHost: o.callbackHost }), ...(secret !== undefined && secrets.has(secret) ? { secret: secrets.get(secret)! } : {}) };
     } catch (err) {
       // Which value is missing, never the values.
-      throw new ContractError("failed", `${pluginId}'s MCP server ${server} can't open: ${err instanceof Error ? err.message : "its url or headers don't fill"}`);
+      const why = err instanceof Error ? err.message : "its url or headers don't fill", unset = /^(?:secret|setting) (\S+) is not set$/.exec(why)?.[1];
+      throw new ContractError("failed", `${pluginId}'s MCP server ${server} can't open: ${why}`, unset === undefined ? undefined : { unset });
     } finally {
       secrets.clear();
     }

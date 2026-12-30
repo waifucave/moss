@@ -147,7 +147,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-4.5-air",
       "modelFamily": "glm",
@@ -256,7 +259,10 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-4.6",
       "modelFamily": "glm",
@@ -376,7 +382,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-4.7",
       "modelFamily": "glm",
@@ -489,7 +498,10 @@
         "confidence": "declared",
         "observedAt": "2026-09-25T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-4.7-flash",
       "modelFamily": "glm",
@@ -609,7 +621,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-4.7-flashx",
       "modelFamily": "glm",
@@ -729,7 +744,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5",
       "modelFamily": "glm",
@@ -801,7 +819,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -962,7 +983,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.1",
       "modelFamily": "glm",
@@ -1091,7 +1115,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.2",
       "modelFamily": "glm",
@@ -1223,7 +1250,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.3",
       "modelFamily": "glm",
@@ -1358,7 +1388,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",
@@ -1493,7 +1526,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:16:25Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.3-flashx",
       "modelFamily": "glm",
@@ -1628,7 +1664,10 @@
         "confidence": "inferred",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.3-flashx-legal",
       "modelFamily": "glm",
@@ -1763,7 +1802,10 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "glm-5.4",
       "modelFamily": "glm",

@@ -19,15 +19,15 @@
     "@waifucave/moss-protocol": "workspace:*",
     "@waifucave/moss-service-shared": "workspace:*",
     "@waifucave/moss-plugin-sdk": "workspace:*",
-    "@waifucave/clover-agent-sdk": "0.0.164",
-    "@waifucave/clover-agent-runtime": "0.0.164",
-    "@waifucave/clover-provider-catalog": "0.0.164",
-    "@waifucave/clover-provider-runtime": "0.0.164",
+    "@waifucave/clover-agent-sdk": "0.0.168",
+    "@waifucave/clover-agent-runtime": "0.0.168",
+    "@waifucave/clover-provider-catalog": "0.0.168",
+    "@waifucave/clover-provider-runtime": "0.0.168",
     "unpdf": "^1.6.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@waifucave/clover-provider-conformance": "0.0.164",
+    "@waifucave/clover-provider-conformance": "0.0.168",
     "@waifucave/moss-test-harness": "workspace:*"
   },
   "optionalDependencies": {

@@ -2,9 +2,8 @@
 // description, what a model may write for them, and the words it is answered with. The bots' tool (bots/tools.ts), the bridge of every
 // coding and agent session (agents/bridge/) and the engine's messenger behind it all read them here. What stays apart is only who may reach whom
 // (`reachRefusal`), said in the first lines, and how the sender is named to the receiver (`deliveredAs`).
-import { CROSS_SESSION_TOOLS, SEND_SUMMARY_MAX, SESSION_MESSAGE_MAX_CHARS, SESSION_SEND_LIMIT, type SendMessageToolInput } from "@waifucave/moss-protocol";
+import { CROSS_SESSION_TOOLS, SEND_SUMMARY_MAX, SESSION_MESSAGE_MAX_CHARS, type SendMessageToolInput } from "@waifucave/moss-protocol";
 import type { Disposition } from "../contracts/session-host";
-import { EXCHANGE_DEPTH_LIMIT } from "./exchange-depth";
 import type { IdleNotices } from "./session-watches";
 
 const NAME = CROSS_SESSION_TOOLS.send;
@@ -18,7 +17,6 @@ export function sendMessageTool(o: { reach: string; to: string; needsTo?: true }
       "The message joins their running turn after its next step, or starts a turn when they have nothing to do. It reaches them as a message from you, never as the user's words, and what they do about it is",
       "under their own approvals. An answer, if any, comes to you the same way: go on with your work, don't wait or ask again.",
       "A file goes as its library id (file_…) written in the message; they fetch it with get_file.",
-      `At most ${SESSION_SEND_LIMIT} a minute.`,
     ].join(" "),
     inputSchema: {
       type: "object",
@@ -48,7 +46,12 @@ export function summaryLine(v: unknown): string | undefined {
 export const tooLong = (length: number): string => `The message is ${length} characters; ${NAME} takes at most ${SESSION_MESSAGE_MAX_CHARS}.`;
 
 // The refusals both tools say, in one wording.
-export const TOO_MANY = `Too many messages: you sent ${SESSION_SEND_LIMIT} in the last minute, the most there may be. If you and another session are answering each other, stop.`;
+export function archivedMessage(locale = (globalThis.navigator?.language ?? "en")): string {
+  return locale.startsWith("ja")
+    ? "このセッションはアーカイブ済みです。本人が「アーカイブ済み」で「元に戻す」を選ぶと、またメッセージを送れます。"
+    : "This session is archived. The person can restore it by choosing Put back in Archived.";
+}
+
 export const hasEnded = (who: string, why?: string): string => `${who} has ended${why === undefined ? "" : ` (${why})`}; it takes no messages.`;
 export const drivenElsewhere = (client: string): string => `This session is driven from ${client}: message it there.`;
 /** `off`: that computer's own words ("Laptop is off"). */
@@ -146,10 +149,9 @@ export function noticeRefusal(notices: IdleNotices | undefined, asking: string, 
 export type ReportsTo = (session: string, by: string, disposition?: Disposition) => boolean;
 
 /** Sends with a notice asked for (`noticeRefusal` said it can be). The notice is kept before the message goes, so an engine that stops in between
- *  loses neither, and counts from the turn that takes the message; a message that wasn't sent leaves none. `depth`: the message's own. */
-export async function sendWithNotice<T>(o: { notices: IdleNotices; reportsTo?: ReportsTo; asking: string; session: string; depth: number }, send: () => Promise<T>): Promise<{ sent: T; notice: NoticeAsked }> {
-  // One more than the message's: the notice counts as an answer to it, so two sessions waking each other stop where two answering each other do.
-  const held = o.notices.expect(o.asking, o.session, { depth: Math.min(o.depth + 1, EXCHANGE_DEPTH_LIMIT) });
+ *  loses neither, and counts from the turn that takes the message; a message that wasn't sent leaves none. */
+export async function sendWithNotice<T>(o: { notices: IdleNotices; reportsTo?: ReportsTo; asking: string; session: string }, send: () => Promise<T>): Promise<{ sent: T; notice: NoticeAsked }> {
+  const held = o.notices.expect(o.asking, o.session);
   let sent: T;
   try {
     sent = await send();
@@ -162,10 +164,10 @@ export async function sendWithNotice<T>(o: { notices: IdleNotices; reportsTo?: R
   return { sent, notice: reports ? "reports" : "set" };
 }
 
-/** Asks for the notice alone (`noticeRefusal` said it can be): nothing goes to that session. `depth`: what a message sent now would have. */
-export function noticeAlone(o: { notices: IdleNotices; reportsTo?: ReportsTo; asking: string; session: string; depth: number }): NoticeAsked {
+/** Asks for the notice alone (`noticeRefusal` said it can be): nothing goes to that session. */
+export function noticeAlone(o: { notices: IdleNotices; reportsTo?: ReportsTo; asking: string; session: string }): NoticeAsked {
   if (o.notices.atRest(o.session)) return "idle";
   const reports = o.reportsTo?.(o.session, o.asking) === true;
-  if (!o.notices.ask(o.asking, o.session, { depth: o.depth, reports })) return "idle";
+  if (!o.notices.ask(o.asking, o.session, { reports })) return "idle";
   return reports ? "reports" : "set";
 }

@@ -402,7 +402,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(fixture, r.output).toMatchObject({ visible: false, bounds: { width: 360, height: 120 } });
     const surfaceFrame = fixture!.frames.find((x) => x.origin === "moss-plugin://fixture-surface");
     expect(surfaceFrame, r.output).toMatchObject({ text: "Menu: second", node: false, bridge: "object" });
-    // The avatar plugin's on-screen figure (`when.setting: { onScreen: true }`) has no window: its setting is off.
+    // The avatar plugin's on-screen figure (`when.setting: { screenUsed: true }`) has no window: no one put a figure on the screen.
     expect(surfaces.map((x) => x.id).sort()).toEqual(["fixture", "island", "pill"]);
     expect(r.facts!.mounts).toMatchObject({ root: 5, frame: 6 });
     for (const x of surfaces) expect(x.visible).toBe(false);
@@ -445,7 +445,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const closed = r.all.indexOf("surface: fixture-gated#gated closed");
     expect(opened, r.output).toBeGreaterThan(-1);
     expect(closed, r.output).toBeGreaterThan(opened);
-    // The avatar plugin's on-screen figure, gated the same way on its `onScreen` (off): never opened.
+    // The avatar plugin's on-screen figure, gated the same way on its `screenUsed` (off): never opened.
     expect(r.all).not.toContain("surface: moss/character#on-screen opened");
     expect((r.facts!.surfaces as { id: string }[]).map((x) => x.id)).not.toContain("gated");
   }, 120_000);
@@ -504,6 +504,17 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(back, partLines(r)).toBeDefined();
     expect(back!.after).not.toBe(back!.before);
     expect(partLines(r)).toMatch(/layers: m\d+ \(moss\/shell\) in window \d+ stopped \(it answered nothing, so its process was ended\): it is loaded again, 1 of 3/);
+    expect(r.all).not.toContain("restarting in safe mode");
+    expectShell(r);
+  }, 120_000);
+
+  // Seen on Windows with the pill: its page ended while its part was loading, and the process MOSS's parts share then answered nothing in any window.
+  test("a window's page ends while the process MOSS's parts share answers nothing: that process is ended at once, and the window is there by itself", () => {
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_STOP: "wedged" });
+    const back = r.facts?.cameBack as { before: number; after: number } | undefined;
+    expect(back, partLines(r)).toBeDefined();
+    expect(back!.after).not.toBe(back!.before);
+    expect(partLines(r)).toContain("layers: MOSS's parts answered nothing after a page ended");
     expect(r.all).not.toContain("restarting in safe mode");
     expectShell(r);
   }, 120_000);

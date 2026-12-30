@@ -31,11 +31,36 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.failure("network", "North stopped answering. Try again."), "Northからの応答が途絶えました。もう一度お試しください。")
         XCTAssertTrue(words.failure("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.").hasPrefix("このチャットはまだ長すぎます。"))
         XCTAssertEqual(words.failure("future", body), body)
+        XCTAssertEqual(words.failure("model_not_found", "North Old has ended. Pick another model for this session."), "North Oldの提供が終了しました。このセッションで使う別のモデルを選んでください。")
+        XCTAssertEqual(words.notice("waiting_for_internet", "No internet. This is sent when the connection is back."), "インターネットに接続されていません。接続が戻ったら送信します。")
+        XCTAssertEqual(words.notice("model_ended", "North Old has ended. North New answers from now on."), "North Oldの提供が終了しました。今後はNorth Newが答えます。")
+        let used = "MOSS Cloud is used up for today. This waits until {until}, or goes on now with another model: the local model, an API key or a sign-in, in Settings."
+        for (until, said) in [("13:00", "13:00"), ("tomorrow at 01:00", "明日01:00"), ("1 January", "1月1日")] {
+            XCTAssertEqual(words.notice("waiting_for_allowance", used.replacingOccurrences(of: "{until}", with: until)),
+                           "MOSS Cloudの今日の利用枠を使い切りました。このメッセージは\(said)まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。")
+        }
+        XCTAssertEqual(words.notice("waiting_for_internet", "A later engine's sentence."), "A later engine's sentence.")
+        XCTAssertEqual(words.notice(nil, "No internet"), "No internet")
         XCTAssertEqual(words.failure(nil, body), body)
         words.choose("en")
         XCTAssertEqual(words.failure("billing", body), body)
         XCTAssertEqual(words.text("{0} on {1}", ["Folder {1}", "100%"]), "Folder {1} on 100%")
         XCTAssertEqual(words.text("Settings"), "Settings")
+    }
+
+    func testTheLocalModelsDownloadIsSaidWithItsNumbersInTheLanguageChosen() {
+        let before = PhoneWords.current.choice
+        defer { PhoneWords.current.choose(before) }
+        let id = "model.localFiles"
+        PhoneWords.current.choose("en")
+        for said in ["Downloading, 42% of 1.2 GB", "On this environment, 1.2 GB", "Pause"] { XCTAssertEqual(choiceWords(id, said), said) }
+        PhoneWords.current.choose("ja")
+        XCTAssertEqual(choiceWords(id, "Downloading, 42% of 1.2 GB"), "ダウンロード中（1.2 GBの42%）")
+        XCTAssertEqual(choiceWords(id, "Off, with 42% of 1.2 GB downloaded"), "オフ（1.2 GBの42%をダウンロード済み）")
+        XCTAssertEqual(choiceWords(id, "On this environment, 1.2 GB"), "この環境にあります（1.2 GB）")
+        XCTAssertEqual(choiceWords(id, "It can't be saved in /home/sam/run. See whether that disk works and MOSS may write there."), "/home/sam/runに保存できません。ディスクの状態とMOSSの書き込み権限を確認してください。")
+        XCTAssertEqual(choiceWords(id, "Download now"), "今すぐダウンロード")
+        XCTAssertEqual(choiceWords("model.other", "Paused, 3% of a day"), "Paused, 3% of a day")
     }
 
     func testAModelsPriceAndWhyItIsNotThereAreSaidInTheLanguageChosen() {

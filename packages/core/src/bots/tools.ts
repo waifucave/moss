@@ -16,21 +16,15 @@
 //   messaged it first (`host.botsThatWrote`, the engine's durable record); never itself. A message to a session reaches it as that
 //   session's (`from: "session"`, `session_message`), never the user's; a bot's agent's message to its own bot's conversation is
 //   the agent's (`from: "agent"`).
-// * **The exchange brake, for every target** (the same one as the bridge's send: sessions/exchange-depth.ts): a send is
-//   delivered at the depth of the sending session's turn + 1 (`host.depths`, which the host sets as each turn of any
-//   session starts and a message folding into a running turn raises), carried on the delivery, never taken from what a model
-//   wrote; one that would be beyond EXCHANGE_DEPTH_LIMIT is refused in the bridge's words. So two bots answering each
-//   other, a ring of bots, a bot and its agent, and a bot and a session the user started all stop at the limit unless the
-//   person writes to one of them, which puts that session back to 0 (the 20-a-minute limit stays beside it).
+// * **Nothing counts the messages** (the owner, 2026-12-29): neither how many a minute nor how many without the person.
 import { messageWithFiles } from "./file-forms";
-import { isForkedTask, reachRefusal, SESSION_MESSAGE_MAX_CHARS, SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, type SessionKind, type SessionView, type WroteFirst } from "@waifucave/moss-protocol";
+import { isForkedTask, reachRefusal, SESSION_MESSAGE_MAX_CHARS, type SessionKind, type SessionView, type WroteFirst } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
-import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
-import { deliveredAs, sendSlots, type SendSlots } from "../agents/bridge/messenger";
+import { deliveredAs } from "../agents/bridge/messenger";
 import { isNotDeliveredOff } from "../links/outbox";
-import { AGENT_PROGRAM_MISSING, deliveryOutcome, drivenElsewhere, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendMessageTool, sendWithNotice, sentWords, TOO_MANY, tooLong } from "../sessions/send-message";
+import { AGENT_PROGRAM_MISSING, deliveryOutcome, drivenElsewhere, archivedMessage, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendMessageTool, sendWithNotice, sentWords, tooLong } from "../sessions/send-message";
 import type { IdleNotices } from "../sessions/session-watches";
 import { plainText, type BotService } from "./service";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
@@ -47,18 +41,6 @@ export interface CoreToolDef {
 
 /** The most sessions `ListAgents` lists. */
 export const LIST_AGENTS_MAX = 200;
-/** How many messages one session may send in `SEND_WINDOW_MS`, as every session's: enough for any real exchange, and two bots answering
- *  each other forever stop within a minute. */
-export const SEND_MESSAGE_LIMIT = SESSION_SEND_LIMIT;
-export const SEND_WINDOW_MS = SESSION_SEND_WINDOW_MS;
-
-/** Counts each session's sends over the last minute (shared by every session's tools). */
-export class SendLimiter implements SendSlots {
-  readonly #slots: SendSlots;
-  constructor(now: () => number = Date.now) { this.#slots = sendSlots(now); }
-  /** Takes one send for `session`; false when it is over the limit. */
-  take(session: string): boolean { return this.#slots.take(session); }
-}
 
 /** Lane K's background agents, as `ListAgents` lists them (the controller's ruling: one `ListAgents`, lane D's, with
  *  the agent rows from lane K): on any computer, with their status. */
@@ -75,15 +57,13 @@ export interface AgentRows {
 }
 
 export interface BotToolsDeps {
-  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "depths" | "botsThatWrote"> & Partial<Pick<DurableSessionHost, "endedWhy" | "drivenFrom" | "runsElsewhere" | "fileChecks" | "reportsTo">>;
+  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "botsThatWrote"> & Partial<Pick<DurableSessionHost, "endedWhy" | "drivenFrom" | "runsElsewhere" | "fileChecks" | "reportsTo">>;
   bots: Pick<BotService, "list" | "has" | "mainSession" | "deliverTo">;
   /** Lane K's agent rows; without them, the agents are the host's own agent sessions. */
   agents?: AgentRows;
   environments?: EnvironmentNames;
   /** Where `notifyWhenIdle` is kept, once the engine has it; without it none can be asked for. */
   notices?(): IdleNotices | undefined;
-  /** The send limit, shared by every session's tools; one of the tools' own otherwise. */
-  limiter?: SendLimiter;
 }
 
 const isEnded = (v: SessionView) => v.status === "stopped" || v.status === "failed";
@@ -178,7 +158,6 @@ export function describeSession(v: SessionView, botName: (id: string) => string 
 /** `SendMessage` and `ListAgents` for one bot session (`sessionId`: a bot's main conversation or a side thread). */
 export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[] {
   const { host, bots } = deps;
-  const limiter = deps.limiter ?? new SendLimiter();
   const botNames = () => new Map(bots.list().map((b) => [b.id, plainText(b.name)]));
   return [
     {
@@ -205,14 +184,9 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const from = { sessionId, bot: caller.bot, kind: caller.sessionKind };
         const wrote = wroteTo(host, sessionId);
         if (target === sessionId) return fail(sendMessageRefusal(from, { id: target, kind: "bot", bot: caller.bot }, wrote)!);
-        // An agent's message reads as its own (`agent_message`); a bot's session's as the bot's.
-        if (!limiter.take(sessionId)) return fail(TOO_MANY);
-        // Every send has its place in the exchange (see above): the sender's turn depth + 1, read from the host's store (never from
-        // anything in the message), carried on the delivery, and refused beyond the limit, whoever it goes to.
-        const sentAt = host.depths.depthOf(sessionId) + 1;
         const notices = input.notifyWhenIdle === true ? deps.notices?.() : undefined;
         const noNotice = (): string | undefined => (input.notifyWhenIdle === true ? noticeRefusal(notices, sessionId, target, message === undefined) : undefined);
-        const asking = { ...(host.reportsTo === undefined ? {} : { reportsTo: host.reportsTo.bind(host) }), asking: sessionId, session: target, depth: sentAt };
+        const asking = { ...(host.reportsTo === undefined ? {} : { reportsTo: host.reportsTo.bind(host) }), asking: sessionId, session: target };
         /** The notice alone: nothing goes there, so nothing of a delivery is asked either. */
         const only = (who: string) => ({ text: sentWords(who, undefined, noticeAlone({ ...asking, notices: notices! })), isError: false });
         type Sent = { disposition: Disposition; waitingFor?: string };
@@ -221,23 +195,22 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           if (bot !== undefined) {
             const barred = sendMessageRefusal(from, { id: target, kind: "bot", bot }, wrote);
             if (barred !== undefined) return fail(barred);
-            if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
             const who = `${names.get(bot) ?? bot} (${target})`, barredNotice = noNotice();
             if (barredNotice !== undefined) return fail(barredNotice);
             if (message === undefined) return only(who);
             // (A bot's agent to ANOTHER bot's conversation is that session's own message, as the engine's messenger makes it.)
-            const { sent, notice } = await deliver(() => bots.deliverTo(bot, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, { kind: "bot", bot }, message, sentAt, summary)));
+            const { sent, notice } = await deliver(() => bots.deliverTo(bot, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, { kind: "bot", bot }, message, summary)));
             return { text: sentWords(who, deliveryOutcome(sent.disposition, sent.waitingFor), notice), isError: false };
           }
           const view = host.get(target);
           if (view === undefined) return fail(`No bot or session "${to}". ListAgents shows who is running.`);
           const refused = sendMessageRefusal(from, view, wrote);
           if (refused !== undefined) return fail(refused);
+          if (view.archived) return fail(archivedMessage());
           if (isEnded(view) && deps.agents?.resumable?.(target) !== true && !(view.status === "stopped" && host.runsElsewhere?.(target) === true)) return fail(hasEnded(`The session ${target}`, host.endedWhy?.(target) ?? view.status));
           // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
           const client = message === undefined ? undefined : host.drivenFrom?.(target);
           if (client !== undefined) return fail(drivenElsewhere(client));
-          if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
           const who = `${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`})`, barredNotice = noNotice();
           if (barredNotice !== undefined) return fail(barredNotice);
           if (message === undefined) return only(who);
@@ -246,7 +219,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           if (off !== undefined) return fail(notDelivered(off));
           const noProgram = await deps.agents?.missingProgram?.(target);
           if (noProgram !== undefined) return fail(programMissingRefusal(target, noProgram));
-          const { sent, notice } = await deliver(() => host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt, summary)));
+          const { sent, notice } = await deliver(() => host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, summary)));
           return { text: sentWords(who, deliveryOutcome(sent.disposition, sent.waitingFor, deps.agents?.waitingForBackend?.(target)), notice), isError: false };
         } catch (err) {
           // A computer that is off: "Not delivered: Studio is off", its whole answer.

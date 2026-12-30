@@ -293,6 +293,10 @@ pub fn parse_control_line(line: &[u8]) -> Option<ScreenControlEvent> {
         }
         "notice" => {
             let text = notice_text(v.get("text")?.as_str()?)?;
+            // What stands is no longer so: the line goes (an empty one is none, to both apps), and nothing need be said over the picture that is back.
+            if v.get("over").and_then(Value::as_bool) == Some(true) {
+                return Some(ScreenControlEvent::Notice { text: String::new() });
+            }
             Some(if v.get("brief").and_then(Value::as_bool) == Some(true) { ScreenControlEvent::BriefNotice { text } } else { ScreenControlEvent::Notice { text } })
         }
         "stats" => {
@@ -1331,15 +1335,17 @@ impl ScreenWatch {
         }
     }
 
-    /// Takes the screen over from a bot (`screen.take`), through this watch: the bot stops there until it is given back, or a moment after the watch ended.
-    /// Refused in the environment's own words. Asked again for the same bot it changes nothing.
-    pub async fn take_from(&self, bot: String) -> Result<(), CoreError> {
+    /// Takes the screen over from a bot or a coding session (`screen.take`), through this watch: it stops there until it is given back, or a moment after the watch ended.
+    /// Refused in the environment's own words. Asked again for the same one it changes nothing.
+    pub async fn take_from(&self, worker: crate::engine::ScreenWorker) -> Result<(), CoreError> {
         let (shared, session) = (self.shared.clone(), self.session.clone());
         crate::runtime::spawn(async move {
             if shared.stopped() || shared.over.load(Ordering::Acquire) {
                 return Err(CoreError::Closed { reason: "the watch has ended".into() });
             }
-            let r = session.request("screen.take", whose(json!({ "bot": bot, "stream": shared.stream }), shared.on.as_deref()), Some(TAKE_CALL)).await?;
+            let mut p = worker.named();
+            p["stream"] = json!(shared.stream);
+            let r = session.request("screen.take", whose(p, shared.on.as_deref()), Some(TAKE_CALL)).await?;
             if r.is_object() && r.get("ok").and_then(Value::as_bool) != Some(false) {
                 return Ok(());
             }
@@ -1568,6 +1574,8 @@ mod tests {
         assert_eq!(parse_control_line(wide.as_bytes()), Some(n(&"\u{1F600}".repeat(128))));
         // A hidden character is drawn as its escape.
         assert_eq!(parse_control_line("{\"ev\":\"notice\",\"text\":\"a\u{202e}b\"}".as_bytes()), Some(n("aU+202Eb")));
+        // What stood is over: an empty line takes its place.
+        assert_eq!(parse_control_line(br#"{"ev":"notice","text":"the view is back","brief":true,"over":true}"#), Some(n("")));
         // No text, empty text, blanks, or a text that isn't a string: nothing to show.
         assert_eq!(parse_control_line(br#"{"ev":"notice"}"#), None);
         assert_eq!(parse_control_line(br#"{"ev":"notice","text":""}"#), None);

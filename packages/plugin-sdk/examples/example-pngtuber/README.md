@@ -17,7 +17,7 @@ pack offers, what MOSS Voice tells it. Nothing else gates it, and nothing in the
 
 ## Use it
 
-1. Install this folder from the Plugins page (Add, Choose a folder…) and press OK on its card.
+1. Install this folder from the Plugins page (Add, From a folder, Choose a folder…) and press OK on its card.
 2. In Settings › Avatar, pick Sunny.
 
 ## The model file

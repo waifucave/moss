@@ -2,22 +2,26 @@ import { showLanguage, windowText } from "./window-text";
 // MOSS's window (spec §6.10, the owner's picture of 2026-11-16): the bots on the left, the selected bot's one
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted in the chat document. Editors are separate frames on their own origins.
+import { followView } from "../shared/view-pictures";
+import { followBattery, live } from "./faces/live";
+import { PortraitMaker } from "./faces/PortraitMaker";
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
 import { startConnection, startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
+import { startNotice } from "./start-notice";
 import { autoOpenBot } from "./auto-open";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { createRoot } from "react-dom/client";
 import { onCaughtError } from "../../../../packages/app-release/src/reply-log";
 import { bridge, receiveFiles } from "./bridge";
 import { BotList, needsYou, type Page } from "./list/BotList";
-import { SecretEntry } from "./conversation/SecretEntry";
 import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import { BesideEditor, useEditorWidth } from "./editor/layout";
-import { EditorDeck, OpenEditor, useEditorOpen, editing } from "./editor/Deck";
+import { Catalogue, useCatalogue, EditorDeck, OpenEditor, useEditorOpen, editing } from "./editor/Deck";
 import { FilePreview, FilesOf, useFileDrops } from "./drags";
 import { FilePage, FileTabs, sentFile, shownFile, useFileTabs } from "./FileTabs";
 import { SideButton, SideStrip, type SideEntry } from "./SideStrip";
@@ -32,6 +36,7 @@ import { useEdges } from "./edges";
 import { MAC, messageBox, useWindowKeys } from "./keys";
 import type { Attached, Attachment, MossView, ShowWhat } from "../shared/view";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { keptOpen } from "../../../../plugins/moss/plugins/settings/client/unsaved";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -93,8 +98,9 @@ export function App() {
   const entered = useRef(false);
   const localName = useRef<string | undefined>(undefined);
   localName.current = view.localEnvironment;
-  const waiting = !entered.current && view.connection.kind !== "connected" && view.connection.kind !== "behind" &&
-    view.bots.length === 0 && !view.cards.length && !(view.connection.kind === "connecting" && view.connection.reason);
+  const waiting = !entered.current && view.connection.kind !== "connected" &&
+    view.bots.length === 0 && !view.cards.length;
+  const told = startNotice(view, () => void bridge().installUpdate());
   useEffect(() => {
     if (!waiting) entered.current = true;
     if (!waiting || settings) {
@@ -111,13 +117,17 @@ export function App() {
         settings: (devices) => setSettings(devices ? { section: "devices" } : {}),
       });
     }
+    // Not its engine's release: the same card says what MOSS does about it.
+    startup.current.say(told);
     if (["unavailable", "stopped", "refused"].includes(view.connection.kind)) {
-      const why = view.connection.reason;
-      startup.current.fail(view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied")
-        : why === "MOSS can't verify the engine." || why === "The engine has no token for MOSS yet." ? why : undefined);
+      // Main says why, and what helps, in the window's language.
+      startup.current.fail(view.connection.reason ?? (view.connection.kind === "refused" ? windowText("moss.bots.dynamic.engineDenied") : undefined));
     }
-  }, [waiting, settings, view.connection.kind]);
+  }, [waiting, settings, view.connection.kind, view.connection.reason, told?.title, told?.line, told?.action?.label]);
   useEffect(() => () => startup.current?.stop(), []);
+  /** "Not now" on the update they went back from: its line goes until MOSS opens again. */
+  const [updateLater, setUpdateLater] = useState(false);
+  const installButton = view.update?.button !== undefined ? <> <button type="button" className="text-button" onClick={() => void bridge().installUpdate()}>{view.update.button}</button></> : null;
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The bot whose look is being changed: its page opens from its name. */
   const [look, setLook] = useState<string | undefined>(undefined);
@@ -147,6 +157,8 @@ export function App() {
   }, [botPanel, settings]);
   /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
   const cardsAtOpen = useRef<Set<string> | undefined>(undefined);
+  /** The person's own cards they put aside, by a press beside them or Escape: they wait behind the bell. */
+  const [putAside, setPutAside] = useState<ReadonlySet<string>>(new Set());
   /** The bot whose request the person went to from Settings or a bot's panel, which stands aside until it is answered. */
   const [looked, setLooked] = useState<string | undefined>(undefined);
   const openPage = (p: Page): void => {
@@ -174,15 +186,13 @@ export function App() {
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
-    let updated = false;
-    const show = (v: MossView) => { showLanguage(v.language); setView(v); };
-    const off = bridge().onView(v => { updated = true; show(v); });
-    void bridge().view().then(v => { if (!updated) show(v); });
-    return () => { updated = true; off(); };
+    return followView(bridge(), (v) => { showLanguage(v.language); setView(v); });
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
     const show = (w: ShowWhat) => {
+      // (One that waited before Settings were opened stands over them now: they came for it.)
+      if ("card" in w) { cardsAtOpen.current?.delete(w.card); setPutAside((was) => new Set([...was].filter((id) => id !== w.card))); setTick((n) => n + 1); return; }
       setBotPanel(undefined);
       if ("page" in w && w.page === "new-bot") { setSettings(undefined); setNewAsked((n) => n + 1); }
       else if ("page" in w) setSettings({ ...(w.section !== undefined ? { section: w.section } : {}), ...(w.item !== undefined ? { item: w.item } : {}) });
@@ -254,33 +264,55 @@ export function App() {
   const pairing = bot && view.pairing?.bot === bot.id ? view.pairing : bot && view.chatPairResult?.bot === bot.id ? view.chatPairResult : undefined;
   // A device confirmation has no session. Use the same sealed frame in the
   // initiating chat, or keep it in the window strip when that chat is away.
-  const inConversation = bot === undefined ? [] : shownView.cards.filter(c =>
-    (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
-  // Every bot's waiting cards go behind the bell. Keep the person's own confirmations in reach, even without a chat.
-  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && (c.own === true || c.bot === undefined || (MAC && bot === undefined)));
-  // The bell has what waits and stands nowhere on the page: not the card in the message box, which asks one at a time.
-  const boxed = inConversation.find((c) => c.own !== true);
-  const bellCards = shownView.cards.filter((c) => c !== boxed && c.own !== true && !stripCards.includes(c));
-  const guideAside = shownView.cards.length > 0 || shownView.setupWaits === true;
-  // Settings and a bot's panel step aside only for a card that arrived while they were open (most often one they asked
-  // for: a level, a device, a deletion), never for the cards already waiting when the person opened them.
+  // While Settings or a bot's panel is open, what the person starts is asked in it, as in MOSS Code: it was most often started there. One that waited
+  // already when they opened it waits behind the bell and is back over the window when they close it: they came for something else.
   const dialogOpen = settings !== undefined || botPanel !== undefined;
   if (!dialogOpen) cardsAtOpen.current = undefined;
   else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(shownView.cards.map((c) => c.id));
+  const inDialog = !dialogOpen ? [] : shownView.cards.filter((c) => (c.own === true || c.mine === true) && !cardsAtOpen.current!.has(c.id));
+  const inConversation = bot === undefined ? [] : shownView.cards.filter(c => !inDialog.includes(c)).filter(c =>
+    (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
+  const secret = bot === undefined ? undefined : view.secretPrompts?.find((p) => p.bot === bot.id);
+  // Every bot's waiting cards go behind the bell. Keep the person's own confirmations in reach, even without a chat.
+  // What the person started stands over the window as it does over Settings: the card alone in the middle, the window dimmed under it.
+  const overWindow = dialogOpen || !stripShown ? [] : shownView.cards.filter((c) => (c.own === true || (c.mine === true && !putAside.has(c.id))) && !inConversation.includes(c));
+  const laysAside = overWindow.some((c) => c.own !== true);
+  const overSince = useRef(0), overNow = overWindow.map((c) => c.id).join();
+  useLayoutEffect(() => { overSince.current = performance.now(); }, [overNow]);
+  const layAside = () => setPutAside(new Set([...putAside, ...overWindow.map((c) => c.id)]));
+  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !inDialog.includes(c) && !overWindow.includes(c) && !(c.mine === true && c.own !== true) && (c.own === true || c.bot === undefined || (MAC && bot === undefined)));
+  // The bell has what waits and stands nowhere on the page: not the card in the message box, which asks one at a time. What the person started is there as
+  // well while it stands in the strip, so it is found however they come back.
+  const boxed = inConversation.find((c) => c.own !== true);
+  const bellCards = shownView.cards.filter((c) => c !== boxed && c.own !== true && !inDialog.includes(c) && !overWindow.includes(c) && (c.mine === true || !stripCards.includes(c)));
+  const guideAside = shownView.cards.length > 0 || shownView.setupWaits === true;
+  // Settings and a bot's panel step aside only for another's card that arrived while they were open, never for the cards already waiting when the
+  // person opened them, nor for what the person started themselves (a level, a device, a deletion), which they show.
   // A bot's question, a private entry it needs and a card from before are no card that came: one line over the dialog says that they wait, and a
   // press on it leads to that bot with the dialog aside.
   const asking = needsYou(shownView);
   const waits = shownView.bots.filter((b) => asking.has(b.id));
   const looking = looked !== undefined && asking.has(looked);
   useEffect(() => { if (looked !== undefined && (!looking || !dialogOpen)) setLooked(undefined); }, [looked, looking, dialogOpen]);
-  const dialogAside = dialogOpen && (looking || shownView.cards.some((c) => !cardsAtOpen.current!.has(c.id)));
+  const dialogAside = dialogOpen && (looking || shownView.cards.some((c) => !cardsAtOpen.current!.has(c.id) && !inDialog.includes(c)));
   const waitsLine = waits.length === 0 ? undefined : <OverWaitsLine who={waits[0]!.name} more={waits.length - 1} go={() => { setPage({ bot: waits[0]!.id }); setLooked(waits[0]!.id); }} />;
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
+  const dialogCards = inDialog.length === 0 ? undefined : <div className="dialog-cards" data-dialog-cards><Strip newest cards={inDialog} botName={(id) => names.get(id)} onOpen={(id) => { setSettings(undefined); setBotPanel(undefined); setPage({ bot: id }); }} /></div>;
+  useEffect(() => {
+    if (!laysAside) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); layAside(); } };
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  });
+  const windowCards = overWindow.length === 0 ? null : <div className="dialog-cards dialog-cards--window" data-dialog-cards="window" onPointerDown={(e) => { if (laysAside && e.target === e.currentTarget && performance.now() - overSince.current >= CARD_SEEN_MS) layAside(); }}><Strip newest cards={overWindow} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} /></div>;
   const banner = CONNECTION_WORDS[shownView.connection.kind];
   // Watch in Settings with no bot open (the Plugins page, or no bot yet): the screen has the panel for itself.
   const screenAlone = environment.open && environment.front && bot === undefined && panel;
   const panelShown = screenAlone;
   const botId = bot?.id;
+  const catalogue = useCatalogue(view.settingsRev ?? 0, view.connection.kind);
+  useEffect(() => live.changed(view.settingsRev ?? 0), [view.settingsRev]);
+  useEffect(() => followBattery(), []);
   const openEditor = useEditorOpen(tabs.open, botId, setSide);
   const editorWidth = useEditorWidth();
   /** The strip's own cards, asked for by a key: which, and how often. */
@@ -288,13 +320,15 @@ export function App() {
   const ask = (what: "new" | "find"): void => setAsked((a) => ({ what, n: (a?.n ?? 0) + 1 }));
   /** The message the search found last. */
   const [seek, setSeek] = useState<{ bot: string; message: string }>();
-  const busy = waiting || dialogOpen || (guide === "open" && !guideAside);
+  const busy = waiting || dialogOpen || overWindow.length > 0 || (guide === "open" && !guideAside);
   const keysHeld = useWindowKeys({
     away: busy, bots: listView.bots.map((b) => b.id), bot: botId,
     onBot: (id) => setPage({ bot: id }), onNew: () => { setSide({ open: false }); ask("new"); }, onFind: () => { setSide({ open: false }); ask("find"); }, onSettings: () => openPage({ page: "settings" }),
     onCloseTab: tabs.front !== undefined ? () => tabs.close(tabs.front!.key) : undefined,
     onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = tabs.files.map((f) => f.key), at = tabs.front === undefined ? (by > 0 ? -1 : 0) : all.indexOf(tabs.front.key); tabs.show(all[(at + by + all.length) % all.length]); },
     onClose: library ? () => setSide({ open: true }) : side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => {
+      // Escape doesn't throw away what is typed and not saved (a new routine's words): the panel stays, at that field.
+      if (keptOpen(document.getElementById("bot-sidebar"))) return;
       if (document.activeElement?.closest("#bot-sidebar")) document.querySelector<HTMLElement>('[aria-controls="bot-sidebar"]')?.focus({ preventScroll: true });
       setSide({ open: false });
     } : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
@@ -335,26 +369,28 @@ export function App() {
       {edges.handles(panelShown)}
       {!MAC && <div className="conversation__actions">{corner}</div>}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onCustomize={(id) => { setSettings(undefined); setBotPanel(undefined); fromMenu.current = true; setLook(id); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
-      <BesideEditor.Provider value={editorWidth.wide && !!front && editing(front)}>
+      <Catalogue.Provider value={catalogue}>
+      <BesideEditor.Provider value={editorWidth.wide && !!front && editing(front, catalogue)}>
       <div className="middle" ref={editorWidth.page}>
         <FileTabs tabs={tabs} />
         <EditorDeck tabs={tabs} />
-        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
+        {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}{shownView.connection.kind === "behind" ? installButton : null}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} {...(shownView.setup.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
-        {bot && (!dialogOpen || dialogAside) && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
+        {shownView.update?.text !== undefined && shownView.connection.kind === "connected" && !(updateLater && shownView.update.button !== undefined) ? <p className="banner banner--notice" role="status" data-update>{shownView.update.text}{installButton}{installButton !== null ? <> <button type="button" className="text-button" onClick={() => setUpdateLater(true)}>{windowText("moss.bots.release.later")}</button></> : null}</p> : null}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {front !== undefined ? <FilePage key={front.key} open={front} {...(MAC && bot !== undefined ? { corner } : {})} strip={strip} /> : null}
-        {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
+        {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} rev={view.settingsRev ?? 0} />
           : bot !== undefined ? <>
-            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation {...(small ? { smallStop } : {})} onCustomize={() => { fromMenu.current = false; setLook(bot.id); }} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC && front === undefined ? corner : undefined}
+            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation settingsRev={view.settingsRev ?? 0} {...(small ? { smallStop } : {})} onScreen={() => setSide((s) => ({ ...s, open: true, at: "screen" }))} onCustomize={() => { fromMenu.current = false; setLook(bot.id); }} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={MAC && front === undefined ? corner : undefined}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
-            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} {...(shownView.setup?.localNotHere !== undefined ? { localNotHere: shownView.setup.localNotHere } : {})} cards={inConversation} {...(secret !== undefined && (!dialogOpen || dialogAside) ? { secret } : {})} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
           </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? windowText("moss.bots.waitingForTheEngineSBots") : shownView.botsLoading === true ? windowText("moss.bots.loadingYourBots") : windowText("moss.bots.makeABotWithToStart")}</p></main>}
       </div>
       </BesideEditor.Provider>
+      </Catalogue.Provider>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which
         // covers the whole window, steps aside (kept as it is, its step too) and is back once no card waits.
@@ -364,7 +400,7 @@ export function App() {
             resume.current = step;
             if (view.firstRun) void bridge().guideStep?.(step);
           }}
-          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
+          botId={defaultBot?.id} botFace={defaultBot?.face} pairing={view.pairing} setup={view.setup} rev={view.devicesRev ?? 0} botName={defaultBot?.name ?? "MOSS"} {...(guideStep !== undefined ? { initialStep: guideStep } : {})}
           onClose={() => { setGuide("closed"); if (defaultBot) setPage({ bot: defaultBot.id }); }}
           onDone={(created) => {
             resume.current = undefined;
@@ -388,16 +424,17 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : null}
-      <OpenEditor.Provider value={openEditor}>
+      <Catalogue.Provider value={catalogue}><OpenEditor.Provider value={openEditor}>
       {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
-      </OpenEditor.Provider>
+      </OpenEditor.Provider></Catalogue.Provider>
+      {view.connection.kind === "connected" ? <PortraitMaker bots={view.bots} {...(bot !== undefined ? { open: bot.id } : {})} rev={view.settingsRev ?? 0} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (
         <SettingsPage
-          bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} settingsRev={view.settingsRev ?? 0} aside={dialogAside} waits={waitsLine}
+          bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} settingsRev={view.settingsRev ?? 0} aside={dialogAside} waits={waitsLine} asks={dialogCards}
           {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
           onClose={() => setSettings(undefined)}
           onSetupGuide={() => {
@@ -409,12 +446,13 @@ export function App() {
           onWatchScreen={(c) => { setSettings(undefined); if (bot !== undefined) setSide({ open: true, at: "environment" }); else setPanel(true); setEnvironment((e) => ({ open: true, front: true, computer: c, asked: e.asked + 1 })); }}
         />
       ) : null}
+      {windowCards}
       {look !== undefined && view.bots.some((b) => b.id === look) ? (
         <BotLook key={look} bot={view.bots.find((b) => b.id === look)!} aside={dialogAside} rev={view.settingsRev ?? 0} onClose={() => { setLook(undefined); if (fromMenu.current) document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(look)}"]`)?.focus(); }} />
       ) : null}
       {botPanel !== undefined && settings === undefined && view.bots.some((b) => b.id === botPanel) ? (
         <BotPanel
-          key={botOpens} bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} waits={waitsLine} rev={view.settingsRev ?? 0} {...(botTab !== undefined ? { tab: botTab } : {})}
+          key={botOpens} bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} waits={waitsLine} asks={dialogCards} rev={view.settingsRev ?? 0} {...(botTab !== undefined ? { tab: botTab } : {})}
           onClose={() => { const id = botPanel; setBotPanel(undefined); setBotTab(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }}
         />
       ) : null}

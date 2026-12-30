@@ -5,12 +5,13 @@
 // reacted to meanwhile.
 import { MESSAGE_EMOJI_MAX, MessageEmoji, MessageId, REPLY_FILE_SEND_TOOL_MAX } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../../runtime-sdk/turn-loop/servers";
-import { fileIdsIn } from "../../sessions/file-by-id";
+import { isFileId } from "../../sessions/file-by-id";
 import { replyImageTargets, type SentFileOutcome } from "../../sessions/reply-files";
 import type { Given, Shown } from "../../sessions/send-file-tool";
 import { takeFileForms } from "../file-forms";
 import type { BotMessage, Untold } from "./ledger";
-import { messageLine, reactionWords, timeOf } from "./lines";
+import { instantOf } from "../../routines/zone";
+import { messageLine, reactionWords, READ_MESSAGE_MAX, timeOf } from "./lines";
 import { messagesAround, searchMessages, type MessageLog } from "./search";
 import { uploadTool } from "./upload";
 
@@ -46,6 +47,7 @@ export interface PersonMessages {
 }
 
 export interface MessageToolsDeps {
+  personZone?: (() => string) | undefined;
   messages: PersonMessages;
   session: string;
   /** The page a call of this conversation's drew goes with a message: its connector's name; undefined where there is none (`McpAppsService.sent`). */
@@ -54,7 +56,7 @@ export interface MessageToolsDeps {
   answers(given: string | undefined): string | undefined;
   /** What the plugins' `message.out` hooks make of the text. */
   out(text: string): Promise<string>;
-  /** Shows files at this place of the conversation, each by the library's id or by a path. `title`: a line over them all, as messages had before. */
+  /** Shows files at this place of the conversation, each by the library's id. `title`: a line over them all, as messages had before. */
   files(given: readonly Given[], o: { title?: string; of?: string; replyTo?: string }): Promise<Required<Omit<Shown, "unrecorded">>>;
   /** Puts files into the library; undefined where it keeps nothing of this conversation. */
   upload(paths: readonly string[]): Promise<readonly SentFileOutcome[] | undefined>;
@@ -68,20 +70,21 @@ const fields = (input: unknown): Record<string, unknown> => (typeof input === "o
 const said = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
 /** Beside the thread the person writes in: a message of the conversation itself. */
 const BESIDE = "chat";
-/** What stands for a file: its id, also where it is written with the file's name as our answers have them ("plan.pdf (file_…)"), else a path. */
-const idOf = (given: string): string => (/^(?:[^/\\]*\()?file_[0-9a-f]{32}\)?(?: |$)/.test(given) ? fileIdsIn(given)[0]! : given);
 /** A field by its name, or by the one it had before 2026-12-27: conversations, copies and runs that go on hold calls written that way, and models write after them.
  *  `ends_turn`, from then, is passed over: a turn ends when the bot has nothing more to do. */
 const BEFORE: Readonly<Record<string, string>> = { body: "text", replyTo: "reply_to", attachmentIds: "files", takeBack: "take_back" };
 const field = (i: Record<string, unknown>, name: string): unknown => i[name] ?? i[BEFORE[name]!];
-/** What is to be attached: a library id, or a path written out of habit. Undefined: it isn't a list of either. */
+/** What is to be attached: only library ids, including those in older calls. */
 function attachments(i: Record<string, unknown>): Given[] | undefined {
   const listed = [i["attachmentIds"], i["files"]].flatMap((l) => (l === undefined || l === null ? [] : Array.isArray(l) ? l as unknown[] : [l]));
   if (!listed.every((f) => typeof f === "string")) return undefined;
   const words = Array.isArray(i["attachmentTitles"]) ? i["attachmentTitles"].map(fields) : [];
   return (listed as string[]).map((f, n) => {
-    const title = said(words[n]?.["title"]), caption = said(words[n]?.["caption"]), given = f.trim();
-    return { given: idOf(given), ...(title === undefined ? {} : { title }), ...(caption === undefined ? {} : { caption }) };
+    const title = said(words[n]?.["title"]), caption = said(words[n]?.["caption"]);
+    // Reports write "name (file_…)". Only a name may precede the id, never a path.
+    const raw = f.trim();
+    const given = /^[^/\\\r\n]+ \((file_[0-9a-f]{32})\)$/.exec(raw)?.[1] ?? raw;
+    return { given, ...(title === undefined ? {} : { title }), ...(caption === undefined ? {} : { caption }) };
   }).filter((f) => f.given !== "");
 }
 /** The message a `replyTo` names, by its id, and after a space the words of it that are answered, where it has any; undefined for one beside the thread, and for
@@ -95,9 +98,22 @@ const ID_HELP = "Ids look like m412-k3f9z: they stand beside each message of the
 const whole = (v: unknown, least: number, most: number, otherwise: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(least, Math.floor(v))) : otherwise);
 const wrong = (text: string): CoreToolResult => ({ text, isError: true });
 
-/** A day ("2026-12-20") or a time as ms, by this environment's clock; `end`: a day's last moment. */
-export function momentOf(v: string, end: boolean): number | undefined {
-  const day = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v.trim());
+/** A day ("2026-12-20") or a time as ms, by the person's clock; `end`: a day's last moment. */
+export function momentOf(v: string, end: boolean, zone?: string): number | undefined {
+  const date = /^(\d{4})-(\d{1,2})-(\d{1,2})(?=$|[Tt ])/u.exec(v.trim());
+  if (date !== null) {
+    // Both Date constructors can silently carry an invalid day over to the next month.
+    const month = Number(date[2]), dayOfMonth = Number(date[3]);
+    if (month < 1 || month > 12 || dayOfMonth < 1 || dayOfMonth > new Date(Date.UTC(Number(date[1]), month, 0)).getUTCDate()) return undefined;
+  }
+  const wall = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d\d):(\d\d)(?::(\d\d))?)?$/.exec(v.trim());
+  if (zone && wall) {
+    const through = end && !wall[4];
+    const day = Date.UTC(Number(wall[1]), Number(wall[2]) - 1, Number(wall[3]) + Number(through), Number(wall[4] ?? 0), Number(wall[5] ?? 0), Number(wall[6] ?? 0));
+    const at = instantOf(day, zone);
+    return at === undefined ? undefined : at - Number(through);
+  }
+  const day = date?.[0] === v.trim() ? date : null;
   const at = day === null ? Date.parse(v) : new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]) + (end ? 1 : 0)).getTime() - (end ? 1 : 0);
   return Number.isFinite(at) ? at : undefined;
 }
@@ -109,7 +125,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
   const meanwhile = (): string[] => {
     const { messages: wrote, reactions } = messages.meanwhile(session);
     return [
-      ...(wrote.length === 0 ? [] : ["The person wrote meanwhile (it reaches you as your next message too, so answer it once):", ...wrote.map((m) => messageLine(m, { most: 2_000 }))]),
+      ...(wrote.length === 0 ? [] : ["The person wrote meanwhile (it reaches you as your next message too, so answer it once):", ...wrote.map((m) => messageLine(m, { timeZone: d.personZone?.(), most: 2_000 }))]),
       ...reactions.map((r) => `${reactionWords({ ...r, quoted: r.words ?? "" })}.`),
     ];
   };
@@ -137,7 +153,11 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const i = fields(input), body = field(i, "body");
       const written = parted(typeof body === "string" ? body : "");
       const listed = attachments(i);
-      if (listed === undefined) return wrong("Not sent: attachmentIds is a list of library ids (file_…).");
+      if (listed === undefined || listed.some((f) => !isFileId(f.given)) || written.files.some((f) => !isFileId(f))) {
+        return wrong((globalThis.navigator?.language ?? "en").startsWith("ja")
+          ? "送信できませんでした。UploadFiles でファイルをアップロードし、返されたライブラリ ID（file_…）だけを attachmentIds に指定してください。"
+          : "Not sent. Upload the file with UploadFiles and put only the returned library id (file_…) in attachmentIds.");
+      }
       const files: Given[] = [];
       for (const f of [...listed, ...written.files.map((given): Given => ({ given }))]) if (!files.some((x) => x.given === f.given)) files.push(f);
       const title = said(i["files_title"])?.slice(0, 500) ?? written.title;
@@ -159,14 +179,14 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
         if ("why" in r) return wrong(`Not sent: ${r.why}.`);
         id = r.message.id;
         noSuch ||= r.noSuch === true;
-        lines.push(`Sent: message ${id}, ${timeOf(r.message.at)}.`);
+        lines.push(`Sent: message ${id}, ${timeOf(r.message.at, d.personZone?.())}.`);
       }
       if (files.length > 0) {
         const r = await d.files(files, { ...(title === undefined ? {} : { title }), ...(id === undefined ? {} : { of: id }), ...(id !== undefined || replyTo === undefined ? {} : { replyTo }) });
         if (id === undefined && r.shown.length > 0) {
           const m = messages.latest(session);
           id = m?.id;
-          lines.push(m === undefined ? "Sent." : `Sent: message ${m.id}, ${timeOf(m.at)}.`);
+          lines.push(m === undefined ? "Sent." : `Sent: message ${m.id}, ${timeOf(m.at, d.personZone?.())}.`);
         }
         const named = (g: string): string => { const name = r.names.get(g) ?? g, file = r.ids.get(g); return file === undefined ? g : `${name} (${file})`; };
         if (r.notShown.length > 0) lines.push(`Not shown to the person: ${r.notShown.join("; ")}`);
@@ -249,7 +269,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     },
     async run(input) {
       const i = fields(input), query = said(i["query"]), from = said(i["from"]), to = said(i["to"]), before = said(i["before"]);
-      const since = from === undefined ? undefined : momentOf(from, false), until = to === undefined ? undefined : momentOf(to, true);
+      const since = from === undefined ? undefined : momentOf(from, false, d.personZone?.()), until = to === undefined ? undefined : momentOf(to, true, d.personZone?.());
       if ((from !== undefined && since === undefined) || (to !== undefined && until === undefined)) return wrong("from and to are days as 2026-12-20, or times as 2026-12-20T14:00.");
       const by = i["by"] === "person" ? "person" as const : i["by"] === "me" ? "bot" as const : undefined;
       const at = before === undefined ? undefined : messages.message(session, idIn(before) ?? before)?.seq;
@@ -259,7 +279,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       if (found.messages.length === 0) return { text: "No message like that in this conversation.", isError: false };
       return { text: [
         ...(found.loosely === true ? ["No message has all those words. These have most of them:"] : []),
-        found.messages.map((m) => messageLine(m, { most: 500, seen: seen(m) })).join("\n\n"),
+        found.messages.map((m) => messageLine(m, { timeZone: d.personZone?.(), most: 500, seen: seen(m) })).join("\n\n"),
         found.more === undefined ? "ReadConversation shows what stands around one of them." : `There are more: search again with before: "${found.messages.at(-1)!.id}". ReadConversation shows what stands around one of them.`,
       ].join("\n\n"), isError: false };
     },
@@ -268,7 +288,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
   const read: CoreToolDef = {
     name: "ReadConversation",
     readOnly: true,
-    description: "Shows a message of your conversation with the person whole, with the messages before and after it: for one you found, or one the person comes back to. Without an id: the newest ones, and whether yours were seen.",
+    description: `Shows up to ${READ_MESSAGE_MAX} characters of a message in your conversation with the person, with the messages before and after it. Without an id: the newest ones, and whether yours were seen.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -286,7 +306,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       if (r.messages.length === 0) return { text: "Nothing was said yet.", isError: false };
       return { text: [
         ...(r.earlier ? ["[Earlier messages stand before these.]"] : []),
-        ...r.messages.map((x) => messageLine(x, { most: x.id === m?.id ? 20_000 : 3_000, seen: seen(x) })),
+        ...r.messages.map((x) => messageLine(x, { timeZone: d.personZone?.(), most: x.id === m?.id ? READ_MESSAGE_MAX : 3_000, seen: seen(x) })),
         ...(r.later ? ["[Later messages stand after these.]"] : []),
       ].join("\n\n"), isError: false };
     },

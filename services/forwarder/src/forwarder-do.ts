@@ -64,6 +64,10 @@ export interface Caller {
   device: string;
 }
 
+/** Who asks for a device's revocation: a device of the account, which must not be revoked itself, or the account service on its own token, which is no
+ *  device and is checked as none. */
+export type Revoker = Caller | { owner: string; device?: undefined };
+
 export type Refusal = { ok: false; status: 400 | 401 | 403 | 404 | 405 | 409 | 410 | 413 | 503; error: string; device?: string };
 
 export type ReceiveResult = { ok: true; id: string; seq: number; delivered: boolean } | Refusal;
@@ -191,10 +195,10 @@ export class ForwarderDO extends DurableObject<Env> {
   }
 
   /** Common checks for a device API call: the account not deleted, the right account, and a computer that has not been revoked. */
-  private refuse(caller: Caller): Refusal | null {
+  private refuse(caller: Revoker): Refusal | null {
     if (this.erasedAt() !== undefined) return { ok: false, status: 410, error: "account_deleted" };
     if (!this.ownerMatches(caller.owner)) return { ok: false, status: 403, error: "wrong_account" };
-    if (this.isRevoked(caller.device)) return { ok: false, status: 403, error: "revoked" };
+    if (caller.device !== undefined && this.isRevoked(caller.device)) return { ok: false, status: 403, error: "revoked" };
     return null;
   }
 
@@ -248,7 +252,7 @@ export class ForwarderDO extends DurableObject<Env> {
    * being a recipient, its socket closes, and its routines go with it: their files lived on it. Revocations
    * older than every token they guard against are pruned here, so the list stays bounded by age.
    */
-  async revokeDevice(caller: Caller, deviceId: string): Promise<{ ok: true } | Refusal> {
+  async revokeDevice(caller: Revoker, deviceId: string): Promise<{ ok: true } | Refusal> {
     const refused = this.refuse(caller);
     if (refused) return refused;
     if (!DEVICE_ID_RE.test(deviceId)) return { ok: false, status: 404, error: "unknown_device" };

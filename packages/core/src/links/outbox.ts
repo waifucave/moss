@@ -17,9 +17,8 @@
 //   paired. Everything else (a bot's, a session's or an agent's message, the engine's other notices, every stop) gets a
 //   short window for a computer that is waking or reconnecting (`OUTBOX_OFFLINE_WINDOW_MS`), counted from when this
 //   computer first found it out of reach since it last answered: tried on the backoff and when its link comes up, and
-//   past the window refused, "Not delivered: <computer> is off" (`notDeliveredOff`), with nothing left behind. The first
-//   message after a quiet spell finds a computer off only by trying, so it waits the whole window; a message after it is
-//   refused at its first try. A try that may have landed (its answer lost, the link cut while it was out) is never said
+//   past the window refused, "Not delivered: <computer> is off" (`notDeliveredOff`), with nothing left behind. A failed dial counts the time the link already knew it was down, even before
+//   the first message. A successful dial always wins. A try that may have landed (its answer lost, the link cut while it was out) is never said
 //   "not delivered": past the window it is "Not confirmed: <computer> went off while it was sent; it may or may not have
 //   arrived". A stop's refusal says the session may still be running there. A stop is tried once however long it took to be
 //   written or to have its turn; only one from before a start, asked too long ago, is refused untried. Such a message found on
@@ -210,12 +209,15 @@ export function wireDeliveryId(hostId: string): string {
 /** Words for a final answer the sender reads: an ended or unknown session plainly, anything else as the receiver said. */
 function finalReason(err: unknown, session: string): string {
   if (isNotDeliveredOff(err)) return String(err.detail?.["why"]);
+  if (err instanceof ContractError && err.code === "closed" && err.detail?.["archived"] === true) return err.message;
   if (err instanceof ContractError && (err.code === "closed" || err.code === "not_found")) return `${session} has ended`;
   return err instanceof Error ? err.message : String(err);
 }
 
 /** The link's own legs, which this outbox drives (links/bot-relay.ts `linkDeliverySender`). */
 export interface DeliverySender {
+  /** Time of the last disconnect, only while the link is still down. */
+  downSince?(computer: string): number | undefined;
   deliver(computer: string, session: string, input: DeliveredInput, o: { deliveryId: string; fence?: CallFence }): Promise<{ disposition: Disposition; seq: number }>;
   stop(computer: string, session: string, reason: string | undefined, o: { deliveryId: string; fence?: CallFence; seenSeq?: number }): Promise<{ stopped: boolean }>;
   /** One try of the person's own message to a session that runs on `computer` (`peer.session.send`, links/bot-relay.ts). */
@@ -427,7 +429,8 @@ export class LinkOutbox {
         }
         if (mayHaveLanded(err)) maybe = true;
         const now = this.#o.now();
-        if (kind === "computer" && !this.#offSince.has(key)) this.#offSince.set(key, now);
+        if (kind === "computer") this.#noteOffline(key, computer, err, now);
+        else this.#offSince.delete(key);
         const deadline = Math.min((kind === "computer" ? this.#offSince.get(key)! : first) + this.#window(), limit);
         const answer = () => (kind === "computer" ? notDeliveredOff(computer, err, { mayHaveLanded: maybe }) : err);
         if (now >= deadline) throw answer();
@@ -640,6 +643,16 @@ export class LinkOutbox {
     }
   }
 
+  #noteOffline(key: string, computer: string | undefined, err: unknown, now: number): void {
+    // An absent link alone proves nothing. Only a failed connection can use its history.
+    // Keep the full retry window for a starting peer or a request that may have landed.
+    const since = computer !== undefined && err instanceof ContractError &&
+      (err.code === "offline" || err.code === "computer_offline") && !mayHaveLanded(err)
+      ? this.#o.send.downSince?.(computer) : undefined;
+    // A wake or network change can start a newer outage than the outbox remembers.
+    this.#offSince.set(key, Math.min(now, since ?? this.#offSince.get(key) ?? now));
+  }
+
   #window(): number {
     return this.#o.offlineWindowMs ?? OUTBOX_OFFLINE_WINDOW_MS;
   }
@@ -715,7 +728,7 @@ export class LinkOutbox {
         const kind = failureOf(err);
         const now = this.#o.now();
         if (kind === "computer") {
-          if (!this.#offSince.has(key)) this.#offSince.set(key, now);
+          this.#noteOffline(key, "here" in route ? undefined : route.computer, err, now);
         } else this.#offSince.delete(key);
         if (countsTowardGivingUp(err)) {
           e.busySince ??= now;

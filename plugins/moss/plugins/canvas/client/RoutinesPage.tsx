@@ -2,7 +2,7 @@
 // unfolds its runs, the newest first; each opens its session. One that waits for the person says so and leads there. A routine of another
 // environment is changed there; with that one off it is listed as it was, and nothing can be changed.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { MossIcon, routineStateWords, runTitle, runWord, scheduleWords, type CodeRoutineOpened, type CodeRoutineView, type RoutineRunView } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, MossIcon, routineStateWords, runTitle, runWord, scheduleWords, type CodeRoutineOpened, type CodeRoutineView, type RoutineRunView } from "@waifucave/moss-plugin-sdk/ui";
 import { Page, PageButton } from "@waifucave/moss-plugin-sdk/page";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { agoOf, placeOf } from "./project-source";
@@ -32,7 +32,7 @@ function Runs({ routine, calls, now, onOpen }: { routine: CodeRoutineView; calls
   const { id, computer } = routine, stands = `${routine.running ?? ""} ${routine.nextRunAt ?? ""} ${routine.last?.startedAt ?? ""} ${routine.last?.outcome ?? ""}`;
   useEffect(() => {
     let live = true;
-    void calls.get({ id, computer }).then((r) => { if (live) setRuns(r.runs); }, (e: unknown) => { if (live) setRuns(e instanceof Error ? e.message : String(e)); });
+    void calls.get({ id, computer }).then((r) => { if (live) setRuns(r.runs); }, (e: unknown) => { if (live) setRuns(errorWords(e)); });
     return () => { live = false; };
   }, [calls, id, computer, stands]);
   if (runs === undefined) return null;
@@ -59,7 +59,7 @@ export function RoutinesPage(p: RoutinesPageProps) {
   const all = p.routines ?? [];
   const keyOf = (r: CodeRoutineView) => `${r.computer}/${r.id}`;
   const list = [...all].sort((a, b) => Number(b.needsYou === true) - Number(a.needsYou === true) || Number(a.offline === true) - Number(b.offline === true) || (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity) || a.name.localeCompare(b.name));
-  const act = (r: CodeRoutineView, going: Promise<unknown>) => { setSaid(undefined); void going.catch((e: unknown) => setSaid({ key: keyOf(r), why: e instanceof Error ? e.message : String(e) })); };
+  const act = (r: CodeRoutineView, going: Promise<unknown>) => { setSaid(undefined); void going.catch((e: unknown) => setSaid({ key: keyOf(r), why: errorWords(e) })); };
   const show = (r: CodeRoutineView, session: string) => act(r, (r.computer === p.here ? Promise.resolve() : p.calls.open(r.computer, session)).then(() => p.onOpen(session)));
   const edit = (r: CodeRoutineView) => act(r, p.calls.get(r).then((opened) => setDialog({ opened })));
   const editing = p.initial?.edit;

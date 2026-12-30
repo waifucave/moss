@@ -2,7 +2,7 @@
 // conversation or a session through lane D's session.send, a pill.target entry's handler as the plugin's own call, and
 // only the user may send them.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { BOT_FILES_MAX, BOT_FILE_MAX_BYTES } from "@waifucave/moss-protocol";
 import { APP_METHODS, MOSS_ERR, ERR, allowedMethods, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
@@ -26,6 +26,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwA
 
 const LIGHTS: Contribution = { point: "ui", pluginId: "home", ref: "ui/0", entryId: "lights", value: { spot: "pill.target", component: "Lights", title: "Lights", handler: "lights" }, state: "active" };
 const OFF: Contribution = { ...LIGHTS, entryId: "fan", value: { ...(LIGHTS.value as object), handler: "fan" }, state: "waiting" };
+const PANEL: Contribution = { ...LIGHTS, entryId: "panel", value: { spot: "panel", handler: "panel" } };
 
 async function setup(withTargets = true) {
   // The user's home folder holds MOSS's own (`~/.moss`), as on a real computer, so a bot's scratch folder has a tree path.
@@ -42,7 +43,7 @@ async function setup(withTargets = true) {
     sessions: { ...sessions, "session.stageImage": async (params, ctx) => (staged.push((params as { id: string }).id), sessions["session.stageImage"]!(params, ctx)) },
     sentAs: (id, clientMessageId) => b.host.sentAs(id, clientMessageId),
     files: { home, userHome, computer: "Studio" },
-    ...(withTargets ? { targets: { registry: { entries: (point: string) => (point === "ui" ? [LIGHTS, OFF] : []) }, host: { invoke: async <R,>(r: InvokeRequest): Promise<R> => (invoked.push(r), undefined as R) } } } : {}),
+    ...(withTargets ? { targets: { registry: { entries: (point: string) => (point === "ui" ? [LIGHTS, OFF, PANEL] : []) }, host: { invoke: async <R,>(r: InvokeRequest): Promise<R> => (invoked.push(r), undefined as R) } } } : {}),
   });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theUser): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller } as MethodContext)) as z.output<S["result"]>;
@@ -121,6 +122,7 @@ describe("user.send", () => {
     expect(await call(M.userSend, { to: { target: "home#lights" }, text: "dim to 30%", clientMessageId: "c-5" })).toEqual({});
     expect(invoked).toEqual([{ pluginId: "home", handler: "lights", method: "send", args: { text: "dim to 30%", device: "studio0000000000000" }, caller: { kind: "plugin", pluginId: "home" } }]);
     expect((await fails({ to: { target: "home#fan" }, text: "x", clientMessageId: "c-6" })).code).toBe(MOSS_ERR.NOT_INSTALLED);
+    expect((await fails({ to: { target: "home#panel" }, text: "x", clientMessageId: "c-panel" })).code).toBe(MOSS_ERR.NOT_INSTALLED);
     expect((await fails({ to: { target: "home#nothing" }, text: "x", clientMessageId: "c-7" })).code).toBe(MOSS_ERR.NOT_INSTALLED);
     expect((await fails({ to: { target: "home#lights" }, text: "x", images: [{ mediaType: "image/png", data: PNG }], clientMessageId: "c-8" })).code).toBe(ERR.INVALID_PARAMS);
     // Nothing reached a bot.
@@ -279,6 +281,20 @@ describe("user.send with files", () => {
     writeFileSync(join(elsewhere, "a.txt"), "second");
     expect(await ask()).toEqual(one);
     expect(readFileSync(join(home, "scratch", "alpha", "attachments", "f-retry", "1-a.txt"), "utf8")).toBe("second");
+  });
+
+  test("a copy of a file outside the home keeps its name's ending, however long the name, and a joined emoji in it", async () => {
+    const { userHome, home } = await setup();
+    const elsewhere = tempDir("moss-usb-");
+    const names = [`${"report ".repeat(30)}.pdf`, "\u{1F468}\u200D\u{1F467}.txt", ".gitignore"];
+    for (const name of names) writeFileSync(join(elsewhere, name), "x");
+    await attachFilesForBot({ home, userHome, computer: "Studio" }, { bot: "alpha", clientMessageId: "f-long", files: names.map((name) => ({ path: join(elsewhere, name) })) });
+    const [long, emoji, dotted] = readdirSync(join(home, "scratch", "alpha", "attachments", "f-long")).sort();
+    // A name that begins with a dot stays that file's name: behind the number it hides nothing.
+    expect(dotted).toBe("3-.gitignore");
+    expect(long).toStartWith("1-report report");
+    expect(long).toEndWith(".pdf");
+    expect(emoji).toBe(`2-${names[1]}`);
   });
 
   test("the marks: one for each file the text doesn't name yet", () => {

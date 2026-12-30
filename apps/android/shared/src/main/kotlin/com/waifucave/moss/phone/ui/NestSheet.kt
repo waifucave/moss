@@ -40,7 +40,7 @@ internal fun NestSheet(places: List<SessionRow>, under: String?, close: () -> Un
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         NameText(row.title ?: row.untitled, MossType.line, c.text, Modifier.weight(1f))
-                        Text(row.project.ifBlank { phoneText("No folder") }, style = MossType.line, color = c.secondary, maxLines = 1)
+                        FadingText(row.project.ifBlank { phoneText("No folder") }, style = MossType.line, color = c.secondary, maxLines = 1)
                         if (row.id == under) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
                     }
                 }

@@ -234,7 +234,7 @@ function noteLightNotOffered(light: InternalCall, log: (m: string) => void, said
           const key = `not-offered|${inner.id}|${req.model}`;
           if (e.type === "error" && modelNotOffered(e) && !said.has(key)) {
             said.add(key);
-            log(`internal-provider: the light model ${inner.id}/${req.model} is not one this endpoint serves, so the jobs on it are not running; pin a model for them in Settings › Roles`);
+            log(`internal-provider: the light model ${inner.id}/${req.model} is not one this endpoint serves, so the jobs on it are not running; pin a model for them in Settings › Models`);
           }
           yield e;
         }
@@ -366,7 +366,7 @@ export function createInternalRouter(deps: {
     if (family === undefined) return undefined;
     const choice = lightModelForJob(catalog, providerId, family, role === "reviewer.model" ? "reviewer" : "light");
     if (choice === undefined) {
-      return { reason: "no-default-model", detail: `${providerDisplayName(providerId)} serves no light model of any family; pin a model for this job in Settings › Roles`, tag: null };
+      return { reason: "no-default-model", detail: `${providerDisplayName(providerId)} serves no light model of any family; pin a model for this job in Settings › Models`, tag: null };
     }
     const call = resolveTag(role, settings, choice.tag as ModelTag, choice.effort);
     return isInternalRefusal(call) ? call : noteLightNotOffered(call, log, said);
@@ -380,13 +380,13 @@ export function createInternalRouter(deps: {
       if (role === "reviewer.model") {
         return {
           reason: "no-default-model",
-          detail: `the default model's provider can't be used for the review${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for the reviewer in Settings › Roles`,
+          detail: `the default model's provider can't be used for the review${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for the reviewer in Settings › Models`,
           tag: null,
         };
       }
       return {
         reason: "no-default-model",
-        detail: `no light model of your default model's family can be had${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for this job in Settings › Roles`,
+        detail: `no light model of your default model's family can be had${why.providerId === undefined ? "" : ` (${providerDisplayName(why.providerId)} is signed in)`}: pick a model for this job in Settings › Models`,
         tag: null,
       };
     }

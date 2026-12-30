@@ -281,7 +281,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
 
     /// What the bot can't say itself about the connection, a plan or its model: a card like a failed turn's, orange, or red when the model has ended.
     public enum Warning: Sendable { case internet, localModel, allowance, plan, modelEnded }
+    public var savedSecret: String?
+    public static func receipt(id: String, name: String, at: Int64) -> ChatMessage {
+        var row = ChatMessage(id: id, role: .note, text: name, at: at)
+        row.savedSecret = name
+        return row
+    }
     public var warning: Warning?
+    /// The same in a coding session, which says it as a line of its own.
+    var lineWarning: Warning?
     public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
         var m = ChatMessage(id: id, role: .note, text: text, at: at)
         m.warning = warning
@@ -563,7 +571,7 @@ public struct PairingProposal: Hashable, Sendable {
     public init(pairingId: String, computer: String, words: [String]) { self.pairingId = pairingId; self.computer = computer; self.words = words }
 }
 
-public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, unreachable, openInOtherApp(PhoneApp) }
+public enum PairingError: Error, Equatable, Sendable { case unreadableCode, expired, wordsDoNotMatch, computerDeclined, cancelledThere, connectionLost, unreachable, openInOtherApp(PhoneApp) }
 
 /// Only the state and identity from the engine's activity feed.
 public struct PhoneActivity: Decodable, Hashable, Sendable {
@@ -586,8 +594,8 @@ public struct RoutineListing: Decodable, Sendable {
     /// The line under the list, when an environment is away.
     static func words(_ away: [String]) -> String? {
         guard !away.isEmpty else { return nil }
-        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(Locale(identifier: "en")))
-        return away.count == 1 ? "\(names) is off. Its routines aren't shown here." : "\(names) are off. Their routines aren't shown here."
+        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(PhoneWords.current.language == "ja" ? PhoneWords.current.locale : Locale(identifier: "en")))
+        return away.count == 1 ? phoneText("{0} is off. Its routines aren't shown here.", names) : phoneText("{0} are off. Their routines aren't shown here.", names)
     }
 }
 
@@ -608,6 +616,15 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// Its runs of the last 30 days, and how many brought something.
     public struct Lately: Decodable, Hashable, Sendable { public let runs, brought: Int; public init(runs: Int, brought: Int) { self.runs = runs; self.brought = brought } }
     public let lately: Lately?
+    /// Who made it, as far as that is known, and when: its bot on its own time (`itself`), or in its conversation while the person talked.
+    public struct Made: Decodable, Hashable, Sendable { public let by: String; public let at: Int64?; public init(by: String, at: Int64? = nil) { self.by = by; self.at = at } }
+    public let made: Made?
+    public var madeWords: String? {
+        guard let made else { return nil }
+        guard let at = made.at else { return made.by == "itself" ? phoneText("Made on its own") : nil }
+        let day = Date(timeIntervalSince1970: Double(at) / 1000).formatted(Date.FormatStyle(locale: PhoneWords.current.locale).month(.abbreviated).day())
+        return made.by == "itself" ? phoneText("Made on its own, {0}", day) : phoneText("Made while you talked, {0}", day)
+    }
     /// It runs once, at one moment.
     public let once: Bool?
     /// Where it runs; none from a MOSS from before 2026-12-27, which has no choice of it.
@@ -620,7 +637,7 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public var didntRun: Bool { once == true && pausedWhy != nil }
     /// "New York time", where its hours are another zone's; every so often is the same everywhere.
     public var zoneWords: String? {
-        guard let zone, once != true, schedule?.hasPrefix("every ") != true else { return nil }
+        guard let zone, zone != TimeZone.autoupdatingCurrent.identifier, schedule?.hasPrefix("every ") != true else { return nil }
         return phoneText("{0} time", Sealed.visible(zone.split(separator: "/").last.map(String.init) ?? zone).replacingOccurrences(of: "_", with: " "))
     }
     /// The schedule it has, as the engine keeps it; none for a routine something else starts.
@@ -628,8 +645,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     /// It can be changed: not a copy with another's id, nor one whose bot is gone.
     public var editable: Bool { state != "duplicate" && state != "bot-removed" }
     public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
-                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil, computer: String? = nil) {
-        self.computer = computer; self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
+                lately: Lately? = nil, once: Bool? = nil, thread: RoutineThread? = nil, zone: String? = nil, computer: String? = nil, made: Made? = nil) {
+        self.made = made; self.computer = computer; self.lately = lately; self.once = once; self.thread = thread; self.zone = zone
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }
@@ -647,6 +664,8 @@ public enum EngineEvent: Hashable, Sendable {
     case botOrderChanged(BotOrder)
     /// What a bot does on the screen changed (`screen_bot_changed`): read it again.
     case botScreenChanged(bot: String)
+    /// A computer in use changed (`screen_work_changed`), on any of the person's environments; nil: it is over there.
+    case screenWorkChanged(ScreenWorker, computer: String, ScreenWork?)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.
@@ -836,6 +855,7 @@ public struct StartedElsewhere: Error, Equatable, Sendable {
 }
 /// An environment said why it didn't do it, in words for the person.
 public struct EnvironmentRefused: Error, Equatable, Sendable {
+    public static let archivedSession = EnvironmentRefused(words: "This session is archived. Restore it first.")
     public var words: String
     public init(words: String) { self.words = words }
 }

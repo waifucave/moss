@@ -1,7 +1,7 @@
 # moss-craft
 
 MOSS's builds of the Craft editors, made for the editor panels of the [MOSS](https://github.com/waifucave/moss) app.
-Each release holds the ten browser builds and the Sheets command-line program for every
+Each release holds the ten browser builds and the command-line programs of Sheets, Documents, Slides and Photo for every
 system MOSS ships on (what MOSS's bots use while the panel is closed), all built by this repository's release workflow on
 GitHub's runners.
 
@@ -45,6 +45,8 @@ them in place once the patches are applied.
 - `0004-moss-control-names.patch` uses MOSS drawings for shared editor controls in Design, Sheets and PDF.
 - `0005-vector-control-names.patch` connects Vector's version of the control registry to the same drawings.
 - `0006-moss-disclosures.patch` uses the MOSS chevron in menu buttons, pickers and expanding rows.
+- `0021-program-names-out.patch` (Documents and Photo) takes the maker's name out of the agent folder and the messages their
+  command-line programs carry.
 - `0014-spot-plates-name.patch` and `0020-photo-pdf-name.patch` (Photo) name the PDF's Unicode map `MOSSPhoto` and
   the list of spot colours `urn:MOSSPhoto:spot-plates:1.0/`. The native importer reads editable paths independently of
   either name. The web panel still has no PDF import.
@@ -79,8 +81,9 @@ The release checks the encoder version, IJG entry and acknowledgement in MOSS-NO
 Only by `.github/workflows/release.yml`, from a tag:
 
 1. A tag `v*` is pushed. The workflow checks out that tagged commit and checks every patch against its pin.
-2. It builds on GitHub's runners: the browser build with Trunk on Linux, and the command-line program on macOS (arm64),
-   Windows (x64) and Linux (x64, arm64). Nothing is built anywhere else, and no file comes from anyone's computer.
+2. It builds on GitHub's runners: the browser builds on Linux, and the four command-line programs on macOS (arm64),
+   Windows (x64) and Linux (x64, arm64). Each program is then asked, on the system it was built for, what MOSS's bots ask
+   of it (`scripts/craft/program-check.ts`). Nothing is built anywhere else, and no file comes from anyone's computer.
 3. Each build carries the editor's licence and notice files and `NOTICE-THIRD-PARTY.txt`, the licences of every crate
    compiled in (cargo-about; a licence not on `vendor/craft/release/about.toml`'s list fails the build).
 4. Each build is zipped (`<editor>-<version>-<target>.zip`), its notices are attached beside it, and `SHA256SUMS` lists
@@ -92,6 +95,17 @@ A dispatch of the workflow (no tag) builds and packs the same files as a run art
 For a focused dry run, name individual web targets such as `photocraft-web,wordcraft-web,gridcraft-web` and
 select `checks`. The selected editors run their panel and file tests. The browser pictures are kept separately
 from the packages. The ordinary `web` target still builds every editor.
+A system (`linux-x64`) builds the four programs for it; `photocraft-linux-x64` builds one. Each program's log says how large
+it is, packed and not, and how much of that its faces are.
+
+For Sheets, `checks` reads the font of each sample cell back from the PDF. It checks the default
+Carlito face, an Inter cell and a letter that needs Carlito because Inter lacks it.
+
+Branch dry runs reuse Rust dependencies and installed Cargo tools. A dry run on the default branch
+fills the cache for the selected editors and targets. Other branches only read it. Native tests, web
+builds and each program on each system have separate entries. To measure reuse, compare the same targets and
+checks with the same tool versions and include cache restore time in each job's duration.
+Tagged builds always start without this cache.
 
 To check a file: `gh attestation verify <file> --repo waifucave/moss-craft`, and `sha256sum --check SHA256SUMS`.
 

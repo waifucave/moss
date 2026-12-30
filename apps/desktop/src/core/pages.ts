@@ -1,4 +1,4 @@
-import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { errorWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 // The core's own pages, drawn in a window's root over whatever fills it (spec §5.8): the welcome setup guide (§3.3)
 // and safe mode's plugin manager. Core code only, as the rest of the root: plain DOM, no plugin's, no inline styles
 // (the root's CSP), and the daemon only through the main process's checked calls (`mossRoot.call`). A key the user
@@ -59,7 +59,7 @@ function button(label: string, run: () => void | Promise<void>, attrs: Record<st
 }
 
 function message(err: unknown): string {
-  return err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, "") : String(err);
+  return errorWords(err);
 }
 
 const creators = new WeakMap<HTMLElement, Root>();
@@ -159,10 +159,17 @@ export function sandboxBox(t: Translate, call: Call, onRow?: (row: SandboxView) 
 export const WELCOME_REREAD_WAITS: readonly number[] = [2_000, 5_000, 10_000, 30_000];
 
 export async function showWelcome(host: HTMLElement, t: Translate, call: Call, done: () => void, rereadWaits: readonly number[] = WELCOME_REREAD_WAITS, firstRun = false, joinComputer?: () => void): Promise<void> {
+  /** A press the engine or the app didn't take is said at the foot of the step, and the step stays. */
+  const refused = (): void => {
+    const status = host.querySelector(".moss-page__status");
+    if (status !== null) status.textContent = t("welcome.try-again");
+  };
   const pairButton = (first: boolean) => button(t("guide.join"), async () => {
     if (!joinComputer) return;
-    await call("welcome.step", { step: "join" });
-    await call("page.close");
+    try {
+      await call("welcome.step", { step: "join" });
+      await call("page.close");
+    } catch { return refused(); }
     done();
     joinComputer();
   }, { class: first ? "day-choice" : "day-quiet day-pair", "data-moss-welcome": "join" });
@@ -182,7 +189,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     return page;
   };
   const skip = async () => {
-    await call("welcome.skip");
+    try { await call("welcome.skip"); } catch { return refused(); }
     done();
   };
   const skipButton = () => button(t("welcome.skip"), skip, { "data-moss-welcome": "skip" });
@@ -213,17 +220,39 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     let all: ProviderView[] = [];
     // The engine's setup state, read with the rows: it asks the local servers (on demand), so one that answers is added.
     let setup: SetupView | undefined;
-    const isAdded = (p: ProviderView): boolean => p.auth.some((a) => a.state === "signed-in" || (a.state === "refreshing" && a.method !== "core")) || (p.providers ?? []).some((id) => setup?.providers.includes(id) === true);
+    // A sign-in that has only been started (`refreshing`) is not one the person has.
+    const isAdded = (p: ProviderView): boolean => p.auth.some((a) => a.state === "signed-in") || (p.providers ?? []).some((id) => setup?.providers.includes(id) === true);
     const localEmpty = (p: ProviderView): boolean => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
     // Each provider is a closed row that opens to its terms and its ways in when clicked (the one shown alone is open).
     const opened = new Set<string>();
+    /** The providers whose terms were accepted here: a row drawn again stays accepted. */
+    const agreed = new Set<string>();
     let repair: string | undefined;
     let picker: Root | undefined;
-    const replaceList = (message: string) => {
+    const replaceList = (message: string, retry = false) => {
       if (!host.contains(list)) return;
+      // Rows that can't be read again stay as they are shown, with what is being typed into one.
+      if (retry && picker !== undefined) { page.status.textContent = message; return; }
       unmountCreator(host);
       picker = undefined;
       list.replaceChildren(el("p", {}, message));
+      if (retry) list.append(button(t("guide.retry"), () => draw(), { "data-moss-welcome": "read-again" }));
+    };
+    /** Draws a provider's row anew: what is typed into its key fields stays, and so does the place of the keyboard. */
+    const redrawRow = (node: HTMLLIElement, row: HTMLElement): void => {
+      const typed = [...node.querySelectorAll<HTMLInputElement>("[data-moss-key]")].filter((f) => f.value !== "").map((f) => [f.dataset.mossKey, f.value] as const);
+      const at = node.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
+      const focused = at?.dataset.mossOpen !== undefined ? "[data-moss-open]" : at?.dataset.mossKey !== undefined ? `[data-moss-key="${at.dataset.mossKey}"]` : at?.dataset.mossTerms !== undefined ? "[data-moss-terms]" : undefined;
+      const caret = at instanceof HTMLInputElement && at.type === "password" ? [at.selectionStart, at.selectionEnd] as const : undefined;
+      node.replaceChildren(row);
+      for (const [key, value] of typed) {
+        const field = node.querySelector<HTMLInputElement>(`[data-moss-key="${key}"]`);
+        if (field !== null) field.value = value;
+      }
+      if (focused === undefined) return;
+      const now = node.querySelector<HTMLElement>(focused);
+      now?.focus();
+      if (caret !== undefined && now instanceof HTMLInputElement) now.setSelectionRange(caret[0], caret[1]);
     };
     const show = () => {
       if (!host.contains(list)) return;
@@ -235,7 +264,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       flushSync(() => picker!.render(createElement(ProviderChoices<ProviderView>, {
         rows: all, added: isAdded, repair,
         renderRow: (row, alone) => createElement("li", {
-          key: row.id, ref: (node: HTMLLIElement | null) => { if (node) node.replaceChildren(provider(row, alone)); },
+          key: row.id, ref: (node: HTMLLIElement | null) => { if (node) redrawRow(node, provider(row, alone)); },
         }),
       })));
     };
@@ -262,7 +291,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           (call("welcome.setup") as Promise<SetupView>).catch(() => undefined),
         ]);
       } catch (err) {
-        if (mine === newestDraw) replaceList(t("welcome.failed", { error: message(err) }));
+        if (mine === newestDraw) replaceList(t("welcome.failed", { error: message(err) }), true);
         return;
       }
       if (mine !== newestDraw) return;
@@ -270,16 +299,19 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         // Asked again after each pause while this page is here; a newer draw starts afresh. After the last try the text stays.
         if (attempt < rereadWaits.length) {
           again = setTimeout(() => { again = undefined; if (mine === newestDraw && list.isConnected) void draw(attempt + 1); }, rereadWaits[attempt]);
-        } else replaceList(t("welcome.failed", { error: lost }));
+        } else replaceList(t("welcome.failed", { error: lost }), true);
         return;
       }
       setup = state;
       if (providers.length === 0) {
+        // An engine still opening its plugins lists none for a moment: asked again, slower each time, while the page is here.
         replaceList(t("welcome.none"));
+        again = setTimeout(() => { again = undefined; if (mine === newestDraw && list.isConnected) void draw(attempt + 1); }, rereadWaits[Math.min(attempt, rereadWaits.length - 1)]);
         return;
       }
       const ready = providers.filter(isAdded).length;
-      page.status.textContent = ready > 0 ? t("welcome.ready", { count: ready })
+      page.status.textContent = ready > 1 && setup?.default ? t("welcome.model-picked", { model: setup.default.model })
+        : ready > 0 ? t("welcome.ready", { count: ready })
         : setup?.localModel !== undefined ? t("welcome.without-one", { model: setup.localModel.name }) : t("welcome.need-provider");
       skipping.textContent = t(ready === 0 && setup?.localModel !== undefined ? "welcome.start-without" : "welcome.skip");
       next.disabled = ready === 0;
@@ -295,7 +327,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     const provider = (p: ProviderView, alone: boolean): HTMLElement => {
       const isReady = isAdded(p);
       const open = alone || opened.has(p.id);
-      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name, el("span", { class: "moss-page__how", "data-moss-how": p.id }, how(p))), isReady ? el("span", { class: "moss-page__ok" }, "Added") : null);
+      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name, el("span", { class: "moss-page__how", "data-moss-how": p.id }, how(p))), isReady ? el("span", { class: "moss-page__ok" }, t("welcome.added")) : null);
       head.addEventListener("click", () => {
         if (opened.has(p.id)) opened.delete(p.id);
         else opened.add(p.id);
@@ -311,12 +343,15 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       row.append(box);
       if (p.id === "moss/model-anthropic") box.append(el("p", { class: "moss-page__note" }, t("welcome.no-claude")));
       // The terms come first (§5.7): each sign-in waits until they are accepted.
-      let accepted = p.terms === undefined;
+      let accepted = p.terms === undefined || agreed.has(p.id);
       const signIns: HTMLElement[] = [];
       if (p.terms !== undefined) {
         const tick = el("input", { type: "checkbox", id: `terms-${p.id}`, "data-moss-terms": p.id });
+        tick.checked = accepted;
         tick.addEventListener("change", () => {
           accepted = tick.checked;
+          if (accepted) agreed.add(p.id);
+          else agreed.delete(p.id);
           for (const s of signIns) s.toggleAttribute("data-disabled", !accepted);
           for (const c of box.querySelectorAll<HTMLButtonElement | HTMLInputElement>("[data-needs-terms]")) c.disabled = !accepted;
         });
@@ -347,7 +382,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           row.append(...(a.account !== undefined ? [use(t("welcome.use-provider", { provider: p.name }))] : [use(t("welcome.account-discord"), "discord"), use(t("welcome.account-google"), "google")]));
           if (a.state === "refreshing") row.append(el("p", { class: "moss-page__note", role: "status" }, t("welcome.waiting")));
           else if (a.reason !== undefined) row.append(el("p", { class: "moss-page__note", role: "status" }, a.reason));
-        } else if (a.state === "signed-in" || a.state === "refreshing") {
+        } else if (a.state === "signed-in") {
           row.append(el("p", { class: "moss-page__ok" }, `${t("welcome.signed-in")}${a.account !== undefined ? ` (${a.account})` : ""}`));
         } else if (a.method === "api-key") {
           const field = el("input", { type: "password", autocomplete: "off", spellcheck: "false", "aria-label": t("welcome.key-label", { provider: p.name }), placeholder: t("welcome.paste-key"), "data-needs-terms": "", "data-moss-key": `${p.id}#${a.index}` });
@@ -384,8 +419,8 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         } else {
           const go = button(t("welcome.sign-in"), async () => {
             try {
-              const r = (await call("welcome.signIn", { id: p.id, index: a.index })) as { state: string; opened: boolean };
-              page.status.textContent = r.opened ? t("welcome.waiting") : "";
+              await call("welcome.signIn", { id: p.id, index: a.index });
+              // The row says what is going on: the page is open in the browser, or the sign-in ended without one.
               await draw();
             } catch (err) {
               page.status.textContent = t("welcome.failed", { error: message(err) });
@@ -393,6 +428,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           }, { "data-needs-terms": "", "data-moss-signin": `${p.id}#${a.index}` });
           go.disabled = !accepted;
           row.append(go);
+          // Pressed again while it waits, the button opens the same page once more.
+          const says = a.state === "refreshing" ? t("welcome.waiting") : a.state === "failed" ? t("welcome.not-finished") : undefined;
+          if (says !== undefined) row.append(el("p", { class: "moss-page__note", role: "status", "data-moss-signin-state": a.state }, says));
         }
         // Where this key came from, and which computer renews the sign-in (key sync): quiet lines under the row.
         if (a.from !== undefined) row.append(el("p", { class: "moss-page__note", "data-moss-key-from": `${p.id}#${a.index}` }, t("welcome.added-on", { computer: a.from.computer, when: relativeTime(a.from.at, Date.now(), windowLanguage()) })));
@@ -405,8 +443,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           const record = a.renewsOn!.id;
           const here = button(t(record !== undefined ? "welcome.sign-in-here-inline" : "welcome.sign-in-here"), async () => {
             try {
-              const r = (await call("welcome.signIn", { id: p.id, index: a.index })) as { state: string; opened: boolean };
-              page.status.textContent = r.opened ? t("welcome.waiting") : "";
+              await call("welcome.signIn", { id: p.id, index: a.index });
               await draw();
             } catch (err) {
               page.status.textContent = t("welcome.failed", { error: message(err) });
@@ -430,10 +467,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       }
       return row;
     };
-    // A key's origin or a sign-in changed (key sync): the rows read again, unless a key is being typed (it would be lost).
+    // A key's origin or a sign-in changed (key sync): the rows read again; what is being typed stays (`redrawRow`).
     const keysChanged = () => {
       if (!list.isConnected) { host.removeEventListener("moss-keys-changed", keysChanged); return; }
-      if ([...host.querySelectorAll<HTMLInputElement>("input")].some((i) => i.type === "password" && i.value !== "")) return;
       void draw();
     };
     host.addEventListener("moss-keys-changed", keysChanged);
@@ -456,9 +492,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     }
     const named = (id: string) => models.find((m) => m.id === id);
     const current = named(setup.default?.model ?? "")?.id;
-    const only = setup.providers.length === 1 ? setup.providers[0] : undefined;
-    const recommended = only ? setup.recommended?.[only]?.model : undefined;
-    let chosen = current ?? named(recommended ?? "")?.id ?? "";
+    if (current && setup.providers.length > 1) page.status.textContent = t("welcome.model-picked", { model: current });
+    const recommended = setup.providers.map(id => setup.recommended?.[id]?.model).find(tag => tag && named(tag));
+    let chosen = current ?? recommended ?? "";
     let picked: string | undefined;
     const next = button(t("welcome.next"), async () => {
       if (!chosen) return;

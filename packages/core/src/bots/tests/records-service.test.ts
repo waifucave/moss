@@ -294,6 +294,56 @@ describe("a bot as engine data", () => {
     await b.shutdown();
   });
 
+  test("a bot keeps its own memory, routine and question through compaction and a round trip to the archive", async () => {
+    const home = tempDir(), clock = new FakeClock(), main = "b_nova";
+    const start = () => boot({ home, clock, plugins: [], botSource: "records", routines: { watchFiles: false }, modelOffer: () => "offered" });
+    let b = await start();
+    const context = (id: string) => b.drivers.made.findLast((m) => m.ctx.sessionId === `b_${id}`)!.ctx;
+    for (const [name, note] of [["Nova", "抹茶 🍵"], ["Orbit", "Coffee"]] as const) {
+      const bot = await b.bots.createBot({ name, instructions: `Help with ${name}.` }, { kind: "user" });
+      writeFileSync(join(home, "bots", bot.id, "memory", "MEMORY.md"), note);
+    }
+    const made = await b.side.routines!.create("nova", { name: "Tea", schedule: "every 1h", instructions: "Check supplies." });
+    const driver = b.drivers.for(main);
+    await b.host.sendUser(main, user("what should we order?"));
+    await flush();
+    driver.emit({ type: "question_asked", callId: "tea", questions: [{ question: "Which tea?", header: "Tea", options: [{ label: "Green" }, { label: "Black" }], multiSelect: false }] });
+    driver.end();
+    await flush();
+    const child = new FakeSessionDriver();
+    b.host.open({ id: "a_supplies", kind: "agent", parent: main, bot: "nova", computer: "Studio" }, child);
+    await b.host.deliver("a_supplies", { from: "bot", bot: "nova", session: main, text: "Check stock." });
+    await flush();
+    for (const compacted of [false, true]) {
+      Object.assign(driver, { compact: async () => ({ compacted }) });
+      expect(await b.host.compact(main, "user")).toBe(compacted ? "compacted" : "failed");
+      expect(b.host.openQuestions(main).map((q) => q.callId)).toEqual(["tea"]);
+      expect(child.running).toBe(true);
+      expect(b.side.routines!.get(made.id)?.name).toBe("Tea");
+      expect(context("nova").memoryBlock()).toContain("抹茶 🍵");
+      expect(context("nova").memoryBlock()).not.toContain("Coffee");
+      expect(context("orbit").memoryBlock()).not.toContain("抹茶");
+      expect(context("nova").current().instructions).toContain("Help with Nova.");
+    }
+    await b.bots.editBot("nova", { name: "Nova Two" });
+    await b.host.sendUser(main, user("look again"));
+    await flush();
+    expect(driver.running).toBe(true);
+    await b.bots.archiveBot("nova");
+    await b.side.routines!.rescan();
+    expect([child.stopped, b.host.get(main), b.side.routines!.get(made.id)]).toEqual([true, undefined, undefined]);
+    await b.shutdown();
+    b = await start();
+    await b.bots.restoreBot("nova");
+    await b.side.routines!.rescan();
+    expect(b.host.get(main)?.title).toBe("Nova Two");
+    expect(context("nova").memoryBlock()).toContain("抹茶 🍵");
+    expect(b.side.routines!.get(made.id)?.name).toBe("Tea");
+    expect(b.host.openQuestions(main).map((q) => q.callId)).toEqual(["tea"]);
+    expect(b.host.get("a_supplies")?.status).toBe("stopped");
+    await b.shutdown();
+  });
+
   test("bot.remove archives the bot whole and bot.restore brings it back to the same conversation, in one process and across a restart", async () => {
     const home = tempDir();
     const clock = new FakeClock();
@@ -494,6 +544,31 @@ describe("a plugin's bot-scoped settings, per bot", () => {
   });
 });
 
+describe("a bot's picture", () => {
+  const picture = (n: number) => `data:image/webp;base64,${"A".repeat(n)}`;
+  test("comes in its record, is told when it changes, and is left out of a list too full of them", async () => {
+    const { BOT_PORTRAIT_MAX, BOT_PORTRAITS_MAX } = await import("@waifucave/moss-protocol");
+    const of = new Map<string, string>();
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records", pluginSettings: { declared: () => [], value: () => ({ set: false }), set: async () => {}, portrait: (id: string) => of.get(id) } as never });
+    await b.bots.createBot({ name: "Nova" }, { kind: "user" });
+    await b.bots.createBot({ name: "Luna" }, { kind: "user" });
+    const told: (string | undefined)[] = [];
+    b.bots.records!.watch((c) => { if ("bot" in c) told.push(c.bot.portrait); });
+    expect(b.bots.records!.get("nova")!.portrait).toBeUndefined();
+    of.set("nova", picture(8));
+    b.bots.records!.portraitsMayHaveChanged!();
+    b.bots.records!.portraitsMayHaveChanged!();
+    expect([told, b.bots.records!.get("nova")!.portrait, b.bots.records!.get("luna")!.portrait]).toEqual([[picture(8)], picture(8), undefined]);
+    // Every bot is in the list with its picture while they fit in one answer of a phone's link.
+    expect(BOT_PORTRAIT_MAX * 25).toBeLessThan(BOT_PORTRAITS_MAX);
+    for (const id of ["nova", "luna"]) of.set(id, "x".repeat(BOT_PORTRAITS_MAX - 10));
+    b.bots.records!.portraitsMayHaveChanged!();
+    const listed = (await methods(b)("bot.records", {}) as { bots: { id: string; portrait?: string }[] }).bots;
+    expect(listed.map((x) => x.portrait !== undefined)).toEqual([true, false]);
+    await b.shutdown();
+  });
+});
+
 describe("the instructions file is the bot's to write, so the core reads it as untrusted", () => {
   test("a link or a hard link planted at instructions.md is read as empty, never followed; a file past the cap isn't read", async () => {
     const { linkSync, rmSync, symlinkSync, mkdirSync } = await import("node:fs");
@@ -520,17 +595,42 @@ describe("the instructions file is the bot's to write, so the core reads it as u
   });
 });
 
-describe("read-only is absolute", () => {
-  test("at the read-only level neither MakeBot nor EditBot runs, and no card is raised", async () => {
+describe("bot changes", () => {
+  test("a bot without an environment level remains held", async () => {
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records", levelOf: () => undefined });
+    try {
+      await b.bots.createBot({ name: "Alpha" }, { kind: "user" });
+      expect(b.drivers.made.find(m => m.ctx.sessionId === "b_alpha")!.ctx.level).toBe("read-only");
+    } finally { await b.shutdown(); }
+  });
+
+  test("an open bot follows the environment without changing the saved choice", async () => {
+    let saved: import("@waifucave/moss-protocol").Level = "ask";
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records", levelOf: () => saved });
+    try {
+      await b.bots.createBot({ name: "Alpha" }, { kind: "user" });
+      const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_alpha")!.ctx;
+      for (const old of ["ask", "read-only", "accept-edits", "ask-risky", "automatic"] as const) {
+        saved = old;
+        expect(ctx.level).toBe(old === "automatic" ? "automatic" : "ask-risky");
+        expect(saved).toBe(old);
+      }
+    } finally { await b.shutdown(); }
+  });
+
+  test("a former read-only choice uses the ordinary MakeBot and EditBot cards", async () => {
     const clock = new FakeClock();
     const broker = new FakeApprovalBroker({ clock });
     const b = await boot({ home: tempDir(), clock, plugins: [], botSource: "records", approvals: broker, levelOf: () => "read-only" });
     await b.bots.createBot({ name: "Alpha" }, { kind: "user" });
     await b.bots.createBot({ name: "Luna", instructions: "l1" }, { kind: "user" });
     const tools = b.side.tools("b_alpha");
-    expect(await tools.find((t) => t.name === MAKE_BOT_TOOL)!.run({ name: "Scout" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
-    expect(await tools.find((t) => t.name === EDIT_BOT_TOOL)!.run({ bot: "luna", instructions: "l2" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
-    expect(broker.cards()).toEqual([]);
+    const make = tools.find((t) => t.name === MAKE_BOT_TOOL)!.run({ name: "Scout" });
+    await press(broker, clock, "deny");
+    expect(await make).toMatchObject({ isError: true });
+    const edit = tools.find((t) => t.name === EDIT_BOT_TOOL)!.run({ bot: "luna", instructions: "l2" });
+    await press(broker, clock, "deny");
+    expect(await edit).toMatchObject({ isError: true });
     expect(b.bots.records!.instructions("luna")).toBe("l1");
     await b.shutdown();
   });

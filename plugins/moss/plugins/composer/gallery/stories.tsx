@@ -280,6 +280,16 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "composer/no-branch",
+    title: "Where the session works, on no branch",
+    notes: "The folder stands on a commit alone: the branch's place says so, and a press makes a branch from there or switches to one.",
+    render: () => (
+      <Bottom>
+        <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" } }} branches={{ read: async () => [{ name: "main" }], onSwitch: noop, onCopy: noop }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/attached",
     title: "Attached to another environment",
     notes: "A coding session attached to Laptop (not this environment, Studio) says so in the controls row, with the environment's kind icon. A press lists the environments, read-only: the agent attaches, the person watches. Attached here, or by folder, there is no pill.",
@@ -476,6 +486,14 @@ export const stories: Story[] = [
       { key: "p4", label: "Now the same for the side panel", about: "Now the same for the side panel", value: "16:52", pick: noop }, { key: "p3", label: "Before you went back", value: "16:40", pick: noop },
       { key: "p2", label: "Rename the panel's tabs", value: "16:21", pick: noop }, { key: "p1", label: "Look at how the tabs are named", value: "Dec 22", pick: noop },
     ] }] })) })} /></Bottom>,
+  },
+  {
+    id: "composer/fade-result",
+    title: "A long command result and a short refusal",
+    render: () => <Bottom>
+      <Demo slash={slashOf({ name: "notes", text: "The following pages have updated examples. ".repeat(9), refused: false })} />
+      <Demo slash={slashOf({ name: "notes", text: "No folder selected.", refused: true })} />
+    </Bottom>,
   },
   {
     id: "composer/slash-result",

@@ -83,12 +83,36 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         cfg.queueDepth = max(3, min(5, queueDepth))
         cfg.showsCursor = false
         self.handler = handler
-        let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: []), configuration: cfg, delegate: self)
+        // MOSS's own windows that asked to be left out, as they are now; `follow` keeps to them while the stream runs.
+        let out = LeftOut.now()
+        let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: content.windows.filter { out.contains($0.windowID) }), configuration: cfg, delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "screen.capture", autoreleaseFrequency: .workItem))
         try await s.startCapture()
         // Nobody waited for it: it isn't left running.
         if takeOrLeave(s) { try? await s.stopCapture(); throw CancellationError() }
+        follow(s, display: d.displayID, leaving: out)
         return (w, h)
+    }
+
+    /// Such a window that comes, goes or changes its mind while the stream runs: looked for once a second.
+    private func follow(_ s: SCStream, display: CGDirectDisplayID, leaving first: Set<CGWindowID>) {
+        Task.detached { [weak self] in
+            var said = first
+            while true {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, self.runs(s) else { return }
+                let out = LeftOut.now()
+                if out == said { continue }
+                guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+                      let d = content.displays.first(where: { $0.displayID == display }) else { continue }
+                do { try await s.updateContentFilter(SCContentFilter(display: d, excludingWindows: content.windows.filter { out.contains($0.windowID) })) } catch { continue }
+                said = out
+            }
+        }
+    }
+    private func runs(_ s: SCStream) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return stream === s && !left
     }
 
     private func takeOrLeave(_ s: SCStream) -> Bool {

@@ -883,6 +883,16 @@ class ViewModelTest {
         assertTrue(c.sent.isEmpty())
     }
 
+    @Test fun archivedSessionKeepsTheDraftAndAsksForRestore() = runTest {
+        val c = fake(Scenario.quiet)
+        val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions[1]), c)
+        m.draft = "Continue"
+        c.failNext = EnvironmentRefused("This session is archived. Restore it first.")
+        assertFalse(m.send())
+        assertEquals("This session is archived. Restore it first.", m.errorText)
+        assertEquals("Continue", m.draft)
+    }
+
     @Test fun missedEventsFillAnOpenConversationsGap() = runTest {
         val c = fake(Scenario.quiet)
         c.setConversation("s_alpha", listOf(rec(0, "one", 1)))

@@ -20,6 +20,8 @@ import { DurableSessionHost } from "../../sessions/durable-host";
 import { projectRecords } from "../../sessions/wire";
 import { crashNotices, crashNoticeText } from "../crash-notice";
 import { startPluginHost } from "../daemon-host";
+import { settingsTools } from "../../settings-list/bot-tools";
+import { SettingsList } from "../../settings-list/service";
 import { pluginRegistryMethods } from "../registry-methods";
 
 const temps: string[] = [];
@@ -119,6 +121,25 @@ async function world(prefix: string) {
 }
 
 describe("a bot's plugin stopped by the crash rules", () => {
+  test("an error about it says that it stopped and where to read why, and repeats nothing it threw; its page still says why", async () => {
+    const w = await world("moss-b-crash-said-"), threw = "GET https://api.example.test/voices?key=sample-key-123 failed";
+    const said = "plugin stopped: crashed 3 times in 10 minutes; why is on its page in Settings, Plugins";
+    try {
+      await w.install("voice", { "moss.json": manifest("voice", "Voice"), "package.json": "{\"type\":\"module\"}", "host/index.js": THROWS(threw) }, "app");
+      await w.crashToStop("voice");
+      expect(await w.ph.host.invoke({ pluginId: "voice", handler: "ping", args: null, caller: USER }).catch((e: Error) => e.message)).toBe(said);
+      // What a bot reads of the field it offers choices for.
+      const service = new SettingsList({ sources: { pluginChoices: (pluginId: string) => w.ph.host.invoke({ pluginId, handler: "ping", args: null, caller: USER }) } } as never);
+      const entry = { id: "plugin:voice.listener", section: "plugins", title: "Listener", value: "a", kind: "choice", change: "yes", choicesFrom: "plugin:voice.listener" };
+      const tools = settingsTools({ bot: "alpha", session: "b_alpha", home: w.home, origin: () => "user", granted: () => true, list: { list: async () => [{ computer: "Studio", self: true, online: true, entries: [entry] }], choiceList: (p: { list: string }) => service.listHere(p.list) } } as never);
+      expect(await tools.find((tool) => tool.name === "SettingsGet")!.run({ id: entry.id })).toMatchObject({ isError: true, text: `Not done: ${said}` });
+      expect(await w.onPage("voice")).toEqual(["stopped", reason(threw)]);
+    } finally {
+      w.notices.stop();
+      await w.ph.close();
+    }
+  }, 180_000);
+
   test("its builder is told once per stop, in its conversation, and the message starts a turn; the user's plugins and stops tell no one", async () => {
     const w = await world("moss-b-crash-notice-");
     try {

@@ -6,6 +6,7 @@ import { ipcMain, WebContentsView, type BaseWindow, type IpcMainEvent, type Keyb
 import { BROWSER_WEBRTC_POLICY, prepareViewportSession, VIEWPORT_PARTITION } from "./session";
 import type { OffscreenTab } from "./tab";
 import { ViewFrames } from "./view-frames";
+import { atScale, type Scaled } from "./view-scale";
 
 export const VIEWPORT_CHANNEL = "moss-browser-viewport";
 
@@ -21,6 +22,8 @@ export type ViewportInput =
   | ({ type: "mouseDown" | "mouseUp" | "mouseMove" | "mouseLeave" | "mouseWheel" | "keyDown" | "keyUp" | "char" } & Record<string, unknown>)
   | { kind: "edit"; cmd: "selectAll" | "copy" | "cut" | "undo" | "redo" }
   | { kind: "paste" }
+  /** "Take over" was pressed (`by`: the pointer or a key), over a page of another environment. */
+  | { kind: "take"; by: "press" | "key"; pressedAt?: number }
   | { kind: "text"; text: string }
   | { kind: "ime-set"; text: string }
   | { kind: "ime-commit"; text: string };
@@ -37,6 +40,7 @@ export class Viewport {
     this.tab?.contents.invalidate();
   });
   private took = false;
+  private readonly scaled: (scale?: number) => void;
   private dragData: unknown;
   private dragEntered = false;
   /** The device preview's mouse as touch (`asTouch`): a left press is held as a touch until its release, and the touch
@@ -57,6 +61,7 @@ export class Viewport {
       webPreferences: { partition: VIEWPORT_PARTITION, preload: assets.preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false, spellcheck: false },
     });
     this.view.setBackgroundColor("#00000000");
+    this.scaled = atScale(this.view.webContents);
     // The viewport page is the app's own; it never navigates, opens anything or holds a frame.
     const wc = this.view.webContents;
     wc.on("will-navigate", (e) => e.preventDefault());
@@ -76,7 +81,7 @@ export class Viewport {
     return this.tab;
   }
 
-  attach(tab: OffscreenTab, target: { window: BaseWindow; bounds: Rectangle }): void {
+  attach(tab: OffscreenTab, target: { window: BaseWindow; bounds: Rectangle } & Scaled): void {
     if (this.tab !== undefined && this.tab !== tab) this.detach();
     this.place(target);
     this.tab = tab;
@@ -89,7 +94,7 @@ export class Viewport {
   }
 
   /** The browser view's frame moved, or the window it's in changed. */
-  place(target: { window: BaseWindow; bounds: Rectangle }): void {
+  place(target: { window: BaseWindow; bounds: Rectangle } & Scaled): void {
     if (this.parent !== target.window) {
       if (this.parent !== undefined && !this.parent.isDestroyed()) this.parent.contentView.removeChildView(this.view);
       target.window.contentView.addChildView(this.view);
@@ -97,6 +102,7 @@ export class Viewport {
     }
     const b = target.bounds;
     this.view.setBounds({ x: Math.round(b.x), y: Math.round(b.y), width: Math.max(0, Math.round(b.width)), height: Math.max(0, Math.round(b.height)) });
+    this.scaled(target.scale);
   }
 
   detach(): void {

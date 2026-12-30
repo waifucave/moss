@@ -21,6 +21,7 @@ struct ConnectorAccess: View {
 struct InstalledPlugin: View {
     let client: EngineClient
     let initial: HostPlugin
+    var fromSettings = false
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scene
     @State private var plugin: PluginInfo?
@@ -37,7 +38,7 @@ struct InstalledPlugin: View {
                     Toggle("Enabled", isOn: Binding(get: { plugin.enabled }, set: { change(.setPlugin(plugin.id, enabled: $0)) }))
                         .tint(Theme.switchTint)
                     if let words = plugin.description?.text { Text(Sealed.visible(words)) }
-                    LabeledContent("Version", value: Sealed.visible(plugin.version))
+                    LabeledContent("Version", value: Sealed.visible(plugin.version)).accessibilityIdentifier("plugin-version")
                     LabeledContent("Source", value: Sealed.visible(plugin.source))
                     if plugin.source == "index" || plugin.source == "npm" {
                         Toggle("Keep this version", isOn: Binding(get: { plugin.pinned }, set: { change(.pinPlugin(plugin.id, $0)) }))
@@ -51,8 +52,10 @@ struct InstalledPlugin: View {
                         }
                         Button("Use the plugin’s default") { change(.pluginScope(plugin.id, nil)) }
                     }
-                    NavigationLink("Settings and tools") {
-                        PluginSettingsLink(client: client, id: plugin.id)
+                    if !fromSettings {
+                        NavigationLink("Settings and tools") {
+                            PluginSettingsLink(client: client, id: plugin.id)
+                        }
                     }
                 }
                 signIns(plugin)
@@ -141,7 +144,8 @@ struct InstalledPlugin: View {
                 if case .card = try await client.host(request) { notice = phoneText("Check the approval card to continue.") }
                 else { notice = phoneText("Change applied.") }
                 await load()
-            } catch { notice = phoneText("The change wasn’t confirmed. Check the linked environment.") }
+            } catch let e as SettingsRefused { notice = engineWords(Sealed.visible(e.words)) }
+            catch { notice = phoneText("The change wasn’t confirmed. Check the linked environment.") }
         }
     }
 

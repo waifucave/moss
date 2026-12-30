@@ -19,7 +19,7 @@ public enum DictationRefusal: Error, Equatable, Sendable {
     var title: String {
         switch self {
         case .microphone: return "The microphone is off"
-        case .language(let name): return "No dictation in \(name)"
+        case .language(let name): return phoneText("No dictation in {0}", name)
         case .model: return "Dictation isn't ready"
         case .busy: return "The microphone is in use"
         }

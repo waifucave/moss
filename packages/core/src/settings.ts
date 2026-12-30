@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isTimeZone } from "./routines/zone";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_HELPERS, MAX_HELPERS } from "./agents/moss-code/helper-limit";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
+import { checkProxySetting, DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import { z } from "zod";
 import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
@@ -13,6 +15,8 @@ import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk
 import { choicesOn } from "./runtime-sdk/model-plugins/family-defaults";
 import { ensureGlobalGitignore, MOSS_PERSONAL_IGNORES } from "./global-gitignore";
 import { consoleProfileCredentialFile } from "./runtime-sdk/anthropic-paths";
+import { resolveMossHome } from "./moss-dir";
+import { cutSaveNotes, finishCutSaves, saveJsonFile } from "./sessions/atomic-file";
 import { canonicalModelTag, facingNameToTag, isModelTag, splitTag, UNSTATED_TAG, MOSS_TEST_PREFIX, type ModelTag } from "./runtime-sdk/model-tag";
 // The ONE catalog-row-by-tag lookup (WS-20) — imported rather than re-written here so a role write
 // and a session's own model resolution agree on what "this model exists" means, by construction.
@@ -397,7 +401,11 @@ const McpServerSettingsEntry = z.preprocess(
 );
 export type McpServerSettingsEntry = z.infer<typeof McpServerSettingsEntry>;
 
+const personTimeZone = z.string().min(1).max(64).refine(isTimeZone);
+
 export const Settings = z.object({
+  timeZone: personTimeZone.optional(),
+  deviceTimeZone: personTimeZone.optional(),
   schemaVersion: z.literal(3),
   /** The person's default model. Absent until they have one: a fresh home has none until a provider is added
    *  (`default-model.ts`, the owner's 2026-11-20 ruling); the engine writes the one provider's recommended model, or the
@@ -690,6 +698,9 @@ export const Settings = z.object({
   smallWindow: z.boolean().optional(),
   /** Show the agent's pointer in attached apps on this environment. */
   attachedPointer: z.boolean().optional(),
+  /** The built-in browser's tabs. `proxy`: how they reach the internet (`browser/proxy.ts`'s setting; read by `browserProxyFrom` alone, so an
+   *  unreadable one never spoils the file). `url` stays while the mode is another, for the person to go back to. Never a name or password. */
+  browser: z.object({ proxy: z.unknown().optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -955,6 +966,8 @@ export type Settings = z.infer<typeof Settings>;
  * `localModel` (whether THIS computer runs a model of its own), `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
  */
 export const SYNCED_SETTINGS_KEYS = [
+  "timeZone",
+  "deviceTimeZone",
   "provider",
   "pins",
   "roleEfforts",
@@ -1010,6 +1023,8 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   // How a window stands on this environment's own screen.
   "smallWindow",
   "attachedPointer",
+  // The proxy is this environment's network's.
+  "browser",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
@@ -1094,6 +1109,16 @@ export function pinsFor(settings: Settings | null | undefined): {
 
 export function attachedPointerFrom(settings: Settings | null | undefined): boolean {
   return settings?.attachedPointer !== false;
+}
+
+/** The ONE reader of `browser.proxy`: off when none is written, or what is written can't be read. */
+export function browserProxyFrom(settings: Settings | null | undefined): BrowserProxySetting {
+  try { return checkProxySetting(settings?.browser?.proxy); } catch { return DEFAULT_PROXY_SETTING; }
+}
+/** The proxy's address as written, kept while the mode is another; none that could hold a name or password. */
+export function browserProxyAddressFrom(settings: Settings | null | undefined): string {
+  const url = (settings?.browser?.proxy as { url?: unknown } | null | undefined)?.url;
+  try { return checkProxySetting({ mode: "explicit", url }).mode === "explicit" ? url as string : ""; } catch { return ""; }
 }
 
 /** The ONE reader of `settings.setup.dismissed`: whether the person skipped the setup guide. */
@@ -2064,7 +2089,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
     // like every other write this function makes.
     if (persistMigration) {
       backupPreWs20Once(path, raw);
-      writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+      saveJsonFile(path, migrated, { mode: 0o600 });
     }
     return parsed.data;
   }
@@ -2078,7 +2103,7 @@ export function loadSettings(path: string, opts?: { presentProviders?: ReadonlyS
   // zod v4 z.object() strips unknown keys by default (does NOT throw) — safe to parse migrated.
   // Validated BEFORE writing, same discipline as the v2 branch above.
   const result = Settings.parse(migrated);
-  if (persistMigration) writeFileSync(path, JSON.stringify(migrated, null, 2) + "\n");
+  if (persistMigration) saveJsonFile(path, migrated, { mode: 0o600 });
   return result;
 }
 
@@ -2178,6 +2203,7 @@ export function saveSettings(path: string, s: Settings): void {
   // back to the pre-existing verbatim behavior — which is itself the correct recovery for a torn
   // file (the next good write replaces the garbage with a valid one; whatever keys lived only in the
   // unreadable bytes cannot be recovered by construction, same as any other torn-file loss).
+  finishCutSaves(dirname(path)); // before it is read
   const raw = readRawSettings(path);
   if (raw) stripCredentialShapedMcpHeaders(raw);
   const merged = (raw === null ? s : mergeUnknownKeys(Settings, raw, s)) as Record<string, unknown>;
@@ -2191,7 +2217,7 @@ export function writeStoredSettings(path: string, merged: Record<string, unknown
   // Validate again after merging, before any write.
   const mergedParsed = storedSettings(typeof merged.schemaVersion === "number" && Number.isSafeInteger(merged.schemaVersion) && merged.schemaVersion > 3 ? { ...merged, schemaVersion: 3 } : merged);
   if (!mergedParsed.success) throw readableSettingsParseError(path, mergedParsed.error, "write refused after merging with the on-disk file");
-  writeFileSync(path, JSON.stringify(merged, null, 2) + "\n");
+  saveJsonFile(path, merged, { mode: 0o600 });
   advanceAuthorityRevision(path);
 }
 
@@ -2667,7 +2693,7 @@ export function describeInternalJobModels(settings: Settings | null | undefined,
     const tag = internalRoleEffectiveTag(settings, role, snapshot);
     let why: string;
     if (explicitInternalRolePin(settings, role) !== undefined) why = "set in settings";
-    else if (tag === null) why = role === "reviewer.model" ? "no review can run: the chosen model's provider can't be used for it; pin a model in Settings › Roles" : "not running: no light model of the chosen model's family can be had on its provider; pin a model in Settings › Roles";
+    else if (tag === null) why = role === "reviewer.model" ? "no review can run: the chosen model's provider can't be used for it; pin a model in Settings › Models" : "not running: no light model of the chosen model's family can be had on its provider; pin a model in Settings › Models";
     else if (internalRoleLight(settings, role, snapshot) === undefined) why = "the default model itself: its provider serves no family's light model";
     else {
       const fam = internalRoleLight(settings, role, snapshot)!.choice.family;
@@ -2727,7 +2753,7 @@ export function internalRoleEffectiveTag(
  *
  *  - `"no-credential"`: nothing MOSS's jobs can use holds a credential. Fix: sign in / add a key.
  *  - `"no-default-model"`: a provider IS credentialed, but MOSS will not choose a model on it
- *    (no family slot, and it is not the session default's provider). Fix: pick one in Settings › Roles.
+ *    (no family slot, and it is not the session default's provider). Fix: pick one in Settings › Models.
  *
  * `undefined` when the role HAS a tag — there is nothing to explain.
  */
@@ -3245,7 +3271,7 @@ function assertCatalogBackedTag(tag: string, role: ModelRole): void {
  *   - a string — set, validated against the model this call leaves the role on (see
  *     `assertRoleEffortSelectable`).
  */
-export function setModelRole(settings: Settings, role: ModelRole, model?: string | null, effort?: string | null): Settings {
+export function setModelRole(settings: Settings, role: ModelRole, model?: string | null, effort?: string | null, internal?: InternalProviderSnapshot): Settings {
   if (model === undefined && effort === undefined) {
     throw new TypeError(`${role}: neither model nor effort was given — there is nothing to change (pass model to change the pin, effort to change the reasoning level, or both)`);
   }
@@ -3277,7 +3303,7 @@ export function setModelRole(settings: Settings, role: ModelRole, model?: string
   // Validated against the POST-WRITE model, never the one the role sat on when the call arrived: a
   // single call that moves a role to a new model and picks an effort for it must be checked as the
   // state it is creating, not the one it is leaving.
-  if (effort !== null) assertRoleEffortSelectable(withModel, role, effort);
+  if (effort !== null) assertRoleEffortSelectable(withModel, role, effort, internal);
   return writeRoleEffort(withModel, role, effort);
 }
 
@@ -3306,7 +3332,7 @@ export function setModelRole(settings: Settings, role: ModelRole, model?: string
  *     an off-catalog endpoint offers this daemon no evidence either way, so refusing would be a guess
  *     dressed as a rule.
  */
-function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort: string): void {
+function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort: string, internal?: InternalProviderSnapshot): void {
   if (isClientEffort(effort)) {
     if (!roleAcceptsClientEffort(role)) {
       throw new TypeError(
@@ -3345,7 +3371,8 @@ function assertRoleEffortSelectable(settings: Settings, role: ModelRole, effort:
         `supported: ${REASONING_EFFORTS.join(", ")}.`,
     );
   }
-  const model = modelRoleModel(settings, role).model;
+  // The unpinned job may be on a light model with a different vocabulary from the default.
+  const model = internal && isInternalJobRole(role) ? internalRoleEffectiveTag(settings, role, internal) : modelRoleModel(settings, role).model;
   if (model === null) {
     // Only `runtimes.advisorModel` can reach this: cleared, it has no model at all (see
     // `modelRoleConstraint`). Storing an effort for a model that does not exist yet would be an orphan
@@ -3473,22 +3500,27 @@ export function loadPermissionDirs(homeDir: string, projectDir?: string, project
   return merged;
 }
 
+/** `addLocalDir` left a project's settings file as it is: it isn't a JSON object. */
+export class ProjectSettingsRefused extends Error {}
+
 /** Persist a runtime-granted directory to the project's local (gitignored) settings. */
-export function addLocalDir(projectDir: string, dir: string): void {
+export function addLocalDir(projectDir: string, dir: string, mossHome: string = resolveMossHome()): void {
   const dotMoss = join(projectDir, ".moss");
   mkdirSync(dotMoss, { recursive: true });
   const path = join(dotMoss, "settings.local.json");
+  const notes = cutSaveNotes(mossHome);
+  finishCutSaves(notes, path); // before it is read
   let obj: any = {};
   if (existsSync(path)) {
-    try {
-      obj = JSON.parse(readSettingsText(path));
-    } catch {
-      obj = {};
-    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(readSettingsText(path)); } catch { parsed = undefined; }
+    // (Never an empty one written over it: its rules would be gone, what it forbids among them.)
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new ProjectSettingsRefused(`${path} is not a readable JSON object — it was left untouched, and the folder was not saved in it`);
+    obj = parsed;
   }
   obj.permissions ??= {};
   obj.permissions.additionalDirectories ??= [];
   if (!obj.permissions.additionalDirectories.includes(dir)) obj.permissions.additionalDirectories.push(dir);
-  writeFileSync(path, JSON.stringify(obj, null, 2) + "\n");
+  saveJsonFile(path, obj, { inPlace: notes });
   ensureGlobalGitignore(MOSS_PERSONAL_IGNORES);
 }

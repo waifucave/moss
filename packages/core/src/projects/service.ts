@@ -7,6 +7,8 @@
 // * **Its main agent is told** in a line of what the person does with its sessions, over the way every message to a session takes.
 // * **Suggestions** are made once, where the folder is, when a project begins; a try that failed is made again only at the engine's next
 //   start, and none once the person has said something.
+import { missing, type TellsMissing } from "../sessions/missing";
+import { toolPreview } from "../tool-preview";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -27,10 +29,10 @@ const LATE = Symbol("late");
 /** How long a project's main conversation is waited for that its environment hasn't listed here yet. */
 const LISTED_MS = 10_000;
 /** Words of another place, on one line. */
-const oneLine = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}\u2026` : t; };
+const oneLine = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return toolPreview(t, max); };
 const Made = z.record(z.string(), z.object({ at: z.number(), items: z.array(ProjectSuggestion) }));
 
-type Host = Pick<DurableSessionHost, "projects" | "icons" | "list" | "get" | "history" | "watch" | "keptHere" | "length" | "finishProject" | "setProject" | "deliver">;
+type Host = Pick<DurableSessionHost, "projects" | "icons" | "list" | "get" | "history" | "watch" | "keptHere" | "length" | "finishProject" | "setProject" | "deliver"> & TellsMissing;
 
 export interface ProjectsOptions {
   home: string;
@@ -184,7 +186,7 @@ export class Projects {
   async openSession(project: string, session: string): Promise<void> {
     // (Listed here, it says where it is; one just begun isn't yet, and is where its main agent started it.)
     const computer = this.o.host.get(session)?.computer ?? this.#record(project).computer;
-    if (this.o.host.get(session) === undefined && this.o.open === undefined) throw new ContractError("not_found", "That session isn't here.");
+    if (this.o.host.get(session) === undefined && this.o.open === undefined) throw missing(this.o.host, session, "That session isn't here.");
     await this.o.open?.(computer, session);
   }
 

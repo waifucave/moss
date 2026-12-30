@@ -686,7 +686,7 @@ async function main(): Promise<number> {
       // A binary file on Beta, read from Alpha: the holder refuses it before decoding and names the way that copies it.
       await bash("Beta", "head -c 307200 /dev/urandom > bin-b.dat && echo made");
       const there = await one("Read", { file_path: "home/Beta/work/bin-b.dat" });
-      const want = "home/Beta/work/bin-b.dat is not a text file (307200 bytes). To copy it to another computer use Bash: cp home/Beta/work/bin-b.dat home/<Computer>/…";
+      const want = "home/Beta/work/bin-b.dat is not a text file (307200 bytes). To copy it to another environment, use Bash: cp home/Beta/work/bin-b.dat home/<Computer>/…";
       if (!there.isError || !there.text.includes(want)) fail(`a Read of a binary file on Beta: ${there.isError ? "an error" : "returned"} "${short(there.text, 200)}"`);
       // Alpha's own file, read by the runtime's own Read here (not a tree call) and written to Beta through Write: what
       // the bot is handed and what lands on Beta.
@@ -773,7 +773,7 @@ async function main(): Promise<number> {
       const pdfBeta = said[0]!.split("from Beta")[1] ?? "";
       if (!pdfBeta.includes(`text "[PDF: home/Beta/work/doc.pdf (`) || said[0]!.includes(".remote-reads")) fail(`a PDF on Beta: ${said[0]}`);
       const zipBeta = said[1]!.split("from Beta")[1] ?? "";
-      if (!/not a text file \(\d+ bytes\)\. To copy it to another computer use Bash: cp/.test(zipBeta)) fail(`a zip on Beta: ${said[1]}`);
+      if (!/not a text file \(\d+ bytes\)\. To copy it to another environment, use Bash: cp/.test(zipBeta)) fail(`a zip on Beta: ${said[1]}`);
       return said.join("; ");
     });
 

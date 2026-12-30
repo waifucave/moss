@@ -41,8 +41,8 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
   }
 }
 
-/** The calls on a bot a phone still cannot make: change its record, remove (archive) or bring it back, read the archive or its plugins' settings, set its user layer (its model, effort, instructions layer). */
-const PHONE_STILL_REFUSED_BOT = ["bot.edit", "bot.remove", "bot.restore", "bot.archived", "bot.pluginSettings", "bot.setUserLayer"];
+/** The calls on a bot a phone still cannot make: directly patch its whole record, delete it for good, read its plugins' settings or set its user layer. */
+const PHONE_STILL_REFUSED_BOT = ["bot.edit", "bot.delete", "bot.pluginSettings", "bot.setUserLayer"];
 
 describe("remote clients over links, on the MOSS server", () => {
   test("a phone is the user on that device, under remote's list, and gets its subscribed core events once", async () => {

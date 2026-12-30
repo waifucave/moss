@@ -23,6 +23,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { whileCardWaits } from "./card-waits";
 import { APP_ACCESS_ANSWERS, APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_ACCESS_OWN_BROWSER, type AccessKind, type AppAccessAnswer, type Level } from "@waifucave/moss-protocol";
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
@@ -31,6 +32,7 @@ import type { BrowserWord, CardWhy } from "./browser-choice";
 import type { LockWord } from "./screen-lock";
 import { plainOf } from "./strings";
 import type { UnlockQuestion } from "./unlock-card";
+import { writeAll } from "../sessions/durable-io";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
 export const ACCESS_META = "opensky/access";
@@ -79,7 +81,7 @@ export type AccessAnswer = "accept" | "decline" | "cancel";
 /** What a session attached to a phone reads when it asks for an app, the screen or the person's own browser. The place refuses it,
  *  not the person: no card shows, nothing is kept, and the answers it has count again once it is attached to a computer. */
 export function phoneAccessLine(phone: string): string {
-  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.`;
+  return `Nothing was done: you are attached to ${phone}, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with an environment that can run apps first.`;
 }
 
 /** The conversation whose call asks, as the engine knows it. */
@@ -90,6 +92,8 @@ export interface AccessAsker {
   agent?: string;
   /** Whether its call may wait for the person (a coding agent's), or is told at once (a bot's). */
   waits: boolean;
+  /** A private chat of another environment: nobody here is told what it does. */
+  private?: true;
   /** Asks the asking server for the app's icon, a PNG in base64. */
   icon?: () => Promise<string | null>;
   /** Its conversation is on another environment: the card shows there. */
@@ -182,8 +186,13 @@ export function writeOwnerOnly(dir: string, path: string, data: string | Uint8Ar
   if (process.platform !== "win32") chmodSync(dir, 0o700);
   const tmp = join(dir, `.app-access.${randomBytes(6).toString("hex")}.tmp`);
   const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, 0o600);
-  try { writeSync(fd, typeof data === "string" ? Buffer.from(data) : data); } finally { closeSync(fd); }
-  try { renameOverSync(tmp, path); } catch (err) {
+  try {
+    try {
+      const bytes = typeof data === "string" ? Buffer.from(data) : data;
+      writeAll(bytes.length, (at) => writeSync(fd, bytes, at, bytes.length - at));
+    } finally { closeSync(fd); }
+    renameOverSync(tmp, path);
+  } catch (err) {
     try { unlinkSync(tmp); } catch { /* best effort */ }
     throw err;
   }
@@ -440,12 +449,12 @@ export class AppAccess {
   }
 
   #wait(open: Open): Promise<AccessAnswer> {
-    return new Promise((resolve) => {
+    return whileCardWaits(() => new Promise((resolve) => {
       const done = (a: AccessAnswer) => { clearTimeout(timer); open.waiting.delete(done); resolve(a); };
       const timer = setTimeout(() => { open.tell = true; done("cancel"); }, this.#o.agentWaitMs ?? AGENT_WAIT_MS);
       (timer as { unref?: () => void }).unref?.();
       open.waiting.add(done);
-    });
+    }));
   }
 
   async #loadIcon(q: AccessQuestion, who: AccessAsker): Promise<void> {

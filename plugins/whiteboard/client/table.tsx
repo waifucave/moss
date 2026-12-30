@@ -1,10 +1,11 @@
+import { shownText } from "@waifucave/moss-plugin-sdk/shift-jis";
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { windowLanguage, MossIcon, openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { EditProps } from "../../../vendor/craft/edit";
 import type { ViewProps } from "../../../vendor/craft/view";
 import { readFromPage } from "../../creative/client/large";
 import { base, CHANNEL, decode, extension, type PageProps } from "../shared/files";
-import { charts, comparisons, dataPage, emptyPage, fromText, numeric, query, refreshed, sources, type DataPage, type Source } from "../shared/data";
+import { charts, comparisons, dataPage, emptyPage, fromBytes, fromText, numeric, query, refreshed, sources, whetherBehind, type DataPage, type Source } from "../shared/data";
 import { L } from "../locales/words";
 import { Open, Preview, usePage, type Props } from "./page";
 
@@ -22,6 +23,12 @@ export function DataPanel({ props }: { props?: PageProps }) { return <Editor {..
 export function DataEdit({ props }: { props: EditProps }) { return <Editor key={props.id} edit={props} />; }
 export function DataOpen({ props }: { props: { path: string } }) { return <Open path={props.path} kind="datapage" title={L.data} />; }
 export function DataView({ props }: { props: ViewProps }) {
+  if (["csv", "json"].includes(extension(props.name))) {
+    return <Preview key={props.id} props={props} parse={bytes => shownText(bytes)}>{text => {
+      try { return <Report d={fromText({ name: props.name }, String(text))} />; }
+      catch { return <pre>{String(text)}</pre>; }
+    }}</Preview>;
+  }
   return <Preview key={props.id} props={props}>{v => <Report d={dataPage(v)} />}</Preview>;
 }
 
@@ -34,7 +41,7 @@ function Editor(props: Props) {
   const load = async (path: string, name: string, bytes: Uint8Array, table?: string) => {
     const source: Source = { name, ...(!path.startsWith("grant:") ? { path } : {}) };
     let next: DataPage;
-    if (["json", "csv"].includes(extension(name))) next = fromText(source, new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    if (["json", "csv"].includes(extension(name))) next = fromBytes(source, bytes);
     else {
       await api.host.call("hello", {});
       const ch = await openChannel(api, CHANNEL, { kind: "table" });
@@ -42,6 +49,7 @@ function Editor(props: Props) {
         const response = await ch.request({ op: "table", name, table }, bytes);
         next = dataPage(decode(response.bytes!));
         next.source = { ...next.source, ...source };
+        next = await whetherBehind(next, p => page.files().stat(p));
       } finally { void ch.close(); }
     }
     if (next.source && !source.path) picks.current.set(next.source, path);
@@ -80,7 +88,7 @@ function Editor(props: Props) {
     else return;
     e.preventDefault(); e.stopPropagation();
   };
-  return <div className="work-page dp" data-datapage="" onKeyDown={key}>
+  return <div className="work-page dp" data-datapage="" data-kept={page.held} onKeyDown={key}>
     {page.top([{ id: "change", label: L.change, run: () => read() }, { id: "paste", label: L.enter, run: () => paste(true) }])}
     {input ? <div className="dp-empty">
       <textarea ref={field} autoFocus aria-label={L.paste} placeholder={L.paste} onKeyDown={e => { if (e.key === "Escape") paste(false); }} />
@@ -91,6 +99,7 @@ function Editor(props: Props) {
       <span>{L.sourceTypes}</span>
       <button onClick={() => paste(true)}>{L.enter}</button>
     </div> : <Report d={d} commit={page.commit} busy={!!page.busy} read={t => void read(true, t)} />}
+    {page.offer}
   </div>;
 }
 
@@ -117,6 +126,8 @@ function Report({ d, commit, read, busy }: ReportProps) {
     <fieldset disabled={busy} className="dp-header">
       {d.source && <div className="dp-source">
         <span title={d.source.path ?? d.source.name}>{d.source.name}</span>
+        {d.source.encoding && <span role="note">{L.asShiftJis}</span>}
+        {d.source.behind && <span role="note">{d.source.behind === true ? L.behind : L.maybeBehind}</span>}
         {d.source.tables && <select disabled={!commit} aria-label={L.table} value={d.source.table} onChange={e => read?.(e.target.value)}>
           {d.source.tables.map(t => <option key={t}>{t}</option>)}
         </select>}

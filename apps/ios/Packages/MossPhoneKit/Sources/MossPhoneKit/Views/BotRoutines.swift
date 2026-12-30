@@ -160,13 +160,14 @@ struct BotRoutines: View {
             MossGlyph(r.state == "paused" && !r.didntRun ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: nil)
-                let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
+                let said = [r.triggers.map { Sealed.visible($0.type == "schedule" ? RoutineSchedule($0.summary).words(locale: PhoneWords.current.locale, zone: r.zone) : $0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
                 // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
                 ViewThatFits(in: .horizontal) {
                     Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).fixedSize()
                     VStack(alignment: .leading, spacing: 2) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
                 }
                 .font(.footnote).foregroundStyle(Theme.subtle)
+                if let made = r.madeWords { Text(made).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-made-\(r.id)") }
                 if let did = r.lately { Text(phoneText("{0} of {1} runs brought something", did.brought, did.runs)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-lately-\(r.id)") }
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                 if let note = model.notes[r.id] { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
@@ -440,7 +441,7 @@ struct RoutineEditor: View {
     }
 
     private func note(_ words: String) -> some View {
-        Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-why").cardNote()
+        Text(phoneText(words)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-why").cardNote()
     }
 
     private var when: some View {
@@ -458,12 +459,12 @@ struct RoutineEditor: View {
                     Text("Minutes").tag(RoutineSchedule.Unit.minutes); Text("Hours").tag(RoutineSchedule.Unit.hours); Text("Days").tag(RoutineSchedule.Unit.days)
                 }
             case .once:
-                DatePicker("Day and time", selection: $model.moment, in: Date.now...).accessibilityIdentifier("routine-moment")
+                DatePicker("Day and time", selection: $model.moment, in: Date.now...).environment(\.timeZone, model.routine.zone.flatMap { TimeZone(identifier: $0) } ?? .autoupdatingCurrent).accessibilityIdentifier("routine-moment")
             case .written:
                 TextField("every 6h, or 0 8 * * 1-5", text: $model.line).textInputAutocapitalization(.never).autocorrectionDisabled().monospaced()
             }
         } header: { FormHeader(phoneText("When")) } footer: {
-            let said = [model.form != .written && model.schedule.complete ? model.schedule.words(locale: PhoneWords.current.locale) : nil, model.zoneWords].compactMap { $0 }
+            let said = [model.form != .written && model.schedule.complete ? model.schedule.words(locale: PhoneWords.current.locale, zone: model.routine.zone) : nil, model.zoneWords].compactMap { $0 }
             if !said.isEmpty { Text(said.joined(separator: " · ")).foregroundStyle(Theme.subtle).cardNote() }
         }
     }

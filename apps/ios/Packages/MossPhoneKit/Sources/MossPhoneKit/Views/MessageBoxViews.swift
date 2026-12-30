@@ -27,7 +27,7 @@ struct CommandList: View {
                                 Text(verbatim: "/" + c.name).font(.body).foregroundStyle(c.off == nil ? Color.primary : Theme.subtle).fadesWhenLong(wrapLines: 1).layoutPriority(1)
                                 if let takes = c.takes { Text(verbatim: takes).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                             }
-                            if let off = c.off { Text(verbatim: off).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2).multilineTextAlignment(.leading) }
+                            if let off = c.off { Text(verbatim: off).font(.footnote).foregroundStyle(Theme.subtle).modifier(FadingLines(lines: 2)).multilineTextAlignment(.leading) }
                             else if !c.about.isEmpty { Text(verbatim: c.about).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                         }
                         .padding(.horizontal, 20)
@@ -92,7 +92,7 @@ struct WaitingMessages: View {
         return HStack(spacing: 0) {
             Text(verbatim: m.words.replacingOccurrences(of: "\n", with: " ")).font(.subheadline).fadesWhenLong(wrapLines: 1)
                 .accessibilityLabel(m.words)
-            if files > 0 { Text(files == 1 ? "1 file" : phoneText("{0} files", files)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 8) }
+            if files > 0 { Text(files == 1 ? phoneText("1 file") : phoneText("{0} files", files)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 8) }
             Spacer(minLength: 8)
             act(.arrowUp, joins ? phoneText("Send now") : phoneText("Stop and send now")) { sendNow(m) }
             act(.close, phoneText("Take back")) { takeBack(m) }

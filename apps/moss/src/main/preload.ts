@@ -5,6 +5,7 @@
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { EditorPort } from "../shared/editors";
+import type { FigurePort } from "../shared/figures";
 import { readDrop } from "./dropped";
 import { atRoot } from "./at-root";
 import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat, ShownFile } from "../shared/view";
@@ -19,9 +20,27 @@ if (where === "moss-editor:" && window.parent === window.top && window !== windo
     event: receive => { ipcRenderer.on("moss:editor-event", (_e, method, params) => receive(method, params)); },
     placed: id => ipcRenderer.invoke("moss:editor-placed", id),
     held: value => ipcRenderer.send("moss:editor-held", value),
+    closing: receive => { ipcRenderer.on("moss:editor-closing", () => receive()); },
     place: (name, extension) => ipcRenderer.invoke("moss:editor-place", name, extension),
   };
   contextBridge.exposeInMainWorld("editor", editor);
+}
+
+// The document a bot's character is drawn in (figures.ts): its plugins' calls, and whether anyone can see the window. Main identifies the frame.
+if (where === "moss-figure:" && window.parent === window.top && window !== window.top) {
+  const figure: FigurePort = {
+    info: () => ipcRenderer.invoke("moss:figure-info"),
+    api: (plugin, method, params) => ipcRenderer.invoke("moss:figure-api", plugin, method, params),
+    event: receive => { ipcRenderer.on("moss:figure-event", (_e, plugin, method, params) => receive(plugin, method, params)); },
+  };
+  contextBridge.exposeInMainWorld("figure", figure);
+  for (const [channel, attribute] of [["moss:window-paused", "data-moss-paused"], ["moss:window-resting", "data-moss-resting"]] as const) {
+    const mark = atRoot(document, on => {
+      document.documentElement.toggleAttribute(attribute, on === true);
+      document.dispatchEvent(new Event("moss:visibilitychange"));
+    });
+    ipcRenderer.on(channel, (_e, on: unknown) => mark(on));
+  }
 }
 
 // The trusted pointer-down report (§5.5): in every frame, a trusted pointerdown in this frame's own document is reported
@@ -113,7 +132,10 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
+    editorCatalogue: () => ipcRenderer.invoke("moss:editor-catalogue"),
     editorOpen: (file, mode) => ipcRenderer.invoke("moss:editor-open", { file: named(file), mode }),
+    figureOpen: (bot, have, still, small) => ipcRenderer.invoke("moss:figure-open", { bot, have, still, small }),
+    figureClose: (src) => ipcRenderer.send("moss:figure-close", { src }),
     editorClose: (src) => ipcRenderer.send("moss:editor-close", { src }),
     fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),
     libraryPage: (id) => ipcRenderer.invoke("moss:library-page", { id }),
@@ -139,7 +161,6 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     createRoutine: (bot, routine) => ipcRenderer.invoke("moss:create-routine", { bot, routine }),
     editRoutine: (bot, id, patch) => ipcRenderer.invoke("moss:edit-routine", { bot, id, patch }),
     memory: (bot) => ipcRenderer.invoke("moss:memory", { bot }),
-    botLooks: (bot) => ipcRenderer.invoke("moss:bot-looks", { bot }),
     memoryFile: (bot, path) => ipcRenderer.invoke("moss:memory-file", { bot, path }),
     pictures: (bot) => ipcRenderer.invoke("moss:pictures", { bot }),
     openPicture: (id) => ipcRenderer.invoke("moss:picture-open", { id }),
@@ -161,7 +182,9 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     settingsCall: (method, params) => ipcRenderer.invoke("moss:settings-call", { method, params }),
     setAttachMode: (mode) => ipcRenderer.invoke("moss:set-attach-mode", { mode }),
     retryEngine: () => ipcRenderer.invoke("moss:retry-engine"),
+    installUpdate: () => ipcRenderer.invoke("moss:install-update"),
     setBotToolType: (bot, value) => ipcRenderer.invoke("moss:set-bot-tool-type", { bot, value }),
+    setBotLan: (bot, on) => ipcRenderer.invoke("moss:set-bot-lan", { bot, on }),
     appearance: () => ipcRenderer.invoke("moss:appearance"),
     appIcon: () => ipcRenderer.invoke("moss:app-icon"),
     setAppIcon: (choice) => ipcRenderer.invoke("moss:set-app-icon", { choice }),
@@ -209,9 +232,16 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
       input: (tab, events) => ipcRenderer.send("moss:take-input", { tab, events }),
       giveBack: (tab) => ipcRenderer.invoke("moss:take-give-back", { tab }),
     },
+    work: {
+      works: () => ipcRenderer.invoke("moss:work-list", {}),
+      picture: (who, computer, after) => ipcRenderer.invoke("moss:work-picture", { who, computer, after }),
+      changed: (fn) => listen("moss:work-changed", fn),
+      take: (who, computer, stream) => ipcRenderer.invoke("moss:work-take", { who, computer, stream }),
+      giveBack: (who, computer) => ipcRenderer.invoke("moss:work-give-back", { who, computer }),
+    },
     remoteScreen: {
       environments: () => ipcRenderer.invoke("moss:screen-environments", {}),
-      watch: (computer, display) => ipcRenderer.invoke("moss:screen-watch", { computer, display }),
+      watch: (computer, display, main) => ipcRenderer.invoke("moss:screen-watch", { computer, display, main }),
       write: (session, bytes) => ipcRenderer.invoke("moss:screen-write", { session, bytes }),
       consumed: (session, bytes) => ipcRenderer.send("moss:screen-consumed", { session, bytes }),
       stop: (session) => ipcRenderer.invoke("moss:screen-stop", { session }),

@@ -23,6 +23,7 @@ export * from "./library";
 export * from "./phone-files";
 export * from "./sessions";
 export * from "./devices";
+export * from "./card-starter";
 export * from "./pair-words-card";
 export * from "./access-card";
 export * from "./computers";

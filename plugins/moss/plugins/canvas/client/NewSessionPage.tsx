@@ -4,11 +4,12 @@
 //
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
+import { has } from "./has-word";
 import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
-import { AgentMark, HelpMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { privateHelp, privateLine } from "@waifucave/moss-plugin-sdk/session-words";
+import { saidWords, AgentMark, HelpMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
@@ -109,7 +110,6 @@ export interface StartFiles {
 }
 
 const plain = (n: unknown): string => (typeof n === "string" ? n : typeof (n as { en?: unknown } | undefined)?.en === "string" ? (n as { en: string }).en : "");
-const has = (text: string, word: string) => text.toLowerCase().includes(word.trim().toLowerCase());
 const PROVIDER_NAMES: Readonly<Record<string, string>> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", openrouter: "OpenRouter" };
 export const maker = (id: string): string => { const p = id.split("/")[0]!; return PROVIDER_NAMES[p] ?? `${p.charAt(0).toUpperCase()}${p.slice(1)}`; };
 
@@ -717,7 +717,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
           {chat && chatLevel !== undefined && <span className="cv-start__pill" data-still="" aria-label={S.levelPill(chatLevel)}><span className="cv-start__word">{chatLevel}</span></span>}
         </div>}
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
-        {chat && isPrivate && !compose && <p className="cv-start__line" data-private="" role="status"><span>{PRIVATE_LINE}<HelpMark text={PRIVATE_HELP} /></span></p>}
+        {chat && isPrivate && !compose && <p className="cv-start__line" data-private="" role="status"><span>{privateLine()}<HelpMark text={privateHelp()} /></span></p>}
         {chat && (p.windows ?? onWindows()) && <p className="cv-start__line" role="status">{S.chatNoCommands}</p>}
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">
@@ -729,7 +729,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
         {started !== undefined && <p className="cv-start__line" role="status">{started}</p>}
         {refusal !== undefined && (
           <p className="cv-start__line" data-bad="" role="alert">
-            <span>{refusal.why}</span>
+            <span>{saidWords(refusal.why)}</span>
             {unsent !== undefined && <button type="button" className="cv-start__act" onClick={() => p.onStarted(unsent)}>{S.openSession}</button>}
           </p>
         )}

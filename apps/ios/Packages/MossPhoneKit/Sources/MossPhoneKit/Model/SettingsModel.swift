@@ -39,11 +39,15 @@ public final class SettingsModel {
     /// The last read of the list came to nothing.
     private var listFailed = false
     private var savingKeys: Set<String> = []
+    /// The rows that carry the card's line, copied from the environment's own pages.
+    private var cardKeys: Set<String> = []
     public private(set) var pendingConfirmation: PendingSettingConfirmation?
     public private(set) var rowErrors: [String: String] = [:]
     /// Editable drafts for `number` and `text` fields only; secrets are never stored in this model.
     public var drafts: [String: String] = [:]
     public private(set) var remoteChoices: [String: [SettingChoice]] = [:]
+    /// The lists that aren't all there is.
+    private var openLists: Set<String> = []
     public private(set) var loadingChoices: Set<String> = []
     public private(set) var choicesErrors: [String: String] = [:]
     public var confirmingUnpair = false
@@ -76,9 +80,6 @@ public final class SettingsModel {
         host = HostSettingsModel(client: client, app: app, there: there)
         icons = AppIcons(client: client)
     }
-
-    /// The bot's last looks for something to do by itself; nil where its environment doesn't offer them, or can't be asked now.
-    func looks(of bot: Bot) async -> OwnWorkListing? { try? await client.looks(session: bot.mainSession) }
 
     /// What one bot should do, for the Instructions tab of its settings.
     func instructions(of bot: String) -> BotInstructionsModel { BotInstructionsModel(bot: bot, client: client) }
@@ -166,6 +167,8 @@ public final class SettingsModel {
     /// The card a press here raised was answered: what it changed is read again.
     func cardSettled() async {
         host.cardSettled()
+        for key in cardKeys { rowErrors[key] = nil }
+        cardKeys = []
         await reloadSettings()
     }
 
@@ -207,6 +210,7 @@ public final class SettingsModel {
         olderMoss = false
         pendingConfirmation = nil
         rowErrors = [:]
+        cardKeys = []
         drafts = [:]
         remoteChoices = [:]
         loadingChoices = []
@@ -238,9 +242,10 @@ public final class SettingsModel {
         confirmingRemoveHost = nil
     }
 
-    public func confirmRemoveHost() async -> (removedID: String, nextActive: PairedComputer?, switched: Bool)? {
-        guard let target = confirmingRemoveHost else { return nil }
-        confirmingRemoveHost = nil
+    public func confirmRemoveHost(id: String? = nil) async -> (removedID: String, nextActive: PairedComputer?, switched: Bool)? {
+        guard let id = id ?? confirmingRemoveHost?.id,
+              let target = hosts.first(where: { $0.id == id }), !target.joined else { return nil }
+        if confirmingRemoveHost?.id == id { confirmingRemoveHost = nil }
         hostError = nil
         let wasActive = target.isActive
         let next = await client.removeHost(id: target.id)
@@ -276,7 +281,11 @@ public final class SettingsModel {
             let list = try await client.settingsList(computer: nil)
             olderMoss = false
             listFailed = false
-            environments = list
+            environments = list.map { environment in
+                var shown = environment
+                shown.entries = environment.entries.map(\.forBotSettings)
+                return shown
+            }
             if selectedEnvironment.isEmpty || !list.contains(where: { $0.computer == selectedEnvironment }) {
                 selectedEnvironment = list.first(where: \.isSelf)?.computer ?? list.first?.computer ?? ""
             }
@@ -347,6 +356,14 @@ public final class SettingsModel {
         return []
     }
 
+    /// What the person typed, where it may be set as it stands: the list isn't all there is, and nothing on it is called that.
+    public func typedChoice(_ text: String, for entry: SettingsEntry) -> String? {
+        guard let list = entry.choicesFrom, let env = selectedList?.computer, openLists.contains(choicesKey(computer: env, list: list)) else { return nil }
+        let own = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !own.isEmpty, !choices(for: entry).contains(where: { $0.value == .text(own) || $0.title == own }) else { return nil }
+        return own
+    }
+
     public func isLoadingChoices(for entry: SettingsEntry) -> Bool {
         guard let list = entry.choicesFrom, let env = selectedList?.computer else { return false }
         return loadingChoices.contains(choicesKey(computer: env, list: list))
@@ -357,11 +374,16 @@ public final class SettingsModel {
         return choicesErrors[choicesKey(computer: env, list: list)]
     }
 
+    public func isCurrent(_ choice: SettingChoice, for entry: SettingsEntry) -> Bool {
+        if choice.value == .null { return (entry.value?.editableText ?? "").isEmpty }
+        return choice.value == entry.value
+    }
+
     public func displayTitle(forChoice entry: SettingsEntry) -> String {
-        guard let current = entry.value, current != .null else { return "None" }
-        if let match = choices(for: entry).first(where: { $0.value == current }) {
-            return match.title
+        if let match = choices(for: entry).first(where: { isCurrent($0, for: entry) }) {
+            return match.value == .null ? phoneText("Default") : match.title
         }
+        guard let current = entry.value, current != .null else { return "None" }
         return current.displayText
     }
 
@@ -372,11 +394,14 @@ public final class SettingsModel {
         choicesErrors[key] = nil
         defer { loadingChoices.remove(key) }
         do {
-            remoteChoices[key] = try await client.settingsChoices(computer: env, list: list)
+            let loaded = try await client.settingsChoices(computer: env, list: list)
+            remoteChoices[key] = loaded.choices
+            if loaded.more { openLists.insert(key) } else { openLists.remove(key) }
         } catch let refused as SettingsRefused {
             choicesErrors[key] = refused.words
         } catch {
-            choicesErrors[key] = error.localizedDescription
+            // (A lost link's error has no words of its own.)
+            choicesErrors[key] = phoneText("Couldn’t load this list. Check the linked environment.")
         }
     }
 
@@ -448,7 +473,7 @@ public final class SettingsModel {
         let key = rowKey(computer: env, id: entry.id)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let number = Double(trimmed), number.isFinite else {
-            rowErrors[key] = "\(entry.title) takes a number"
+            rowErrors[key] = phoneText("{0} takes a number", phoneText(entry.title))
             return
         }
         await sendSet(entry, computer: env, value: .number(number), confirmed: false)
@@ -475,9 +500,9 @@ public final class SettingsModel {
             replace(try await client.saveSettingKey(computer: env, id: entry.id, value: typed), in: env)
             return true
         } catch is KeyNeedsUpdate {
-            rowErrors[key] = "Update MOSS on \(env) first: it is too old to take a key from this phone."
+            rowErrors[key] = phoneText("Update MOSS on {0} first: it is too old to take a key from this phone.", env)
         } catch {
-            rowErrors[key] = typed == nil ? "It wasn't removed. Try again." : "It wasn't saved. Try again."
+            rowErrors[key] = typed == nil ? phoneText("That may not have been removed. Look before you try again.") : phoneText("That may not have been saved. Look before you try again.")
         }
         return false
     }
@@ -497,9 +522,9 @@ public final class SettingsModel {
         let name = named
         switch waiting {
         case nil: return nil
-        case .loading: return "Loading \(name.map { $0 + "'s" } ?? "your environment's") settings"
-        case .away: return "\(name ?? "Your environment") is off or can't be reached. Its settings show here once it's back."
-        case .failed: return "\(name ?? "Your environment")'s settings didn't load."
+        case .loading: return name.map { phoneText("Loading {0}'s settings", $0) } ?? phoneText("Loading your environment's settings")
+        case .away: return phoneText("{0} is off or can't be reached. Its settings show here once it's back.", name ?? phoneText("Your environment"))
+        case .failed: return name.map { phoneText("{0}'s settings didn't load.", $0) } ?? phoneText("Your environment's settings didn't load.")
         }
     }
 
@@ -507,12 +532,14 @@ public final class SettingsModel {
         guard let env = givenComputer ?? selectedList?.computer else { return }
         let key = rowKey(computer: env, id: entry.id)
         rowErrors[key] = nil
+        cardKeys.remove(key)
         if let field = askingField(entry) {
             if await host.setField(entry, plugin: field.plugin, key: field.key, value: value), host.notes[entry.id] == nil {
                 drafts[key] = nil
                 await reloadSettings()
             }
             rowErrors[key] = host.notes[entry.id]
+            if rowErrors[key] == phoneText(HostSettingsModel.cardNote) { cardKeys.insert(key) }
             return
         }
         do {
@@ -521,15 +548,17 @@ public final class SettingsModel {
             drafts[key] = nil
         } catch let refused as SettingsRefused {
             rowErrors[key] = refused.words
+        } catch is SettingsNotOffered {
+            rowErrors[key] = phoneText("Update MOSS on this environment to change this here.")
         } catch {
-            rowErrors[key] = error.localizedDescription
+            rowErrors[key] = phoneText("That may not have been saved. Look before you try again.")
         }
     }
 
     private func replace(_ entry: SettingsEntry, in computer: String) {
         guard let ci = environments.firstIndex(where: { $0.computer == computer }),
               let ei = environments[ci].entries.firstIndex(where: { $0.id == entry.id }) else { return }
-        environments[ci].entries[ei] = entry
+        environments[ci].entries[ei] = entry.forBotSettings
         environments[ci].asOf = max(environments[ci].asOf ?? 0, entry.asOf)
     }
 
@@ -539,15 +568,15 @@ public final class SettingsModel {
     public func offlineAsOfText(now: Int64) -> String? {
         guard let list = selectedList, !list.online else { return nil }
         if let asOf = list.asOf {
-            return "Offline · as of \(TimeText.divider(at: asOf, now: now))"
+            return phoneText("Offline · as of {0}", TimeText.divider(at: asOf, now: now))
         }
-        return "Offline"
+        return phoneText("Offline")
     }
 
     /// Older-MOSS line for a remote environment in the picker, or `nil` when current.
     public func olderEnvironmentText() -> String? {
         guard let list = selectedList, list.older else { return nil }
-        return "Update MOSS on \(list.computer) to change its settings here."
+        return phoneText("Update MOSS on {0} to change its settings here.", list.computer)
     }
 
     public static func sectionTitle(for sectionId: String, entries: [SettingsEntry] = []) -> String {

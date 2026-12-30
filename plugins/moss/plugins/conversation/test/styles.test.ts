@@ -30,6 +30,7 @@ const LEAVES = [
   ".cl-conv-edits__title", // That box's words ("Edited 10 files"), giving way to its counts and its button.
   ".cl-conv-edits__head", // The start of a long file's name in the box of changed files, fading where its end begins.
   ".cl-conv-call__file", // A file's name in a step's row, fading at its end.
+  ".cl-conv-event-line__name", ".cl-conv-preview", // Plain task name and the final letters of a bounded preview.
   ".cl-conv-folded__name", // Whose folded message it is, fading at its end.
   ".cl-conv-folded__after", // What that message is about, plain text, fading at its end.
   ".cl-conv-tools__detail", // What a sent message is about, on its folded step: plain text, fading at its end.
@@ -386,4 +387,11 @@ test("a permission card's rim lies around its 480, with 16 under its answers", (
   const whole = '.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access])';
   expect(said(`${whole} .cl-conv-approval__card`)).toEqual({ "margin-inline": "-1px", "padding-bottom": "16px" });
   expect(said(`${whole} .cl-conv-approval__body`)).toEqual({ gap: "11px", "margin-top": "1px" });
+});
+
+test("a table in an answer keeps its words whole and scrolls when it needs more; a path or an address in it may break", () => {
+  const decl = (selector: string, name: string) => parseCss(base).filter((r) => r.prelude === selector).flatMap((r) => r.declarations).find((d) => d.property === name)?.value;
+  expect(decl(".cl-conv-md table", "overflow-wrap")).toBe("break-word");
+  expect(decl(".cl-conv-md table :is(code, a)", "overflow-wrap")).toBe("anywhere");
+  expect(decl(".cl-conv-md__table", "overflow-x")).toBe("auto");
 });

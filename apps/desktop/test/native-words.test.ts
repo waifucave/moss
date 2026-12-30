@@ -39,6 +39,8 @@ test("Fully automatic asks about the right session or environment, with Cancel f
   expect(automaticQuestion(ja, { ...here, session: true })).toEqual({
     message: "このセッションを「全自動」に変更しますか？", detail: "事前に確認せずに作業します。メッセージ入力欄の下で承認レベルを下げられます。", buttons: ["キャンセル", "全自動"],
   });
+  expect(automaticQuestion(en, { ...here, codingStart: "ask-risky" }).message).toContain("Ask before risky actions");
+  expect(automaticQuestion(ja, { ...here, codingStart: "accept-edits" }).message).toContain("編集は許可");
   expect(automaticQuestion(en, here).message).toBe("Set this environment to Fully automatic?");
   expect(automaticQuestion(ja, here).message).toBe("この環境を「全自動」に変更しますか？");
   expect(automaticQuestion(en, { ...here, self: false })).toEqual({

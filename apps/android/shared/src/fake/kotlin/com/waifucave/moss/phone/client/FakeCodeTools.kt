@@ -68,13 +68,13 @@ class FakeCodeTools : CodeTools {
                   listOf(PlanAmount("codex", "pro", "five_hour", 80.0, now - 3_600_000L, now - 2 * 3_600_000L)), listOf("antigravity"))
     }
     override suspend fun plans(computer: String?) = plansRead
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?): List<TokenAmount> {
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?): List<TokenAmount> {
         // A longer period has more of it.
         val part = if (from == 0L) 6.0 else (to - from) / 604_800_000.0
         fun of(key: String, input: Int, output: Int, usd: Double?) = TokenAmount(key, (input * part).toLong(), (output * part).toLong(), usd?.times(part))
         return when (by) {
             "source" -> listOf(of("claude-code", 758_000, 74_000, null), of("codex", 535_000, 41_000, null), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04))
-            "model" -> listOf(of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
+            "model" -> listOf(of("anthropic/claude-opus", 2_275_000, 232_000, 5.45), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
             "bot" -> listOf(of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0.0))
             "computer" -> listOf(of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05))
             "day" -> {
@@ -86,7 +86,11 @@ class FakeCodeTools : CodeTools {
                 }
             }
             "session" -> listOf(of("-", 40_000, 3000, null), of("c1", 1_200_000, 120_000, 3.1))
-            "kind" -> if (bot == "alpha") listOf(of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)) else emptyList()
+            "kind" -> when {
+                bot == "alpha" -> listOf(of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12))
+                session == "c1" -> listOf(of("unpriced:Voice", 0, 0, null))
+                else -> emptyList()
+            }
             else -> emptyList()
         }
     }
@@ -117,7 +121,25 @@ class FakeCodeTools : CodeTools {
     override suspend fun stopRoutine(row: CodingRoutine) = saveRoutine(row.copy(running = null))
     override suspend fun deleteRoutine(row: CodingRoutine) { schedules.remove(row.id) }
 
-    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession", "saveFile")))
+    /** What each page was asked to be shown as, in order. */
+    val shownAs = mutableListOf<PageDevice?>()
+    val pointedAt = mutableListOf<PageChoice>()
+    /** The page is told its size: a test's own, over its watch. */
+    var onShowAs: (PageDevice?) -> Unit = {}
+    var pageAway = false
+    /** The page went on since it was read. */
+    var pageChanged = false
+    /** The picture the person points in; a test without the platform's graphics gives its own. */
+    var pagePicture: () -> ByteArray = { SampleData.tabJPEG(217, "Quarterly report") }
+    override suspend fun pointAt(tab: String, on: String?): PageReading {
+        if (pageAway) error("away")
+        return PageReading("Quarterly report", "https://example.com/reports/q3", 640.0, 400.0, listOf(
+            PagePart(PageArea(16.0, 24.0, 420.0, 72.0), "heading", "Quarterly report"), PagePart(PageArea(16.0, 120.0, 600.0, 200.0), "section", ""),
+            PagePart(PageArea(40.0, 240.0, 160.0, 48.0), "button", "Download")), pagePicture())
+    }
+    override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords { if (pageAway) error("away"); if (pageChanged) throw PageChanged(); pointedAt += of; return PartWords("Download\nas a table", "main > section") }
+    override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) { if (pageAway) error("away"); shownAs += device; onShowAs(device) }
+    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession", "saveFile", "browserPoint", "browserDevice")))
     var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }
     var privateClose: (String) -> Unit = {}
     override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {
@@ -125,6 +147,10 @@ class FakeCodeTools : CodeTools {
         controls.value = controls.value.copy(privateChats = controls.value.privateChats + id)
         return id
     }
+    /** The link is down: nothing is known of what the environment offers. [back]: it is up again, with the private chats it still holds. */
+    fun away() { before = controls.value; controls.value = PhoneControls() }
+    fun back(kept: Boolean) { controls.value = before.copy(privateChats = if (kept) before.privateChats else emptySet()) }
+    private var before = PhoneControls()
     override suspend fun closePrivate(id: String) {
         require(id in controls.value.privateChats)
         privateClose(id)

@@ -69,8 +69,15 @@ public final class SessionsListModel {
     /// The session whose changes `/diff` opens.
     var openingChanges: String?
     var match: (session: String, seq: Int64)?
-    /// Words for a side chat that didn't go when it was begun: they wait in its box.
+    /// The question being written before a side chat exists, and the answer it quotes.
     @ObservationIgnored var unsent: [String: String] = [:]
+    @ObservationIgnored private var broadcasts: [String: ProjectMessage] = [:]
+    func projectMessage(_ id: String) -> ProjectMessage {
+        if let message = broadcasts[id] { return message }
+        let message = ProjectMessage()
+        broadcasts[id] = message
+        return message
+    }
     public private(set) var loaded = false
     public private(set) var errorText: String?
     public private(set) var connection: ConnectionState = .connected
@@ -105,10 +112,26 @@ public final class SessionsListModel {
         await load()
     }
 
-    /// A side chat's conversation, read and answered as any session's.
+    @ObservationIgnored private var sideDrafts: [String: ConversationModel] = [:]
+    @ObservationIgnored private var firstQuestions: [String: SideAsk.Pending] = [:]
+
+    func keepQuestion(_ question: SideAsk.Pending?, in chat: String) {
+        guard let question, !removedIDs.contains(chat) else { return }
+        firstQuestions[chat] = question
+    }
+
+    func keepSideDraft(_ model: ConversationModel) {
+        let id = model.sessionID
+        guard !removedIDs.contains(id) else { return }
+        sideDrafts[id] = model.hasSideDraft ? model : nil
+    }
+
     func conversation(with chat: SessionRow) -> ConversationModel {
+        // A send may have finished with the sheet away. Never restore a snapshot from before its answer.
+        sideDrafts = sideDrafts.filter { $0.value.hasSideDraft }
+        if let kept = sideDrafts.removeValue(forKey: chat.id) { return kept }
         let model = ConversationModel(source: .session(chat), client: client)
-        if let words = unsent.removeValue(forKey: chat.id) { model.draft = words }
+        if let question = firstQuestions.removeValue(forKey: chat.id) { model.restoreQuestion(question) }
         return model
     }
 
@@ -122,6 +145,19 @@ public final class SessionsListModel {
         let earlier = recent(in: session).filter { $0 != path }
         recentFiles[session] = [path] + Array(earlier.prefix(9))
     }
+    /// The files being changed here, with what isn't saved: a page that closes under them loses nothing.
+    @ObservationIgnored private var edits: [String: FileEdit] = [:]
+    func edit(_ path: String, in session: String) -> FileEdit? { edits[session + "\n" + path] }
+    /// A file just read, to be changed: nil where it is no text, is too large, or its environment's MOSS is older.
+    func beginEdit(_ path: String, in session: String, data: Data, stamp: FileStamp) async -> FileEdit? {
+        guard data.count <= FileEdit.most, (try? await client.phoneControls())?.features.contains("saveFile") == true else { return nil }
+        return FileEdit(client, session: session, path: path, data: data, stamp: stamp)
+    }
+    /// Counts how often the person asked for the card a save waits for: the panels over the session leave.
+    private(set) var cardAsked = 0
+    func showCard() { cardAsked += 1 }
+    func keep(_ edit: FileEdit) { edits[edit.id] = edit }
+    func endEdit(_ edit: FileEdit) { edits[edit.id] = nil }
     func canSearchFiles() async -> Bool { (try? await client.phoneControls())?.features.contains("fileSearch") == true }
     func findFiles(in session: String, words: String, mode: String, cursor: String?) async throws -> FolderMatches {
         try await client.findFiles(session: session, query: words, mode: mode, cursor: cursor)
@@ -171,6 +207,9 @@ public final class SessionsListModel {
             removedIDs.insert(id)
             listed.removeAll { $0.id == id }
             recentFiles[id] = nil; unsent[id] = nil
+            broadcasts[id] = nil
+            sideDrafts[id] = nil; firstQuestions[id] = nil
+            unsent["ask:" + id] = nil; unsent["about:" + id] = nil
             if shown == id { shown = nil }
             if match?.session == id { match = nil }
             if openingChanges == id { openingChanges = nil }

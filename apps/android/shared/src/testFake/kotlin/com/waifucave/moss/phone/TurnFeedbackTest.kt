@@ -13,11 +13,13 @@ class TurnFeedbackTest {
         assertTrue(row(BotMood.done, 3))
         assertFalse(row(BotMood.done, 3))
         assertFalse(row(BotMood.thinking, 2))
+        assertEquals(listOf(BotActivity("a", BotMood.done, 3)), tracker.snapshot())
         assertFalse(tracker.turn("a", "s_a", 12))
         assertTrue(tracker.turn("b", "s_b", 8))
         assertFalse(tracker.turn("b", "s_b", 8))
         assertFalse(tracker.turn("b", "s_b", 7))
         tracker.reset()
+        assertTrue(tracker.snapshot().isEmpty())
         assertTrue(tracker.turn("b", "s_b", 8))
     }
 }

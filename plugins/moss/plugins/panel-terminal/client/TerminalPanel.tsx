@@ -59,7 +59,7 @@ export function TerminalAway({ environment }: { environment: string }) {
   return <p className="cl-term__hint" data-about="away" role="status">{S.away(environment)}</p>;
 }
 
-export function TerminalPanel({ tabs, active, chunks, away, onInput, onPaste, onEvent, typeAsk, platform = currentPlatform() }: TerminalPanelProps) {
+export function TerminalPanel({ tabs, active, chunks, away, note, onInput, onPaste, onEvent, typeAsk, platform = currentPlatform() }: TerminalPanelProps) {
   const screen = useRef<HTMLPreElement>(null);
   const hintId = useId();
   // How the person came here. (The browser draws its ring at the first key after a press too.)
@@ -138,6 +138,7 @@ export function TerminalPanel({ tabs, active, chunks, away, onInput, onPaste, on
       <p className="cl-term__hint" id={hintId}>
         {S.leaveHint}
       </p>
+      {note}
     </div>
   );
 }

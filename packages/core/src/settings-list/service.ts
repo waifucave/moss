@@ -14,17 +14,18 @@
 //   A record that arrives for another environment is told the same way.
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
-import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, SettingChoice } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice, settingChoiceList, type SettingChoiceList } from "@waifucave/moss-protocol";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { bedrockModelName, bedrockPrice } from "../runtime-sdk/model-plugins/bedrock";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleName, claudeOnGooglePrice } from "../runtime-sdk/model-plugins/google-cloud";
 import { placeRefusal } from "../runtime-sdk/model-plugins/place-refusal";
-import { changePolicy } from "./change-policy";
+import { changePolicy, isReviewSetting, needsTheirYes } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { JOB_MODELS, gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { botLevel } from "../bots/level";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -96,6 +97,14 @@ export function recordEntries(text: string): SettingsRecordEntry[] {
 export function entryFor(e: SettingsRecordEntry, caller: SettingsCaller, asOf: number): SettingsEntry {
   const { rule, ...rest } = e;
   const change: SettingChange = changeFor(toRule(rule), caller);
+  if (e.id === "model.localFiles" && caller.kind !== "app" && rest.choices) {
+    // The local app alone offers to remove the working copy before the download.
+    rest.choices = rest.choices.map((c) => c.value === "again" && c.confirm ? { value: "again", title: "Download again" } : c);
+  }
+  // Older engines send their five real choices. They have not adopted the new bot policy.
+  if (e.id === "computer.level" && e.choices?.length === 2 && e.choices.some(c => c.value === "ask-risky") && e.choices.some(c => c.value === "automatic")) {
+    return { ...rest, value: botLevel(e.value), change, asOf };
+  }
   return { ...rest, change, asOf };
 }
 
@@ -280,13 +289,15 @@ export class SettingsList {
 
   /** One change, for this caller, on the environment that owns the setting. */
   async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
+    if (p.id === "computer.level" && p.value !== "ask-risky" && p.value !== "automatic") throw new ContractError("invalid", "Choose Ask if risky or Fully automatic.");
     const c = this.#find(p.computer);
     if (c.self) return this.setHere(caller, p);
     this.#reachable(c);
     const said = { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) };
     const r = (await this.#carry(c.name, "settings.set", { computer: c.name, ...said, ...(p.secretOnly ? { secretOnly: true } : {}) }, () => this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", said))) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
-    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
+    // It answered the change, so the change may well be made.
+    if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`, { lostInFlight: true });
     return { applied: true, entry: entry.data };
   }
 
@@ -296,21 +307,41 @@ export class SettingsList {
     const found = (await this.refresh()).find((o) => o.entry.id === p.id);
     if (found === undefined) throw new ContractError("not_found", `There is no setting ${p.id} on ${this.#self().name}`);
     const e = found.entry;
+    // A native foreground report updates only the observed zone. The pin is a
+    // separate, ordinary preference and survives every report.
+    const zone = this.#o.sources.zone;
+    if (zone && e.id === "ui.deviceTimeZone" && !p.byBot && !p.secretOnly && (caller.kind === "phone" || caller.kind === "app") && typeof p.value === "string") {
+      if (e.value !== p.value) {
+        zone.report(p.value);
+        this.invalidate();
+        await this.refresh();
+      }
+      return { applied: true, entry: entryFor({ ...e, value: p.value }, caller, this.#publishedAt) };
+    }
     if (p.byBot && e.section === "telemetry" && p.value === true) {
       throw new ContractError("refused", "Only the person can turn on reporting in Settings.");
     }
     if (p.secretOnly && e.kind !== "secret") throw new ContractError("refused", "Choose a secret field.");
     // A cached record can lag a local change. Judge a raise again at its destination.
-    if (p.byBot && !p.confirmed && e.id === "computer.level" && changePolicy["computer.level"](e, p.value)) {
+    if (p.byBot && !p.confirmed && (e.id === "computer.level" || e.id === "coding.startLevel") && changePolicy["computer.level"](e, p.value)) {
       throw new ContractError("refused", "The level changed. Read it again before raising it.");
     }
+    // Asked where the agent runs. One from before that card says no yes, and gets none here.
+    if (p.byBot && !p.confirmed && needsTheirYes(e, p.value)) {
+      throw new ContractError("refused", `${e.title} changes only with the person's yes on a card.`);
+    }
+    if (p.byBot && !p.confirmed && isReviewSetting(e.id)) throw new ContractError("refused", "The command safety check needs your confirmation.");
     const chosen = e.choices?.find((x) => x.value === p.value);
     const toConfirm = chosen?.confirm === true && e.value !== p.value;
-    const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
+    const why = refusalOf(toRule(e.rule), caller, { title: e.title, ...(chosen ? { choice: chosen.title } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}), toConfirm, ...(e.hereLine !== undefined ? { hereLine: e.hereLine } : {}) });
     if (why !== null) throw new ContractError("refused", why);
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     if (found.already?.(p.value) === true) return { applied: true, entry: entryFor(e, caller, this.#publishedAt) };
     checkValue(e, p.value);
+    if (JOB_MODELS.some(([id]) => id === e.choicesFrom)) {
+      const picked = (await this.choicesHere(e.choicesFrom!)).find(x => x.value === p.value);
+      if (!picked || picked.off) throw new ContractError("invalid", "Choose an available model.");
+    }
     if (e.choicesFrom === "models" && typeof p.value === "string") {
       const row = activeCatalog().models.find((m) => m.key === p.value);
       const why = row && placeRefusal(row);
@@ -318,12 +349,14 @@ export class SettingsList {
     }
     // A plugin's own list: one of its choices, and one that can be chosen now. Nothing at all goes back to the plugin's default.
     if (e.choicesFrom !== undefined && pluginOfChoiceList(e.choicesFrom) !== undefined && p.value !== null && p.value !== "") {
-      const picked = (await this.choicesHere(e.choicesFrom)).find((x) => x.value === p.value);
-      if (picked === undefined) throw new ContractError("invalid", `${e.title} takes one of its choices`);
-      if (picked.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
+      const { choices, more } = await this.listHere(e.choicesFrom);
+      const picked = choices.find((x) => x.value === p.value);
+      // Beside a list that isn't complete a value of the person's own is taken as it stands.
+      if (picked === undefined && (more !== true || typeof p.value !== "string" || p.value.trim() === "")) throw new ContractError("invalid", `${e.title} takes one of its choices`);
+      if (picked?.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
     }
     try {
-      await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
+      await found.set(p.value, { terminal: caller.kind === "cli", localApp: caller.kind === "app" && !p.byBot, confirmed: p.confirmed === true, hand: caller.kind === "app" && p.byBot !== true });
     } finally {
       this.invalidate();
     }
@@ -332,13 +365,22 @@ export class SettingsList {
   }
 
   /** A long choice list, from the environment that owns it. */
-  async choices(p: { computer: string; list: string }): Promise<SettingChoice[]> {
+  async choices(p: { computer: string; list: string }): Promise<SettingChoice[]> { return (await this.choiceList(p)).choices; }
+
+  /** The same, with whether it is complete. */
+  async choiceList(p: { computer: string; list: string }): Promise<SettingChoiceList> {
     const c = this.#find(p.computer);
-    if (c.self) return this.choicesHere(p.list);
+    if (c.self) return this.listHere(p.list);
     this.#reachable(c);
-    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown };
+    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown; more?: unknown; reset?: unknown };
     const parsed = z.array(z.unknown()).max(10_000).safeParse(r?.choices);
-    return parsed.success ? (parsed.data as SettingChoice[]) : [];
+    return { choices: parsed.success ? (parsed.data as SettingChoice[]) : [], ...(r?.more === true ? { more: true as const } : {}), ...(r?.reset === true ? { reset: true as const } : {}) };
+  }
+
+  /** A list of this environment's, with whether it is complete: only a plugin's own may not be. */
+  async listHere(list: string): Promise<SettingChoiceList> {
+    const field = pluginOfChoiceList(list);
+    return field === undefined ? { choices: await this.choicesHere(list) } : this.#pluginChoices(field.pluginId, field.key, field.bot);
   }
 
   /** A long choice list of this environment's. */
@@ -349,7 +391,19 @@ export class SettingsList {
       return (json.match(/.{1,180}/g) ?? []).map((title, i) => ({ title, value: String(i) }));
     }
     const field = pluginOfChoiceList(list);
-    if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
+    if (field !== undefined) return (await this.#pluginChoices(field.pluginId, field.key, field.bot)).choices;
+    if (list === "timeZones") {
+      const names = new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+      return [{ value: "auto", title: "Automatic" }, ...[...names].map(value => ({ value, title: value.replaceAll("_", " ") }))];
+    }
+    const job = JOB_MODELS.find(([id]) => id === list);
+    if (job && this.#o.sources.jobs) {
+      const info = this.#o.sources.jobs.get(job[1]);
+      const allowed = new Set(info.permitted.flatMap(p => p.models));
+      const models = (await this.choicesHere("models")).filter(c => allowed.has(String(c.value)));
+      models.unshift({ value: "auto", title: "Automatic" });
+      return models.slice(0, 10_000);
+    }
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
     const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];
@@ -374,11 +428,11 @@ export class SettingsList {
     return out;
   }
 
-  /** What a plugin names for one of its fields, each read as a choice; one that isn't is left out. */
-  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoice[]> {
+  /** What a plugin names for one of its fields (`settingChoiceList`). */
+  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoiceList> {
     const said = await this.#o.sources.pluginChoices?.(pluginId, key, bot);
     if (said === undefined) throw new ContractError("not_found", `${pluginId} names no choices for ${key}`);
-    return (Array.isArray(said) ? said.slice(0, 256) : []).flatMap((c) => { const r = SettingChoice.safeParse(c); return r.success ? [r.data] : []; });
+    return settingChoiceList(said);
   }
 
   /** The icon of the app an entry is about, from the environment that owns the entry; null when there is none to show (that
@@ -409,10 +463,10 @@ export class SettingsList {
     return this.setHere({ kind: "peer", device: from }, { ...p.data, secretOnly });
   }
 
-  async peerChoices(raw: unknown): Promise<{ choices: SettingChoice[] }> {
+  async peerChoices(raw: unknown): Promise<SettingChoiceList> {
     const p = PeerChoicesParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "settings.choices takes a list");
-    return { choices: await this.choicesHere(p.data.list) };
+    return this.listHere(p.data.list);
   }
 
   /** The stream's source: this environment's record (its list now) and the others' last records. */

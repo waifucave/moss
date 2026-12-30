@@ -108,10 +108,12 @@ export function pageScript(call: PageCall): PageReply {
   /** Cut to `n` UTF-16 units, never between the halves of a surrogate pair. */
   const cut = (s: string, n: number): string => {
     if (s.length <= n) return s;
-    let end = Math.max(0, n - 1);
+    // This function travels to the page without imports. Reserve space for
+    // the count before slicing, including when a pair crosses the boundary.
+    let end = Math.max(0, n - ` [${s.length} characters omitted]`.length);
     const c = s.charCodeAt(end - 1);
     if (c >= 0xd800 && c <= 0xdbff) end -= 1;
-    return `${s.slice(0, end)}…`;
+    return `${s.slice(0, end)} [${s.length - end} characters omitted]`.slice(0, n);
   };
   const num = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
 

@@ -142,6 +142,7 @@ export function TasksPanel(input: TasksPanelProps) {
   return (
     <div className="cl-tasks">
       {props.away && <p className="cl-session__note" role="status">{S.tasksAway(props.away)}</p>}
+      {props.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{props.problem}</p>}
       {props.tools && bin && createPortal(bin, props.tools)}
       {running.length > 0 && (
         <section aria-label={heading}>

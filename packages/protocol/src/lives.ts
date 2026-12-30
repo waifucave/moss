@@ -93,7 +93,7 @@ const LINES: Lines = [
   [{ of: "here" }, "user.send"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
-  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
+  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
   // (A tool's page, shown in the window here: its connector and its approvals are where the session is kept.)
   [{ of: "session", key: "session", chats: true }, "mcpApp.open mcpApp.request"],
   // (The page itself, of a connector that runs on another environment than the session.)
@@ -174,8 +174,11 @@ const LINES: Lines = [
   [{ of: "bot", key: "bot" }, "routine.starts"],
   [{ of: "bot", key: "bot", paired: "make a routine", writes: true }, "routine.create"],
   // ---- bots ----
-  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
-  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
+  [{ of: "bot", key: "id", by: "told", paired: "archive a bot", writes: true }, "bot.remove"],
+  [{ of: "bot", key: "id", by: "told", paired: "bring a bot back", writes: true }, "bot.restore"],
+  [{ of: "bot", by: "told", paired: "list archived bots" }, "bot.archived"],
+  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.delete bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
+  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.summaries bot.order bot.setOrder bot.home bot.file bot.move.status"],
   [{ of: "bot", key: "bot", by: "told", paired: "read a bot's memory" }, "memory.list memory.read"],
   [{ of: "bot", key: "id", by: "copy" }, "bot.conversation"],
   [{ of: "bot", by: "told" }, "bots.pause"],
@@ -209,7 +212,9 @@ const LINES: Lines = [
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
   // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
-  [{ of: "environment", key: "computer" }, "screen.bot screen.take screen.giveBack browser.point browser.device"],
+  [{ of: "environment", key: "computer" }, "screen.bot screen.work screen.take screen.giveBack browser.point browser.device browser.picture"],
+  // (Each environment tells the others what is at work on it.)
+  [{ of: "environment", by: "told" }, "screen.works"],
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
   [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp"],
@@ -226,7 +231,7 @@ const LINES: Lines = [
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
   [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
   [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
-  [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
+  [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.screenFilled host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
 ];
 
 /** Every call's line. A call named twice is a mistake the tests say. */

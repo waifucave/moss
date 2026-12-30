@@ -37,7 +37,7 @@ sealed class RoutineSchedule {
     val complete: Boolean get() = when (this) { is Every -> count > 0; is At -> days.isNotEmpty(); is Once -> at > System.currentTimeMillis(); is Written -> spec.isNotEmpty() }
 
     /** The same in words; a line of any other form is shown as it is written. */
-    fun words(locale: Locale = PhoneWords.locale): String = when (this) {
+    fun words(locale: Locale = PhoneWords.locale, zone: String? = null): String = when (this) {
         is Every -> when (unit) {
             Unit.minutes -> if (count == 1) phoneText("Every minute") else phoneText("Every {0} minutes", count)
             Unit.hours -> if (count == 1) phoneText("Every hour") else phoneText("Every {0} hours", count)
@@ -51,7 +51,7 @@ sealed class RoutineSchedule {
             }
             phoneText("{0} at {1}", which, clock(hour, minute, locale))
         }
-        is Once -> phoneText("Once, {0}", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(at)))
+        is Once -> phoneText("Once, {0}", DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).apply { if (zone != null) timeZone = java.util.TimeZone.getTimeZone(zone) }.format(Date(at)))
         is Written -> line
     }
 

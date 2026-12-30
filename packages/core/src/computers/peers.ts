@@ -40,6 +40,8 @@ export const ComputerHello = z.object({
   kind: utf16(32, 1).optional(),
   agents: z.array(utf16(128)).max(64),
   level: Level,
+  codingStart: Level.optional(),
+  botLevel: Level.optional(),
   tree: TreeRoots,
   /** The local MCP servers ticked on this computer (`mcp-ticks.ts`): the `computer` field's list (J-M2). */
   mcpServers: z.array(utf16(256, 1)).max(1024).optional(),
@@ -79,6 +81,8 @@ export interface ComputerPeersOptions {
 
 export class ComputerPeers {
   readonly #o: ComputerPeersOptions;
+  readonly #botLevels = new Map<string, Level>();
+  readonly #codingStarts = new Map<string, Level>();
   readonly #roots = new Map<string, TreeRoots>();
   /** Each computer's ticked local MCP servers, from its last hello (kept while it is off, as its roots are). */
   readonly #mcp = new Map<string, readonly string[]>();
@@ -96,6 +100,8 @@ export class ComputerPeers {
       if (change.type === "revoked") {
         const c = registry.byDevice(change.id);
         if (c) registry.remove(c.name);
+        this.#botLevels.delete(change.id);
+        this.#codingStarts.delete(change.id);
         this.#roots.delete(change.id);
         this.#mcp.delete(change.id);
         return;
@@ -178,14 +184,22 @@ export class ComputerPeers {
     return this.#helloed.add(fn);
   }
 
-  /** The tree's view of the computers: the registry's entries, with each one's part of the tree. */
+  /** The starting choice last reported by the environment that will host a new coding session. */
+  codingStart(name: string): Level | undefined {
+    const c = this.#o.registry.get(name);
+    if (!c) return undefined;
+    return c.link === "self" ? this.#o.registry.codingStart() : this.#codingStarts.get(c.device) ?? c.level;
+  }
+
+  /** The tree sees the remote bot choice only if that engine explicitly supplied it. */
   directory(): TreeDirectory {
     const registry = this.#o.registry;
     const toTree = (v: ComputerView): TreeComputer => {
       const self = v.name === registry.self().name;
       const r = self ? this.#o.roots() : this.#roots.get(v.device);
+      const botLevel = self ? registry.effectiveBotLevel() : this.#botLevels.get(v.device);
       return {
-        name: v.name, aliases: v.aliases, online: v.state === "online", level: v.level, device: v.device,
+        name: v.name, aliases: v.aliases, online: v.state === "online", level: v.level, device: v.device, ...(botLevel === undefined ? {} : { botLevel }),
         ...(computerKindOf(v.kind) === undefined ? {} : { kind: computerKindOf(v.kind)! }),
         ...(r ? { home: r.home, os: r.os, ...(r.botsRoot === undefined ? {} : { botsRoot: r.botsRoot }) } : {}),
       };
@@ -228,7 +242,7 @@ export class ComputerPeers {
     const self = this.#o.registry.self();
     const mcp = this.#o.mcpServers?.();
     const kind = computerKindOf(self.kind);
-    return { name: self.name, os: self.os, hasDisplay: self.hasDisplay, ...(kind === undefined ? {} : { kind }), agents: self.agents, level: self.level, tree: this.#o.roots(), ...(mcp === undefined ? {} : { mcpServers: [...mcp].slice(0, 1024) }) };
+    return { name: self.name, os: self.os, hasDisplay: self.hasDisplay, ...(kind === undefined ? {} : { kind }), agents: self.agents, level: self.level, codingStart: this.#o.registry.codingStart(), botLevel: this.#o.registry.effectiveBotLevel(), tree: this.#o.roots(), ...(mcp === undefined ? {} : { mcpServers: [...mcp].slice(0, 1024) }) };
   }
 
   /** This computer's hello to `device`. Asks for that computer's own back while nothing of its hello is held here:
@@ -254,6 +268,9 @@ export class ComputerPeers {
       this.#o.log?.(`computers: a hello from ${from}, which isn't a paired environment, was ignored`);
       return;
     }
+    this.#codingStarts.set(from, h.codingStart ?? h.level);
+    if (h.botLevel === undefined) this.#botLevels.delete(from);
+    else this.#botLevels.set(from, h.botLevel);
     this.#roots.set(from, h.tree);
     this.#mcp.set(from, h.mcpServers ?? []);
     const up = this.#o.transport.links().find((v) => v.peer === from)?.up ?? true;

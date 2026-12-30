@@ -1219,6 +1219,17 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     if (tabsAt && !geometry.tabs.has) throw new Error(`${theme}/${id}: the selected tab left the picture`);
     tabsAt = geometry.tabs ?? undefined;
     const boxes = () => frame.evaluate(subjectBoxes, { selectors, clip: frameBox });
+    if (id === "conversation/fade-task") {
+      const names = await frame.locator(".cl-conv-event-line__name").evaluateAll((nodes) => nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return { direction: style.direction, mask: style.maskImage, cut: node.scrollWidth > node.clientWidth };
+      }));
+      console.log(`  ${theme}/${id}: ${JSON.stringify(names)}`);
+      if (names.length !== 2 || names.some(({ cut, mask }) => !cut || !mask.includes("gradient")) ||
+          names[0].direction !== "ltr" || names[1].direction !== "rtl" || names[0].mask === names[1].mask) {
+        problems.push(`${theme}/${id}: each long task name must fade at its own trailing edge`);
+      }
+    }
     const before = selectors.length ? await boxes() : [];
     const path = join(out, theme, `${id.replaceAll("/", "--")}.png`);
     const shot = await captureAt(`${theme}/${id}: window`, readFrame, () => frameBox
@@ -1470,12 +1481,24 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
           await frame.evaluate(e => e.scrollIntoView({ block: "center" }));
           await sample(page, `shared page ${i}`, true);
         }
+        // The same after a page inside the window had the keyboard: the window gives a focus that comes back from there to what last had it, this tab.
+        await page.evaluate(() => {
+          const inside = document.createElement("iframe");
+          inside.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+          inside.dataset.hadKeyboard = "";
+          document.body.append(inside);
+          inside.focus();
+        });
+        await sample(page, "shared page, the keyboard in a page inside", true);
+        await page.evaluate(() => document.querySelector("iframe[data-had-keyboard]").remove());
         // A real click goes to a window of its own: a click on the shared page dismisses other stories' menus.
         const single = await openGallery(id);
         try {
           await single.emulateMedia({ colorScheme: theme });
           await single.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
           await single.locator(".g-frame").evaluate(e => e.scrollIntoView({ block: "center" }));
+          // Nothing was pressed in this window: a tab that has the keyboard here took it by itself.
+          if (await single.evaluate(() => document.activeElement?.closest(".cl-tab") != null)) problems.push(`${theme}/${id}: a tab of a window just opened has the keyboard`);
           for (let i = 1; i <= 12; i++) {
             await single.locator('[data-panel-button][aria-pressed="true"]').click();
             await single.locator('[data-panel-button][aria-pressed="false"]').click();

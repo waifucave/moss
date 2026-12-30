@@ -11,6 +11,8 @@ import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPlugin
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { APPS, appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
 import { CHANNEL, type ToHost, type WireTarget, type WriteAnswer } from "../shared/wire";
+import { fileNow, KeptCopies } from "../../office/host/kept-store";
+import { isKeptMessage } from "../../office/shared/kept-wire";
 import { hashOf, IN_A_PANEL } from "../../office/shared/last-saved";
 import { changedSince, lastSaved, readForPanel, readWhole, writeDocument, type FileCalls } from "./files";
 import { renameFile } from "../shared/rename";
@@ -29,6 +31,8 @@ let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
 /** The Photo library's backup in the plugin's data folder, and photos waiting for its panel. */
 let store = new BackupStore(undefined);
+/** The panels' copies of unsaved work, there too. */
+let copies = new KeptCopies(undefined);
 /** The folder of the plugin's own that macOS keeps its prepared reader in (read.ts). */
 let own: string | undefined;
 const waiting: { name: string; path: string; bytes: Uint8Array }[] = [];
@@ -41,7 +45,8 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
 
 /** A panel's own requests over its channel: a write of a document it saved (to the file it came from, or a file the
  *  person picked with Save as…). Made as the plugin, from the person's own Save. */
-export function servePanel(channel: Channel, files: () => FileCalls, library: () => BackupStore = () => store, reader = new PageReader(programIn(own))): void {
+export function servePanel(channel: Channel, files: () => FileCalls, library: () => BackupStore = () => store, reader = new PageReader(programIn(own)), kept: KeptCopies = copies): void {
+  const now = fileNow(files);
   // Only the PDF panel has pages to read, and only what it shows; its closing ends what is being read for it.
   const reads = channel.meta?.app === "pdfcraft";
   if (reads) channel.onClose(() => reader.close());
@@ -49,6 +54,7 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
     const m = msg as ToHost;
     if (m?.op === "read-stop") return void (reads && reader.stop(m.id));
     if (reply === undefined) return;
+    if (isKeptMessage(msg)) return void (await kept.serve(channel, msg, bytes, reply, now));
     if (typeof m?.op === "string" && (m.op.startsWith("backup-") || m.op.startsWith("made-") || m.op === "notice")) {
       try {
         if (m.op === "made-waiting" || m.op === "made-lost") {
@@ -118,6 +124,8 @@ export function start(a: HostPluginApi): void {
   api = a;
   own = a.storage?.dataFolder;
   store = new BackupStore(own);
+  copies = new KeptCopies(own);
+  copies.tend();
   frames = new Frames({ send: (event, data) => a.ui.send(event, data), onReady: (f) => void drainWaiting(f) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {
@@ -140,6 +148,7 @@ async function drainWaiting(frame: { app: string; state?: { hidden?: boolean }; 
 }
 
 export function stop(): void {
+  copies.end();
   accepting?.();
   accepting = undefined;
   frames = undefined;
@@ -213,8 +222,7 @@ let photo: Photo | undefined;
 const photoOf = (a: HostPluginApi): Photo =>
   (photo ??= new Photo({
     files: filesOf(a),
-    downloads: a.downloads,
-    confirm: (text) => a.confirm(text),
+    program: (folder, name) => a.downloads.program(folder, name),
     // The files any panel holds (and files waiting for one): the program never works on those.
     held: () => (frames === undefined ? [] : heldBy(frames)),
     tmpRoot: join(tmpdir(), "creative-photo"),

@@ -20,7 +20,6 @@ public struct SettingsScreen: View {
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
-    @State private var showingAddHost = false
     @State private var addHostModel: PairingModel?
     @Environment(\.codePages) private var historyPages
     @State private var path: [SettingsPage] = []
@@ -131,10 +130,11 @@ public struct SettingsScreen: View {
             isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
             titleVisibility: .visible,
             presenting: model.confirmingRemoveHost
-        ) { _ in
+        ) { target in
             Button("Remove", role: .destructive) {
+                // SwiftUI clears the presentation binding before the task can read it.
                 Task {
-                    guard let res = await model.confirmRemoveHost() else { return }
+                    guard let res = await model.confirmRemoveHost(id: target.id) else { return }
                     if res.switched {
                         if let next = res.nextActive {
                             onHostChanged?(next, res.removedID)
@@ -156,26 +156,21 @@ public struct SettingsScreen: View {
                 Text(phoneText("This phone will forget {0}. The environment in use will stay connected.", target.name))
             }
         }
-        .sheet(isPresented: $showingAddHost) {
-            if let addHostModel {
-                PairingScreen(
-                    model: addHostModel,
-                    appName: appName,
-                    simulatedCamera: simulatedCamera,
-                    onCancel: {
-                        showingAddHost = false
-                        self.addHostModel = nil
-                    },
-                    onPaired: { added in
-                        showingAddHost = false
-                        self.addHostModel = nil
-                        Task {
-                            await model.hostAdded(added)
-                            onHostChanged?(added, nil)
-                        }
+        // By the model itself: with a flag beside it, the first press drew the sheet before the model was there, and it came up empty.
+        .sheet(item: $addHostModel) { pairing in
+            PairingScreen(
+                model: pairing,
+                appName: appName,
+                simulatedCamera: simulatedCamera,
+                onCancel: { addHostModel = nil },
+                onPaired: { added in
+                    addHostModel = nil
+                    Task {
+                        await model.hostAdded(added)
+                        onHostChanged?(added, nil)
                     }
-                )
-            }
+                }
+            )
         }
         .alert(
             phoneText(helpEntry?.title ?? ""),
@@ -194,10 +189,12 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
             Button("Confirm") { Task { await model.confirmPending() } }
         } message: { pending in
-            if let bytes = pending.entry.downloadBytes {
+            if let bytes = pending.entry.downloadBytes, pending.choice.confirm {
+                Text(phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
+            } else if let bytes = pending.entry.downloadBytes {
                 Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
             } else {
-                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), phoneText(pending.choice.title)))
+                Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
             }
         }
         .task {
@@ -252,9 +249,21 @@ public struct SettingsScreen: View {
         CardList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
-                    tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.computer == nil ? phoneText(model.phoneLine) : model.phoneLine, id: "settings-tab-phone")
+                    tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.phoneLine, id: "settings-tab-phone")
                     if model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
+                }
+                if model.app == .moss, !model.host.archivedBots.isEmpty {
+                    Section {
+                        ForEach(model.host.archivedBots) { bot in
+                            VStack(alignment: .leading) {
+                                Text(verbatim: bot.name)
+                                Button(phoneText("Bring back")) { Task { await model.host.restore(bot) } }
+                                    .disabled(model.host.busy.contains("restore:" + bot.id))
+                                if let note = model.host.notes["restore:" + bot.id] { Text(phoneText(note)).cardNote() }
+                            }
+                        }
+                    } header: { FormHeader(phoneText("Archived bots")) }
                 }
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {
@@ -530,15 +539,17 @@ public struct SettingsScreen: View {
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     // One of all that came by one pairing isn't removed alone: the phone leaves them all, below.
                     if !host.joined {
-                        Button("Remove", role: .destructive) {
+                        // Red, and not the destructive role: that tells the list its row is gone, while this only asks. Asked, thought
+                        // better of and asked again, the app stopped.
+                        Button("Remove") {
                             model.requestRemoveHost(host)
                         }
+                        .tint(.red)
                     }
                 }
             }
             Button {
                 addHostModel = model.pairingModelForAddHost()
-                showingAddHost = true
             } label: {
                 Text("Add an environment")
                     .foregroundStyle(Color.primary)
@@ -611,6 +622,8 @@ struct SettingEntryRow: View {
     private var errorText: String? { model.error(for: entry) }
     /// The local model's download says where it stands in a sentence: under its label, whole.
     private var saysItsState: Bool { entry.id == "model.localFiles" }
+    /// An address, and what stands over it: beside their labels a phone would cut both.
+    private var ownLine: Bool { entry.id == "coding.startLevel" || entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -654,23 +667,23 @@ struct SettingEntryRow: View {
                     }
                 } else {
                     let options = model.choices(for: entry)
-                    let current = phoneText(model.displayTitle(forChoice: entry))
-                    rowLayout(under: saysItsState) {
+                    let current = choiceWords(entry.id, model.displayTitle(forChoice: entry))
+                    rowLayout(under: saysItsState || ownLine) {
                         if editable {
                             FadingMenuPicker(
                                 accessibilityLabel: phoneText(entry.title),
                                 currentTitle: current,
                                 options: options.map { choice in
-                                    MenuOption(id: choice.id, title: phoneText(choice.title), selected: choice.value == entry.value)
+                                    MenuOption(id: choice.id, title: choiceWords(entry.id, choice.title), selected: choice.value == entry.value)
                                 },
-                                whole: saysItsState,
+                                whole: saysItsState || ownLine,
                                 onSelect: { pickedId in
                                     if let choice = options.first(where: { $0.id == pickedId }) {
                                         Task { await model.choose(entry, value: choice.value, choice: choice) }
                                     }
                                 }
                             )
-                        } else if saysItsState {
+                        } else if saysItsState || entry.id == "coding.startLevel" {
                             Text(current)
                                 .foregroundStyle(Theme.subtle)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -719,7 +732,7 @@ struct SettingEntryRow: View {
                 let currentDraft = model.draft(for: entry)
                 let storedText = entry.value?.editableText ?? ""
                 let dirty = currentDraft != storedText
-                rowLayout {
+                rowLayout(under: ownLine) {
                     if editable {
                         HStack(spacing: 8) {
                             TextField(
@@ -732,7 +745,8 @@ struct SettingEntryRow: View {
                             // With a prompt, a field is named by that ("Value"): it says which setting it is.
                             .accessibilityLabel(phoneText(entry.title))
                             .lineLimit(entry.id == "coding.instructions" ? 6 : 1)
-                            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            .multilineTextAlignment(ownLine || dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                            .frame(minHeight: ownLine ? 44 : nil)
                             .submitLabel(.done)
                             .onSubmit { Task { await model.setText(entry, text: model.draft(for: entry)) } }
                             if dirty {
@@ -780,7 +794,7 @@ struct SettingEntryRow: View {
                 EmptyView()
             }
 
-            if entry.section == "telemetry", let help = entry.help {
+            if entry.helpInline, let help = entry.help {
                 Text(phoneText(help)).font(.footnote).foregroundStyle(Theme.subtle)
             }
             // The environment may already have registered another phone. This build
@@ -835,7 +849,7 @@ struct SettingEntryRow: View {
             Text(entry.id.hasPrefix("opensky:") ? entry.title : phoneText(SettingsModel.nameInTab(entry)))
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            if entry.help != nil && entry.section != "telemetry" {
+            if entry.help != nil && !entry.helpInline {
                 Button(action: onHelp) {
                     MossGlyph(.help, size: 20)
                         .font(.footnote)
@@ -863,7 +877,7 @@ private struct SettingsChoicePickerScreen: View {
         let all = model.choices(for: currentEntry)
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return all }
-        return all.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        return all.filter { ($0.value == .null ? phoneText("Default") : $0.title).localizedCaseInsensitiveContains(q) }
     }
 
     var body: some View {
@@ -888,9 +902,19 @@ private struct SettingsChoicePickerScreen: View {
                             }
                         } label: { row(choice) }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                        .accessibilityAddTraits(model.isCurrent(choice, for: currentEntry) ? [.isSelected] : [])
                         .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
+                }
+                if let own = model.typedChoice(query, for: currentEntry) {
+                    Button {
+                        Task {
+                            await model.choose(currentEntry, value: .text(own))
+                            if model.error(for: currentEntry) == nil { dismiss() }
+                        }
+                    } label: { row(SettingChoice(value: .text(own), title: phoneText("Use “{0}”", own))) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-choice-typed")
                 }
             }
             if let err = model.error(for: currentEntry) {
@@ -912,7 +936,7 @@ private struct SettingsChoicePickerScreen: View {
     private func row(_ choice: SettingChoice) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(choice.title)
+                Text(choice.value == .null ? phoneText("Default") : choice.title)
                     .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                 if let said = choice.off ?? choice.detail {
@@ -922,7 +946,7 @@ private struct SettingsChoicePickerScreen: View {
             }
             .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
             Spacer()
-            if choice.value == currentEntry.value {
+            if model.isCurrent(choice, for: currentEntry) {
                 MossGlyph(.check, size: 18)
                     .foregroundStyle(Color.primary)
                     .accessibilityHidden(true)

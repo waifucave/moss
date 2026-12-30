@@ -285,7 +285,7 @@ export type ChangeResult = z.infer<typeof ChangeResult>;
 /** What a deletion returns. `later`: the environments that ran agents of what was deleted and couldn't be reached: what those kept there is
  *  deleted once they can. */
 export const DeletionResult = z.union([
-  z.object({ applied: z.literal(true), later: z.array(z.string().max(256)).max(64).optional() }),
+  z.object({ applied: z.literal(true), later: z.array(utf16(256)).max(64).optional() }),
   z.object({ applied: z.literal(false), card: CardId }),
 ]);
 
@@ -341,7 +341,7 @@ export const KeyFromView = z.object({ computer: ComputerName, at: z.number().int
 export type KeyFromView = z.infer<typeof KeyFromView>;
 
 /** A synced sign-in's record id (`named:<slot>`, `plugin:<plugin id>:<secret>`): its name, never a value. */
-export const SignInRecordId = z.string().min(7).max(600).regex(/^(named|plugin):\S+$/);
+export const SignInRecordId = utf16(600, 7).regex(/^(named|plugin):\S+$/);
 export type SignInRecordId = z.infer<typeof SignInRecordId>;
 
 /** Which computer renews a synced sign-in, whether that is this one, and `waiting: "off"` when it can't be reached and no
@@ -354,3 +354,7 @@ export type KeyRenewsOnView = z.infer<typeof KeyRenewsOnView>;
 export const Whose = { computer: utf16(128, 1).optional() };
 /** Said by the environment that carries the call, never by the viewer: the viewer's link to it runs through a relay. */
 export const ViewerRelayed = { relayed: z.literal(true).optional() };
+
+/** The longest side and the most bytes of a picture `screen.bot` and `browser.picture` answer with: in base64 it stays well under what a phone's link takes in one frame. */
+export const SCREEN_BOT_PICTURE_SIDE = 1600;
+export const SCREEN_BOT_PICTURE_MAX = 480 * 1024;

@@ -213,6 +213,9 @@ private struct ZoomedFiles: View {
     /// It has the phone's sound.
     @ObservationIgnored private var sounds = false
 
+    /// Whether this phone can play what is in the file: its ending promises nothing.
+    static func plays(_ url: URL) async -> Bool { (try? await AVURLAsset(url: url).load(.isPlayable)) == true }
+
     let soundOnly: Bool
     init(_ url: URL, soundOnly: Bool = false) {
         self.soundOnly = soundOnly

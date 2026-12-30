@@ -16,7 +16,6 @@ export function fromBase64(text: string): Uint8Array {
 
 /** The files of a project or an export: a relative path and its bytes. */
 export type Files = [string, Uint8Array][];
-export type WireFiles = [string, string][];
 
-export const filesToWire = (files: Files): WireFiles => files.map(([p, b]) => [p, toBase64(b)]);
-export const filesFromWire = (files: WireFiles): Files => files.map(([p, b]) => [p, fromBase64(b)]);
+/** The most of a file that one message carries: a larger write waits for the disk on Windows. */
+export const PIECE = 8 * 1024 * 1024;

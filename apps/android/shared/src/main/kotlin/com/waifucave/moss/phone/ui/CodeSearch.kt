@@ -37,7 +37,7 @@ internal fun SearchAcross(model: SessionsListModel, query: String, environment: 
     Column {
         val actions = listOf(phoneText("Settings") to settings, phoneText("Library") to library, phoneText("New session") to create) +
             listOf(CodePage.Projects, CodePage.Routines, CodePage.Usage, CodePage.Memory).map { to -> phoneText(to.title) to { page(to) } }
-        actions.filter { it.first.contains(query, true) }.forEach { (title, go) -> TextButton(go) { Text(title) } }
+        actions.filter { fits(it.first, searchWords(query)) }.forEach { (title, go) -> TextButton(go) { Text(title) } }
         CodeRead(query to revision, { delay(300); code.search(query.take(200)) }) { found ->
             val rows = found.hits.mapNotNull { hit ->
                 model.rows.firstOrNull { it.id == hit.session && it.archived != true && (environment == null || it.computer == environment) }?.let { it to hit }
@@ -54,7 +54,7 @@ internal fun SearchAcross(model: SessionsListModel, query: String, environment: 
         CodeRead(query to environment, {
             delay(350)
             val files = workReply { model.client.library(LibraryAsk(query.take(200), computer = environment), null).items.take(5) }.orEmpty()
-            val routines = workReply { code.routines().rows.filter { it.name.contains(query, true) && (environment == null || it.computer == environment) } }.orEmpty()
+            val routines = workReply { code.routines().rows.filter { fits(it.name + " " + it.computer, searchWords(query)) && (environment == null || it.computer == environment) } }.orEmpty()
             files to routines
         }) { (files, routines) ->
             if (files.isNotEmpty()) WorkHeading(phoneText("Library"))
@@ -123,8 +123,8 @@ internal fun UsagePanel(sessions: SessionsListModel) {
     val hosts = sessions.rows.map { it.computer }.distinct()
     AdvancedChoice(phoneText("Environment"), listOf(phoneText("Linked")) + hosts, hosts.indexOf(host) + 1) { host = hosts.getOrNull(it - 1) }
     AdvancedChoice(phoneText("Period"), UsagePeriod.all.map(UsagePeriod::title), UsagePeriod.all.indexOf(days)) { days = UsagePeriod.all[it] }
-    AdvancedChoice(phoneText("Show"), UsageMeasure.entries.map { it.title }, measure.ordinal) { measure = UsageMeasure.entries[it] }
-    AdvancedChoice(phoneText("Group by"), UsageSplit.entries.map { it.title }, group.ordinal) { group = UsageSplit.entries[it] }
+    AdvancedChoice(phoneText("Show"), UsageMeasure.entries.map { phoneText(it.title) }, measure.ordinal) { measure = UsageMeasure.entries[it] }
+    AdvancedChoice(phoneText("Group by"), UsageSplit.entries.map { phoneText(it.title) }, group.ordinal) { group = UsageSplit.entries[it] }
     val now = LocalNow.current
     key(host, days) {
         val to = remember { now ?: System.currentTimeMillis() }
@@ -144,27 +144,37 @@ internal fun UsagePanel(sessions: SessionsListModel) {
         }
         CodeRead(group, {
             val totals = code.usage(host, from, to, group.key)
-            // Whose lines they are, and how much of each was the bot's own doing, for the first twenty as on the desktop. Neither coming leaves the lines as they are.
+            val models = if (group == UsageSplit.Model) totals else workReply { code.usage(host, from, to, UsageSplit.Model.key) }
+            // Fetch details for the rows that can appear under either measure.
             val names = when (group) {
                 UsageSplit.Bot -> workReply { sessions.client.bots() }.orEmpty().associate { it.id to it.name }
                 UsageSplit.Session -> sessions.rows.associate { it.id to (it.title ?: phoneText(it.untitled)) }
                 else -> emptyMap()
             }
-            val own = if (group != UsageSplit.Bot) emptyMap() else coroutineScope {
-                totals.map { it.title }.filter { it != "-" }.take(20).map { id ->
-                    async { id to workReply { code.usage(host, from, to, "kind", id) }?.firstOrNull { it.title == "own" } }
-                }.awaitAll().mapNotNull { (id, part) -> part?.let { id to it } }.toMap()
+            val parts = if (group != UsageSplit.Bot && group != UsageSplit.Session) emptyMap() else coroutineScope {
+                val shown = UsageMeasure.entries.flatMap { by ->
+                    totals.sortedWith(compareByDescending<TokenAmount> { if (by == UsageMeasure.Cost) it.usd ?: 0.0 else (it.input + it.output).toDouble() }
+                        .thenByDescending { it.input + it.output }.thenBy { it.title }).take(8)
+                }
+                shown.map { it.title }.distinct().filter { it != "-" }.map { id ->
+                    async { id to workReply {
+                        if (group == UsageSplit.Bot) code.usage(host, from, to, "kind", bot = id)
+                        else code.usage(host, from, to, "kind", session = id)
+                    }.orEmpty() }
+                }.awaitAll().toMap()
             }
-            Triple(totals, names, own)
-        }) { (totals, names, own) ->
+            Triple(totals to models, names, parts)
+        }) { (told, names, parts) ->
+            val (totals, models) = told
+            val own = parts.mapNotNull { (id, kinds) -> kinds.firstOrNull { it.title == "own" }?.let { id to it } }.toMap()
             WorkHeading(phoneText("Totals"))
             if (totals.isEmpty()) CodeNote(phoneText("No usage in this period."))
             else {
-                val (large, beside, note) = totals.headline(measure)
+                val (large, beside, note) = totals.headline(measure, models)
                 AmountLine(large, beside, note = note)
             }
-            totals.lines(group, totals.drawn(measure), names, own).forEachIndexed { i, line ->
-                AmountLine(line.title, line.words, line.own, share = line.share, tag = if (i == 0) "usage-line-first" else null)
+            totals.lines(group, totals.drawn(measure, models ?: totals), names, own, parts).forEachIndexed { i, line ->
+                AmountLine(line.title, line.words, line.own || line.service, share = line.share.takeUnless { line.service }, tag = if (i == 0) "usage-line-first" else if (line.service) "usage-service" else null)
             }
         }
         var show by remember { mutableStateOf(false) }

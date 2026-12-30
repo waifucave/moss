@@ -106,4 +106,4 @@ enum When {
     static func day(_ d: Date?) -> String? { d.map { format("yyyy-MM-dd").string(from: $0) } }
 }
 
-func cut(_ t: String, _ most: Int) -> String { t.count > most ? "\(t.prefix(most))…" : t }
+func cut(_ t: String, _ most: Int) -> String { t.count > most ? "\(t.prefix(most))… [cut at \(most) of \(t.count) characters]" : t }

@@ -86,6 +86,7 @@ export const S = {
   prChecks: { get running() { return t("moss.panel.prChecks.running"); }, get passed() { return t("moss.panel.prChecks.passed"); }, get failed() { return t("moss.panel.prChecks.failed"); } } as const,
   // The branch's menu.
   branch: (name: string) => t("moss.panel.branch", { name }),
+  get noBranch() { return t("moss.panel.noBranch"); },
   get copyBranch() { return t("moss.panel.copyBranch"); },
   get copied() { return t("moss.panel.copied"); },
   get findBranch() { return t("moss.panel.findBranch"); },
@@ -95,6 +96,9 @@ export const S = {
   // Tasks.
   stopTask: (title: string) => t("moss.panel.stopTask", { title }),
   get stopTasks() { return t("moss.panel.stopTasks"); },
+  get refused() {
+    return { stop: t("moss.panel.notStopped"), clear: t("moss.panel.notCleared"), awake: t("moss.panel.awakeNotChanged"), connectors: t("moss.panel.connectorNotSwitched"), pins: t("moss.panel.notUnpinned") };
+  },
   get pinned() { return t("moss.panel.pinned"); },
   unpin: (text: string) => t("moss.panel.unpin", { text }),
   get unpinShort() { return t("moss.panel.unpinShort"); },

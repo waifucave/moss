@@ -114,6 +114,27 @@ class CoreEngineClient(
     @Volatile private var inFront = false
     private val registering = Mutex()
 
+    private var lastZoneCheck: Long? = null
+    fun userInput() {
+        val at = android.os.SystemClock.elapsedRealtime()
+        if (!inFront || lastZoneCheck?.let { at - it < 5_000 } == true) return
+        lastZoneCheck = at
+        scope.launch { reportZone() }
+    }
+
+    private suspend fun reportZone() {
+        val link = lock.withLock { conn } ?: return
+        if (!inFront || link.state() != LinkState.UP || "settings.list" !in link.features()) return
+        try {
+            val zone = SettingValue.Text(java.util.TimeZone.getDefault().id)
+            val own = link.settingsList(null).map(Typed::settingsComputerList).firstOrNull { it.isSelf } ?: return
+            val row = own.entries.firstOrNull { it.id == "ui.deviceTimeZone" } ?: return
+            if (inFront && row.value != zone && lock.withLock { conn === link }) {
+                link.settingsSet(own.computer, row.id, Typed.coreSettingValue(zone), false)
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Try on the next foreground or connection. */ }
+    }
+
     fun pushForeground(front: Boolean) {
         phoneBrowser.inFront(front)
         inFront = front
@@ -170,6 +191,8 @@ class CoreEngineClient(
 
     // What the client keeps, guarded by `this`.
     private val pairings = HashMap<String, PendingPairing>()
+    /** The pairings whose environment is being asked. */
+    private val asking = HashMap<String, PendingPairing>()
     /** The cards the core issued and that are still pending, by id, in arrival order. */
     private val issued = LinkedHashMap<String, CardView>()
     private val bots = HashMap<String, Bot>()                // by id
@@ -474,6 +497,7 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
             is ConnEvent.BotScreenChanged -> events.tryEmit(EngineEvent.BotScreenChanged(e.bot))
+            is ConnEvent.ScreenWorkChanged -> events.tryEmit(EngineEvent.ScreenWorkChanged(e.change.worker.phone, e.change.computer, e.change.now?.phone))
             is ConnEvent.BotOrderChanged -> events.tryEmit(EngineEvent.BotOrderChanged(Typed.order(e.order)))
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
             is ConnEvent.BotRemoved -> {
@@ -516,8 +540,9 @@ class CoreEngineClient(
                     scope.launch { learnEnvironments() }
                 }
                 if (type == "activity_changed") Decode.activity(event["activity"], activityKind)?.let {
-                    if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
-                    if (feedback.activity(it, live = true)) events.tryEmit(EngineEvent.AnswerFinished)
+                    val finished = feedback.activity(it, live = true)
+                    events.tryEmit(EngineEvent.Activity(it, activityKind))
+                    if (finished) events.tryEmit(EngineEvent.AnswerFinished)
                 }
             }
             // Events went past before they were read (the core's queue overflowed): an open conversation reads its page again (the
@@ -563,7 +588,7 @@ class CoreEngineClient(
             val rows = calls.botActivity(activityKind)
             if (generation == activeGeneration) rows.forEach {
                 feedback.activity(it, live = false)
-                if (app == PhoneApp.moss) events.tryEmit(EngineEvent.Activity(it))
+                events.tryEmit(EngineEvent.Activity(it, activityKind))
             }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Older hosts only have bot state. */ }
         // Its own read: an earlier failure above must not skip it, nor its failure the lists above.
@@ -825,8 +850,6 @@ class CoreEngineClient(
     }
 
     override suspend fun removeHost(id: String): PairedComputer? = io {
-        PrefsPinStore.clear(ctx, id)
-        PrefsBarStore.clear(ctx, id)
         // Nothing of an environment that leaves this phone stays, and nothing goes on coming.
         withContext(Dispatchers.Main.immediate) { com.waifucave.moss.phone.vm.Fetches.shared.stopAll() }
         java.io.File(ctx.cacheDir, "reply-files").deleteRecursively()
@@ -848,7 +871,8 @@ class CoreEngineClient(
                 if (shared) runCatching { withCoreOf(removed.prefix) { forget(it) } } else withContext(Dispatchers.IO) { store.deletePrefix(removed.prefix) }
                 val updated = idx.copy(slots = remaining)
                 hostIndex = updated
-                withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+                // Its keys are gone: nothing from here on may make the removal count as not done.
+                withContext(Dispatchers.IO) { runCatching { HostIndex.save(store, updated) } }
                 activeAfter = null
                 return@withLock
             }
@@ -880,24 +904,32 @@ class CoreEngineClient(
             val nextSlot = remaining.firstOrNull { it.prefix == removed.prefix } ?: remaining.first()
             val updated = HostIndex(remaining, nextSlot.id)
             hostIndex = updated
-            withContext(Dispatchers.IO) { HostIndex.save(store, updated) }
+            // Its keys are gone and another is in use: nothing from here on may make the removal count as not done.
+            withContext(Dispatchers.IO) { runCatching { HostIndex.save(store, updated) } }
             val opened = runCatching { openCore(nextSlot.prefix) }.getOrNull()
             val mine = opened?.let { o -> runCatching { recordOf(nextSlot, o) }.getOrNull() }
             if (opened != null && mine != null) {
                 core = opened
                 activePrefix = nextSlot.prefix
                 val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
-                val c = opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
-                generation += 1L
-                val gen = generation
-                conn = c
-                reader = scope.launch { read(c, gen) }
+                // Not reached now is asked again by whoever next needs the link ([connection]).
+                val c = try { opened.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong())) }
+                    catch (x: CancellationException) { throw x } catch (x: Exception) { null }
+                if (c != null) {
+                    generation += 1L
+                    val gen = generation
+                    conn = c
+                    reader = scope.launch { read(c, gen) }
+                }
                 activeAfter = PairedComputer(visibleText(mine.name, true), opened.identity().name, lastUp, id = nextSlot.id)
             } else {
                 opened?.let { runCatching { it.shutdown() }; it.destroy() }
                 activeAfter = null
             }
         }
+        // Only now that it is gone: a removal that failed keeps what the person set for it.
+        PrefsPinStore.clear(ctx, id)
+        PrefsBarStore.clear(ctx, id)
         if (emittedChanged) {
             events.tryEmit(EngineEvent.HostChanged(activeAfter))
             activeAfter
@@ -913,7 +945,9 @@ class CoreEngineClient(
             is CoreException.Refused -> {
                 val r = e.reason.lowercase()
                 when {
-                    "words" in r || "cancel" in r || "said no" in r -> PairingError.wordsDoNotMatch
+                    r == "the environment declined pairing" -> PairingError.computerDeclined
+                    r == "the environment cancelled pairing" -> PairingError.cancelledThere
+                    r == "the words don't match" -> PairingError.wordsDoNotMatch
                     else -> PairingError.expired
                 }
             }
@@ -1073,7 +1107,7 @@ class CoreEngineClient(
             throw pairingError(e)
         }
         val id = UUID.randomUUID().toString()
-        synchronized(this) { pairings[id] = PendingPairing(pairing, pairingCore, slotId, prefix, wasEmpty) }
+        synchronized(this@CoreEngineClient) { pairings[id] = PendingPairing(pairing, pairingCore, slotId, prefix, wasEmpty) }
         PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
@@ -1087,7 +1121,7 @@ class CoreEngineClient(
             throw if (e is CancellationException) e else pairingError(e)
         }
         val id = UUID.randomUUID().toString()
-        synchronized(this) { pairings[id] = PendingPairing(pairing, own, slot.id, slot.prefix, wasEmpty = false, kept = true) }
+        synchronized(this@CoreEngineClient) { pairings[id] = PendingPairing(pairing, own, slot.id, slot.prefix, wasEmpty = false, kept = true) }
         return PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
@@ -1160,14 +1194,15 @@ class CoreEngineClient(
     }
 
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = withContext(Dispatchers.IO + NonCancellable) {
-        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: throw PairingException(PairingError.expired)
+        val pending = synchronized(this@CoreEngineClient) { pairings.remove(proposal.pairingId)?.also { asking[proposal.pairingId] = it } } ?: throw PairingException(PairingError.expired)
         try {
-            pending.pairing.confirm()
+            try { pending.pairing.confirm() } finally { synchronized(this@CoreEngineClient) { asking.remove(proposal.pairingId) } }
         } catch (e: CancellationException) {
             drop(pending)
             throw e
         } catch (e: Exception) {
             drop(pending)
+            if (e is CoreException.Offline || e is CoreException.Timeout) throw PairingException(PairingError.connectionLost)
             throw pairingError(e)
         }
         val mine = withContext(Dispatchers.IO) { pending.core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
@@ -1211,7 +1246,12 @@ class CoreEngineClient(
     }
 
     override suspend fun cancelPairing(proposal: PairingProposal): Unit = io {
-        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: return@io
+        val pending = synchronized(this@CoreEngineClient) { pairings.remove(proposal.pairingId) }
+        if (pending == null) {
+            // Its environment is being asked: it is told, and `confirmPairing` ends (paired, when the yes there came first).
+            synchronized(this@CoreEngineClient) { asking[proposal.pairingId] }?.let { runCatching { it.pairing.reject() } }
+            return@io
+        }
         runCatching { pending.pairing.reject() }
         drop(pending)
     }
@@ -1226,9 +1266,9 @@ class CoreEngineClient(
     }
 
     override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
-    override suspend fun looks(session: String): OwnWorkListing = io { calls.looks(session) }
     override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
     override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
+    override fun sessionActivity(): List<BotActivity> = if (app == PhoneApp.code) feedback.snapshot() else emptyList()
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
@@ -1268,10 +1308,10 @@ class CoreEngineClient(
         settingsMapped { conn.settingsList(computer).map(Typed::settingsComputerList) }
     }
 
-    override suspend fun settingsChoices(computer: String, list: String): List<SettingChoice> = io {
+    override suspend fun settingsChoices(computer: String, list: String): SettingChoices = io {
         val conn = c()
         if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
-        settingsMapped { conn.settingsChoices(computer, list).map(Typed::settingChoice) }
+        settingsMapped { conn.settingsChoices(computer, list).let { SettingChoices(it.choices.map(Typed::settingChoice), it.more) } }
     }
 
     override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry = io {
@@ -1328,8 +1368,10 @@ class CoreEngineClient(
     }
 
     // Consume a request issued to this link. The typed core call never dials or replays.
-    override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = io {
-        require(app == PhoneApp.moss && value.length in 1..8192)
+    override suspend fun refuseSecret(prompt: SecretPrompt) = answerSecret(prompt, null)
+    override suspend fun submitSecret(prompt: SecretPrompt, value: String) = answerSecret(prompt, value)
+    private suspend fun answerSecret(prompt: SecretPrompt, value: String?): Boolean = io {
+        require(app == PhoneApp.moss && (value == null || value.length in 1..8192))
         val link = lock.withLock {
             val current = checkNotNull(conn)
             check(generation == prompt.generation && current.state() == LinkState.UP)
@@ -1340,7 +1382,7 @@ class CoreEngineClient(
             }
             current
         }
-        try { link.secretSubmit(prompt.request, value) }
+        try { if (value == null) link.secretRefuse(prompt.request) else link.secretSubmit(prompt.request, value) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { throw IllegalStateException("Private entry unavailable") }
     }
@@ -1384,13 +1426,20 @@ class CoreEngineClient(
             page(read(), if (before == null) read else null)
         }
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+    private suspend fun sending(call: suspend () -> Unit) = io {
+        try { call() } catch (e: CoreException.Rpc) {
+            if (e.computersWords == EnvironmentRefused.ARCHIVED_SESSION) throw EnvironmentRefused(e.computersWords)
+            throw e
+        }
+    }
+
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = sending {
         // Signed by the core with this phone's answer key. The same client id makes a resend the same message, so a retry
         // after a timeout (which doesn't mean the computer didn't get it) is never a second message.
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = io {
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?, on: HeldBubble?): Unit = sending {
         if (replyTo == null) send(session, text, clientMessageId, images, files)
         else c().sendReply(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files, replyTo, on?.let { com.waifucave.moss.phonecore.HeldBubble(it.piece, it.words) })
     }
@@ -1404,7 +1453,7 @@ class CoreEngineClient(
         MessagePage(p.session, p.items.mapNotNull { message(it) }, p.hasMore)
     }
 
-    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = sending {
         c().sendWaitingMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
     }
 
@@ -1699,6 +1748,7 @@ class CoreEngineClient(
     // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
 
     override suspend fun watchableTabs(on: String?): List<ViewableTab> = io { c().watchable(on).map(TabTyped::tab) }
+    override suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? = calls.tabPicture(id, after, on)
     override suspend fun watchTab(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTab(id, null, on)) }
     override suspend fun watchTabPictures(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTabPictures(id, on)) }
 
@@ -1716,8 +1766,15 @@ class CoreEngineClient(
             BotScreenNow(n.whole, n.app, n.doing, (r.picture?.number ?: n.picture)?.toLong(), r.picture?.jpeg, if (x != null && y != null) Pt(x, y) else null, n.taken)
         }
     }
-    override suspend fun giveBackScreen(bot: String, on: String?): Unit = io {
-        try { c().giveBackScreen(bot, on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    override suspend fun giveBackScreen(worker: ScreenWorker, on: String?): Unit = io {
+        try { c().giveBackScreen(worker.core, on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override suspend fun screenWorks(): List<ScreenWork> = io {
+        try { c().screenWorks().map { it.phone } } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override suspend fun screenWork(worker: ScreenWorker, after: Long?, on: String?): ScreenWorkNow? = io {
+        val r = try { c().screenWork(worker.core, after?.toULong(), on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+        r.now?.let { ScreenWorkNow(it.phone, r.picture?.let { p -> ScreenPicture(p.number.toLong(), p.jpeg) }) }
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching = io {
         try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
@@ -1735,15 +1792,17 @@ class CoreEngineClient(
      * answer keys and the Keystore key included, so pairing again makes a new device. (The computer keeps its record of
      * this phone until the person revokes it there: a phone revoking itself would put a card on the computer.)
      */
-    override suspend fun unpair(): Unit = io {
+    override suspend fun unpair(pressed: String?): Unit = io {
         val active = lock.withLock { ensureIndexLocked().activeSlot() }
+        // Only the one it was asked on: a first press, or a removal from the other side, may have put another in use by now.
+        if (pressed != null && active?.id != pressed) return@io
         if (active != null) {
             leaveAll(active.prefix)
             return@io
         }
         runCatching { PhonePush.remove(ctx, "", true) }
         // Fallback when unpaired or legacy leftovers exist: wipe the store completely.
-        val open = synchronized(this) { pairings.values.toList().also { pairings.clear() } }
+        val open = synchronized(this@CoreEngineClient) { pairings.values.toList().also { pairings.clear() } }
         for (p in open) {
             runCatching { p.pairing.reject() }
             runCatching { p.core.shutdown() }

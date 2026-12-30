@@ -26,6 +26,7 @@ struct CodePanelSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(.primary)
+        .modifier(LeavesForCard())
     }
 }
 
@@ -91,7 +92,24 @@ struct SessionChangesList: View {
 struct SessionOptionsList: View {
     let session: String
     @Environment(SessionsListModel.self) private var model
+    @Environment(\.sessionControls) private var controls
+    @Environment(\.dismiss) private var dismiss
+    @State private var label = ""
+    @State private var organizing = false
     @State private var options: SessionOptions?
+
+    private func organize(_ edit: SessionEdit) {
+        guard !organizing else { return }
+        organizing = true
+        Task {
+            defer { organizing = false }
+            do {
+                try await model.organize(session, edit)
+                await model.load()
+                if case .unread = edit { dismiss(); controls?.open() }
+            } catch { refused = true }
+        }
+    }
     @State private var failed = false
     @State private var refused = false
 
@@ -113,6 +131,17 @@ struct SessionOptionsList: View {
                     } footer: {
                         Text("The environment doesn’t go to sleep until you archive this session or turn this off.")
                     }
+                    if let chat = model.sessions.first(where: { $0.id == session && $0.chat && $0.sideOf == nil }) {
+                        SessionOrganization(row: chat, labels: model.availableLabels, label: $label, edit: organize) {
+                            organize(.unread)
+                        }
+                        .disabled(organizing)
+                        Section {
+                            NavigationLink("Export session") {
+                                SessionExport(client: model.pageClient, row: chat)
+                            }
+                        }
+                    }
                     if !options.connectors.isEmpty {
                         Section("Connectors") {
                             ForEach(options.connectors) { item in
@@ -129,6 +158,7 @@ struct SessionOptionsList: View {
             } else { ProgressView("Loading options") }
         }
         .task {
+            label = model.sessions.first { $0.id == session }?.label ?? ""
             do { options = try await model.options(session: session) }
             catch { failed = !Task.isCancelled }
         }
@@ -283,6 +313,7 @@ struct SessionFolder: View {
     @State private var failureMessage = phoneText("Couldn’t open this item")
     @State private var directory: PreviewDirectory?
     @State private var selection: String?
+    @State private var edit: FileEdit?
     @State private var showSearch = false
     @State private var recent: [String] = []
 
@@ -341,7 +372,7 @@ struct SessionFolder: View {
             await open(selection)
             self.selection = nil
         }
-        .modifier(MadeFilePreview(file: $preview, textFile: sourcePreview))
+        .modifier(MadeFilePreview(file: $preview, textFile: sourcePreview, edit: edit))
         .onChange(of: preview) { _, value in if value == nil { clear() } }
         .onDisappear { if preview == nil { clear() } }
         .alert(failureMessage, isPresented: $failed) { Button("OK") {} }
@@ -349,6 +380,7 @@ struct SessionFolder: View {
 
     private func clear() {
         directory = nil
+        edit = nil
     }
 
     private func load(_ offset: Int) async {
@@ -370,27 +402,12 @@ struct SessionFolder: View {
         do {
             guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\0") else { throw SessionPanelUnavailable() }
             let child = path.isEmpty ? name : path + "/" + name
-            var data = Data()
-            var modified: Int64?
-            var size: Int?
-            while true {
-                try Task.checkCancellation()
-                let page = try await model.files(session: session, path: child, offset: data.count)
-                if let size = page.size, size > 32 * 1024 * 1024 {
-                    failureMessage = phoneText("Preview is limited to 32 MB")
-                    throw SessionPanelUnavailable()
-                }
-                guard let bytes = page.data, let total = page.size, total >= data.count,
-                      let stamp = page.modified, size == nil || size == total, modified == nil || modified == stamp,
-                      bytes.count <= total - data.count else { throw SessionPanelUnavailable() }
-                size = total
-                modified = stamp
-                data.append(bytes)
-                if page.next == nil { break }
-                guard !bytes.isEmpty, page.next == data.count else { throw SessionPanelUnavailable() }
+            let data: Data, stamp: FileStamp
+            do { (data, stamp) = try await model.pageClient.wholeFile(session: session, path: child, most: 32 * 1024 * 1024) } catch let e as FileOverLimit {
+                failureMessage = phoneText("Preview is limited to 32 MB")
+                throw e
             }
             try Task.checkCancellation()
-            guard data.count == size else { throw SessionPanelUnavailable() }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
             directory = PreviewDirectory(dir)
@@ -415,6 +432,10 @@ struct SessionFolder: View {
             }.value
             try Task.checkCancellation()
             sourcePreview = plain
+            // One with words that aren't saved yet goes on where it was left.
+            if let had = model.edit(child, in: session) { edit = had }
+            else { edit = plain || ["html", "htm", "svg"].contains(ext) ? await model.beginEdit(child, in: session, data: data, stamp: stamp) : nil }
+            try Task.checkCancellation()
             preview = url
             model.openedFile(child, in: session)
             if path.isEmpty { recent = model.recent(in: session) }

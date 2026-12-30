@@ -11,7 +11,7 @@ import { oneOfEach } from "@waifucave/moss-plugin-sdk/chat-versions";
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { type AgentMarkProps, sessionShardState, Spot, useCore, useDrawing, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, notCopied, saidWords, errorWords, type AgentMarkProps, sessionShardState, Spot, useCore, useDrawing, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
@@ -296,7 +296,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       asked.then(
         (listed) => { if (live) setListedOnce(true); if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
         (err: unknown) => {
-          console.warn(`sidebar: the sessions listing failed (attempt ${attempt + 1} of ${LISTING.tries}): ${err instanceof Error ? err.message : String(err)}`);
+          console.warn(`sidebar: the sessions listing failed (attempt ${attempt + 1} of ${LISTING.tries}): ${errorWords(err)}`);
           if (live) setListedOnce(true);
           if (live && attempt + 1 < LISTING.tries) timer = setTimeout(() => { if (live) load(attempt + 1); }, LISTING.delayMs(attempt));
         },
@@ -471,14 +471,17 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
 
   const [refused, setRefused] = useState<string | undefined>();
   const settingsAt = (section: string) => props.navigate({ route: "settings", params: { section } });
-  // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list.
+  // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list, and is said.
   const openLink = useOpenLink();
   const windows = props.windows ?? [];
-  const ask = (method: string, params: unknown) => void (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params).catch(() => undefined);
+  const ask = (method: string, params: unknown) => {
+    setRefused(undefined);
+    void (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params).catch((e: unknown) => setRefused(e instanceof Error && e.message !== "" ? errorWords(e) : S.notDone));
+  };
   const sessionMenu: SidebarProps["sessionMenu"] = props.onOpenWindow === undefined && !core ? undefined : {
     ...(props.onOpenWindow !== undefined ? { onWindow: (id: string) => (windows.includes(id) ? go({ kind: "agent", agentId: id }) : props.onOpenWindow?.(id)) } : {}),
     onOpenPr: (_id: string, url: string) => void openLink(url).catch(() => false),
-    onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
+    onCopy: (text: string) => void copyText(text).then((ok) => setRefused(ok ? undefined : notCopied())),
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }),
       ...(api.computers?.list === undefined ? {} : { isOut: async (computer: string) => { const all: readonly ComputerView[] = await api.computers!.list!(); return all.length > 0 && !all.some((c) => c.name === computer || c.aliases?.includes(computer) === true); } }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
@@ -489,13 +492,13 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       projects: (known ?? []).filter((p) => p.finishedAt === undefined).map((p) => ({ id: p.id, name: p.name })),
       onProject: (session: string, project: string) => {
         setRefused(undefined);
-        void (core.call as (m: string, p: unknown) => Promise<{ refused?: { why: string } } | undefined>)("projects.moveSession", { session, project }).then((r) => setRefused(r?.refused?.why), (e: unknown) => setRefused(e instanceof Error ? e.message : S.notMoved));
+        void (core.call as (m: string, p: unknown) => Promise<{ refused?: { why: string } } | undefined>)("projects.moveSession", { session, project }).then((r) => setRefused(r?.refused === undefined ? undefined : saidWords(r.refused.why)), (e: unknown) => setRefused(e instanceof Error ? errorWords(e) : S.notMoved));
       },
     } : {}),
     ...(core ? {
       onNest: (id: string, under: string | null) => {
         setRefused(undefined);
-        void (core.call as (m: string, p: unknown) => Promise<unknown>)("session.organize", { id, edit: { under } }).catch((e: unknown) => setRefused(e instanceof Error && e.message !== "" ? e.message : S.notNested));
+        void (core.call as (m: string, p: unknown) => Promise<unknown>)("session.organize", { id, edit: { under } }).catch((e: unknown) => setRefused(e instanceof Error && e.message !== "" ? errorWords(e) : S.notNested));
       },
       placesFor: (id: string) => placesFor(id, listed).map((s) => ({ id: s.id, title: s.title?.trim() ? s.title : S.untitled, ...(s.root === undefined ? {} : { folder: folderName(s.root) }) })),
     } : {}),

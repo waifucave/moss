@@ -70,8 +70,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.waifucave.moss.phone.model.Pt
+import com.waifucave.moss.phone.model.ScreenWork
 import com.waifucave.moss.phone.vm.BotScreenModel
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -266,27 +268,39 @@ internal fun ComputersPage(model: SettingsModel, nav: @Composable () -> Unit) {
 }
 
 /**
- * What the bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, live; or the line that says when
+ * What the bot works on now: an app or the screen, in the pictures it takes itself, with "Take over"; else the tab it works in, the same way; or the line that says when
  * something will be here.
  */
 @Composable
-internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, nav: @Composable () -> Unit) {
-    val screen = remember(bot.id, client) { BotScreenModel(bot, client) }
+internal fun BotScreenPage(bot: Bot, model: ConversationModel, client: EngineClient, screen: BotScreenModel = remember(bot.id, client) { BotScreenModel(bot, client) }, /** The card that opened it, as it was pressed: its environment and its tab alone are shown. */ card: ScreenWork? = null, nav: @Composable () -> Unit) {
     if (inFront()) LaunchedEffect(screen) { screen.follow() }
     var taken by remember(screen) { mutableStateOf<ScreenDisplaysModel?>(null) }
     // Looked at again while the page is open: the bot may begin or end with a tab.
-    if (inFront()) LaunchedEffect(model) { while (true) { model.refreshBrowser(); delay(4_000) } }
+    var cards by remember(model, card) { mutableStateOf<TabWatchModel?>(null) }
+    if (inFront()) LaunchedEffect(model, card) {
+        while (true) {
+            if (card == null) model.refreshBrowser()
+            else cards = model.watchCard(card.computer, card.tab, cards)
+            delay(4_000)
+        }
+    }
     // Whose it is (its block and its tab are called "Screen"); at the foot, where the message box stands on the chat's page and as large.
-    PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = if (screen.canTakeOver) ({ TakeOver { taken = screen.takeOver() } }) else null) { pad ->
-        val tab = model.browserTab
+    val tab = model.browserTab.takeIf { card == null }
+    val live = remember(tab?.id, model) { if (tab == null) null else model.watchModel() }
+    val watched = if (card == null) live else cards
+    val foot: (@Composable () -> Unit)? = when {
+        screen.canTakeOver -> ({ TakeOver { taken = screen.takeOver() } })
+        screen.now == null && screen.read && watched?.canTakeOver == true -> ({ TakeOver(tag = "tab-take-over") { watched.takeOverNow() } })
+        else -> null
+    }
+    PlacePage(phoneText("{0}’s screen", bot.name), nav, foot = foot) { pad ->
         val under = maxOf(pad.calculateBottomPadding(), LocalTabSpace.current) + 20.dp
         if (screen.now != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = under).padding(horizontal = 19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             BotAtWork(screen)
         } else if (!screen.read) Unit
-        else if (tab == null) EmptyPage(if (screen.away) phoneText("Your environment can’t be reached right now.") else phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
+        else if (watched == null) EmptyPage(if (screen.away) phoneText("Your environment can’t be reached right now.") else phoneText("When {0} uses a tool that shows its work, like the browser, you can watch it here.", bot.name))
         else {
-            val watched = remember(tab.id, model) { model.watchModel() } ?: return@PlacePage
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = LocalTabSpace.current + 20.dp).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = pad.calculateTopPadding() + 10.dp, bottom = under).padding(horizontal = 19.dp)) { TabWatchInPlace(watched) }
         }
     }
     // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
@@ -315,7 +329,9 @@ internal fun BotAtWork(screen: BotScreenModel) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = 4.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"), maxLines = if (LocalDensity.current.fontScale > 1.3f) 2 else 1)
+            FadingText(screen.title, MossType.body, c.text, Modifier.weight(1f).testTag("bot-screen-line"),
+                // (Whole with large letters, and always where it names the device that has the screen.)
+                maxLines = if (LocalDensity.current.fontScale > 1.3f || screen.now?.work?.taken != null) Int.MAX_VALUE else 1)
             // What it works the screen with.
             Image(painterResource(R.drawable.opensky), phoneText("OpenSky"), Modifier.size(28.dp))
         }
@@ -323,16 +339,16 @@ internal fun BotAtWork(screen: BotScreenModel) {
 }
 
 @Composable
-internal fun TakeOver(onTake: () -> Unit) {
+internal fun TakeOver(modifier: Modifier = Modifier.padding(horizontal = 22.dp).padding(bottom = 10.dp).fillMaxWidth(), tag: String = "screen-take-over", onTake: () -> Unit) {
     val c = MossTheme.colors
-    Box(Modifier.padding(horizontal = 22.dp).padding(bottom = 10.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.inverse).clickable(role = Role.Button, onClick = onTake).testTag("screen-take-over"), Alignment.Center) {
+    Box(modifier.heightIn(min = 48.dp).clip(CircleShape).background(c.inverse).clickable(role = Role.Button, onClick = onTake).testTag(tag), Alignment.Center) {
         Text(phoneText("Take over"), style = MossType.body, color = c.onInverse)
     }
 }
 
 /** A bot's pointer over its picture: in its colour, with its name, at a place given as parts of the picture. It grows with the picture, and stays readable on a phone. */
 @Composable
-private fun BotPointer(bot: Bot, at: Pt) {
+internal fun BotPointer(bot: Bot, at: Pt) {
     val tint = CardPalette.botAccent(bot.name, bot.face)?.let { CardPalette.bubble(it, false) } ?: Color.Black
     val d = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -353,7 +369,7 @@ private fun BotPointer(bot: Bot, at: Pt) {
             drawPath(arrow, Color.White, style = Stroke(1.4f * u, join = StrokeJoin.Round))
         }
         val room = constraints
-        Text(bot.name, maxLines = 1, color = Color.White, fontSize = with(d) { (9.5f * scale).dp.toSp() }, lineHeight = with(d) { (12f * scale).dp.toSp() }, fontWeight = FontWeight.SemiBold,
+        FadingText(bot.name, color = Color.White, style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = with(d) { (9.5f * scale).dp.toSp() }, lineHeight = with(d) { (12f * scale).dp.toSp() }, fontWeight = FontWeight.SemiBold),
             modifier = Modifier.layout { m, _ ->
                 val p = m.measure(Constraints(maxWidth = room.maxWidth))
                 val edge = 4.dp.roundToPx()

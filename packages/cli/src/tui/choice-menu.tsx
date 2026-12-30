@@ -11,7 +11,7 @@
  *
  *  Row budget mirrors the completion menu's: ONE dim title row + at most `maxRows` (default 6)
  *  option rows, every visible row exactly one terminal line (overlong text JS-hard-truncated,
- *  ellipsis-terminated — never Yoga wrap), the render window sliding to keep `selected` visible.
+ *  faded at its end — never Yoga wrap), the render window sliding to keep `selected` visible.
  *  `choiceMenuRows` is the exported accounting twin: `bottomBarLayout`'s `pickerRows` input reads
  *  it, so the layout model's number IS the rendered height (HARD CONSTRAINT 2, app.tsx).
  *
@@ -21,6 +21,7 @@
 
 import React from "react";
 import { Box, Text } from "ink";
+import { FadingText, MenuWords } from "./fading-text";
 import { theme } from "./theme";
 
 /** One pickable row. `current` marks the value that is active TODAY (`*` in the render — the same
@@ -79,29 +80,6 @@ function windowStart(selected: number, total: number, rows: number): number {
   return Math.max(0, Math.min(centered, total - rows));
 }
 
-/** Hard JS truncation (never Yoga wrap — see the file doc): the assembled
- *  `"{marker+label} — {hint}"` line never exceeds `columns` cells; the hint is dropped/truncated
- *  first, the label only in the very-narrow-terminal case. Mirrors the completion menu's rule. */
-function truncateRow(label: string, hint: string | undefined, columns: number): { label: string; hint: string } {
-  const cols = Math.max(1, columns);
-  if (label.length > cols) {
-    return { label: cols > 1 ? `${label.slice(0, cols - 1)}…` : label.slice(0, cols), hint: "" };
-  }
-  if (!hint) return { label, hint: "" };
-  const sep = " — ";
-  const available = cols - label.length - sep.length;
-  if (available <= 0) return { label, hint: "" };
-  if (hint.length <= available) return { label, hint };
-  return { label, hint: available > 1 ? `${hint.slice(0, available - 1)}…` : "" };
-}
-
-/** One physical line, truncated (for the title row). */
-function truncateLine(text: string, columns: number): string {
-  const cols = Math.max(1, columns);
-  if (text.length <= cols) return text;
-  return cols > 1 ? `${text.slice(0, cols - 1)}…` : text.slice(0, cols);
-}
-
 export interface ChoiceMenuProps {
   title: string;
   options: ChoiceOption[];
@@ -123,20 +101,17 @@ export function ChoiceMenu({ title, options, selected, maxRows = MAX_CHOICE_ROWS
       {/* The one-line dim heading: what is being picked + the interaction grammar (the completion
        *  menu needs no such line — its trigger is the text being typed; a command-opened picker
        *  has no other affordance naming its keys). */}
-      <Text dimColor>{truncateLine(`${title} — ↑↓ · enter select · esc cancel`, columns)}</Text>
+      <Text dimColor><FadingText text={`${title} — ↑↓ · enter select · esc cancel`} columns={columns} /></Text>
       {visible.map((opt, i) => {
         const idx = start + i;
         const isSelected = idx === selected;
         // Two marker cells: the `❯` selection pointer (plain-text — the accent inverse below is
         // invisible to the non-TTY harness AND to no-color terminals) + the `*` current marker
         // (the same glyph the old transcript dump used).
-        const { label, hint } = truncateRow(`${isSelected ? "❯" : " "}${opt.current ? "*" : " "} ${opt.label}`, opt.hint, columns);
+        const label = `${isSelected ? "❯" : " "}${opt.current ? "*" : " "} ${opt.label}`;
         return (
           <Box key={`${idx}-${opt.value}`} flexDirection="row">
-            <Text inverse={isSelected} color={isSelected ? theme.accent : undefined}>
-              {label}
-            </Text>
-            {hint ? <Text dimColor>{` — ${hint}`}</Text> : null}
+            <MenuWords label={label} hint={opt.hint} columns={columns} selected={isSelected} accent={theme.accent} />
           </Box>
         );
       })}

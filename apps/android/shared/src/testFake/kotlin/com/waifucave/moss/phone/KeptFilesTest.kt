@@ -103,7 +103,7 @@ class KeptFilesTest {
         kept.ask(ids)
         assertEquals("On Studio · 1.2 MB", kept.line(file, message))
         val got = model.fetchReplyFile(file, message, cache.root)
-        assertEquals("Trip_plan.pdf", got?.name)
+        assertEquals("Trip plan.pdf", got?.name)
         assertEquals("On this phone · 1.2 MB", kept.line(file, message))
         client.keptStates[ids[0]] = KeptFile(ids[0], KeptFile.State.away, "Studio")
         kept.ask(ids)
@@ -260,6 +260,22 @@ class KeptFilesTest {
         assertEquals(true, first.exists())
     }
 
+    /** A fetched file keeps its name as it is written; nothing in it makes a path, and a long one keeps its ending. */
+    @Test fun aFetchedFileKeepsItsName() {
+        for (name in listOf("見積書.pdf", "Übersicht 2.pdf", "report #3 (50%).csv", "family 👨\u200D👩\u200D👧.jpg", "Makefile")) assertEquals(name, FetchedFiles.safe(name))
+        assertEquals("a_b_c_d.txt", FetchedFiles.safe("a/b\\c:d.txt"))
+        assertEquals("_.._up", FetchedFiles.safe("../../up"))
+        assertEquals("file", FetchedFiles.safe(" .. "))
+        assertEquals("file", FetchedFiles.safe("\u200D"))
+        assertEquals("file", FetchedFiles.safe("\u200C.\u200D"))
+        for (name in listOf("a.apk\u200D", "a\u200D.apk", "a.\u200Dapk", "a.a\u200Cpk", "a.apk\u200D.")) assertEquals("a.apk", FetchedFiles.safe(name))
+        val long = FetchedFiles.safe("あ".repeat(200) + ".pdf")
+        assertEquals(true, long.toByteArray().size <= 200 && long.startsWith("あ") && long.endsWith(".pdf"))
+        val mine = FetchedFiles(cache.root)
+        mine.add(ByteArray(3), "long", 0)
+        assertEquals(long, mine.whole("long", "あ".repeat(200) + ".pdf", 3).name)
+    }
+
     /** Only a file with every byte is whole; a piece never goes past the end of what is there. */
     @Test fun aFileIsWholeOnlyWithEveryByte() {
         val mine = FetchedFiles(cache.root)
@@ -311,7 +327,7 @@ class KeptFilesTest {
         assertEquals("Call with the harbour office · On Laptop · 5 KB", model.line(model.items.last()))
         assertEquals(listOf(false, false, true, false, false, false), model.items.map(model::away))
         assertEquals("1.24 GB kept on Studio. 2 files are still being copied there.", model.foot)
-        assertEquals("Trip_plan.pdf", model.open(model.items[0])?.name)
+        assertEquals("Trip plan.pdf", model.open(model.items[0])?.name)
         assertEquals("Alpha · On this phone · 1.2 MB", model.line(model.items[0]))
         model.delete(model.items[0])
         assertEquals(listOf(listOf(ids[0])), client.removed)
@@ -326,5 +342,69 @@ class KeptFilesTest {
         assertEquals(listOf(listOf("Photos.zip"), listOf("Budget 2027.xlsx", "Walkthrough.mp4", "Notes from the call.md"), listOf("Harbour.jpg")), by.values.toList())
         assertEquals(listOf("Budget 2027.xlsx"), names(com.waifucave.moss.phone.model.LibraryAsk(kinds = listOf("sheet"))))
         assertEquals(listOf("Harbour.jpg", "Photos.zip"), names(com.waifucave.moss.phone.model.LibraryAsk(bot = "alpha", sort = com.waifucave.moss.phone.model.LibraryAsk.Sort.byName)))
+    }
+
+    private val many = (0 until 130).map { com.waifucave.moss.phone.model.LibraryItem("f$it", if (it % 2 == 0) "Plan $it.pdf" else "Note $it.md", "document", 1000L - it, on = "Studio", of = "Alpha") }
+
+    /** A page still on its way for the list before holds up none of the list after a search. */
+    @Test fun anotherListsNextPageDoesntWaitForTheOldOnes() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        client.libraryItems = many
+        model.load()
+        assertEquals(60, model.items.size)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        client.libraryGate = gate
+        val old = launch { model.more(model.items.last()) }
+        runCurrent()
+        model.query = "note"
+        model.load()
+        model.more(model.items.last())
+        assertEquals(65, model.items.size)
+        gate.complete(Unit)
+        old.join()
+        assertEquals(65, model.items.size)
+    }
+
+    /** A page that didn't come is asked for again when the list is next read; what was deleted elsewhere goes. */
+    @Test fun aLaterRefreshFailureKeepsTheNewFirstPageAndItsCursor() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        client.libraryItems = many
+        model.load()
+        model.more(model.items.last())
+        assertEquals(120, model.items.size)
+        val left = many.drop(1)
+        client.libraryItems = left
+        client.libraryGate = kotlinx.coroutines.CompletableDeferred<Unit>().apply {
+            completeExceptionally(FakeEngineClient.Failure("off"))
+        }
+        model.load()
+        assertEquals(left.take(60), model.items)
+        assertEquals(true, model.failed)
+        model.load()
+        assertEquals(left.take(120), model.items)
+        assertEquals(false, model.failed)
+    }
+
+    @Test fun aPageThatDidntComeIsAskedForAgainAndDeletedFilesGo() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        client.libraryItems = many
+        model.load()
+        client.failNext = FakeEngineClient.Failure("off")
+        model.more(model.items.last())
+        assertEquals(60, model.items.size)
+        model.load()
+        assertEquals(120, model.items.size)
+        val left = many.filterNot { it.id == "f75" }
+        client.libraryItems = left
+        model.load()
+        assertEquals(left.take(120), model.items)
+        model.more(model.items.last())
+        assertEquals(left, model.items)
+        client.libraryItems = many.take(50)
+        model.load()
+        assertEquals(50, model.items.size)
     }
 }

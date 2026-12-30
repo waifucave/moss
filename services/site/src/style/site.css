@@ -205,7 +205,7 @@ h3 { font-size: 1.0625rem; line-height: 1.35; font-weight: 650; letter-spacing: 
 .botrow__line { display: flex; gap: 6px; font-size: 0.8438rem; color: var(--muted); min-width: 0; white-space: nowrap; }
 .botrow__status { color: var(--text); flex: none; }
 .botrow__status::after { content: "·"; margin-left: 6px; color: var(--faint); }
-.botrow__last { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.botrow__last { overflow: hidden; text-overflow: clip; animation: cl-fade-end linear both; animation-timeline: scroll(self inline); min-width: 0; }
 .botrow__unread { width: 8px; height: 8px; border-radius: 50%; background: var(--text); justify-self: end; }
 
 /* "Try a name", in the bots band: a bot and the field that names it. */
@@ -475,4 +475,11 @@ figcaption { font-size: 0.875rem; color: var(--muted); }
 @media print {
   .top, .foot, .docnav, .toc, .copy, .skip { display: none !important; }
   body { background: #fff; color: #000; }
+}
+
+.botrow__last:dir(rtl) { --cl-fade-to: to left; }
+
+/* A scroll timeline is inactive for text that fits. Only the letters fade. */
+@keyframes cl-fade-end {
+  from, to { mask-image: linear-gradient(var(--cl-fade-to, to right), black calc(100% - min(50%, 24px)), transparent); }
 }

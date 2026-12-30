@@ -1,3 +1,4 @@
+import { fades } from "./fades";
 import { roomText } from "./words";
 // Alpha's own controls, drawn by her plugin in her own frame where her layout puts them (`bot.controls`): no title bar; the sidebar's button, a handle
 // that drags the window, and her buttons sit in one line of her scene. They start at her tab's left edge plus her margin, and further in only where the
@@ -16,6 +17,7 @@ interface BotRef { id: string; name: string }
 const FONT = 'var(--alpha-display, ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", system-ui, sans-serif)';
 
 const CSS = `
+${fades}
 html, body { background: transparent !important; margin: 0; overflow: hidden; font-family: var(--moss-font-family, system-ui, sans-serif); color: var(--moss-color-text, #221A33); -webkit-font-smoothing: antialiased; }
 .ac { --glass: rgba(255,253,247,.72); --edge: rgba(27,34,71,.12); --ink: #1B2247; --soft: #465078; --accent: #8C6A28; --wash: rgba(27,34,71,.07);
   box-sizing: border-box; height: 64px; display: flex; align-items: center; gap: 10px; padding: 14px 64px 0 ${EDGE_PX}px; user-select: none; }
@@ -35,14 +37,14 @@ html, body { background: transparent !important; margin: 0; overflow: hidden; fo
 .ac__text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ac__name { font: 650 16px/1 ${FONT}; letter-spacing: .01em; color: var(--ink); display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .ac__sig { font-size: 13px; color: var(--accent); display: inline-block; transform: rotate(-8deg); }
-.ac__state { font-size: 11.5px; color: var(--soft); display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 34ch; }
+.ac__state { font-size: 11.5px; color: var(--soft); display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: clip; animation: cl-fade-end linear both; animation-timeline: scroll(self inline); max-width: 34ch; }
 .ac__dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: #1F9E7A; }
 .ac[data-state="thinking"] .ac__dot { background: var(--accent); animation: ac-pulse 1.1s ease-in-out infinite; }
 .ac[data-state="asleep"] .ac__dot, .ac[data-state="paused"] .ac__dot { background: var(--soft); }
 @keyframes ac-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.7); } }
-.ac__credit { overflow: hidden; text-overflow: ellipsis; }
+.ac__credit { overflow: hidden; text-overflow: clip; animation: cl-fade-end linear both; animation-timeline: scroll(self inline); }
 .ac__drag { flex: 1 1 auto; align-self: stretch; min-width: 24px; cursor: grab; }
-.ac__chip { font-size: 11.5px; padding: 5px 11px; border-radius: 999px; color: var(--soft); background: var(--glass); border: 1px solid var(--edge); white-space: nowrap; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; }
+.ac__chip { font-size: 11.5px; padding: 5px 11px; border-radius: 999px; color: var(--soft); background: var(--glass); border: 1px solid var(--edge); white-space: nowrap; max-width: 22ch; overflow: hidden; text-overflow: clip; animation: cl-fade-end linear both; animation-timeline: scroll(self inline); }
 .ac__group { display: flex; align-items: center; gap: 2px; flex: none; padding: 4px; border-radius: 14px; background: var(--glass); border: 1px solid var(--edge); backdrop-filter: blur(16px); }
 .ac__act { all: unset; box-sizing: border-box; height: 32px; padding: 0 12px; border-radius: 10px; display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--soft); cursor: pointer; }
 .ac__act:hover, .ac__act[aria-pressed="true"] { background: var(--wash); color: var(--ink); }

@@ -34,7 +34,7 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { SecretName, AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
@@ -42,6 +42,7 @@ import { ThinkingBlocks } from "../projector/thinking";
 import { savedRequestFailure } from "../projector/failure-words";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
+import { saidOfAnyWait } from "../local-model/load-status";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
 import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
@@ -128,7 +129,7 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     }
     case "agent_notice":
       // The local model answered: the notice a bot's conversation carries for it.
-      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "waiting_for_allowance" || s("warning") === "model_ended") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
+      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "waiting_for_allowance" || s("warning") === "model_ended" || s("warning") === "project_rules_unfinished") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
       const id = s("id");
@@ -310,6 +311,11 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "status":
       return undefined;
     case "driver": {
+      if (saidOfAnyWait(record.event)) return undefined;
+      // A setting the agent could not take belongs in the conversation even when the turn succeeds.
+      if ((opts.kind === "coding" || opts.kind === "agent") && record.event.type === "agent_started" && record.event.noEffort === true) {
+        return { type: "note", ...envelope, from: { kind: "core" }, label: "", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." };
+      }
       // Old Code logs also carry successful compactions, often without a measurement. A start or a discarded attempt says nothing.
       if (opts.kind === "coding" && record.event.type === "compaction" && record.event.phase === "ended" && record.event.outcome === "compacted") {
         const n = record.event.preTokens;
@@ -320,6 +326,12 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // a fresh event of how the messages they name stand now.
       // A command the person allowed, started in the background (bots/deferred-commands.ts): the person's note that it runs. The
       // bot is told nothing until it ends.
+      // A regular core note for older clients. Never pass the underlying record through.
+      if (record.event.type === "secret_saved") {
+        const name = SecretName.safeParse(record.event.name);
+        if (!name.success || opts.sealed || opts.kind !== "bot") return undefined;
+        return { type: "note", ...envelope, from: { kind: "core" }, label: "Saved secret", text: name.data };
+      }
       if (record.event.type === APPROVED_RUN_STARTED_EVENT) return opts.kind === "bot" && opts.botsOwn !== true ? undefined : approvedRunNote(record.event, envelope);
       if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
         const messages = messageSeqs(record.event["orders"]);

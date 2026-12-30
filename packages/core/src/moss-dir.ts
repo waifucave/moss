@@ -6,6 +6,7 @@ import { SDK_PERSISTENT_ENTRIES, sdkHomeFor } from "./agent/paths";
 import { assertNotOtherInstallHome } from "./other-installs";
 import { resolveEndpoint } from "./platform/transport";
 import { bootstrapHomeWin, bootstrapHomeWinLater } from "./fence/win-home-registry";
+import { cutSaveNotes, finishCutSaves, finishCutSavesLater, removeCutSaves } from "./sessions/atomic-file";
 
 export interface MossDirs {
   home: string;
@@ -88,7 +89,11 @@ export async function bootstrapMossDirLater(home: string = resolveMossHome()): P
   if (process.platform === "win32") await bootstrapHomeWinLater(home, "before");
   makeFolders(home);
   if (process.platform === "win32") await bootstrapHomeWinLater(home, "after");
-  return finishDirs(home);
+  const dirs = finishDirs(home);
+  // Not waited for: a project on a network drive that is gone must not hold the start. A save of a project's file finishes that
+  // file's own note first all the same.
+  void finishCutSavesLater(cutSaveNotes(home)).catch((err: unknown) => console.error(`[moss-dir] cut saves weren't finished (${(err as NodeJS.ErrnoException).code ?? "error"})`));
+  return dirs;
 }
 
 function makeFolders(home: string): void {
@@ -101,6 +106,10 @@ function finishDirs(home: string): MossDirs {
   bootstrapSdkHome(home);
 
   const settingsPath = join(home, "settings.json");
+  // Saves of the home's own files that a stop or a power cut left part way. A project's are finished by the engine's start
+  // (`bootstrapMossDirLater`), off its main thread and without holding the start.
+  finishCutSaves(home);
+  removeCutSaves(settingsPath);
   if (!existsSync(settingsPath)) {
     writeFileSync(settingsPath, JSON.stringify({ schemaVersion: 1 }, null, 2) + "\n");
     chmodSync(settingsPath, 0o600);

@@ -3,7 +3,9 @@
 //!   phone → computer  ["hello", {pairingId, device, pairKey, groupKey, group, account, answerKeyProof, commit, proof}]
 //!   computer → phone  ["welcome", {device, pairKey, groupKey, group, fresh, t, account, answerKeyProof?, nonce, proof}]
 //!   phone → computer  ["reveal", {nonce}]; both show the four words
-//!   both, once their person confirms: ["confirm", {pairSig, admit?}] (or ["cancel"])
+//!   phone → computer  ["confirm", {pairSig}] at once: the person confirms on the computer alone
+//!   computer → phone  ["confirm", {pairSig, admit?}] once its person said yes (or ["cancel"])
+//!   phone → computer  ["cancel"], when the phone's person stops it before that yes
 //! A phone has no account, so each pairing makes a pair credential (a fresh signing key and the pair secret) and the
 //! phone joins the computer's group as a newcomer (it checks the computer's admit; it signs none).
 //!
@@ -15,7 +17,7 @@ use std::{
 };
 
 use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{oneshot, Mutex, Notify};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -31,6 +33,9 @@ use crate::{
 
 pub const QR_PREFIX: &str = "clover-pair:1:";
 const STEP: Duration = Duration::from_secs(30);
+/// How long a phone that cancelled waits to hear whether the computer's yes came first. The computer answers a cancel at once, by its
+/// confirm or by closing; one on an older MOSS doesn't read it, and finds the connection closed after this.
+const CANCEL_WAIT: Duration = Duration::from_secs(15);
 /// How far the computer's `t` may be from this phone's clock (`STATEMENT_FRESH_MS`).
 const STATEMENT_FRESH_MS: f64 = 9.0 * 60_000.0;
 /// A pairing frame's limit, as the engine reads them.
@@ -305,6 +310,8 @@ pub struct Pairing {
     computer_name: String,
     app: PhoneApp,
     state: Mutex<Option<Agreed>>,
+    /// The person stopped it while the computer's answer is waited for.
+    stop: Arc<Notify>,
     storage: Arc<dyn SecretStorage>,
     identity: Arc<Identity>,
 }
@@ -450,6 +457,7 @@ pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, st
         app,
         storage,
         identity,
+        stop: Arc::new(Notify::new()),
         state: Mutex::new(Some(Agreed { conn, send, peer_msg, offer, host, transcript, t, group, opened, pair_key, group_key, _open: open })),
     })
 }
@@ -469,28 +477,33 @@ impl Pairing {
         self.computer_name.clone()
     }
 
-    /// The person saw the same words on both: this phone confirms, and the pairing completes once the computer has
-    /// confirmed too (its person, and its sealed card). Returns the computer, now kept.
+    /// This phone sends its part, and the pairing completes once the computer has confirmed (its person, on its sealed
+    /// card). Returns the computer, now kept.
     ///
     /// Once called it runs to its end even if the caller stops waiting (a cancelled task): the phone's side then ends
     /// as the computer's does. Both confirms crossed: both keep the pairing (`paired_computers` lists it). The
     /// computer cancelled, closed or timed out: neither keeps it. To stop before the computer confirms, call `reject`
-    /// instead of cancelling this.
+    /// while this waits, instead of cancelling it: this then ends with an error, or with the computer if its yes came first.
     pub async fn confirm(&self) -> Result<PairedComputer, CoreError> {
         let state = self.state.lock().await.take().ok_or_else(|| CoreError::Closed { reason: "the pairing ended".into() })?;
         let storage = self.storage.clone();
         let identity = self.identity.clone();
         let app = self.app;
+        let stop = self.stop.clone();
         // A detached task: dropping the handle doesn't abort it.
-        match crate::runtime::handle().spawn(async move { confirm(state, storage, identity, app).await }).await {
+        match crate::runtime::handle().spawn(async move { confirm(state, storage, identity, app, stop).await }).await {
             Ok(r) => r,
             Err(e) => std::panic::resume_unwind(e.into_panic()),
         }
     }
 
-    /// The words differ, or the person changed their mind: the computer is told and nothing is kept.
+    /// The words differ, or the person changed their mind: the computer is told and nothing is kept. While `confirm` waits
+    /// for the computer it is that call that ends.
     pub async fn reject(&self) {
-        let Some(mut s) = self.state.lock().await.take() else { return };
+        let Some(mut s) = self.state.lock().await.take() else {
+            self.stop.notify_one();
+            return;
+        };
         crate::runtime::spawn(async move {
             let _ = send_msg(&mut s.send, &Cbor::Array(vec![Cbor::text("cancel")])).await;
             let _ = s.send.finish();
@@ -501,7 +514,42 @@ impl Pairing {
     }
 }
 
-async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, app: PhoneApp) -> Result<PairedComputer, CoreError> {
+// Compare only the engine's fixed expiry reason. The local deadline also
+// covers transports that report the end of the stream without a reason.
+fn waiting_error(error: CoreError, closed: Option<&str>, elapsed: bool) -> CoreError {
+    if elapsed || closed == Some("expired") {
+        CoreError::refused("the pairing has expired")
+    } else {
+        match closed {
+            Some("denied") => CoreError::refused("the environment declined pairing"),
+            Some("words differ" | "the words don't match") => CoreError::refused("the words don't match"),
+            Some("cancelled") => CoreError::refused("the environment cancelled pairing"),
+            _ if matches!(error, CoreError::Protocol { .. }) => error,
+            _ => CoreError::offline("the pairing connection was lost"),
+        }
+    }
+}
+
+#[test]
+fn expiry_is_distinct_from_declining_the_card() {
+    for (reason, elapsed) in [(Some("expired"), false), (None, true)] {
+        let e = waiting_error(CoreError::offline("closed"), reason, elapsed);
+        assert!(matches!(e, CoreError::Refused { reason } if reason == "the pairing has expired"));
+    }
+    for mismatch in ["words differ", "the words don't match"] {
+        let e = waiting_error(CoreError::offline("closed"), Some(mismatch), false);
+        assert!(matches!(e, CoreError::Refused { reason } if reason == "the words don't match"));
+    }
+    let declined = waiting_error(CoreError::offline("closed"), Some("denied"), false);
+    assert!(matches!(declined, CoreError::Refused { reason } if reason.contains("declined")));
+    let cancelled = waiting_error(CoreError::offline("closed"), Some("cancelled"), false);
+    assert!(matches!(cancelled, CoreError::Refused { reason } if reason.contains("cancelled")));
+    for reason in [None, Some("connection lost"), Some("closed here")] {
+        assert!(matches!(waiting_error(CoreError::offline("closed"), reason, false), CoreError::Offline { .. }));
+    }
+}
+
+async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, app: PhoneApp, stop: Arc<Notify>) -> Result<PairedComputer, CoreError> {
     // The keys this pairing began with must still be the phone's: a pairing never completes under keys since replaced.
     let stored = storage.load(crate::identity::DEVICE_KEY.into())?.map(zeroize::Zeroizing::new);
     if stored.as_deref().map(Vec::as_slice) != Some(identity.device.seed().as_slice()) {
@@ -516,20 +564,35 @@ async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<I
     // either, and the phone joins it as the newcomer (it signs no admit).
     let group_exchange = s.host.account.is_none();
     send_msg(&mut s.send, &Cbor::Array(vec![Cbor::text("confirm"), Cbor::map(vec![("pairSig", Cbor::bytes(s.pair_key.sign(&stmt)))])])).await?;
-    let m = match s.peer_msg.await {
-        Ok(Ok(m)) => m,
-        // The computer closed the pairing (its words differed, its card was denied): say why, in its own short words.
-        Ok(Err(e)) => {
-            return Err(match s.conn.close_reason() {
-                Some(_) => CoreError::refused("the computer ended the pairing (its person said the words differ, or said no)"),
-                None => e,
-            })
+    // The computer decides which came first, its person's yes or this phone's cancel: it goes by what it read before it
+    // answered. So after a cancel its answer is still waited for, and a yes that was on its way pairs both.
+    let mut stopped = false;
+    let told = tokio::select! {
+        biased;
+        m = &mut s.peer_msg => Some(m),
+        _ = stop.notified() => {
+            stopped = true;
+            let _ = send_msg(&mut s.send, &Cbor::Array(vec![Cbor::text("cancel")])).await;
+            tokio::time::timeout(CANCEL_WAIT, &mut s.peer_msg).await.ok()
         }
-        Err(_) => return Err(CoreError::refused("the computer went away")),
+    };
+    if stopped && !matches!(&told, Some(Ok(Ok(m))) if m.as_array().and_then(|a| a.first()).and_then(Cbor::as_str) == Some("confirm")) {
+        s.conn.close(VarInt::from_u32(CLOSE_NORMAL), b"cancelled");
+        return Err(CoreError::Closed { reason: "the pairing was cancelled on this phone".into() });
+    }
+    let m = match told.expect("only a cancelled pairing stops waiting") {
+        Ok(Ok(m)) => m,
+        // Only an explicit decision is a refusal. A transport failure says nothing about the card.
+        Ok(Err(e)) => {
+            let reason = s.conn.close_reason().map(|e| net::close_of(&e).1);
+            return Err(waiting_error(e, reason.as_deref(), now_ms() >= s.offer.expires_at));
+        }
+        Err(_) => return Err(CoreError::offline("the pairing connection was lost")),
     };
     let a = m.as_array().unwrap_or(&[]);
     match a.first().and_then(Cbor::as_str) {
-        Some("cancel") => return Err(CoreError::refused("the computer cancelled the pairing (its person said no, or the words differed)")),
+        Some("cancel") if a.get(1).and_then(Cbor::as_str) == Some("not-approved") => return Err(CoreError::refused("the environment declined pairing")),
+        Some("cancel") => return Err(CoreError::refused("the environment cancelled pairing")),
         Some("confirm") if a.len() >= 2 => {}
         _ => {
             s.conn.close(VarInt::from_u32(CLOSE_PROTOCOL), b"protocol");

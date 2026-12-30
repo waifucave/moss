@@ -102,7 +102,7 @@ const ARGS: Record<string, unknown[]> = {
   "files.write": ["home/Studio/truth.txt", "truth"], "files.writeBegin": ["home/Studio/truth-big.bin"],
   "files.writePiece": ["pw_none", "truth", 0], "files.writeEnd": ["pw_none", { commit: false }], "files.list": ["home/Studio"], "files.remove": ["home/Studio/truth-none.txt"],
   "files.move": ["home/Studio/truth-none.txt", "home/Studio/truth-none2.txt"], "files.glob": ["*.txt", { cwd: "home/Studio" }],
-  "files.grep": ["truth", { cwd: "home/Studio" }], "files.watch": ["home/Studio/watched", FN], "files.path": [GRANT],
+  "files.grep": ["truth", { cwd: "home/Studio" }], "files.watch": ["home/Studio/watched", FN], "files.path": [GRANT], "files.folderSave": [GRANT, { action: "status", name: "editor" }],
   "files.pickOpen": [{}], "files.pickFolder": [{}], "files.pickSave": [{}], "files.url": [GRANT], "files.onDrop": [FN],
   "browser.open": [{ owner: { kind: "plugin", plugin: PLUGIN } }], "browser.close": ["tab_none"], "browser.navigate": ["tab_none", "about:blank"],
   "browser.show": ["tab_none"], "browser.hide": ["tab_none"], "browser.screenshot": ["tab_none"], "browser.cdp": ["tab_none", "Page.reload", {}],

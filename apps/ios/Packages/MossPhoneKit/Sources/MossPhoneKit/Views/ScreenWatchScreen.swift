@@ -207,8 +207,8 @@ public struct ScreenWatchScreen: View {
         let high = display.width > 0 ? (page.width - 24) * display.height / display.width * zoom.scale : page.height
         return VStack(spacing: 12) {
             if model.relayed { note(phoneText(ScreenWatchModel.relayWords), "screen-relay-note") }
-            if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
-            if let words = model.session?.words { note(words, "screen-session") }
+            if let notice = model.computerNotice { note(phoneText(notice), "screen-computer-notice") }
+            if let words = model.session?.words { note(phoneText(words), "screen-session") }
             room(on: .clear).overlay(alignment: .bottom) { said }.frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).layoutPriority(1)
             status
             if model.canControl {
@@ -280,7 +280,7 @@ public struct ScreenWatchScreen: View {
             control(.undo, leave, "screen-done") { dismiss() }
         } else if let leave {
             Button { dismiss() } label: {
-                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).modifier(FadingLines(lines: 2)).minimumScaleFactor(0.8)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 50).frame(minHeight: 48).contentShape(.rect(cornerRadius: 18))
             }
             // (The system's glass button adds room of its own, and then it is wider than its strip.)

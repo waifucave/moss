@@ -21,6 +21,8 @@
     "whiteboard.files": "Files are unavailable.",
     "whiteboard.picker": "Choose a file in MOSS Code.",
     "whiteboard.changed": "The file has changed. Open it again or save a copy.",
+    "whiteboard.gone": "{name} isn't where it was: it was moved or deleted. Your changes are still here.",
+    "whiteboard.saveNew": "Save as a new file",
     "whiteboard.finish": "Save your changes before opening another file.",
     "whiteboard.busy": "Saving",
     "whiteboard.opening": "Opening",
@@ -105,6 +107,9 @@
     "whiteboard.noRows": "No matching rows",
     "whiteboard.noNumbers": "No numbers to plot",
     "whiteboard.sourceAgain": "Choose the source file again.",
+    "whiteboard.asShiftJis": "Read as Shift_JIS",
+    "whiteboard.maybeBehind": "If another app is using this database, its newest rows may be missing.",
+    "whiteboard.behind": "The newest rows may be missing: this database keeps changes in a second file that is not read. Closing the app that uses it, then refreshing, usually brings them in.",
     "whiteboard.sourceMissing": "This table has no linked file.",
     "whiteboard.openIn": "Open in {title}",
     "whiteboard.extension": "Choose a file ending in .{ext}",
@@ -123,6 +128,10 @@
     "whiteboard.error.header": "The first row needs column names.",
     "whiteboard.error.records": "Use a JSON array of records or a table with columns and rows.",
     "whiteboard.error.empty": "The records have no columns.",
+    "whiteboard.error.utf8": "This file isn't saved as UTF-8 text. Save it as UTF-8 and choose it again.",
+    "whiteboard.error.json": "This isn't valid JSON.",
+    "whiteboard.error.notSqlite": "This isn't a SQLite file.",
+    "whiteboard.error.sqlite": "This SQLite file can't be read. It may be damaged or cut short.",
     "whiteboard.error.image": "Choose a PNG or JPEG picture."
   }
 }

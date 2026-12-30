@@ -1,17 +1,17 @@
 // `apply_patch`: the agent runtime's `applyPatchOps` (the one parser and the one check-then-write algorithm), over this computer's
 // files or another computer's through the door's tree. Nothing here parses a patch or writes a file of its own.
 //
-// A patch is not atomic across files: every operation is checked against the files as they are before any is written, then the files
+// Here a patch is not atomic across files: every operation is checked against the files as they are before any is written, then the files
 // are written one by one in patch order. If one fails part way, the files already written stay written and the answer names them and the
-// one that failed. On another computer the holder judges each write as it comes (its own fence and cards), so a refusal there can come
-// after files before it were written; nothing before the first write is changed by it.
+// one that failed. On another environment it is one call that makes all of it or nothing, judged there once (`tree/patch.ts`); one whose
+// MOSS is older gets the files one by one, each judged as it comes.
 //
 // No read-first rule (the controller's ruling): a patch needs no earlier Read of the file. A file's line endings, its byte-order mark and a
 // missing final newline are kept, as the runtime does (`applyHunks`); a file that is not UTF-8 text is refused and left as it is.
 import { relative, isAbsolute, sep } from "node:path";
-import { ApplyPatchError, applyPatchOps, localPatchIo, parsePatchOrRefuse, type ApplyPatchResult, type PatchIo } from "@waifucave/clover-agent-runtime";
+import { ApplyPatchError, applyPatchOps, localPatchIo, parsePatchOrRefuse, type PatchIo } from "@waifucave/clover-agent-runtime";
 import type { ExecSession, ExecToolResult } from "../contracts/exec-tools";
-import type { TreeFiles } from "../tree/tools";
+import { applyTreePatch, patchSummary } from "../tree/patch";
 
 export interface PatchDeps {
   /** The sandbox settings the session's commands run under here: a patch's writes keep inside the same write roots and denies. */
@@ -24,39 +24,6 @@ export interface PatchDeps {
 }
 
 const text = (t: string, isError = false): ExecToolResult => ({ text: t, isError });
-
-/** Codex's own answer to a patch that applied: what changed, one line a file (A added, M modified, D deleted). */
-export function patchSummary(result: ApplyPatchResult, shown: (path: string) => string): string {
-  const lines = result.files.map((f) => `${f.type === "add" ? "A" : f.type === "delete" ? "D" : "M"} ${shown(f.path)}`);
-  return ["Success. Updated the following files:", ...lines].join("\n");
-}
-
-/** The tree's own file calls as the runtime's `PatchIo`. Paths are tree paths (`home/<Computer>/…`). */
-export function treePatchIo(files: TreeFiles): PatchIo {
-  return {
-    inspect: async (path, how) => {
-      const st = await (how.followLink ? files.stat(path) : files.statNoFollow(path));
-      if (st === null) return { real: path, exists: false, kind: "file" };
-      if (st.type === "symlink") throw new Error(`"${path}" is a symbolic link; refusing to change it through the link`);
-      return { real: st.path, exists: true, kind: st.type === "file" ? "file" : st.type === "dir" ? "directory" : "other" };
-    },
-    read: async (path) => ({ text: await files.readText(path), mtimeMs: 0 }),
-    write: async (path, content, expected) => {
-      if (expected === undefined) {
-        // `stat` answers null for a path whose folder isn't there yet (a link-free walk would refuse it); the write makes the folders.
-        if ((await files.stat(path)) !== null) throw new Error(`"${path}" appeared after the patch was checked; it was not written`);
-      } else if ((await files.readText(path)) !== expected) {
-        throw new Error(`"${path}" changed after the patch was checked; it was not written`);
-      }
-      await files.writeText(path, content);
-      return { mtimeMs: 0 };
-    },
-    remove: async (path, expected) => {
-      if ((await files.readText(path)) !== expected) throw new Error(`"${path}" changed after the patch was checked; it was not removed`);
-      await files.remove(path);
-    },
-  };
-}
 
 /** Applies `patch` for `session`: on this computer, or on the one it acts on. */
 export async function applyPatchFor(session: ExecSession, patch: string, signal: AbortSignal, callId: string, d: PatchDeps): Promise<ExecToolResult> {
@@ -72,13 +39,9 @@ export async function applyPatchFor(session: ExecSession, patch: string, signal:
       const got = await a.files(callId, signal);
       if (got.kind === "denied") return text(got.reason, true);
       if (got.kind === "files") {
-        const base = got.folder.replace(/\/+$/, "");
-        const result = await applyPatchOps(ops, treePatchIo(got.files), {
-          cwd: base,
-          // As a file tool's path is read there (the door's router): `/…` and `~` are that computer's own, outside its home too.
-          resolvePath: (cwd, p) => got.resolve(cwd, p),
-        });
-        return text(patchSummary(result, (p) => (p.startsWith(`${base}/`) ? p.slice(base.length + 1) : p)));
+        // As a file tool's path is read there (the door's router): `/…` and `~` are that computer's own, outside its home too.
+        const r = await applyTreePatch(patch, got.files, { folder: got.folder.replace(/\/+$/, ""), resolve: (cwd, p) => got.resolve(cwd, p) }, { ...(got.lost === undefined ? {} : { lost: got.lost }), oneByOne: true });
+        return text(r.text, r.isError);
       }
       // "local": that computer is this one; the patch is applied here below.
     }

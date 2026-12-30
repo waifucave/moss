@@ -116,7 +116,7 @@ import UIKit
         let watch = displays.watchModel(for: try #require(displays.displays.first))
         watch.start()
         await until { watch.state == .live }
-        #expect(await c.screenWatches.last?.takenFrom == [bot.id])
+        #expect(await c.screenWatches.last?.takenFrom == [.bot(bot.id)])
         watch.stop()
         await displays.giveBack()
         #expect(await c.givenBack == [bot.id])

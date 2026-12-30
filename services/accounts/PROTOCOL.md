@@ -17,13 +17,13 @@ The wire is lane H's proposal (the core's `identity/account.ts`, which `AccountC
 | :- | :- | :- |
 | `GET /.well-known/jwks.json` | | `{"keys":[…]}`, the public halves of the signing keys, cached for 5 minutes |
 | `POST /v1/devices` | `{"device": {"id","publicKey","boxKey","name","kind","os"?}, "t", "sig"}` | 201 `{"device"}`, or 200 `{"device"}` when the device was already listed (its fields updated) |
-| `GET /v1/devices` | | `{"devices":[…]}`: every device of the account, the revoked ones with `revokedAt` |
-| `DELETE /v1/devices/<id>` | | 204, again 204; 404 for a device the account never had |
+| `GET /v1/devices` | | `{"devices":[…],"removed":["<id>",…]}`: every device of the account, the revoked ones with `revokedAt`; and the ids of the removed devices that have no row, newest first |
+| `DELETE /v1/devices/<id>` | | 204, again 204, for any device id |
 | `POST /v1/tokens` | `{"aud","dev","t","sig"}` | `{"token","expiresAt"}` |
 | `POST /v1/devices/leave` | `{"dev","t","sig"}` | 204: the device's row is gone (again: 204) |
 | `POST /v1/account/delete` | `{"dev","t","sig"}` | 200 `{"deletion":{"deletedAt","pending":[…]}}` |
 
-Every `/v1` call takes the Supabase access token as `Authorization: Bearer`. The service asks the project who it belongs to (`GET <project>/auth/v1/user`, with the project's public key as `apikey`), so a signed-out session is refused as soon as Supabase refuses it. An anonymous Supabase sign-in is not an account.
+Every `/v1` call takes the Supabase access token as `Authorization: Bearer`. The service asks the project who it belongs to (`GET <project>/auth/v1/user`, with the project's public key as `apikey`), so a signed-out session is refused as soon as Supabase refuses it. One that ended with a removed device is refused here too ("Revocation"). An anonymous Supabase sign-in is not an account.
 
 A device's record:
 
@@ -89,10 +89,20 @@ The token is a JWS (compact JWT), signed EdDSA or ES256 under a key of the JWKS:
 
 ## Revocation
 
-- `DELETE /v1/devices/<id>` revokes a device of the account, taken from any of the account's sessions. The device stays listed with `revokedAt` for 30 days, so every other device learns of it at its next sync. After that its row is cut to its id and the time: its name, keys, kind and system are deleted, and it is no longer listed. A device of the account whose local registry still has a device the list no longer names (`via: "account"`) drops it (the core's `syncAccountDevices`).
-- Why the id stays: a revoked device may still hold a working Supabase session (the project's refresh tokens don't end on their own), and the id is what refuses its key if it tries to register again. At most 1,024 ids are kept per account, the oldest forgotten first; all of them go with the account.
+- `DELETE /v1/devices/<id>` removes a device, taken from any of the account's signed-in sessions and from nobody else. On the account's list are the computers that signed in; such a device stays listed with `revokedAt` for 30 days, so every other device learns of it at its next sync. After that its row is cut to its id and the time: its name, keys, kind and system are deleted, and it is no longer listed. A device of the account whose local registry still has a device the list no longer names (`via: "account"`) drops it (the core's `syncAccountDevices`).
+- **A phone, and a computer that was paired without the account, never registered here.** Removing one is the same call: its id is written down, the services are told as below, and it can't register.
+- `removed` in the list's answer names every removed device that has no row: the ones whose row was cut and the ones that never had one. A computer that was off when a device was removed, for however long, lets it in no more once it has read them (`syncAccountDevices`, at its start and every 10 minutes). A computer that isn't signed in, or has no internet, doesn't read this list: it hears of a removal over its links to the person's other computers (`docs/moss-spec.md`, §8.1). A client that doesn't know the field ignores it.
+- **Its sign-in ends here with it.** This service notes which session registered a device or got a token for it, both signed by the device's own key: a SHA-256 of the session's id (the access token's `session_id`, the same over its refreshes), never the token. When a device is removed, every session noted for it is refused in every call from then on: 403 `session_ended` with `device`, the removed device's id. A session that registered several devices ends with any of them. The person signs in there again, which is another session.
+  - The removed device learns of its own removal by that answer (the engine then deletes the keys it had from the others, signs out at Supabase and makes itself a new key). A client that isn't the device it names signs out and asks the person to sign in.
+  - A session from before this was noted: noted when its computer next registers, which it does at its start and every 10 minutes. If its device was removed before that, that registration, signed by the removed key, is answered 403 `revoked` and ends the session. One that never registers again stays good until Supabase ends it.
+  - 1,024 sessions are noted per account, with 8 devices each, and 1,024 ended ones kept. Past that the one noted, or ended, longest ago is forgotten; a forgotten session in use is noted again as its device registers. All of them go with the account.
+  - Supabase itself isn't told: only a holder of a session can end it there.
+- Why the id stays: it is what refuses the removed device's key if anybody tries to register it again. At most 1,024 ids of devices that were listed are kept per account, and as many of devices that weren't, counted by themselves. When either is full the one removed longest ago is forgotten, so a new removal always fits, and no number of ids that were never listed takes the place of one that was. All of them go with the account.
 - A revoked device can't register again (403 `revoked`), and gets no tokens.
-- The tokens it already holds end within 5 minutes. The other services hear of the revoke from the revoking device itself (lane H's fan-out: their `DELETE /v1/devices/<id>` calls), not from here.
+- **A removed device is off at the other services at once.** The tokens it already holds end within 5 minutes, and no service waits for that: this one tells each that runs (the hooks forwarder, push and MOSS Cloud: `DELETE /v1/devices/<id>`; the handshake: `DELETE /v1/accounts/self/devices/<id>`). Which run is `DELETION_SERVICES`, and they are reached as for a deletion. The device's targets, keys, routines and sockets go there, and its tokens are refused. Push refuses its id from then on (1,024 per account, the oldest forgotten first); the others for as long as a token of it could last. An answer MOSS Cloud is already giving goes on to its end.
+- The call carries a **revoke token** this service mints for itself: `sub` the account, `dev` `account-revoke`, `revoke` the removed device's id, 5 minutes. A service takes it for that device's removal alone and refuses it everywhere else.
+- The revoke itself waits for none of them: it holds as soon as it is written, and its answer comes once they have confirmed, after 2 seconds at the latest. One that didn't confirm is told again by the object's alarm (after 15 seconds, a minute, 10 minutes, an hour, then every 6 hours) until it does, for 30 days at most, as long as a listed device's row is kept here. Then it is given up and the log names the service: the removal itself stands, and no token of the device has been good for a month.
+- The revoking computer tells the forwarder, push and the handshake too (the core's `revokeDevice`), and the same call twice changes nothing.
 
 ## Leaving
 
@@ -123,7 +133,7 @@ Where the wipes go: the service bindings `HOOKS_SERVICE`, `PUSH_SERVICE`, `HANDS
 - **Per client address** (IPv6 by /64), before Supabase is asked: 120 calls a minute.
 - **Per account:** 60 calls a minute.
 - Each limit counts per Cloudflare location. Limited calls are 429 `rate_limited` with `retry-after: 60`.
-- **Devices** (an addition to H's proposal): an account may list 64 devices that aren't revoked (409 `full` for one more). It keeps at most 256 rows; past that, the device revoked longest ago is forgotten first.
+- **Devices** (an addition to H's proposal): an account may list 64 devices that aren't revoked (409 `full` for one more). It keeps at most 256 rows; past that, the row of the device revoked longest ago is cut down to its id first, which still refuses its key.
 - Bodies are at most 16 KiB.
 
 ## Errors
@@ -134,9 +144,9 @@ The body is `{"error": "<code>"}`:
 | :- | :- |
 | 400 | `bad_request`, `bad_device_id`, `bad_time`, `bad_audience` |
 | 401 | `unauthorized`: no session, or one Supabase refuses; the client refreshes its session and tries once more |
-| 403 | `bad_signature`, `revoked`, `not_member` |
+| 403 | `bad_signature`, `revoked`, `not_member`; `session_ended` with `device`: this sign-in ended with that device, which was removed |
 | 410 | `account_deleted`: the account was deleted (or is being deleted); the device signs out |
-| 404 | `not_found` |
+| 404 | `not_found`: no such call |
 | 409 | `replay`, `full`, `conflict` (an id already listed with another key) |
 | 429 | `rate_limited` |
 | 503 | `auth_unavailable` (Supabase can't answer; `retry-after: 30`), `not_configured` |

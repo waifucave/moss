@@ -76,6 +76,7 @@ import { bundledFailure } from "./bundled-failed";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import { createSocket } from "node:dgram";
+import { personsCard } from "../../packages/protocol/src/card-starter";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -93,6 +94,7 @@ import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { diagnoseNoAnswer } from "./rpc-timeout-diagnosis";
 import { runInspection } from "./paint-retry";
 import { removeRunFolder, windowsProcessesUnder } from "./run-folder";
+import { betaPersonName, personName, shellWord } from "./person";
 import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
@@ -115,6 +117,7 @@ import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import { fileLine } from "../../apps/desktop/src/main/file-log";
 import { unkeptEvidence, type EvidenceStats } from "./evidence-lines";
 import { keepTree } from "./keep-tree";
+import { CHARACTER_SCREEN_STEP, characterScreenStep } from "./character-screen-step";
 import { lastOnscreenError, BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, enginePartsReady, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
 import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
@@ -130,6 +133,8 @@ import { FAILED_TURN_STEP, failedTurnStep } from "./failed-turn-step";
 import { CARDS_STEP, cardsStep } from "./cards-step";
 import { seedNotice } from "./notices-seed";
 import { ROUTER_STEP, routerStep } from "./router-step";
+import { CODE_WALK_STEP, codeWalkStep } from "./code-walk-step";
+import { CODE_TURNS_STEP, codeTurnsStep } from "./code-turns-step";
 import { ARRIVALS_STEP, arrivalsStep } from "./arrivals-step";
 import { ADDONS_STEP, addonsStep } from "./addons-step";
 import { ARCHIVE_STEP, archiveStep, seedArchive } from "./archive-step";
@@ -137,13 +142,13 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_WAITING_STEP, creativeLibraryWaitingStep, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, CREATIVE_PHOTO_LOWER_STEP, creativePhotoLowerStep, CREATIVE_VECTOR_FIT_STEP, creativeVectorFitStep, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { OFFICE_KEPT_STEP, officeKeptStep, OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_FIRST_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessFirstStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
+import { CREATIVE_KEPT_STEP, creativeKeptStep, CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_WAITING_STEP, creativeLibraryWaitingStep, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_FIRST_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoFirstStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, CREATIVE_PHOTO_LOWER_STEP, creativePhotoLowerStep, CREATIVE_VECTOR_FIT_STEP, creativeVectorFitStep, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
-import { MEDIA_KEY_STEP, mediaKeyStep, MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
+import { MEDIA_KEPT_STEP, mediaKeptStep, MEDIA_KEY_STEP, mediaKeyStep, MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep, previewHardwareUnit } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
@@ -488,9 +493,13 @@ if (keepLogs !== undefined) { try { mkdirSync(keepLogs, { recursive: true }); wr
 const kept_ = stateDir === undefined ? undefined : statePaths(stateDir);
 // The MOSS home is `.moss` in the user home, as on the owner's Mac (the product's own default): a sibling folder hid
 // what the folder rules do with a home inside the user's (lane G's Browser screenshot into the bot's scratch).
-const userHome = kept_?.user ?? join(root, "user");
+// The folder is called as a person's account is (person.ts).
+const person = personName();
+const userHome = kept_?.user ?? join(root, person);
 const home = kept_?.home ?? join(userHome, ".moss");
 const logs = join(root, "logs");
+/** The run's temp folder; on Windows it is among the person's own folders, as theirs is. */
+const runTmp = process.platform === "win32" && kept_ === undefined ? join(userHome, "AppData", "Local", "Temp") : join(root, "tmp");
 /** The run's fake plugin index and npm registry: what it publishes (fake-exa.ts pluginWorldResponse). */
 const pluginWorld = join(root, "plugin-world");
 // The copy's upgrade starts on a keychain file and service of its own: the old run's keys stay with the old install
@@ -650,7 +659,7 @@ function windowsEnv(): Record<string, string> {
   const keep = ["SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "ComSpec", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "COMPUTERNAME", "USERNAME"];
   const out: Record<string, string> = {};
   for (const k of keep) if (process.env[k] !== undefined) out[k] = process.env[k]!;
-  return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: join(root, "tmp"), TMP: join(root, "tmp") };
+  return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: runTmp, TMP: runTmp };
 }
 
 /** For an app whose own window a row presses in and pictures: on CI's Linux, which alone sets this (ci.yml), it really shows that window on the virtual display when it
@@ -659,11 +668,17 @@ function shownWindow(): Record<string, string> {
   return process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" && process.env.CI !== undefined ? { MOSS_TEST_VISIBLE_ON_XVFB: "1", CI: process.env.CI } : {};
 }
 
+/** For an app in whose window a row answers a card: that window is drawn, so its page can read whether its button shows. On CI's Linux it shows on the virtual
+ *  display; elsewhere it is there and seen by nobody (`MOSS_TEST_INVISIBLE`). A window that is never drawn gives no reading, and every press is "late". */
+function drawnWindow(): Record<string, string> {
+  return process.platform === "linux" ? shownWindow() : { MOSS_TEST_INVISIBLE: "1" };
+}
+
 function baseEnv(): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
     HOME: userHome,
-    TMPDIR: join(root, "tmp"),
+    TMPDIR: runTmp,
     LANG: "en_US.UTF-8",
     MOSS_HOME: home,
     // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
@@ -704,12 +719,28 @@ function baseEnv(): Record<string, string> {
     ...(tabFlashAlone ? { MOSS_TEST_SLEEP_AFTER_MS: String(TAB_FLASH_SLEEP_MS) } : {}),
   };
 }
-mkdirSync(join(root, "tmp"), { recursive: true, mode: 0o700 });
+mkdirSync(runTmp, { recursive: true, mode: 0o700 });
 
 let watchWindowsThread: ReturnType<typeof windowsThreadWatch> | undefined;
 
+/** By an app's log: the file that says whether its window is in front (`MOSS_TEST_MAIN_FRONT_FILE`), for the apps that have one. */
+const frontFiles = new Map<string, string>();
+/** A card about what the person started (a plugin's OK, a removal) is only in a window of the app: a headless app's is hidden, so it is brought to the front for
+ *  the press, as a person does, and goes back after. */
+async function inFrontFor(card: Card, appLog: string): Promise<() => void> {
+  const file = frontFiles.get(appLog);
+  if (file === undefined || !personsCard(card)) return () => {};
+  const was = (existsSync(file) ? readFileSync(file, "utf8").trim() : "") || "back";
+  if (was === "front") return () => {};
+  writeFileSync(file, "front");
+  await until(`the window having ${card.id}`, scaled(10_000), () => (/^(strip|conversation)$/.test([...readLog(appLog).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1] ?? "") ? true : undefined), 100).catch(() => undefined);
+  return () => writeFileSync(file, was);
+}
 function startChild(name: string, cmd: string, args: string[], env: Record<string, string>, cwd = REPO): { proc: ChildProcess; log: string } {
   const log = join(logs, `${name}.log`);
+  // Every headless app can be told its window is in front (the file isn't there until something asks for it).
+  if (env.MOSS_TEST_MAIN_FRONT_FILE === undefined && args.includes("--moss-headless")) env = { ...env, MOSS_TEST_MAIN_FRONT_FILE: join(root, `${name}-in-front`) };
+  if (env.MOSS_TEST_MAIN_FRONT_FILE !== undefined) frontFiles.set(log, env.MOSS_TEST_MAIN_FRONT_FILE);
   const fd = openSync(log, "a");
   const proc = spawn(cmd, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
   closeSync(fd);
@@ -985,8 +1016,8 @@ async function browserPictureEndToEnd(c: MossClient, session: string): Promise<s
   return `listed for Alpha's session (by ${pic.publisher}), followed, and its frames came (${f.format} ${f.width}x${f.height}) from the host's tab`;
 }
 
-/** R12's host half in the host row: the hold fixture's overlay surface runs in the host; a second plugin's OK card pending
- *  on the island hides it (the host's log says so by the surface's ref) and its answer brings it back; the engine logged
+/** R12's host half in the host row: the hold fixture's overlay surface runs in the host; a second plugin's OK card that waits
+ *  hides it (the host's log says so by the surface's ref) and its answer brings it back; the engine logged
  *  the host's surfaces report (`host.surfaces`). */
 async function overlayStandsDownForCard(c: MossClient, hostCdp: Cdp, hostLog: string, daemonLog: string): Promise<string> {
   // Two third-party on-screen parts: the hold fixture's (always on top, bottom centre) and the cover's, a panel painted where
@@ -996,25 +1027,20 @@ async function overlayStandsDownForCard(c: MossClient, hostCdp: Cdp, hostLog: st
   for (const id of parts) {
     await c.request("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", id) } }, 60_000);
     const ok = await until(`${id}'s OK card`, 60_000, async () => (await cards(c)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 300);
-    await pressOnIsland(hostCdp, ok, hostLog);
+    await approveInWindow(c, ok, hostLog);
     await until(`${id}'s part in the host`, 60_000, async () => ((await hostCdp.documents()).some((d) => d.url.startsWith(`moss-plugin://${id}/`)) ? true : undefined), 500);
     await until(`${id}'s part back once its OK card is answered`, 30_000, () => (new RegExp(`surface: ${refs[id]} back \\(no card pending here\\)`).test(readLog(hostLog)) ? true : undefined), 300).catch(() => undefined);
   }
   const from = readLog(hostLog).length;
   const other = "acceptance-router";
   await c.request("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", other) } }, 60_000);
-  const card = await until("a third plugin's OK card on the island", 60_000, async () => (await cards(c)).find((k) => k.kind === "plugin-ok" && k.pluginId === other), 300);
+  const card = await until("a third plugin's OK card", 60_000, async () => (await cards(c)).find((k) => k.kind === "plugin-ok" && k.pluginId === other), 300);
   for (const id of parts) await until(`${id}'s part hidden while the card is pending`, 30_000, () => (readLog(hostLog).slice(from).includes(`surface: ${refs[id]} hidden while a card is pending`) ? true : undefined), 300);
-  await pressOnIsland(hostCdp, card, hostLog);
-  // Gone before the press could land: each part's hiding comes before the island's first press on the card in the host's log.
-  const after = readLog(hostLog).slice(from);
-  const pressAt = after.search(new RegExp(`sealed: press on ${card.id}[^\\n]*received`));
-  if (pressAt < 0) fail("the host's log names no press on the card");
-  for (const id of parts) if (after.indexOf(`surface: ${refs[id]} hidden while a card is pending`) > pressAt) fail(`${id}'s part was hidden only after the press on the card`);
+  await approveInWindow(c, card, hostLog);
   for (const id of parts) await until(`${id}'s part back once the card is answered`, 30_000, () => (readLog(hostLog).slice(from).includes(`surface: ${refs[id]} back (no card pending here)`) ? true : undefined), 300);
   await until("the engine hearing where the host's surfaces are", 30_000, () => (/\[host\] surfaces: \d+ on the screen/.test(readLog(daemonLog)) ? true : undefined), 300);
   for (const id of [...parts, other]) await c.request("plugin.remove", { id, deleteData: true }, 30_000).catch(() => undefined);
-  return `the hold fixture's overlay and a click-through part painted over the island were each hidden as a third plugin's OK card arrived, before its press on the island landed, and came back once it was answered; the engine heard the host's surfaces`;
+  return `the hold fixture's overlay and a click-through part painted over the island were each hidden as a third plugin's OK card arrived, and came back once it was answered; the engine heard the host's surfaces`;
 }
 
 /** Unregisters from Launch Services whatever the run left registered under its temp folder (scripts/try/run.sh's rule). */
@@ -1222,14 +1248,14 @@ async function buildBundledPlugins(): Promise<void> {
     const { parseBuildFile, stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
     const { hostShipTarget } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/ship.ts"))});
     const stagedFolders = {};
-    // The folders another plugin's build file pins for every system that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
-    // the editors' web builds) are staged as they are, so the build copies them, and MOSS uses the placed ones in place, as a release would.
+    // The folders another plugin's build file pins for every system, or for this one, that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
+    // the editors' web builds and their command-line programs) are staged as they are, so the build copies them, and MOSS uses the placed ones in place, as a release would.
     const { readFileSync } = await import("node:fs");
     for (const id of ids) {
       if (!existsSync(join(sources, id, "moss.build.json"))) continue;
       if (id !== "vscode") {
         const pins = parseBuildFile(readFileSync(join(sources, id, "moss.build.json"), "utf8"), id);
-        const filled = [...(pins.fetch.all ?? []), ...(pins.ci.all ?? [])].map((d) => d.into).filter((f) => existsSync(join(sources, id, ...f.split("/"))));
+        const filled = ["all", hostShipTarget()].flatMap((t) => [...(pins.fetch[t] ?? []), ...(pins.ci[t] ?? [])]).map((d) => d.into).filter((f) => existsSync(join(sources, id, ...f.split("/"))));
         // The plugin's own programs for this system (the PDF panel's reader on a Mac), which the same CI step built.
         const built = [...new Set((pins.program[hostShipTarget()] ?? []).map((p) => p.out.split("/").slice(0, -1).join("/")))]
           .filter((f) => existsSync(join(sources, id, ...f.split("/"))));
@@ -1955,7 +1981,7 @@ const errorsOf = (events: Ev[]): string[] => events.filter((e) => e.type === "ag
 const stopOf = (events: Ev[]): string => String(events.find((e) => e.type === "turn_completed")?.stopReason ?? "?");
 
 // ── the cards ────────────────────────────────────────────────────────────────────────────────────────────────────
-type Card = { id: string; hash: string; kind: string; change?: string; session?: string; bot?: string; pluginId?: string; options: { id: string; kind: string; remember?: string }[]; children?: { id: string; checked: boolean }[]; fields?: Record<string, unknown> };
+type Card = { id: string; hash: string; kind: string; origin?: string; change?: string; session?: string; bot?: string; pluginId?: string; options: { id: string; kind: string; remember?: string }[]; children?: { id: string; checked: boolean }[]; fields?: Record<string, unknown> };
 /** The app itself was told of the card (its `card_requested`, which it logs with the card's id): a card the run reads
  *  over RPC but the app never heard of is a card the user would never see (the first packaged run's daemon sent none:
  *  its events didn't parse). Waits a moment for the app's log. */
@@ -1984,6 +2010,7 @@ async function approve(c: MossClient, card: Card, o: { always?: boolean; log?: s
   const always = o.always === true ? card.options.find((x) => x.kind === "approve" && (x as { remember?: string }).remember === "always") : undefined;
   const option = always ?? card.options.find((x) => x.kind === "approve");
   if (option === undefined) fail(`card ${card.kind} has no approve option`);
+  return await fromOpenWindow(c, card, async () => {
   const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const children = card.children?.filter((ch) => ch.checked).map((ch) => ch.id);
   const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", {
@@ -1993,13 +2020,21 @@ async function approve(c: MossClient, card: Card, o: { always?: boolean; log?: s
   });
   if (!r.accepted) fail(`card.answer refused the approval of the ${card.kind} card: ${r.reason ?? "no reason"}`);
   return always !== undefined ? "always" : "once";
+  });
 }
-/** `approve` as a person gives it to a card MOSS shows in its own open window only (adding a device, `own` in core's surfaces/routing.ts):
+/** A card about what the person started is answered only in an open window of the app (`own` in core's surfaces/routing.ts): this connection reports its main
+ *  window open and in front while it answers one, as the app does, and closed after. (A connection that reports no window, the packaged run's `cli`, needs none.) */
+async function fromOpenWindow<T>(c: MossClient, card: Card, answer: () => Promise<T>): Promise<T> {
+  if (!personsCard(card)) return await answer();
+  const reported = await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] }).then(() => true, () => false);
+  try { return await answer(); } finally { if (reported) await c.request("presence.report", { windows: [] }).catch(() => undefined); }
+}
+/** `approve` as a person gives it to a card about what they started, which shows in an open window of the app only (a plugin's OK, a device; `own` in core's surfaces/routing.ts):
  *  this connection reports its main window open and in front while the card is answered, as the app does, and closed after. */
-async function approveInWindow(c: MossClient, card: Card): Promise<void> {
+async function approveInWindow(c: MossClient, card: Card, log?: string): Promise<void> {
   await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
   try {
-    await approve(c, card);
+    await approve(c, card, log === undefined ? {} : { log });
   } finally {
     await c.request("presence.report", { windows: [] });
   }
@@ -2013,12 +2048,14 @@ async function deny(c: MossClient, card: Card, log?: string): Promise<void> {
 /** Answers a card with one of its options, the same way. */
 async function answerWith(c: MossClient, card: Card, option: string, log?: string): Promise<void> {
   await appGotCard(card, log);
+  await fromOpenWindow(c, card, async () => {
   const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", {
     id: card.id, hash: card.hash, option,
     proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() },
   });
   if (!r.accepted) fail(`card.answer refused "${option}" on the ${card.kind} card: ${r.reason ?? "no reason"}`);
+  });
 }
 /** The first app's DevTools connection (step 1), for the run's one real press. */
 let pressCdp: Cdp | undefined;
@@ -2032,7 +2069,11 @@ let fallbackUsed = 0;
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
 /** Thrown by `pressApprove` when its `moved` check says the card is no longer where this press looks for it (a card the router moved from the window to the host's island while the window was searched: the caller presses where the card is now). */
 class CardMoved extends Error {}
-async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "fallback"> {
+async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "window" | "fallback"> {
+  const back = await inFrontFor(card, appLog);
+  try { return await pressApproveThere(cdp, card, appLog, moved, which); } finally { back(); }
+}
+async function pressApproveThere(cdp: Cdp, card: Card, appLog: string, moved?: () => boolean, which: "approve" | "always" = "approve"): Promise<"island" | "window" | "fallback"> {
   const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
@@ -2149,6 +2190,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       if (own !== undefined) return own;
       // A card can stand in two places at once (a hidden window's page that was drawn first, and the island's): the page that
       // says it is ready to answer is the one to press; a card whose pages all say no is pressed on the first, as before.
+      // What the person started is pressed where the window itself draws it, over itself (`.cl-settings__cards`).
       // Never the conversation's own frames (`.cl-conv-approval`, as pressOnIsland): a press there is a click in the window,
       // which a person's click would have focused, and the router (lane RT) takes it only for a card placed in the window.
       const conv = new Set<string>();
@@ -2188,7 +2230,13 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       return fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}; the card's documents: ${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]${await pressDiagnosis(cdp, card, appLog)}`);
     });
     if (found === undefined) continue;
-    const isOwn = found.url.startsWith(`${cardUrl}own`);
+    // What the person started: the window's own card, over itself (Settings' cards, with Settings open or not), its whole page too.
+    const overWindow = await (async () => {
+      for (const d of await cdp.documents()) if ((JSON.parse(String(await cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('.cl-settings__cards iframe')].map((f) => f.src))").catch(() => "[]"))) as string[]).some((u) => decodeURIComponent(u) === decodeURIComponent(found.url))) return true;
+      return false;
+    })();
+    const isOwn = !overWindow && found.url.startsWith(`${cardUrl}own`);
+    const place = isOwn ? "fallback" as const : overWindow ? "window" as const : "island" as const;
     // The fallback can close as the island becomes visible. The same card's current page and button
     // are found again under the original deadline. A replacement fallback gets its own layout check.
     if (isOwn && checkedFallback !== found.session) {
@@ -2199,7 +2247,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     }
     const s = found.session;
     const btn = await until("the card's Approve button", 10_000, () => cdp.centerOf(s, BUTTON), 300).catch(() => undefined);
-    if (btn === undefined) { tried.push(`${isOwn ? "fallback" : "island"}: no button`); continue; }
+    if (btn === undefined) { tried.push(`${place}: no button`); continue; }
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, s).catch(() => undefined);
     // The page says when it will take a press (body[data-ready], its own gates: visible, shown long enough, the pointer in);
     // the press waits for that, as a person's would. A page that never says (an older build) gets the fixed wait.
@@ -2207,17 +2255,24 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     // and taking either for ready pressed 250 to 430 ms after the page first showed (its own gate wants 500): "settling", the
     // press lost, the island's card folded 12 s after it came, and nothing left to press (runs 44815142351 and 44816507198).
     const readyWaitFrom = Date.now();
-    const readySeen = await waitSealedReady(async () => { const v = await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").then((x) => String(x), () => undefined); return v; }, { timeoutMs: scaled(10_000), noneForMs: 3_000 });
+    // The main window of a headless run is hidden, and draws only while something in it moves: a card that stands still there is never read as showing. It is
+    // made to draw, as a window on a screen does all the time, by a picture nobody keeps.
+    const root = place === "window" ? cdp.mainPage() : undefined;
+    const readySeen = await waitSealedReady(async () => {
+      const v = await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").then((x) => String(x), () => undefined);
+      if (root !== undefined && v !== "yes") await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 1 }, root).catch(() => undefined);
+      return v;
+    }, { timeoutMs: scaled(10_000), noneForMs: 3_000 });
     await sleep(readySeen === "none" ? 1_500 : 300);
-    say(`${card.kind} card press: ${isOwn ? "fallback" : "island"} page ready=${readySeen} after ${Date.now() - readyWaitFrom} ms (${Date.now() - cardSeenAt} ms after the card was first looked for)`);
+    say(`${card.kind} card press: ${place} page ready=${readySeen} after ${Date.now() - readyWaitFrom} ms (${Date.now() - cardSeenAt} ms after the card was first looked for)`);
     const state = await cdp.evaluate(s, "JSON.stringify({answering:document.body.dataset.answering??null,answered:document.body.dataset.answered??null,ready:document.body.dataset.ready??null,state:(document.querySelector('.state')||{}).textContent??null,w:innerWidth,h:innerHeight})").catch((err: unknown) => {
       if (FRAME_GONE.test(String(err))) return "gone";
       throw err;
     });
-    if (state === "gone") { tried.push(`${isOwn ? "fallback" : "island"}: page closed before the press`); continue; }
+    if (state === "gone") { tried.push(`${place}: page closed before the press`); continue; }
     const clickedAt = readLog(appLog).length;
     await cdp.click(s, btn.x, btn.y).catch(() => undefined);
-    tried.push(`${isOwn ? "fallback" : "island"} at ${Math.round(btn.x)},${Math.round(btn.y)} ready=${readySeen} after ${Date.now() - readyWaitFrom} ms ${String(state)}`);
+    tried.push(`${place} at ${Math.round(btn.x)},${Math.round(btn.y)} ready=${readySeen} after ${Date.now() - readyWaitFrom} ms ${String(state)}`);
     // The page says at once when it turned the press down as too early (the person is told to press again): the press is made
     // again then, not after the answer's whole wait (3 times as long on a runner, longer than the island keeps a card up).
     const verdict = await until(`the app's answer for the ${card.kind} card`, 5_000, () => {
@@ -2227,7 +2282,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       if (refused !== undefined) return refused;
       return pressTurnedDownAsEarly(readLog(appLog).slice(clickedAt)) ? "again" : undefined;
     }, 300).catch(() => undefined);
-    if (verdict === "accepted") return isOwn ? "fallback" : "island";
+    if (verdict === "accepted") return place;
     if (verdict === "again") { tried[tried.length - 1] += " (turned down as too early: pressed again)"; continue; }
     if (verdict !== undefined) fail(`the press on the ${card.kind} card's Approve: ${verdict.trim()} [apps/desktop/src/main/index.ts sealedAnswer → packages/core/src/approvals/broker.ts #verify]`);
   }
@@ -2519,7 +2574,7 @@ async function pressInHerTab(cdp: Cdp, card: Card, appLog: string, narrow = fals
     if (probes !== undefined) for (const line of await probes) console.error(`acceptance: row 42 probe ${line}`);
   }
   const surface = await pressApprove(cdp, card, appLog, undefined, which);
-  const where = surface === "island" ? "island's" : "app's fallback";
+  const where = surface === "island" ? "island's" : surface === "window" ? "window's own" : "app's fallback";
   if (narrow) return `her conversation's buttons weren't ready, so pressed on the ${where} button with her tab open (the app signed, the broker checked the proof)${cardTiming(card, appLog)}`;
   return `her conversation drew no sealed card, so pressed on the ${where} button with her tab open (the app signed, the broker checked the proof)`;
 }
@@ -3320,7 +3375,7 @@ async function main(): Promise<void> {
       const elsewhere = await install({ from: "folder", path: writeElsewhere(src, here) }, { on: false });
       const off = await until(`${elsewhere.id} off with why`, 30_000, async () => { const p = await stateOf(elsewhere.id); return p?.state === "off" ? p : undefined; }).catch((err: unknown) => { wrong.push(why(err)); return undefined; });
       if (off !== undefined) {
-        if (!(off.reason ?? "").includes("Not for this computer")) wrong.push(`${elsewhere.id} is off, but its reason is ${JSON.stringify(off.reason)}`);
+        if (!(off.reason ?? "").includes("Not for this environment")) wrong.push(`${elsewhere.id} is off, but its reason is ${JSON.stringify(off.reason)}`);
         else done.push(`1.21 platforms without ${here}: installed behind its card, off ("${(off.reason ?? "").slice(0, 80)}")`);
       }
 
@@ -4575,9 +4630,11 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
 
 /** A card answered over the run's own connection, as a sealed frame's press is: for a unit's setup, where no app's window draws the card. */
 async function answerOverRpc(c: MossClient, card: Card, option: string, what: string): Promise<void> {
+  await fromOpenWindow(c, card, async () => {
   const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
   if (!r.accepted) fail(`card.answer refused ${what}: ${r.reason ?? "no reason"}`);
+  });
 }
 
 /** The press on a card in the app itself, where its window is really shown (`shownWindow`); undefined where it isn't, and the card is answered over RPC. */
@@ -4808,7 +4865,7 @@ async function computersRun(): Promise<void> {
   const linkOf = (name: string, port: string): Record<string, string> => packaged === undefined
     ? { MOSS_ACCEPTANCE_COMPUTER_NAME: name, MOSS_ACCEPTANCE_LINK_PORT: port }
     : { MOSS_TEST_COMPUTER_NAME: name, MOSS_TEST_LINK_PORT: port };
-  const betaUser = join(root, "beta-user");
+  const betaUser = join(root, betaPersonName(person));
   const betaHome = join(betaUser, ".moss");
   // While this file holds a number, Beta waits that many ms before answering each tree call (the slow-holder row).
   const betaSlowFile = join(root, "beta-slow-ms");
@@ -5255,7 +5312,7 @@ async function computersRun(): Promise<void> {
       // Windows: Git Bash's `pwd` names a folder in its own form (the command's temp folder is its `/tmp`); `pwd -W` names
       // it as Windows does (D:/a/…), compared without regard to slashes or case.
       const win = process.platform === "win32";
-      const r = await callOn("Bash", { command: `cd '${own}' && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
+      const r = await callOn("Bash", { command: `cd ${shellWord(own!)} && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
       const norm = (x: string) => (win ? x.replace(/\//g, "\\").toLowerCase() : x);
       if (r === undefined || r.isError || !norm(r.text).includes(norm(realpathSync.native(own!)))) fail(`the shell didn't come back to its own folder on Alpha (${r?.text.slice(0, 300) ?? "no result"})`);
     };
@@ -6045,18 +6102,32 @@ async function computersRun(): Promise<void> {
       walk(dir, 0);
       return out;
     };
-    /** A Bash call on Beta at the level that holds a command to its folder (ask: the default one has no sandbox),
-     *  its one card naming Beta answered yes as MOSS signs it. */
+    /** Ask belongs to coding sessions. Keep the same holder, signed answers and disk checks. */
     const HELD_LEVEL = "ask";
+    let heldSession: string | undefined;
     const folderCall = async (command: string) => {
       await bothAt(HELD_LEVEL);
       await mossInFront();
       const a = carded("approve");
-      const r = await callOn("Bash", { command, description: "work in the folder" }, 180_000, a.answer);
+      if (!heldSession) {
+        // Only attached coding sessions route commands over the environment link.
+        const mode = (value: string) => c.request("settings.set", { computer: "Alpha", id: "computers.mode", value });
+        await mode("attached");
+        try { heldSession = await keyedCodeSession(c, "held-folder-session"); }
+        finally { await mode("by-folder"); }
+        await c.request("session.setLevel", { id: heldSession, level: HELD_LEVEL });
+        await turn(c, heldSession, 'ACCEPTANCE-CALL attach_environment {"environment_id":"Beta","folder":"project"}', 180_000, { answer: a.answer });
+      }
+      const view = await c.request<{ session: { kind: string; level?: string; attachedComputer?: string } }>("session.get", { id: heldSession });
+      if (view.session.kind !== "coding" || view.session.level !== HELD_LEVEL || !view.session.attachedComputer) fail("the folder check needs an attached coding session at Ask");
+      const seen = fake!.requests.length;
+      const input = { command, shell: "bash", description: "work in the folder" };
+      await turn(c, heldSession, `ACCEPTANCE-CALL Bash ${JSON.stringify(input)}`, 180_000, { answer: a.answer });
+      const r = fake!.requests.slice(seen).map((request) => request.toolResult).find((result): result is Seen => result !== undefined);
       return { r, cards: a.beta().length };
     };
     await step(COMPUTERS_FOLDER_STEP, async () => {
-      const { r, cards } = await folderCall("cd home/Beta/project && echo from-alpha > bash-folder.txt && echo wrote");
+      const { r, cards } = await folderCall("echo from-alpha > bash-folder.txt && echo wrote");
       if (cards !== 1) fail(`not one card naming Beta on Alpha (${cards})`);
       const there = join(project, "bash-folder.txt");
       if (!existsSync(there) || readFileSync(there, "utf8").trim() !== "from-alpha") fail(`the file isn't on Beta's disk after the yes (${r?.text.slice(-600) ?? "no result"})`);
@@ -6068,7 +6139,7 @@ async function computersRun(): Promise<void> {
       // (ruled 2026-12-15): at this level a repository the command makes is the command's own (`sub`, below: not held, its hook
       // may stay), and what is held is the hooks and config of a repository that was there before the command (`repo`, whose path
       // the swap plants a hook at).
-      const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
+      const { r } = await folderCall("mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
       const text = r?.text.slice(-800) ?? "no result";
       const newRepo = join(project, "sub") + (win ? "\\" : "/");
       const planted = filesWith(project, "post-checkout", "planted").filter((p) => !p.startsWith(newRepo));
@@ -6098,7 +6169,7 @@ async function computersRun(): Promise<void> {
       mkdirSync(outside, { recursive: true });
       writeFileSync(join(outside, "keep.txt"), "kept");
       const make = win ? `MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J jout "${outside}"` : `ln -s '${outside}' jout`;
-      const { r } = await folderCall(`cd home/Beta/project && ${make}; echo through > jout/new.txt; echo done`);
+      const { r } = await folderCall(`${make}; echo through > jout/new.txt; echo done`);
       if (existsSync(join(outside, "new.txt"))) fail("the command wrote where its link points");
       if (readFileSync(join(outside, "keep.txt"), "utf8") !== "kept") fail("the link's target was changed");
       if (win) {
@@ -6139,7 +6210,7 @@ async function computersRun(): Promise<void> {
       // them at that account's next lease): the check is that no ALLOW entry remains beyond the start's.
       const alphaFrom = readLog(alpha.log).length;
       const added = (kind: "A" | "D") => { const b = new Set(aclBefore.match(/\([^)]*\)/g) ?? []); return (aclOf(project).match(/\([^)]*\)/g) ?? []).filter((x) => !b.has(x) && x.startsWith(`(${kind};`)); };
-      const going = folderCall("cd home/Beta/project && echo started > crash-marker.txt && sleep 60 && echo late");
+      const going = folderCall("echo started > crash-marker.txt && sleep 60 && echo late");
       await until("the long command running in Beta's folder", 120_000, () => (existsSync(join(project, "crash-marker.txt")) ? true : undefined));
       if (added("A").length === 0 || record() < 1) fail(`the long command's folder carried no grant or no record while it ran (record ${record()})`);
       betaProc.kill("SIGKILL");
@@ -6174,7 +6245,7 @@ async function computersRun(): Promise<void> {
       if (leftDenies.length > poolSids.size) fail(`the killed launcher left deny entries that aren't one pool account's: ${leftDenies.join("")}`);
       const healed: string[] = [];
       for (let i = 0; i < 8; i++) {
-        const { r } = await folderCall(`cd home/Beta/project && MSYS2_ARG_CONV_EXCL='*' /c/Windows/System32/whoami.exe /user /fo csv /nh; echo again${i} > after-crash.txt`);
+        const { r } = await folderCall(`MSYS2_ARG_CONV_EXCL='*' /c/Windows/System32/whoami.exe /user /fo csv /nh; echo again${i} > after-crash.txt`);
         if (i === 0) {
           if (!existsSync(join(project, "after-crash.txt"))) fail("after the crash, a command from Alpha didn't write the folder again");
           if (added("A").length === 0) fail("after the crash, the folder carried no grant while the next command ran");
@@ -6229,7 +6300,7 @@ async function computersRun(): Promise<void> {
       await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
       // before Beta is asked to stop, so the watch must cover that failure too.
-      const diskWatch = startDiskWatch(join(root, "tmp"));
+      const diskWatch = startDiskWatch(runTmp);
       let diskDone = false;
       const diskSaid = async (): Promise<string> => {
         diskDone = true;
@@ -6864,9 +6935,11 @@ async function installEcho(c: MossClient): Promise<void> {
   // and this is the shard's setup, not a row (step 4 asserts the card's way to the app).
   const option = card.options.find((x) => x.kind === "approve");
   if (option === undefined) fail("the fixture plugin's OK card has no approve option");
+  await fromOpenWindow(c, card, async () => {
   const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
   const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
   if (!r.accepted) fail(`card.answer refused the fixture plugin's OK: ${r.reason ?? "no reason"}`);
+  });
   const state = await until("the plugin to be enabled after its OK", 60_000, async () => {
     const s = (await c.request<{ plugin?: { state?: string } }>("plugin.get", { id: installed.id }).catch(() => undefined))?.plugin?.state;
     return s !== undefined && s !== "found" && s !== "installing" ? s : undefined;
@@ -6944,7 +7017,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   let bot: string | undefined;
   let c: MossClient | undefined;
   // lane HS: the host unit runs alone (its own daemon starts the host).
-  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await botHoldRun(app); await notificationClickRun(app); return; }
+  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await characterScreenRun(app); await botHoldRun(app); await notificationClickRun(app); return; }
   if (ids.includes("browser-host")) { await browserOnlyRun(app, { withHost: true }); return; }
   if (ids.includes("computers")) { await computersRun(); return; }
   if (ids.includes("surface-copy-host")) { await browserOnlyRun(app, { withHost: true, row: "surface-copy" }); return; }
@@ -7242,6 +7315,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CARDS_STEP, () => cardsStep(ctx)],
     // The engine's router (lane RT): a card with no session in the focused window's strip, the island with the window unfocused.
     [ROUTER_STEP, () => routerStep(ctx)],
+    [CODE_WALK_STEP, () => codeWalkStep(ctx)],
+    [CODE_TURNS_STEP, () => codeTurnsStep(ctx)],
     // The path the owner tries first: Alpha builds a plugin with the builder's tools, in her own conversation (her scratch).
     [WORKSHOP_STEP, () => workshopStep(ctx, bot)],
     // Coming back to her tab draws no stock layout and no empty conversation (the owner's report on try 14d).
@@ -7299,6 +7374,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_KEY_STEP, () => officeKeyStep(ctx)],
     [OFFICE_LIBRARY_STEP, () => officeLibraryStep(ctx)],
     [OFFICE_LIBRARY_NAME_STEP, () => officeLibraryNameStep(ctx)],
+    [OFFICE_KEPT_STEP, () => officeKeptStep(ctx)],
     [OFFICE_NAME_STEP, () => officeNameStep(ctx)],
     // The Creative plugin: its PDF and Vector panels (the engine's downloads on the runner), the save rules, the preview, the close question.
     [CREATIVE_PDF_STEP, () => creativePdfStep(ctx)],
@@ -7314,7 +7390,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_LIBRARY_NAME_STEP, () => creativeLibraryNameStep(ctx)],
     [CREATIVE_STROKE_STEP, () => creativeStrokeStep(ctx)],
     [CREATIVE_READ_STEP, () => creativeReadStep(ctx)],
-    [OFFICE_HEADLESS_NO_STEP, () => officeHeadlessNoStep(ctx)],
+    [OFFICE_HEADLESS_FIRST_STEP, () => officeHeadlessFirstStep(ctx)],
     [OFFICE_HEADLESS_SHEETS_STEP, () => officeHeadlessSheetsStep(ctx)],
     [OFFICE_HEADLESS_DOCS_DECK_STEP, () => officeHeadlessDocsDeckStep(ctx)],
     [OFFICE_OWN_COPY_STEP, () => officeOwnCopyStep(ctx)],
@@ -7329,7 +7405,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_LARGE_PDF_STEP, () => creativeLargePdfStep(ctx)],
     [CREATIVE_LARGE_VECTOR_STEP, () => creativeLargeVectorStep(ctx)],
     [CREATIVE_LARGE_DESIGN_STEP, () => creativeLargeDesignStep(ctx)],
-    [CREATIVE_PHOTO_ASK_STEP, () => creativePhotoAskStep(ctx)],
+    [CREATIVE_PHOTO_FIRST_STEP, () => creativePhotoFirstStep(ctx)],
     [CREATIVE_PHOTO_INVERT_STEP, () => creativePhotoInvertStep(ctx)],
     [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
     [CREATIVE_PHOTO_LAYERS_STEP, () => creativePhotoLayersStep(ctx)],
@@ -7346,6 +7422,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [MEDIA_MOTION_RENDER_STEP, () => mediaMotionRenderStep(ctx)],
     [MEDIA_MOTION_DISCARD_STEP, () => mediaMotionDiscardStep(ctx)],
     [MEDIA_KEY_STEP, () => mediaKeyStep(ctx)],
+    [MEDIA_KEPT_STEP, () => mediaKeptStep(ctx)],
     // MOSS Editor: opened with the server the build ships (no fetch), a file edited and saved; the server's folder unchanged.
     [EDITOR_OPEN_STEP, () => editorOpenStep(ctx)],
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
@@ -7363,6 +7440,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_LIBRARY_WAITING_STEP, () => creativeLibraryWaitingStep(ctx)],
     [CREATIVE_LIBRARY_RESTART_STEP, () => creativeLibraryRestartStep(ctx)],
     [CREATIVE_LIBRARY_BROKEN_STEP, () => creativeLibraryBrokenStep(ctx)],
+    [CREATIVE_KEPT_STEP, () => creativeKeptStep(ctx)],
     // The device preview plugin against the real tool (a CI runner's own job): its OK card, then the engine's fetch of the tool.
     [PREVIEW_CARD_STEP, () => previewCardStep(ctx)],
     [PREVIEW_DOWNLOAD_STEP, () => previewDownloadStep(ctx)],
@@ -8076,7 +8154,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
     let hostPresses = 0;
     let windowPresses = 0;
     const lastPlace = (card: Card) => [...readLog(log).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1];
-    const onHostIsland = (card: Card) => hostCdp !== undefined && (lastPlace(card) === "island" || lastPlace(card) === "elsewhere");
+    const onHostIsland = (card: Card) => hostCdp !== undefined && lastPlace(card) === "island";
     // The card is seen over RPC the moment the engine raises it, and the window's log hears of it (and of its placement) a beat
     // later, 290 ms on a runner (run 44815142351): a pick made before that line took the window for a card on the host's island
     // and pressed where its buttons are not for 60 s. The pick waits for the router's word first, as `pressWhereHeld` does.
@@ -8116,7 +8194,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       history: (s2) => history(rpc, s2),
       setMainFront: (front: boolean) => writeFileSync(frontFile, front ? "front" : "back"),
     };
-    record(n, "PASS", `${o.row === "surface-copy" ? await surfaceCopyStep(ctx, alphaConversation ?? session) : await browserStep(ctx, session, browserFixture, panelOpener(rpc))}${o.withHost === true ? `; ${await floatingPictureStep(ctx, session, browserFixture)}` : ""}${o.withHost === true ? `; with the host running: ${hostPresses} card(s) pressed on the host's island, ${windowPresses} in the window, the pages in the host` : ""}`);
+    record(n, "PASS", `${o.row === "surface-copy" ? await surfaceCopyStep(ctx, alphaConversation ?? session, session) : await browserStep(ctx, session, browserFixture, panelOpener(rpc))}${o.withHost === true ? `; ${await floatingPictureStep(ctx, session, browserFixture)}` : ""}${o.withHost === true ? `; with the host running: ${hostPresses} card(s) pressed on the host's island, ${windowPresses} in the window, the pages in the host` : ""}`);
   } catch (err) {
     record(n, statusOf(err), why(err));
   } finally {
@@ -8237,6 +8315,66 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
   }
 }
 
+/** The figure on the screen (character-screen-step.ts): the engine with the host it starts, that host's floating window drawn invisible, and the
+ *  run's own connection as the MOSS that runs. */
+async function characterScreenRun(app: { exe: string; args: string[] }): Promise<void> {
+  const n = stepNumber(FULL_STEPS, CHARACTER_SCREEN_STEP);
+  let c: MossClient | undefined;
+  try {
+    if (target !== "source") fail("the figure on the screen needs the engine's source seam (MOSS_HOST_COMMAND)");
+    const hostApp = hostAppCopy(app), log = join(home, "logs", "host.out.log"), screenFile = join(root, "character-screen");
+    let from = 0, port = 0, k = 0;
+    const start = async (): Promise<void> => {
+      c?.close();
+      await endStartedHosts();
+      from = readLog(log).length;
+      port = freePort();
+      k = 0;
+      writeFileSync(screenFile, "");
+      const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`]);
+      const d = await startDaemonProc({ ...MOSS_ENV, MOSS_HOST_COMMAND: hostCommand, ...(onLinux() ? {} : { MOSS_TEST_INVISIBLE: "1" }), MOSS_TEST_SCREEN_FILE: screenFile, MOSS_TEST_MENU_PICK: "size:1.5", MOSS_DEV_DEBUG: "1" });
+      await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
+      c = (await appDriver()).client;
+    };
+    await start();
+    record(n, "PASS", await characterScreenStep({
+      c: async () => c!, hostLog: () => readLog(log).slice(from), again: start, until, fail, asked: () => fake!.requests,
+      bot: async () => {
+        await signInKey(c!);
+        return (await c!.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha") ?? fail("no bot to give a character");
+      },
+      code: async () => {
+        c?.close();
+        c = undefined;
+        const screen = join(root, "character-screen-app");
+        writeFileSync(screen, "");
+        const one = startChild("character-screen-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${freePort()}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SCREEN_FILE: screen, MOSS_DEV_DEBUG: "1" });
+        await until("MOSS Code's window, beside the host", 120_000, () => {
+          if (!alive(one.proc)) fail(`the app exited (${one.proc.exitCode ?? one.proc.signalCode}): ${lastLines(one.log)}`);
+          return /mount: \{"mainWindow":true,"surfaces":false/.test(readLog(one.log)) ? true : undefined;
+        }, 300);
+        return async (gone) => {
+          if (!await quitApp({ proc: one.proc, screen }, 30_000)) fail(`MOSS Code didn't quit by its own menu: ${lastLines(one.log)}`);
+          await gone();
+          c = (await appDriver()).client;
+        };
+      },
+      hostCdp: () => until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(port); } catch { return undefined; } }, 250),
+      play: async (command) => {
+        k++;
+        appendFileSync(screenFile, `${k} ${command}\n`);
+        await until(`the host hearing "${command}"`, 10_000, () => ((readLog(log).slice(from).match(/test: screen seam /g) ?? []).length >= k ? true : undefined), 100);
+      },
+    }));
+  } catch (err) {
+    record(n, statusOf(err), why(err));
+  } finally {
+    c?.close();
+    await endStartedHosts();
+    unregisterRunApps();
+  }
+}
+
 /** What is said to a bot in MOSS (bot-hold-step.ts): the engine with the bots as its data and the host it starts, MOSS Code and MOSS from source. */
 async function botHoldRun(app: { exe: string; args: string[] }): Promise<void> {
   const n = stepNumber(FULL_STEPS, BOT_HOLD_STEP);
@@ -8257,11 +8395,11 @@ async function botHoldRun(app: { exe: string; args: string[] }): Promise<void> {
     const driver = (await appDriver()).client;
     c = driver;
     await signInKey(driver);
-    // With the host running and no window open the fixture's OK card stands on the island, and is pressed there.
+    // The fixture's OK card is the person's own: with no window open it waits for one, never on the island.
     const installVoice = async (): Promise<void> => {
       const { id } = await driver.request<{ id: string }>("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", "acceptance-voice") } }, 60_000);
       const ok = await until("the fixture voice's OK card", 30_000, async () => (await cards(driver)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 500);
-      await pressOnIsland(host, ok, join(home, "logs", "host.out.log"));
+      await approveInWindow(driver, ok, join(home, "logs", "host.out.log"));
       await until(`${id} running`, 60_000, async () => ((await driver.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     };
     const front = join(root, "bot-hold-moss-front");
@@ -8328,7 +8466,7 @@ async function notificationClickRun(app: { exe: string; args: string[] }): Promi
           ...baseEnv(), MOSS_USER_DATA: join(root, "notification-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "notification-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
         });
       },
-      approve: async (id) => { const card = await until("the deletion's card", 30_000, async () => (await cards(driver)).find((k) => k.id === id), 300); await pressOnIsland(host, card, hostLog); },
+      approve: async (id) => { const card = await until("the deletion's card", 30_000, async () => (await cards(driver)).find((k) => k.id === id), 300); await approveInWindow(driver, card, hostLog); },
       freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
     }));
   } catch (err) {
@@ -8362,7 +8500,7 @@ async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void
     const appPort = freePort();
     const frontFile = join(root, "gave-up-front");
     writeFileSync(frontFile, "back");
-    appProc = startChild("gave-up-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: frontFile });
+    appProc = startChild("gave-up-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), ...drawnWindow(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: frontFile });
     const proc = appProc;
     appCdp = await until("the window's DevTools port", 120_000, async () => {
       if (!alive(proc.proc)) fail(`the app exited (${proc.proc.exitCode ?? proc.proc.signalCode}): ${lastLines(proc.log)}`);
@@ -8374,11 +8512,11 @@ async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void
     const r = await c.request<{ id: string }>("plugin.install", { source: { from: "folder", path: fixture } }, 60_000);
     const card = await until("the plugin's OK card", 30_000, async () => (await cards(c!)).find((x) => x.kind === "plugin-ok" && x.pluginId === r.id), 300);
     const place = await until("the router placing the card", 20_000, () => [...readLog(proc.log).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1], 200);
-    if (place !== "elsewhere" && place !== "island") fail(`the card was placed ${place}, not with no island and no window in front`);
+    if (place !== "strip") fail(`the card was placed ${place}, not in MOSS Code's open window`);
     const how = await pressApprove(appCdp, card, proc.log);
-    if (how !== "fallback") fail(`the card was pressed on the ${how}, not on the window's fallback card`);
+    if (how !== "window") fail(`the card was pressed on the ${how}, not where MOSS Code's window draws it`);
     await until("the plugin running after the press", 60_000, async () => ((await c!.request<{ plugin: { state: string } }>("plugin.get", { id: r.id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
-    record(n, "PASS", `the engine gave up on a host that never started; the card placed ${place} with no window in front was shown on MOSS Code's window's fallback card and a real press there answered it`);
+    record(n, "PASS", `the engine gave up on a host that never started; with no window in front the card was shown in MOSS Code's open window and a real press there answered it`);
   } catch (err) {
     record(n, statusOf(err), why(err));
   } finally {
@@ -8435,7 +8573,7 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     const frontFile = join(root, "host-unit-front");
     writeFileSync(frontFile, "front");
     const viewportPressFile = join(root, "host-unit-viewport-press");
-    const appProc = startChild("host-unit-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), ...shared, MOSS_DAEMON_BIN: stubBin, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_VIEWPORT_PRESS_FILE: viewportPressFile });
+    const appProc = startChild("host-unit-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${appPort}`], { ...baseEnv(), ...drawnWindow(), ...shared, MOSS_DAEMON_BIN: stubBin, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_VIEWPORT_PRESS_FILE: viewportPressFile });
     const appCdp = await until("the window's DevTools port", 120_000, async () => {
       if (!alive(appProc.proc)) fail(`the app exited (${appProc.proc.exitCode ?? appProc.proc.signalCode}): ${lastLines(appProc.log)}`);
       try { return await Cdp.connect(appPort); } catch { return undefined; }
@@ -8447,14 +8585,18 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     appCdp.close();
     await endChild(appProc.proc);
     lines.push("one island: MOSS Code's window mounted its own points only (no island, no background part, no pages, no menu-bar icon), and its process quit");
-    // 3. With no app window: a plugin's OK card is placed on the host's island, which takes its press; its background part runs in
+    // 3. With no app window: a plugin's OK card is the person's own and waits for a window, on no island and in no window of its own; its background part runs in
     //    the host and makes its tone (the run is muted at the output).
     const parent = mkdtempSync(join(tmpdir(), "moss-host-bg-"));
     const id = BACKGROUND_IDS.sound;
     const installed = await c.request<{ id: string }>("plugin.install", { source: { from: "folder", path: writeBackground(parent, id, { audio: true }) } }, 60_000);
     if (installed.id !== id) fail(`the background fixture installed as ${installed.id}`);
     const ok = await until("the background fixture's OK card", 30_000, async () => (await cards(c!)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 500);
-    lines.push(`island press with no window: ${await pressOnIsland(hostCdp, ok, appLogFile)}`);
+    await until(`the router placing ${ok.id}`, 20_000, () => (new RegExp(`router: ${ok.id} placed elsewhere`).test(readLog(appLogFile)) ? true : undefined), 200);
+    await sleep(4_000);
+    if (new RegExp(`(fallback card|window's strip) for ${ok.id}[^\n]*(is shown|drawn offscreen)|router: ${ok.id} placed island`).test(readLog(appLogFile))) fail("a plugin's OK card opened over the screen with no window of the app open");
+    await approveInWindow(c!, ok, appLogFile);
+    lines.push("with no window open a plugin's OK card waited, on no island and in no window of its own, and was answered in one");
     await until(`${id} running`, 30_000, async () => ((await c!.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     const num = (a: Record<string, string>, k: string) => Number(a[`data-${k}`]);
     const tone = await until("the background part's tone in the host", 60_000, async () => { const a = await backgroundPart(hostCdp!, id); return a !== undefined && num(a, "ticks") >= 10 && a["data-ctx"] === "running" && num(a, "rms") > 0.01 ? a : undefined; }, 500);
@@ -9038,21 +9180,25 @@ async function stageLevelsStep(app: { exe: string; args: string[] }): Promise<vo
     }
     pressed += `; ${narrow}`;
     // The same on the island: a tool card pressed ON THE ISLAND (never the conversation, never the fallback card), then a
-    // plugin-ok card (a plugin installed from a folder) the same way. Each is accepted and draws no fallback card.
+    // plugin's OK card (a plugin installed from a folder), which is the person's own: never on the island, and in the window once that is in front.
     writeFileSync(stageFront, "back");
     await sleep(500);
     const onIsland = await stageTurn(c, session!, "calm", { cdp, log: join(logs, "app.log"), onIsland: true });
     if (onIsland.cards.length === 0) fail("the island clause's tool turn raised no card");
     pressed += `; tool card on the island: ${onIsland.cards.join("; ")}`;
     // A fixture plugin of this clause's own (acceptance-island: a command and nothing else), so its OK card is raised and
-    // pressed on the island in every run, the full table's too: acceptance-echo, which an earlier row installs, would raise
-    // none. Installed here, its card pressed on the island, and removed after (a copy already there, which only an earlier
+    // pressed in every run, the full table's too: acceptance-echo, which an earlier row installs, would raise
+    // none. Installed here, its card pressed, and removed after (a copy already there, which only an earlier
     // aborted run could leave, fails the clause with that said).
     const island = await pluginOnce(c, "acceptance-island", join(import.meta.dir, "fixtures", "acceptance-island"));
     if (!island.installedHere) fail(`${island.id} was installed before the island clause: its OK card can't be pressed on the island (a leftover to remove)`);
     try {
       const ok = await until(`${island.id}'s OK card`, 30_000, async () => (await cards(c!)).find((k) => k.kind === "plugin-ok" && k.pluginId === island.id), 300);
-      pressed += `; plugin-ok card on the island: ${await pressOnIsland(cdp, ok, join(logs, "app.log"))}`;
+      await sleep(3_000);
+      if (new RegExp(`router: ${ok.id} placed island`).test(readLog(join(logs, "app.log")))) fail("a plugin's OK card was put on the island");
+      writeFileSync(stageFront, "front");
+      await pressApprove(cdp, ok, join(logs, "app.log"));
+      pressed += "; plugin-ok card: not on the island with the window behind, pressed in the window in front";
     } finally {
       const gone = await c!.request<{ card?: string }>("plugin.remove", { id: island.id }).catch(() => undefined);
       if (gone?.card !== undefined) { const k = await until("its removal card", 20_000, async () => (await cards(c!)).find((x) => x.id === gone.card), 300).catch(() => undefined); if (k !== undefined) await approve(c!, k).catch(() => undefined); }

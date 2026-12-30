@@ -65,7 +65,7 @@ function clean(s: unknown, max: number): string {
   if (typeof s !== "string") return "";
   const words = s.replace(UNSHOWN, " ").replace(/\s+/g, " ").trim();
   const chars = [...words];
-  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : words;
+  return chars.length > max ? chars.slice(0, max).join("").trimEnd() : words;
 }
 
 /** A folder as a notice shows it. The confirmation card uses the full path from the unchecked list. */
@@ -251,6 +251,13 @@ export class EngineNoticeStore {
       this.#list = this.#list.map((n) => (n === old ? now : n));
       this.#changed([now], []);
     } else if (before?.until !== s.until) this.#save();
+  }
+
+  /** Includes dismissed conditions, which stay quiet until their source settles them. */
+  countStanding(prefix: string): number {
+    let count = 0;
+    for (const kind of this.#standing.keys()) if (kind.startsWith(prefix)) count++;
+    return count;
   }
 
   stands(kind: string): Standing | undefined { return this.#standing.get(kind); }

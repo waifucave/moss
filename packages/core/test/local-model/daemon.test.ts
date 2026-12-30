@@ -13,11 +13,12 @@ import { cleanUp, madeUpModel, stagedFolder } from "./helpers";
 setDefaultTimeout(60_000);
 
 async function appConn(path: string, token: string) {
+  const events: { type: string; sessionId?: string; text?: string | null }[] = [];
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: { result?: any; error?: { message: string } }) => void>();
   let next = 1;
   const socket = await Bun.connect({ unix: path, socket: {
-    data(_s, chunk) { for (const l of decoder.push(chunk)) { const m = JSON.parse(l); if (typeof m.id === "number" && m.method === undefined) { pending.get(m.id)?.(m); pending.delete(m.id); } else if (m.method === "app.ping") writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} })); } },
+    data(_s, chunk) { for (const l of decoder.push(chunk)) { const m = JSON.parse(l); if (typeof m.id === "number" && m.method === undefined) { pending.get(m.id)?.(m); pending.delete(m.id); } else if (m.method === "app.ping") writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} })); else if (m.method !== undefined) events.push(m.params?.event ?? m.params); } },
     drain() { writer.onDrain(); },
   } });
   const writer = new ConnWriter(socket as unknown as WritableSocket);
@@ -29,7 +30,7 @@ async function appConn(path: string, token: string) {
     return m.result;
   };
   await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "local-model-test", features: [] });
-  return { request, close: () => socket.end() };
+  return { request, events, close: () => socket.end() };
 }
 
 // The stand-in is started as the engine's own file, which a script can be on macOS and Linux only.
@@ -74,10 +75,21 @@ async function appConn(path: string, token: string) {
 
     const { bots } = await app.request("bot.list", {});
     const session = bots[0].mainSession as string;
+    await app.request("session.attach", { id: session });
     await app.request("session.send", { id: session, message: { text: "hello there", clientMessageId: crypto.randomUUID() } });
     const said = async (): Promise<string[]> => (await app!.request("session.history", { id: session, limit: 100 })).events.filter((e: { type: string }) => e.type === "assistant_message" || e.type === "agent_error").map((e: { text?: string; message?: string }) => e.text ?? e.message ?? "");
     for (let i = 0; i < 300 && !(await said()).some((t) => t.startsWith("Local:")); i++) await Bun.sleep(50);
     expect(await said()).toContain("Local: hello there");
+    // The first message waits for the model, and the bot's line says so while it does; the next one finds it loaded. Nothing of it is kept.
+    const over = (n: number) => app!.events.filter((e) => e.type === "turn_completed").length >= n;
+    const steps = () => app!.events.filter((e) => e.type === "turn_step" && e.text === "Loading the local model").length;
+    for (let i = 0; i < 300 && !over(1); i++) await Bun.sleep(50);
+    expect(steps()).toBe(1);
+    await app.request("session.send", { id: session, message: { text: "and now?", clientMessageId: crypto.randomUUID() } });
+    for (let i = 0; i < 300 && !over(2); i++) await Bun.sleep(50);
+    expect(await said()).toContain("Local: and now?");
+    expect(steps()).toBe(1);
+    expect((await app.request("session.history", { id: session, limit: 100 })).events.filter((e: { type: string }) => e.type === "continuity_warning" || e.type === "turn_step" || e.type === "model_loads")).toEqual([]);
     const settings = () => JSON.parse(readFileSync(join(home, "settings.json"), "utf8")) as { provider?: { model?: string }; localModel?: unknown };
     expect(existsSync(join(home, "settings.json")) ? settings().provider : undefined).toBeUndefined();
 

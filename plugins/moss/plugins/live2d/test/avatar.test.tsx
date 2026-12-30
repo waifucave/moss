@@ -35,6 +35,7 @@ function fakeView(hasLipSync = true) {
         return {
           setParameter: (id, v) => (params.set(id, v), true),
           setEffect: (name, on) => void effects.set(name, on),
+          stopMotions: () => void log.push("stop motions"),
           runtime: {
             setLiveLipSync: (source, mix) => {
               if (!hasLipSync) return false;
@@ -231,13 +232,17 @@ describe("Live2dAvatar", () => {
     expect(v.live.source).toBeNull();
   });
 
-  test("with reduced motion it neither breathes nor idles", async () => {
-    const v = fakeView();
-    render(<Live2dAvatar src={`${URL_BASE}alpha.model3.json`} name="Alpha" fetcher={serve} createView={v.create} frames={manualFrames().frames} reducedMotion />);
+  test("with reduced motion it neither breathes nor idles, and a movement under way ends; a change of it counts at once", async () => {
+    const v = fakeView(), frames = manualFrames().frames;
+    const it = (less: boolean) => <Live2dAvatar src={`${URL_BASE}alpha.model3.json`} name="Alpha" fetcher={serve} createView={v.create} frames={frames} reducedMotion={less} />;
+    const now = () => [v.effects.get("breath"), v.effects.get("idle"), v.effects.get("look"), v.effects.get("eyeBlink"), v.log.filter((l) => l === "stop motions").length];
+    const view = render(it(false));
     await settle();
-    expect(v.effects.get("breath")).toBe(false);
-    expect(v.effects.get("idle")).toBe(false);
-    expect(v.effects.get("eyeBlink")).toBe(true);
+    expect(now()).toEqual([true, true, true, true, 0]);
+    view.rerender(it(true));
+    expect(now()).toEqual([false, false, false, true, 1]);
+    view.rerender(it(false));
+    expect(now()).toEqual([true, true, true, true, 1]);
   });
 });
 

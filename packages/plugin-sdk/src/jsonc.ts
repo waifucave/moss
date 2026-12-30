@@ -75,7 +75,80 @@ function position(text: string, offset: number): { line: number; column: number 
   return { line, column };
 }
 
-/** Parses JSON with comments and trailing commas. */
+/** Where strict JSON first goes wrong in `text`, as an offset: the character that can't stand there, the opening quote
+ *  of a string that never ends, or the text's length when it ends too soon. `undefined` when nothing is wrong, or the
+ *  text nests deeper than this walk goes. The engine's own message doesn't always say: Bun's `JSON.parse` names what it
+ *  met and never where, so a finding read from it alone put every mistake at line 1, column 1. */
+function firstJsonError(text: string): number | undefined {
+  const n = text.length;
+  let i = 0;
+  const fail = (at: number): never => { throw at; };
+  const ws = () => { while (i < n && (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r")) i++; };
+  const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+  const string = () => {
+    const start = i++;
+    for (;;) {
+      if (i >= n) fail(start);
+      const c = text[i]!;
+      if (c === '"') { i++; return; }
+      if (c < " ") fail(c === "\n" || c === "\r" ? start : i);
+      if (c === "\\") {
+        const e = text[i + 1];
+        if (e === "u") { if (!/^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6))) fail(i); i += 6; continue; }
+        if (e === undefined || !'"\\/bfnrt'.includes(e)) fail(i);
+        i += 2;
+        continue;
+      }
+      i++;
+    }
+  };
+  const value = (depth: number): void => {
+    if (depth > 2000) throw undefined;
+    ws();
+    if (i >= n) fail(n);
+    const c = text[i]!;
+    if (c === '"') return string();
+    if (c === "{" || c === "[") {
+      const close = c === "{" ? "}" : "]";
+      i++;
+      ws();
+      if (text[i] === close) { i++; return; }
+      for (;;) {
+        if (c === "{") {
+          ws();
+          if (i >= n) fail(n);
+          if (text[i] !== '"') fail(i);
+          string();
+          ws();
+          if (i >= n) fail(n);
+          if (text[i] !== ":") fail(i);
+          i++;
+        }
+        value(depth + 1);
+        ws();
+        if (i >= n) fail(n);
+        if (text[i] === close) { i++; return; }
+        if (text[i] !== ",") fail(i);
+        i++;
+      }
+    }
+    for (const word of ["true", "false", "null"]) if (text.startsWith(word, i)) { i += word.length; return; }
+    NUMBER.lastIndex = i;
+    const m = NUMBER.exec(text);
+    if (m === null) fail(i);
+    i += m![0].length;
+  };
+  try {
+    value(0);
+    ws();
+    return i < n ? i : undefined;
+  } catch (at) {
+    return typeof at === "number" ? at : undefined;
+  }
+}
+
+/** Parses JSON with comments and trailing commas. A failure says where: the line and column of the first character that
+ *  can't stand there (a string that never ends: where it opens; a file that ends too soon: its end). */
 export function parseJsonc(text: string): JsoncResult {
   const stripped = stripJsonc(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   try {
@@ -83,7 +156,7 @@ export function parseJsonc(text: string): JsoncResult {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const m = /position (\d+)/.exec(message) ?? /at (\d+)/.exec(message);
-    const at = m ? position(stripped, Number(m[1])) : { line: 1, column: 1 };
-    return { ok: false, error: { message, ...at } };
+    const offset = firstJsonError(stripped) ?? (m ? Number(m[1]) : 0);
+    return { ok: false, error: { message, ...position(stripped, offset) } };
   }
 }

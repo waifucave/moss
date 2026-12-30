@@ -1,6 +1,7 @@
 // Under the person's own message in a chat: ask it again, or write it anew in its place. Neither takes anything away. Asked again, the same words
 // go out once more (after a failed turn by the engine's own "Try again"). Written anew, the chat goes on from there, and the message says
 // which of its versions one sees, with a way to the others and what followed them (`SessionView.chat.version`).
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { MessageContext } from "../context";
@@ -65,7 +66,7 @@ export function AskedSigns({ item, ctx, onNote, onEdit }: { item: UserItem; ctx:
         <button type="button" className="cl-conv-action" data-asked="again" aria-label={S.tryAgain} title={S.tryAgain} disabled={going} onClick={() => {
           setGoing(true);
           onNote(undefined);
-          onAgain!(words, again.failed).catch((err: unknown) => onNote(err instanceof Error && err.message !== "" ? err.message : S.tryAgainRefused)).finally(() => setGoing(false));
+          onAgain!(words, again.failed).catch((err: unknown) => onNote(err instanceof Error && err.message !== "" ? errorWords(err) : S.tryAgainRefused)).finally(() => setGoing(false));
         }}><IconAgain /></button>
       )}
       {canEdit(item, ctx) && <button type="button" className="cl-conv-action" data-asked="edit" aria-label={S.editMessage} title={S.editMessage} onClick={onEdit}><IconEdit /></button>}
@@ -106,7 +107,7 @@ export function EditMessage({ item, ctx, onDone }: { item: UserItem; ctx: Messag
     if (!ready) return;
     setGoing(true);
     setWhy(undefined);
-    ctx.actions.onEditMessage!({ seq: item.seq!, text: words.trim() }).then(onDone, (err: unknown) => { setGoing(false); setWhy(err instanceof Error && err.message !== "" ? err.message : S.editRefused); });
+    ctx.actions.onEditMessage!({ seq: item.seq!, text: words.trim() }).then(onDone, (err: unknown) => { setGoing(false); setWhy(err instanceof Error && err.message !== "" ? errorWords(err) : S.editRefused); });
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;

@@ -13,6 +13,7 @@
 // body streams in until it passes the cap, then stops.
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { DrawBudget, DrawMeter, drawnPicture, drawnShape } from "@waifucave/moss-plugin-sdk/ui";
 import { LipSync, SpeechRing, frameSource, type SpeechFeed } from "../lipsync/sources";
 import { SHUT, type VisemeWeights } from "../lipsync/visemes";
 import { Blinker } from "../motion/blink";
@@ -36,6 +37,7 @@ export const BROWSER_FRAMES: AvatarFrames = {
 };
 
 /** A fixed frame instead of a living avatar: the gallery's. */
+const AT_REST: AvatarStill = { at: 0 };
 export interface AvatarStill {
   /** Seconds into the idle motion. */
   at: number;
@@ -73,6 +75,10 @@ export interface VrmAvatarProps {
   /** The app's avatar control (`useAvatarControl()`): the bot plugin's cues in (a mood expression, a look-at point, a
    *  pace), the model's names and the figure's box out. Without it the avatar only lives. */
   control?: FigureControl;
+  /** Asked to say which cells of its frame it draws in (on the person's screen, where the rest lets clicks through). */
+  shape?: boolean;
+  /** Asked for a picture of itself, that many pixels a side: at rest; it says it once (`setPicture`) and doesn't live. */
+  picture?: number;
   /** Draws at most this many frames a second while quiet and while speech plays (the idle budget, OQ 33). */
   maxFps?: { quiet: number; speaking: number; calm?: number; typing?: number };
 }
@@ -82,6 +88,8 @@ type Status = { state: "loading" } | { state: "ready"; meta: VrmMeta } | { state
 /** Frames a second: while the user is about (`quiet`), while they type (`typing`), with no one about for a while (`calm`), while speech plays.
  *  None is under 30: below that the figure's breathing and sway read as a stutter (the owner's try 14g). Calm halves the cost, it doesn't freeze her. */
 export const AVATAR_FPS = { quiet: 60, typing: 30, calm: 30, speaking: 60 } as const;
+/** How often it says its shape, at most. */
+export const SHAPE_MS = 500;
 /** Seconds with no pointer input before the avatar goes calm, and how long a keystroke holds the typing rate. */
 export const CALM_AFTER_MS = 8000;
 export const TYPING_MS = 2500;
@@ -167,7 +175,8 @@ const ratio = () => (typeof window === "undefined" ? 1 : Math.min(2, window.devi
 
 export function VrmAvatar(props: VrmAvatarProps): ReactElement {
   useAvatarStyles();
-  const { src, name, portrait, paused = false, still, credit = "auto", frames = BROWSER_FRAMES } = props;
+  const { src, name, portrait, paused = false, credit = "auto", frames = BROWSER_FRAMES } = props;
+  const still = props.still ?? (props.picture !== undefined ? AT_REST : undefined);
   // The framing is the caller's, else the theme's (`--moss-avatar-framing: waist`, set by a layout or theme on the stage), else a bust.
   const [themed, setThemed] = useState<Framing | undefined>(undefined);
   const [crop, setCrop] = useState<Crop | undefined>(undefined);
@@ -180,6 +189,8 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
   const [status, setStatus] = useState<Status>({ state: "loading" });
   /** The outfit parts showing, by name (space-separated), for the figure's `data-outfit`. */
   const [worn, setWorn] = useState("");
+  /** The expression it was last given, for the figure's `data-expression`. */
+  const [wears, setWears] = useState<string | undefined>(undefined);
   /** The last outfit cues it heard, for a test to read (`data-cues`). */
   const heard = useRef<string[]>([]);
   const [visible, setVisible] = useState(true);
@@ -249,11 +260,23 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     return { pose: idlePose(seconds, p.reducedMotion), face: { visemes: lipsync.current.sample(dt), blink: blinker.current.value(seconds), happy: p.happy, surprised: p.surprised, ...(expressions ? { expressions } : {}) } };
   };
 
+  // What its pictures cost, and so how many there are (the product's limits: draw-budget.ts).
+  const budget = useRef(new DrawBudget());
+  const meter = useRef(new DrawMeter(budget.current));
   const drawNow = (dt: number) => {
     const s = scene.current;
     if (!s?.loaded) return;
     const { pose, face } = moment(dt, frames.now());
-    s.draw(pose, face, dt);
+    meter.current.draw(canvas.current, () => s.draw(pose, face, dt));
+    reportShape();
+  };
+  const shapeAt = useRef(Number.NEGATIVE_INFINITY);
+  const reportShape = () => {
+    const now = performance.now();
+    if (latest.current.shape !== true || !latest.current.control?.setShape || !canvas.current || !figure.current || now - shapeAt.current < SHAPE_MS) return;
+    shapeAt.current = now;
+    const shape = drawnShape(canvas.current, figure.current);
+    if (shape !== undefined) latest.current.control.setShape(shape);
   };
 
   // The scene lives as long as the component; the model loads again when the file changes.
@@ -266,6 +289,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     } catch (error) {
       const message = t("moss.vrm.noWebgl");
       setStatus({ state: "error", message });
+      latest.current.control?.setFailed?.(message);
       latest.current.onError?.(message, error instanceof Error ? error.message : String(error));
       return;
     }
@@ -284,7 +308,8 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
         if (!alive) return;
         const { message, detail } = describeError(error);
         setStatus({ state: "error", message });
-        latest.current.onError?.(message, detail);
+        latest.current.control?.setFailed?.(message);
+      latest.current.onError?.(message, detail);
       }
     })();
     return () => {
@@ -306,10 +331,10 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     if (!el || typeof getComputedStyle !== "function") return;
     const read = () => {
       const v = getComputedStyle(el).getPropertyValue("--moss-avatar-framing").trim();
-      setThemed(v === "full" || v === "bust" || v === "waist" ? v : undefined);
+      setThemed(v === "full" || v === "bust" || v === "face" || v === "waist" ? v : undefined);
       const num = (n: string): number => Number.parseFloat(getComputedStyle(el).getPropertyValue(n));
       const show = num("--moss-avatar-crop"), headroom = num("--moss-avatar-headroom");
-      setCrop(Number.isFinite(show) && show >= 0.2 && show <= 1 ? { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03 } : undefined);
+      setCrop(Number.isFinite(show) && show >= 0.2 && show <= 1 ? { show, headroom: Number.isFinite(headroom) && headroom >= 0 && headroom <= 0.6 ? headroom : 0.03, ...(getComputedStyle(el).getPropertyValue("--moss-avatar-anchor").trim() === "bottom" ? { foot: true as const } : {}) } : undefined);
     };
     read();
     if (typeof ResizeObserver === "undefined") return;
@@ -327,7 +352,9 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     const el = figure.current;
     const doc = el?.ownerDocument;
     let onScreen = true;
-    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden");
+    // (`data-moss-paused`: the app says nobody sees the window, as while the screen is locked or the computer sleeps; `data-moss-resting`: nobody has been at the computer for some minutes; `data-moss-saving`: its battery is low.)
+    const update = () => setVisible(onScreen && doc?.visibilityState !== "hidden" && !["data-moss-paused", "data-moss-resting", "data-moss-saving"].some((a) => doc?.documentElement.hasAttribute(a) === true));
+    update();
     let observer: IntersectionObserver | undefined;
     if (el && typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver((entries) => {
@@ -337,9 +364,11 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
       observer.observe(el);
     }
     doc?.addEventListener("visibilitychange", update);
+    doc?.addEventListener("moss:visibilitychange", update);
     return () => {
       observer?.disconnect();
       doc?.removeEventListener("visibilitychange", update);
+      doc?.removeEventListener("moss:visibilitychange", update);
     };
   }, []);
 
@@ -351,7 +380,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     if (!el || status.state !== "ready" || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const rect = el.getBoundingClientRect();
-      scene.current?.setSize(rect.width, rect.height, ratio());
+      scene.current?.setSize(rect.width, rect.height, ratio() * budget.current.scale);
       if (!running) drawNow(0);
     });
     observer.observe(el);
@@ -401,7 +430,9 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
         const old = cued.current.expression;
         cued.current.expression = { name: c.name, level: old?.name === c.name ? old.level : 0, to: 1, holdLeft: 12 };
         if (old && old.name !== c.name) old.to = 0;
-      } else if (c.type === "lookAt") { cued.current.look = c.point; scene.current?.lookAt(c.point); }
+        setWears(c.name);
+      } else if (c.type === "rest") { if (cued.current.expression) cued.current.expression.to = 0; setWears(undefined); }
+      else if (c.type === "lookAt") { cued.current.look = c.point; scene.current?.lookAt(c.point); }
       else if (c.type === "pace") cued.current.pace = c.calm;
     };
     const off = control.onCue(play);
@@ -427,8 +458,10 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
     const { pose, face } = moment(1 / 60, 0);
     s.settle(pose, face, 1.5);
     s.draw(pose, face, 1 / 60);
+    const picture = props.picture !== undefined && canvas.current ? drawnPicture(canvas.current, props.picture) : undefined;
+    if (picture !== undefined) latest.current.control?.setPicture?.(picture);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status.state, stillKey, props.reducedMotion]);
+  }, [status.state, stillKey, props.reducedMotion, props.picture]);
 
   // The living avatar: a frame loop only while it is ready, seen and not paused, drawing at most `maxFps` (a display
   // at 120 Hz draws half its frames; the frames it skips cost a callback, not a picture).
@@ -443,7 +476,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
       const asked = cued.current.pace;
       const calm = !speaking.current() && (asked !== undefined ? asked : now - lastPointer.current > CALM_AFTER_MS && cued.current.look === null);
       const typing = calm && now - lastKey.current < TYPING_MS;
-      const gap = 1000 / (speaking.current() ? fps.speaking : typing ? (fps.typing ?? AVATAR_FPS.typing) : calm ? (fps.calm ?? AVATAR_FPS.calm) : fps.quiet);
+      const gap = 1000 / budget.current.fps(speaking.current() ? fps.speaking : typing ? (fps.typing ?? AVATAR_FPS.typing) : calm ? (fps.calm ?? AVATAR_FPS.calm) : fps.quiet);
       // Draws fall due on a steady schedule, with a few milliseconds' grace for a display's frames landing early.
       if (now >= due - 4) {
         drawNow((now - last) / 1000);
@@ -451,9 +484,11 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
         last = now;
         due += gap;
         if (due <= now) due = now + gap;
+        const rect = budget.current.shrinks() ? view.current?.getBoundingClientRect() : undefined;
+        if (rect !== undefined) scene.current?.setSize(rect.width, rect.height, ratio() * budget.current.scale);
       }
       // Calm: sleep on a timer between frames, not a wake at every display refresh.
-      if (calm && !typing) timer = setTimeout(() => { id = frames.requestFrame(tick); }, Math.max(0, due - frames.now() - 16));
+      if ((calm && !typing) || gap > 40) timer = setTimeout(() => { id = frames.requestFrame(tick); }, Math.max(0, due - frames.now() - 16));
       else id = frames.requestFrame(tick);
     });
     return () => { frames.cancelFrame(id); if (timer) clearTimeout(timer); };
@@ -462,7 +497,7 @@ export function VrmAvatar(props: VrmAvatarProps): ReactElement {
 
   const line = status.state === "ready" ? creditLine(status.meta, credit) : null;
   return (
-    <figure ref={figure} className="clvr-avatar" data-state={status.state} data-running={running || undefined} data-outfit={worn !== "" ? worn : undefined} data-cues={heard.current.join(" ") || undefined} aria-label={name}>
+    <figure ref={figure} className="clvr-avatar" data-state={status.state} data-running={running || undefined} data-outfit={worn !== "" ? worn : undefined} data-expression={wears} data-cues={heard.current.join(" ") || undefined} aria-label={name}>
       <div ref={view} className="clvr-view">
         <canvas ref={canvas} className="clvr-canvas" aria-hidden="true" />
         {status.state === "loading" ? (

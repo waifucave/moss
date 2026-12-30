@@ -91,7 +91,7 @@ and after each change `api.ui.send("changed", …)` so an open page redraws. Eve
   plugin is removed. Put an app's documents, caches and anything large here (a video editor's project and renders).
 - `api.storage.synced`: a small store (1 MB) synced across the user's environments: `get`, `set`, `delete`, `keys`,
   `watch`. Components read it; only the host half writes it.
-- `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`.
+- `api.settings.get(key)`, `watch`, `set`: the manifest's `settings`. `get(null)` gives them all in one call (with `{ bot }` a bot's too).
 - `api.ui.send(event, data)`: to the plugin's components (`api.host.on` there).
 - `api.points.entries(name)` / `watch` / `call`: entries of a point the plugin declared, and their handlers
   (plugin-ui, "Points": which entries show, and how `call` runs a contributor's export).
@@ -222,9 +222,24 @@ capability the host half uses a token as the path:
   on any error the temp is removed and the error is thrown. Under it are `files.writeBegin(path, { createDirs?,
   executable? })` → `{ handle }`, `files.writePiece(handle, bytes, offset)` (an offset at most the length written so
   far) and `files.writeEnd(handle, { commit })`; a handle is this plugin's alone and ends after ten minutes with no piece.
-- `api.files.path(token)` (host half only) gives the real path, for a program that takes paths (plugin-host,
-  "Programs"). The plugin's own processes (its host, its `stdio` servers, its hook commands) may read the open picks
-  and read and write the save picks and export folders, nothing else of the user's.
+- For a project kept as several files in a folder picked for writing, the host half can call
+  `api.files.folderSave(token, { action: "begin", name: "drawing" })`. If this call is unavailable, tell the person
+  this engine cannot save the project here. If it returns `{ busy: true }`, leave the folder alone. Otherwise keep
+  the returned `handle` in the host half. The engine holds `.drawing-save.lock` until you call
+  `folderSave(token, { action: "release", handle })` in a `finally` block.
+- Use `writeLarge(api, path, bytes, { saveHandle: handle, expectedHash })` for the journal and each replacement.
+  Pass the SHA-256 of the file when opened or last saved, or null when creating a file. Publish
+  `.drawing-save.json` before replacing or removing members. A version 1 journal lists the exact relative paths
+  in `files`, with `oldHash`, `newHash` (SHA-256 in lowercase hex, or null for absence) and the new `text`.
+  To remove a member, set both `newHash` and `text` to null and call
+  `folderSave(token, { action: "remove", handle, member, journalHash })`. The engine checks the journal's
+  SHA-256 and the old file's hash. Once all changes have landed, use `{ action: "finish", handle, journalHash }`
+  to remove that journal. On interruption the editor needs to read and complete the journal when it next opens.
+  If recovery is impossible and the previous version is intact, offer to open it. Only after the person agrees,
+  `{ action: "preserve", handle, journalHash }` moves the record to a unique `.ignored` file. The engine rechecks
+  every previous member before the move.
+- `api.files.path(token)` (host half only) gives the real path for a program that takes paths. The process
+  still needs access under its fence. A host half can save through the grant without running any programs.
 
 ## Programs
 

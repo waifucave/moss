@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { verifyAccountToken } from "@waifucave/moss-service-shared/account-token";
 import { startSignInStub } from "@waifucave/moss-test-harness/signin-stub";
-import { isContractError } from "../../contracts/common";
+import { ContractError, isContractError } from "../../contracts/common";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { Secret } from "../../contracts/secret-store";
 import { revokeDevice, syncAccountDevices } from "../../devices/account-devices";
@@ -16,6 +16,7 @@ import { ACCOUNT_SESSION_REF, AccountClient } from "../account";
 import { startFakeAccountService } from "../account-fake";
 import { BoxKey, sealToBoxKey } from "../box-key";
 import { DeviceKey } from "../device-key";
+import { generateEd25519 } from "../keys";
 import { utf8 } from "../bytes";
 
 let stops: (() => void)[] = [];
@@ -212,5 +213,96 @@ describe("account", () => {
     // The account refuses the revoked device's mints, and a sync on B can't bring it back on A.
     expect(await b.account.mint("push.waifucave.com").catch((e: unknown) => e)).toBeInstanceOf(Error);
     expect((await syncAccountDevices({ registry: a.registry, account: a.account, device: a.key, boxKey: a.boxKey })).added).toEqual([]);
+  });
+
+  describe("a device removed on the account", () => {
+    const sync = (d: Awaited<ReturnType<typeof device>>, more: Partial<Parameters<typeof syncAccountDevices>[0]> = {}) =>
+      syncAccountDevices({ registry: d.registry, account: d.account, device: d.key, boxKey: d.boxKey, ...more });
+    const signIn = (d: Awaited<ReturnType<typeof device>>, email = "someone@example.invalid") => d.account.signInWithPassword(email, new Secret("correct horse"));
+    const phoneOf = async () => { const k = await DeviceKey.fromKey(generateEd25519()); return { id: k.id, name: "Phone", kind: "phone" as const, runsCore: false, publicKey: k.publicKeyBase64 }; };
+
+    test("a phone and a computer that never were on its list are out on a computer that was off, once it has synced, and its group is told", async () => {
+      const s = stack();
+      const a = await device(s, "Studio"), b = await device(s, "Laptop");
+      for (const d of [a, b]) { await signIn(d); await sync(d); }
+      const phone = await phoneOf(), mini = { ...await phoneOf(), name: "Mini", kind: "desktop" as const, runsCore: true, computer: "Mini" }, other = await phoneOf();
+      for (const d of [a, b]) for (const x of [phone, mini, other]) await d.registry.add(x, { via: "terminal" });
+      for (const x of [phone, mini]) await revokeDevice({ registry: a.registry, store: a.store, account: a.account }, x.id);
+      expect(s.service.removed((await a.account.accountId())!)).toEqual([mini.id, phone.id]);
+      expect(b.registry.get(phone.id)?.revokedAt).toBeUndefined();
+      const told: string[] = [];
+      let heard: ReadonlySet<string> = new Set();
+      const out = await sync(b, { group: { signRemoved: (ids) => told.push(...ids), tellAll: () => told.push("all") }, ended: (ids) => told.push(...ids), heard: (ids) => { heard = ids; } });
+      expect(out.revoked.sort()).toEqual([mini.id, phone.id].sort());
+      expect(b.registry.list().map((d) => d.id).sort()).toEqual([a.key.id, b.key.id, other.id].sort());
+      expect(told.sort()).toEqual([mini.id, mini.id, phone.id, phone.id, "all"].sort());
+      expect([...heard].sort()).toEqual([mini.id, phone.id].sort());
+      // The next sync finds nobody new.
+      expect((await sync(b, { group: { signRemoved: (ids) => told.push(...ids), tellAll: () => undefined } })).revoked).toEqual([]);
+    });
+
+    test("its sign-in ends with it: the removed computer hears that it was, and one that has another key now is signed out", async () => {
+      const s = stack();
+      const a = await device(s, "Studio"), b = await device(s, "Laptop");
+      for (const d of [a, b]) { await signIn(d); await sync(d); }
+      await a.account.revokeDevice(b.key.id);
+      expect(await b.account.listDevices()).toEqual({ devices: [], removed: [b.key.id] });
+      expect(await b.account.registerDevice({ name: "Laptop", kind: "desktop", boxKey: b.boxKey.publicKeyBase64Url }).catch((e: unknown) => (e as ContractError).code)).toBe("refused");
+      expect((await b.account.status()).signedIn).toBe(true);
+      // The same sign-in under a new key belongs to the removed one all the same.
+      const anew = new AccountClient({ config: { authUrl: s.auth.url, anonKey: s.auth.anonKey, serviceUrl: s.service.url }, store: b.store, device: await DeviceKey.fromKey(generateEd25519()), clock: { now: () => Date.now() } });
+      expect((await anew.status()).signedIn).toBe(true);
+      await expect(anew.listDevices()).rejects.toThrow("sign in again");
+      expect((await anew.status()).signedIn).toBe(false);
+      expect((await a.account.listDevices()).devices.map((d) => d.id).sort()).toEqual([a.key.id, b.key.id].sort());
+    });
+
+    test("what another account removed changes nothing here, and neither does an id nobody has", async () => {
+      const s = stack();
+      s.auth.addUser({ email: "other@example.invalid", password: "correct horse" });
+      const a = await device(s, "Studio"), b = await device(s, "Elsewhere");
+      await signIn(a);
+      await signIn(b, "other@example.invalid");
+      const phone = await phoneOf();
+      await a.registry.add(phone, { via: "terminal" });
+      await b.account.revokeDevice(phone.id);
+      await a.account.revokeDevice("z".repeat(32));
+      expect((await sync(a)).revoked).toEqual([]);
+      expect(a.registry.get(phone.id)?.revokedAt).toBeUndefined();
+    });
+
+    test("an older service names no removed ids, and one that refuses this computer still tells it who was removed", async () => {
+      const s = stack();
+      const a = await device(s, "Studio"), phone = await phoneOf();
+      await signIn(a);
+      await a.registry.add(phone, { via: "terminal" });
+      const plain = a.account.listDevices.bind(a.account);
+      const old = async () => ({ devices: (await plain()).devices, removed: [] });
+      a.account.listDevices = old;
+      expect((await sync(a)).revoked).toEqual([]);
+      a.account.listDevices = plain;
+      await a.account.revokeDevice(phone.id);
+      a.account.registerDevice = () => Promise.reject(new ContractError("conflict", "the account service answered 409"));
+      await expect(sync(a)).rejects.toThrow("409");
+      expect(a.registry.get(phone.id)?.revokedAt).toBeDefined();
+    });
+
+    test("a computer the account removed hears it for itself, also when its row is long gone", async () => {
+      const s = stack();
+      const a = await device(s, "Studio"), b = await device(s, "Laptop");
+      for (const d of [a, b]) { await signIn(d); await sync(d); }
+      let mine = 0;
+      const selfRemoved = async () => { mine++; };
+      await sync(b, { selfRemoved });
+      expect(mine).toBe(0);
+      await a.account.revokeDevice(b.key.id);
+      await sync(b, { selfRemoved });
+      expect(mine).toBe(1);
+      const c = await device(s, "Never listed");
+      await signIn(c);
+      await a.account.revokeDevice(c.key.id);
+      await sync(c, { selfRemoved });
+      expect(mine).toBe(2);
+    });
   });
 });

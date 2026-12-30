@@ -7,16 +7,17 @@
 //   ui                     what the panel calls: register, unregister, ack, decline, reply, editorEntry, recent*, autosave*
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { acceptChannels } from "@waifucave/moss-plugin-sdk";
-import { serveChannel } from "./channel";
+import { acceptChannels, writeLarge } from "@waifucave/moss-plugin-sdk";
+import { ProjectChannel, type PickedFiles } from "./project-channel";
+import { serveChannel, type ChannelHandlerLike } from "./channel";
 import { editorFolder } from "./editor-folder";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
-import { runTool, TOOLS } from "./tools";
+import { OWN_WORDS, runTool, TOOLS } from "./tools";
 import { entryFiles } from "../shared/entry-files";
-import { filesFromWire, filesToWire, fromBase64, type WireFiles } from "../shared/blobs";
-import { CHANNEL_NAME, type PanelReply } from "../shared/protocol";
+import { fromBase64, PIECE, toBase64 } from "../shared/blobs";
+import { CHANNEL_NAME, NO_BUILD, type PanelReply } from "../shared/protocol";
 
 /** The parts of the plugin API this half uses. */
 export interface MochiHostApi {
@@ -25,7 +26,7 @@ export interface MochiHostApi {
   /** The streams the plugin channel stands on; absent in a test that has no channel. */
   readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
-  readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
+  readonly files?: PickedFiles;
 }
 
 /** Where the panel's page serves the editor's files from: the plugin's own folder. */
@@ -41,6 +42,7 @@ let api: MochiHostApi | undefined;
 let data: PluginData | undefined;
 let relay: PanelRelay | undefined;
 /** The API the MCP server was given: the host runs each tool call inside its call, so `ui.send` through it carries the call's session. */
+const saves = new Set<ProjectChannel>();
 let stopChannels: (() => void) | undefined;
 let callApi: MochiHostApi | undefined;
 
@@ -58,22 +60,25 @@ export function start(a: MochiHostApi): void {
   data = a.storage.dataFolder === undefined ? undefined : new PluginData(a.storage.dataFolder);
   relay = new PanelRelay({ send: (event, value) => (callApi ?? ready().api).ui.send(event, value) });
   // Each panel opens a channel by this name; its requests are answered by the handlers below.
-  stopChannels = a.streams === undefined ? undefined : acceptChannels({ streams: a.streams }, CHANNEL_NAME, serveChannel(ui as Record<string, (args: unknown, bytes?: Uint8Array) => unknown>)) as () => void;
+  stopChannels = a.streams === undefined ? undefined : acceptChannels({ streams: a.streams }, CHANNEL_NAME, servePanel) as () => void;
 }
 
-export function stop(): void {
+export async function stop(): Promise<void> {
+  const closing = [...saves].map((c) => c.close());
+  saves.clear();
   stopChannels?.();
   stopChannels = undefined;
   api = undefined;
   data = undefined;
   relay = undefined;
   callApi = undefined;
+  await Promise.all(closing);
 }
 
 export const mcp = {
   async editor(transport: McpServerTransport, a?: MochiHostApi): Promise<void> {
     if (a !== undefined) callApi = a;
-    await serveMcp(transport, { name: "mochi", version: "1.0.0", instructions: INSTRUCTIONS, tools: TOOLS, call: (name, args) => runTool(name, args, ready().relay) });
+    await serveMcp(transport, { name: "mochi", version: "1.0.0", instructions: INSTRUCTIONS, tools: TOOLS, own: OWN_WORDS, call: (name, args) => runTool(name, args, ready().relay) });
   },
 };
 
@@ -97,7 +102,7 @@ export const ui = {
     try {
       page = readFileSync(join(editorFolder(), "index.html"), "utf8");
     } catch {
-      throw new Error("This copy of MOSS has no build of Mochi Maker's editor: it comes with MOSS, and the release stages it.");
+      throw new Error(`${NO_BUILD}: it comes with MOSS, and the release stages it.`);
     }
     return { base: EDITOR_BASE, ...entryFiles(page) };
   },
@@ -110,19 +115,56 @@ export const ui = {
     if (files === undefined) throw new Error("The files capability isn't available.");
     const data = bytes ?? (typeof r.data === "string" ? fromBase64(r.data) : undefined);
     if (data === undefined) throw new Error("writeFile takes the file's bytes.");
-    await files.write(path, data, { createDirs: true });
+    // One call to the engine carries about 17 MB, and a project's pictures may be far larger: it goes in pieces.
+    await writeLarge(files, path, data, { createDirs: true });
   },
   recentList: async () => (await store().recent()),
   recentAdd: async (a: unknown) => (await store().addRecent(str(rec(a).label), str(rec(a).token, 512))),
-  autosavePut: async (a: unknown) => {
+  // A copy travels file by file and in pieces: one message carries no more than 128 MB, and a project may be larger.
+  autosaveBegin: async (a: unknown) => (await store().beginCopy(str(rec(a).key, 80))),
+  autosavePart: async (a: unknown, bytes?: Uint8Array) => {
+    const r = rec(a);
+    await store().putPart(str(r.key, 80), Number(r.time), str(r.path, 1024), Number(r.at), bytes ?? new Uint8Array());
+  },
+  autosaveEnd: async (a: unknown) => {
     const r = rec(a);
     const dir = r.dir === null || r.dir === undefined ? null : str(r.dir, 512);
-    return store().saveCopy({ key: str(r.key, 80), name: str(r.name, 256), dir }, filesFromWire(r.files as WireFiles));
+    const token = typeof r.token === "string" && r.token !== "" ? str(r.token, 512) : undefined;
+    const files = (Array.isArray(r.files) ? r.files : []).map((f: unknown) => [str((f as unknown[])[0], 1024), Number((f as unknown[])[1])] as const);
+    return store().endCopy({ ...(typeof r.baseline === "string" ? { baseline: str(r.baseline, 64) } : {}), key: str(r.key, 80), name: str(r.name, 256), dir, ...(token !== undefined ? { token } : {}), time: Number(r.time) }, files);
   },
+  autosaveDrop: async (a: unknown) => { await store().dropCopy(str(rec(a).key, 80), Number(rec(a).time)); },
   autosaveLatest: async () => (await store().latest()),
+  autosaveFiles: async (a: unknown) => (await store().copyFiles(str(rec(a).key, 80), Number(rec(a).time))),
   autosaveRead: async (a: unknown) => {
     const r = rec(a);
-    return filesToWire(await store().readCopy(str(r.key, 80), Number(r.time)));
+    return toBase64(await store().readPart(str(r.key, 80), Number(r.time), str(r.path, 1024), Number(r.at), Math.min(Number(r.length), PIECE)));
   },
   autosaveClear: async (a: unknown) => { await store().clear(str(rec(a).key, 80)); },
 };
+
+// A save belongs to the channel that started it. Closing it queues release
+// behind any member still being written, even when the page cannot reply.
+export function servePanel(channel: ChannelHandlerLike): void {
+  const files = ready().api.files;
+  const handlers: Record<string, (a: unknown, bytes?: Uint8Array) => unknown> = { ...ui };
+  if (files) {
+    const project = new ProjectChannel(files);
+    saves.add(project);
+    channel.onClose?.(() => { saves.delete(project); void project.close().catch(() => {}); });
+    handlers.projectStamp = (a) => project.stamp(rec(a).token, rec(a).writing === true);
+    handlers.beginSave = (a) => project.begin(rec(a).token);
+    handlers.endSave = (a) => project.end(rec(a).token);
+    const expected = (a: unknown) => rec(a).expectedHash === null ? null : str(rec(a).expectedHash, 64);
+    const published = async (result: Promise<unknown>) => {
+      try { await result; return { ok: true }; }
+      catch (e) { return { ok: false, code: (e as { code?: string })?.code ?? "failed" }; }
+    };
+    handlers.projectPart = (a, bytes) => published(project.part(str(rec(a).path, 4096), Number(rec(a).offset), rec(a).last === true, expected(a), bytes));
+    handlers.preserveJournal = (a) => published(project.preserve(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));
+    handlers.removeProjectFile = (a) => published(project.remove(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));
+    handlers.writeFile = (a, bytes) => rec(a).project === true
+      ? published(project.whole(str(rec(a).path, 4096), expected(a), bytes)) : ui.writeFile(a, bytes);
+  }
+  serveChannel(handlers)(channel);
+}

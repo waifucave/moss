@@ -1,3 +1,4 @@
+import { actorField, targetLevel } from "../tree/session-level";
 import { attachFirst } from "../tree/attach-first";
 // MCP tools across computers (spec §9.1 "MCP tools across computers", the owner's design of November 3; plan §4 J,
 // M2, with lane B). The MCP host itself (servers, sign-ins, the MCP block in the prompt) is lanes B's and D's; this
@@ -41,6 +42,7 @@ import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type Tur
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { isTreePath, onAbort } from "../tree/tools";
+import { OpenCalls } from "../approvals/card-waits";
 import { askContextOf, judgePeer, withAnswer, type AnswerAsker, type Answers, type AskContext } from "../tree/judge";
 import { askedParam, type AskedOf, offlineAs } from "../tree/remote";
 import type { LocalHolder } from "../tree/holder";
@@ -144,10 +146,15 @@ export function parseMcpToolName(name: string): { server: string; tool: string }
 export const SAVED_FILE_EXT: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(FILE_EXT_BY_TYPE).map(([type, ext]) => [type, `.${ext}`]));
 
 /** A plain file name for a call's file: `<call id>-<n>[-<the resource's name>]<extension>`, each part from a safe set
- *  (letters, digits, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own), bounded, and
- *  the extension by the declared MIME type only. */
+ *  (letters and digits of any language, `_` and `-`: no separator, no dot, so no leading dot and no extension of its own),
+ *  bounded, and the extension by the declared MIME type only. */
 export function savedFileName(callId: string, i: number, c: McpContent): string {
-  const safe = (s: string, n: number) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, n);
+  // Bounded by its bytes: a letter can be three or four, and a disk takes 255 of them for a name.
+  const safe = (s: string, n: number) => {
+    let out = [...s.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}_-]/gu, "_")].slice(0, n).join("");
+    while (Buffer.byteLength(out) > n * 2) out = [...out].slice(0, -1).join("");
+    return out;
+  };
   const prefix = `${safe(callId, 80)}-${i}`;
   const link = c.type === "resource_link";
   const mime = c.type === "image" || link ? (c as { mimeType?: unknown }).mimeType : (c as { resource: { mimeType?: unknown } }).resource.mimeType;
@@ -560,18 +567,20 @@ export class McpRouter {
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
     const device = this.#o.deviceOf(c.name);
     if (!device) throw new ContractError("computer_offline", `${c.name} can't be reached`, { computer: c.name });
-    const level = ctx.level ?? c.level;
+    const actor = actorField(ctx.as);
+    const level = ctx.level ?? targetLevel(c, actor.actor);
     // The folder rides under the tool's own field name (`saveTo`, or `mossSaveTo` when the tool has a `saveTo` of
     // its own), so the holder never takes a tool's own argument for it.
     const carried = { ...input, ...(saveTo && fields.saveTo ? { [fields.saveTo]: saveTo } : {}) };
     let off = () => {};
+    const open = this.#there.begin(`${device}\0${ctx.session}`);
     try {
       const link = await this.#o.transport.connect(device);
       if (ctx.signal?.aborted) throw new ContractError("cancelled", "the call was cancelled");
       // Ended here (the person's stop, the pause), it ends there too, as a command does.
       if (ctx.signal !== undefined) off = onAbort(ctx.signal, () => { void link.request("tool.cancel", { session: ctx.session, callId: ctx.callId, ...fenceParam(this.#o.fence) }).catch(() => {}); });
       const r = await withAnswer(ctx.answer ? undefined : this.#o.ask, askContextOf(ctx), (answer) => link.request<{ output: McpResult; isError: boolean }>("tool.run", {
-        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
+        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...actor, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
         // The pictures back as pictures (an older holder ignores it and answers saved-file lines, as before).
         ...(ctx.inlineImages === true ? { images: "inline" } : {}),
         // (An older one doesn't know the word: its server does the work itself, as before.)
@@ -583,8 +592,15 @@ export class McpRouter {
       throw offlineAs(c.name, e);
     } finally {
       off();
+      open.over();
     }
   }
+
+  /** The calls of this environment's sessions that run on another one now. */
+  readonly #there = new OpenCalls();
+  /** A card raised here for what a session's call does on `device` (`approvals/app-access-link.ts`), until what this gives is called: the call
+   *  waits for the person, not for time. */
+  cardFor(device: string, session: string): () => void { return this.#there.hold(`${device}\0${session}`); }
 
   /** The holder's side of another computer's MCP call (`tool.run` with an `mcp__` tool, already judged): runs it on
    *  this computer's host and saves its files here, in `saveTo` or the session's scratch folder. */

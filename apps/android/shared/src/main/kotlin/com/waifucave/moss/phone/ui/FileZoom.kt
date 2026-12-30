@@ -288,6 +288,9 @@ private fun ZoomedFiles(zoom: FileZoom) {
     }
     fun turn(by: Int) { if (!closing && pager.settledPage + by in files.indices) scope.launch { val to = pager.settledPage + by; if (still) pager.scrollToPage(to) else pager.animateScrollToPage(to) } }
     BackHandler { close() }
+    Shortcuts(phoneText("Pictures"), listOf(PhoneKey(phoneText("Close"), android.view.KeyEvent.KEYCODE_ESCAPE, 0, ::close),
+        PhoneKey(phoneText("Previous"), android.view.KeyEvent.KEYCODE_DPAD_LEFT, 0) { turn(-1) }, PhoneKey(phoneText("Next"), android.view.KeyEvent.KEYCODE_DPAD_RIGHT, 0) { turn(1) },
+        PhoneKey(phoneText("Play"), android.view.KeyEvent.KEYCODE_SPACE, 0, now.film?.takeIf { it.ready }?.let { film -> { film.press(); Unit } })), covers = true)
     LaunchedEffect(Unit) { focus.clearFocus(); if (!still) out.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
     DisposableEffect(Unit) { onDispose { pages.values.forEach(ZoomedPage::end) } }
     // Where the person has come to: by the page that stands there, for the list may grow before it.

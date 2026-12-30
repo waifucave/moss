@@ -91,6 +91,12 @@ test("a downloaded update shows a row over the account, which a press installs; 
   now = { state: "none" };
   await changed();
   expect(row()).toBeNull();
+  // One they went back from: the same button, and why it wasn't installed.
+  now = { state: "ready", back: true };
+  await changed();
+  expect(row()?.textContent).toBe("Relaunch to updateYou went back from this version");
+  fireEvent.click(row()!);
+  expect(core.calls.filter((c) => c.method === "app.installUpdate")).toHaveLength(2);
 });
 
 test("a window that loads anew shows the update again at once, with no event", async () => {
@@ -965,6 +971,23 @@ test("with no project yet a session's Move makes one that takes it in", async ()
   fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "New project" }));
   expect(routes).toEqual([{ route: "projects", params: { new: "1", join: "alone" } }]);
+});
+
+test("a press in a row's menu that the engine refuses says why, or that it didn't work", async () => {
+  const answers = [new Error("Studio can't be reached now."), new Error("")];
+  await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" })], calls: { "session.delete": () => { throw answers.shift(); } } });
+  await act(() => settle());
+  const remove = async () => {
+    fireEvent.click(document.querySelector('button[data-session-menu="alone"]')!);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await act(() => settle(4));
+  };
+  await remove();
+  expect(screen.getByText("Studio can't be reached now.")).toBeTruthy();
+  await remove();
+  expect(screen.getByText("That didn't work.")).toBeTruthy();
+  expect(screen.queryByText("Studio can't be reached now.")).toBeNull();
 });
 
 test("a session goes into a project from its row's menu, and a refusal is said; one in a project and a finished project aren't offered", async () => {

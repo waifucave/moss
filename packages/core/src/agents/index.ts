@@ -1,3 +1,4 @@
+import { botLevel } from "../bots/level";
 // The Agent tool (spec §9.3; plan §4 lane K, M1): bots delegate to ACP agents running as local processes, through
 // one bridge MCP server per agent session. Owner: lane K.
 //
@@ -137,6 +138,8 @@ export interface AgentsOptions {
   glossary?: AgentManagerOptions["glossary"];
   /** A computer's level, for the read-only mode of an agent that acts without asking; read-only when unknown. */
   levelOf?: (computer: string) => Level | undefined;
+  codingStart?: (computer: string) => Level | undefined;
+  botLevelOf?: (computer: string) => Level | undefined;
   /** Where a session's finished plan is put to the person (`AgentManagerOptions.plans`). */
   plans?: import("./manager").AgentManagerOptions["plans"];
   /** The person's stored `computers.mode`, live (`AgentManagerOptions.shellMode`). */
@@ -184,6 +187,8 @@ export interface AgentsOptions {
   panel?: AgentManagerOptions["panel"];
   /** What `Sessions` asks the engine for (the manager's `sessionCalls`). */
   sessionCalls?: AgentManagerOptions["sessionCalls"];
+  /** What `Sessions` is told of a session another environment keeps (the manager's `sessionCopy`). */
+  sessionCopy?: AgentManagerOptions["sessionCopy"];
   /** And its start of one (the manager's `sessionStart`). */
   sessionStart?: AgentManagerOptions["sessionStart"];
   proposals?: AgentManagerOptions["proposals"];
@@ -194,8 +199,6 @@ export interface AgentsOptions {
   /** `Suggest`, for the same sessions. */
   suggest?: AgentManagerOptions["suggest"];
   getFile?: AgentManagerOptions["getFile"];
-  /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
-  depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
 }
 
@@ -288,6 +291,8 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.openPage ? { openPage: o.openPage } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
+    ...(o.codingStart ? { codingStart: o.codingStart } : {}),
+    botLevelOf: o.botLevelOf ?? ((computer) => botLevel(o.levelOf?.(computer))),
     ...(o.plans ? { plans: o.plans } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
     ...(o.pause ? { pause: o.pause } : {}),
@@ -298,7 +303,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.pageContext ? { pageContext: o.pageContext } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
-    ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}),
+    ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}), ...(o.sessionCopy ? { sessionCopy: o.sessionCopy } : {}),
     ...(o.sessionStart ? { sessionStart: o.sessionStart } : {}),
     ...(o.proposals ? { proposals: o.proposals } : {}),
     ...(o.workspace ? { workspace: o.workspace } : {}),
@@ -308,7 +313,6 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.panel ? { panel: o.panel } : {}),
     ...(o.suggest ? { suggest: o.suggest } : {}),
     ...(o.getFile ? { getFile: o.getFile } : {}),
-    ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {
       if (b instanceof AcpAgentBackend) lists.noteSession(b.id, reportedModels(s.configOptions?.(), b.quirks.config), s.ownModel?.());

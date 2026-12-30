@@ -344,7 +344,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:06:30Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "hy3",
       "modelFamily": "hunyuan",
@@ -440,10 +443,31 @@
           "medium",
           "high"
         ],
-        "continuation": "none"
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/132252 and https://cloud.tencent.com/document/product/1823/135872 (read 2026-12-29): in a tool call keep the reasoning_content of the first answer and send it back with the tool result",
+          "confidence": "declared",
+          "observedAt": "2026-12-29T16:00:00Z"
+        }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.894,
+          "outputPerMTokUsd": 2.682,
+          "cacheReadPerMTokUsd": 0.0447
+        },
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130055 (read 2026-12-29), online inference, CNY per 1M tokens, list price (Hy4 is billed at half until 2026-12-31); USD = CNY x 0.149",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "hy4",
       "modelFamily": "hunyuan",
       "strength": "medium"
@@ -538,11 +562,32 @@
           "medium",
           "high"
         ],
-        "continuation": "none"
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/132252 and https://cloud.tencent.com/document/product/1823/135872 (read 2026-12-29): in a tool call keep the reasoning_content of the first answer and send it back with the tool result",
+          "confidence": "declared",
+          "observedAt": "2026-12-29T16:00:00Z"
+        }
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "canonicalModelId": "hy4-flash",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.0745,
+          "outputPerMTokUsd": 0.298,
+          "cacheReadPerMTokUsd": 0.00298
+        },
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130055 (read 2026-12-29), online inference, CNY per 1M tokens, list price (Hy4 is billed at half until 2026-12-31); USD = CNY x 0.149",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "modelFamily": "hunyuan",
       "strength": "medium"
     },
@@ -648,7 +693,10 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:06:30Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "deprecated",
       "canonicalModelId": "hy4-preview",
       "modelFamily": "hunyuan",

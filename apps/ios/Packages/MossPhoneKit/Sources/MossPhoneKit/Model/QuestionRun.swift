@@ -104,8 +104,9 @@ final class QuestionRun {
 
     /// The person's own words. The key on the screen says Send, and an attached Return does the same.
     func write(_ text: String) {
-        let sends = text.hasSuffix("\n"), part = question.questions[at]
-        draft.other[at] = sends ? String(text.dropLast()) : text
+        // The Return key alone, as in the message box: a pasted text that ends in a new line brings more than that, and sends nothing.
+        let before = other(at), sends = ComposerView.returned(before, text), part = question.questions[at]
+        draft.other[at] = sends ? before : text
         if !part.multiSelect, hasOwn(at), let picked = part.options.indices.first(where: { draft.isPicked($0, in: at) }) { draft.toggle(picked, in: at) }
         if sends { goOn() }
     }

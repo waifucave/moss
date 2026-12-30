@@ -44,13 +44,13 @@
               },
               "token": {
                 "type": "string",
-                "minLength": 64,
-                "maxLength": 4096
+                "maxLength": 4096,
+                "minLength": 64
               },
               "publicKey": {
                 "type": "string",
-                "minLength": 43,
-                "maxLength": 43
+                "maxLength": 43,
+                "minLength": 43
               },
               "at": {
                 "type": "integer",
@@ -59,8 +59,8 @@
               },
               "signature": {
                 "type": "string",
-                "minLength": 86,
-                "maxLength": 86
+                "maxLength": 86,
+                "minLength": 86
               }
             },
             "required": [
@@ -107,13 +107,13 @@
           },
           "kid": {
             "type": "string",
-            "minLength": 22,
-            "maxLength": 22
+            "maxLength": 22,
+            "minLength": 22
           },
           "key": {
             "type": "string",
-            "minLength": 43,
-            "maxLength": 43
+            "maxLength": 43,
+            "minLength": 43
           }
         },
         "required": [
@@ -1418,7 +1418,7 @@
       }
     },
     "device.pair.join": {
-      "doc": "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
+      "doc": "Joins by code or QR. The joining app or terminal shows the returned name and words, asks nothing, and follows the confirm made on the environment that shows the code.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -1486,7 +1486,7 @@
       }
     },
     "device.pair.confirm": {
-      "doc": "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
+      "doc": "On the environment that shows the code: confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -2749,6 +2749,14 @@
                       "peer"
                     ]
                   },
+                  "wantedByOther": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "boxes": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "subject": {
                     "type": "string",
                     "enum": [
@@ -3331,6 +3339,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3366,6 +3378,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3401,6 +3417,10 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 120
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3633,6 +3653,10 @@
                   "transcript": {
                     "type": "string",
                     "maxLength": 4096
+                  },
+                  "unasked": {
+                    "type": "boolean",
+                    "const": true
                   },
                   "usage": {
                     "type": "object",

@@ -57,7 +57,7 @@ describe("the allowance is used up", () => {
     expect(c.records("luna", "agent_error")).toEqual([]);
     expect(c.records("luna", "continuity_warning").map((n) => [n.warning, n.text])).toEqual([[ALLOWANCE_NOTE, "MOSS Cloud is used up for today. This waits until 23:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."]]);
     // The same behind the bell, until it is new.
-    expect(c.bell).toEqual([{ warning: ALLOWANCE_NOTE, title: "MOSS Cloud is used up for today", said: "Your messages wait until 23:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", of: "free", until: new Date(2026, 11, 24, 23).getTime() }]);
+    expect(c.bell).toEqual([{ warning: ALLOWANCE_NOTE, title: "MOSS Cloud is used up for today", said: "Your messages wait until 23:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", of: "free", until: new Date(2026, 11, 24, 23).getTime(), words: expect.any(Function) }]);
     await c.say("wren", "two");
     await until(() => c.ends("wren").length === 1, "held unasked");
     await c.say("luna", "three");

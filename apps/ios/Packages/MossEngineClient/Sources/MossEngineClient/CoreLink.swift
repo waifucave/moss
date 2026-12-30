@@ -123,6 +123,7 @@ public enum LinkEvent: Sendable {
     case botSummaryChanged(BotSummary)
     case botOrderChanged(BotOrder)
     case botScreenChanged(bot: String)
+    case screenWorkChanged(ScreenWorker, computer: String, ScreenWork?)
     case botRemoved(id: String)
     case sessionChanged(SessionRow)
     case sessionRemoved(id: String)
@@ -217,7 +218,6 @@ public protocol ConnectionLink: AnyObject, Sendable {
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
-    func looks(session: String) async throws -> OwnWorkListing
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
@@ -271,7 +271,9 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func screenDisplays(on: String?) async throws -> ComputerDisplays
     /// `screen.bot` and `screen.giveBack`: what a bot does on an environment's screen, and its screen given back to it.
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow?
-    func giveBackScreen(bot: String, on: String?) async throws
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws
+    func screenWorks() async throws -> [ScreenWork]
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)?
     /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
@@ -280,11 +282,12 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func features() -> [String]
     /// `settings.list`, `settings.choices` and `settings.set`.
     func secretPending() async throws -> [PrivatePrompt]
+    func secretRefuse(request: String) async throws -> Bool
     func secretSubmit(request: String, value: String) async throws -> Bool
     func unlockAbout(card: String) async throws -> UnlockAbout?
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice]
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
     /// One of `HostRequest`'s calls, over the core's plain `call`: the params and the answer as JSON.
     func hostCall(method: String, params: String) async throws -> String
@@ -322,11 +325,12 @@ public extension ConnectionLink {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
-    func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { throw ScreenNotOffered() }
-    func giveBackScreen(bot: String, on: String?) async throws { throw ScreenNotOffered() }
+    func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws { throw ScreenNotOffered() }
+    func screenWorks() async throws -> [ScreenWork] { throw ScreenNotOffered() }
+    func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.
     func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.
@@ -341,11 +345,12 @@ public extension ConnectionLink {
     /// A link that doesn't report features or settings reads as an older MOSS.
     func features() -> [String] { [] }
     func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretRefuse(request: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
-    func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
+    func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
     func hostCall(method: String, params: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "", dataJSON: nil) }
     func secretSave(name: String, purpose: String, value: String) async throws { throw NotSaved() }

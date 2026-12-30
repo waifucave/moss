@@ -54,7 +54,7 @@ export interface RoutineFile {
   madeBy?: string;
   /** Where a bot's routine runs, and what it knows there: `ROUTINE_THREADS`. A coding one has none: each of its runs is a session of its own. */
   thread?: RoutineThread;
-  /** Its bot made it in a turn nobody asked for: the switch "Starts things by itself" and the limits on such routines are for it, until the person takes it on. */
+  /** Its bot made it in a turn nobody asked for: the switch "Sets routines by itself" and the limits on such routines are for it, until the person takes it on. */
   byItself?: boolean;
   /** Made in a turn nobody asked for, and not yet seen or changed by the person: its runs are judged as such turns are (`bots/unasked.ts`). */
   unasked?: boolean;

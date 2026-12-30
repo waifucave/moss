@@ -8,8 +8,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
+import com.github.takahirom.roborazzi.captureRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -78,6 +80,19 @@ class SettingsTest {
         moss.choose(modelEntry, SettingValue.Text("openai/gpt-5"))
         assertEquals(SettingValue.Text("openai/gpt-5"), moss.entry("keys.defaultModel")?.value)
 
+        // Only beside a list that isn't all there is can another value be typed.
+        assertNull(moss.typedChoice("my own", modelEntry))
+        c.openLists += "models"
+        moss.loadChoices(modelEntry)
+        assertEquals("声-9", moss.typedChoice("  声-9 ", modelEntry))
+        assertNull(moss.typedChoice("  ", modelEntry))
+        assertNull(moss.typedChoice("openai/gpt-5", modelEntry))
+
+        val reset = SettingChoice(SettingValue.Null, "Default")
+        assertFalse(moss.isCurrent(reset, modelEntry.copy(value = SettingValue.Text("default"))))
+        assertTrue(moss.isCurrent(reset, modelEntry.copy(value = SettingValue.Null)))
+        assertTrue(moss.isCurrent(reset, modelEntry.copy(value = null)))
+
         // Number
         val maxAgents = code.entry("tools.maxConcurrent")!!
         code.setNumber(maxAgents, "not a number")
@@ -96,16 +111,24 @@ class SettingsTest {
         val c = FakeEngineClient()
         val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
         m.load()
-        val level = m.entry("levels.default")!!
+        val level = m.entry("computer.level")!!
 
         // Non-confirm choice applies immediately without dialog
-        m.choose(level, SettingValue.Text("accept-edits"))
+        assertEquals(listOf("Ask if risky", "Fully automatic"), level.choices?.map { it.title })
+        val old = level.copy(value = SettingValue.Text("ask")).forBotSettings()
+        assertFalse(old.helpInline)
+        assertEquals(SettingValue.Text("ask"), old.value)
+        val code = SettingsModel(c, "1.0 (1)", PhoneApp.code)
+        code.load()
+        assertEquals(5, code.entry("coding.startLevel")!!.choices!!.size)
+        assertTrue(m.sections.flatMap { it.entries }.none { it.id == "coding.startLevel" })
+        m.choose(level, SettingValue.Text("ask-risky"))
         assertNull(m.pendingConfirmation)
         assertEquals(1, c.settingsSetCalls.size)
         assertFalse(c.settingsSetCalls.last().confirmed)
 
         // Confirm choice holds pending confirmation and sends nothing yet
-        val after = m.entry("levels.default")!!
+        val after = m.entry("computer.level")!!
         m.choose(after, SettingValue.Text("automatic"))
         assertNotNull(m.pendingConfirmation)
         assertEquals(1, c.settingsSetCalls.size)
@@ -121,7 +144,7 @@ class SettingsTest {
         assertNull(m.pendingConfirmation)
         assertEquals(2, c.settingsSetCalls.size)
         assertTrue(c.settingsSetCalls.last().confirmed)
-        assertEquals(SettingValue.Text("automatic"), m.entry("levels.default")?.value)
+        assertEquals(SettingValue.Text("automatic"), m.entry("computer.level")?.value)
     }
 
     @Test fun downloadWaitsForThePersonWithTheSizeFromTheEnvironment() = runTest {
@@ -224,7 +247,7 @@ class SettingsTest {
         val offline = m.offlineAsOfText(SampleData.now)
         assertNotNull(offline)
         assertTrue("offline text says as of: $offline", offline!!.startsWith("Offline · as of "))
-        assertFalse(m.canEdit(m.entry("levels.default")!!))
+        assertFalse(m.canEdit(m.entry("computer.level")!!))
 
         val oldClient = FakeEngineClient(Scenario.olderSettings)
         val oldModel = SettingsModel(oldClient, "1.0 (1)", PhoneApp.moss)
@@ -271,6 +294,13 @@ class SettingsUiTest {
         compose.waitForIdle()
     }
 
+    @Test fun thePhoneRowKeepsThePairedEnvironmentName() {
+        val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.moss)
+        compose.setContent { MossTheme(dark = true) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } }
+        compose.waitForIdle()
+        compose.onNodeWithText("Paired with " + requireNotNull(model.computer).name).assertIsDisplayed()
+    }
+
     @Test fun searchingHelpOpensTheMatchingSetting() {
         val model = SettingsModel(FakeEngineClient(), "1", PhoneApp.moss)
         compose.setContent {
@@ -310,4 +340,36 @@ class SettingsUiTest {
         compose.onNodeWithContentDescription("About MOSS").performClick()
         compose.onNodeWithText("Version").assertIsDisplayed()
     }
+}
+
+/** The list of a setting that isn't all there is, with something typed: what was typed can be taken. */
+@RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class SettingsTypedChoiceUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun typed(name: String, dark: Boolean, font: Float = 1f) {
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val client = FakeEngineClient().apply { openLists += "models" }
+        val model = SettingsModel(client, "1", PhoneApp.moss)
+        compose.setContent { Themed(dark, font) { MossTheme(dark = dark) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } } }
+        compose.waitForIdle()
+        val entry = model.entry("keys.defaultModel")!!
+        compose.onNodeWithTag("settings-tab-${model.tabs.first { t -> t.entries.any { it.id == entry.id } }.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-choices-${entry.id}").performScrollTo().performClick()
+        // The picker comes with the next composition, which the press alone doesn't bring in a test.
+        compose.waitUntil(10_000) { compose.waitForIdle(); model.choices(entry).isNotEmpty() }
+        compose.onNodeWithText("Search").performTextInput("gpt")
+        compose.waitForIdle()
+        val own = compose.onNodeWithTag("settings-choice-typed").performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/settings-choice-typed-$name.png")
+        own.performClick()
+        compose.waitUntil(10_000) { model.entry(entry.id)?.value == SettingValue.Text("gpt") }
+        assertEquals(SettingValue.Text("gpt"), client.settingsSetCalls.last().value)
+    }
+
+    @Test fun light() = typed("light", dark = false)
+    @Test fun dark() = typed("dark", dark = true)
+    @Test fun largest() = typed("largest", dark = false, font = 2f)
 }

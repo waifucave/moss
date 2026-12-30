@@ -19,6 +19,7 @@ function follow(records: { type: string; [k: string]: unknown }[] = [], running 
     tool: (callId: string, name: string, args: unknown = {}, more: Record<string, unknown> = {}) => steps.event({ type: "tool_call", threadId: "main", callId, name, argsJson: JSON.stringify(args), ...more }),
     done: (callId: string) => steps.event({ type: "tool_result", threadId: "main", callId, output: "", isError: false }),
     write: () => steps.event({ type: "assistant_delta", threadId: "main", delta: "Do" }),
+    loads: (on: boolean) => steps.event({ type: "model_loads", threadId: "main", on }),
     bubble: () => steps.event({ type: "reply_bubble", text: "Done.\n\n", first: true }),
     files: (of?: string) => steps.record(record({ type: "driver", event: { type: "reply_files", threadId: "b_cook", files: [], ...(of === undefined ? {} : { of }) } })),
     answer: () => steps.record(record({ type: "driver", event: { type: "assistant_message", threadId: "main", text: "Done." } })),
@@ -39,6 +40,18 @@ describe("a bot's steps", () => {
     f.answer();
     f.end();
     expect(f.said).toEqual(["Thinking", "Checking the home folders", "Checking the environments", "Listing OpenCode's models", "Starting OpenCode", null]);
+  });
+
+  test("the local model being loaded is said for as long as it is, and is no step of a turn that isn't there", () => {
+    const f = follow();
+    f.loads(true);
+    f.start();
+    f.loads(true);
+    f.loads(true);
+    f.loads(false);
+    f.loads(false);
+    f.answer();
+    expect(f.said).toEqual(["Thinking", "Loading the local model", "Thinking", null]);
   });
 
   test("a bot that writes says so after each bubble, and before the first one only when it takes long", () => {

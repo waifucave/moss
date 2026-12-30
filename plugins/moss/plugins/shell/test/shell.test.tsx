@@ -131,6 +131,16 @@ const COMPONENTS: Record<string, EntryComponent> = {
     }, []);
     return <div data-stub="panel:browser-pages" />;
   },
+  // A second one beside it.
+  KeptDocs: ({ props }) => {
+    useEffect(() => { if (props.closing === true) setTimeout(() => emitLayerMessage({ type: "child-hold", child: "m-docs", held: false }), 60); }, [props.closing]);
+    return <iframe data-moss-mount="m-docs" title="another editor" data-closing={props.closing === true || undefined} />;
+  },
+  // An editor whose changes have a copy: told that the person closes it, it lets the copy go and holds nothing any more.
+  KeptSheets: ({ props }) => {
+    useEffect(() => { if (props.closing === true) setTimeout(() => emitLayerMessage({ type: "child-hold", child: "m-kept", held: false }), 20); }, [props.closing]);
+    return <iframe data-moss-mount="m-kept" title="an editor" data-tab={String(props.tab)} data-private={String(props.privateChat)} data-closing={props.closing === true || undefined} />;
+  },
   Notes: stub("panel:notes"),
   StartPage: stub("main:start"),
   NewPage: stub("main:new"),
@@ -369,6 +379,37 @@ describe("where the window starts, with no bots in it", () => {
       expect(document.querySelector(".cl-window__dialog")).toBeNull();
       expect(stubText("conversation")).toContain('"session":"code-1"');
       expect(tabs()).toEqual(strip);
+    } finally {
+      COMPONENTS.Shell = was;
+    }
+  });
+
+  test("with a window up over the page no key of the window's leaves the page, closes it or opens the search; hidden, they act again", async () => {
+    const was = COMPONENTS.Shell!;
+    COMPONENTS.Shell = WindowShell as EntryComponent;
+    try {
+      await mount();
+      fireEvent.click(screen.getByRole("button", { name: "go older" }));
+      await act(() => settle(20));
+      const over = document.querySelector(".cl-window")!.appendChild(document.createElement("div"));
+      over.innerHTML = '<div class="cl-over" role="dialog"></div>';
+      const primary = onMac() ? { metaKey: true } : { ctrlKey: true };
+      const down = (init: KeyboardEventInit) => async () => { fireEvent.keyDown(document.body, init); await act(() => settle(20)); };
+      const asked = (name: string, args: Record<string, string> = {}) => async () => { await act(async () => { emitLayerMessage({ type: "command", name, args }); await settle(20); }); };
+      const keys: [string, () => Promise<void>][] = [
+        ["Ctrl+Tab", down({ key: "Tab", ctrlKey: true })], ["Back", down({ key: "[", ...primary })], ["Search", down({ key: "k", ...primary })],
+        ["New tab", asked("tab-key", { chord: "new" })], ["Next tab", asked("tab-key", { chord: "next" })], ["Close tab", asked("tab-key", { chord: "close" })], ["New session", asked("open-new-session")],
+      ];
+      const now = () => JSON.stringify([stubText("conversation"), stubText("sidebar"), document.querySelector(".cl-window__bar .cl-tab[data-selected]")?.getAttribute("data-tab") ?? "none",
+        document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]").length, document.querySelectorAll('[role="dialog"]').length]);
+      const moved: string[] = [];
+      for (const [name, press] of keys) { const before = now(); await press(); if (now() !== before) moved.push(name); }
+      expect(moved).toEqual([]);
+      // (A window set aside for a card, or kept hidden in Settings, holds nothing back.)
+      over.hidden = true;
+      const before = now();
+      await keys[1]![1]();
+      expect(now()).not.toBe(before);
     } finally {
       COMPONENTS.Shell = was;
     }
@@ -1197,6 +1238,49 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(tabRow()).toEqual(["Terminal"]);
   });
 
+  test("an editor hears which tab it is in and whether its chat is private; \"Close anyway\" tells it before it goes, so that its copy of the changes goes too", async () => {
+    const chats = SESSIONS.map((x) => (x.id === "code-1" ? { ...x, private: true } : x)) as SessionView[];
+    const opened = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" })], chats);
+    await opened.send({ act: { n: 1, act: { kind: "panel", view: "sheets#sheets", to: "open" } } });
+    const editor = () => document.querySelector<HTMLElement>('[data-moss-mount="m-kept"]');
+    expect({ ...editor()!.dataset }).toMatchObject({ tab: "code-1/sheets#sheets", private: "true" });
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-kept", held: true, kept: true }));
+    await opened.send({ act: { n: 2, act: { kind: "panel", view: "sheets#sheets", to: "closed" } } });
+    expect(screen.getByRole("alertdialog").textContent).toContain("Close Sheets? It has changes that aren't saved.");
+    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+    expect([editor()?.dataset.closing, tabRow()]).toEqual(["true", ["Sheets"]]);
+    await act(() => Bun.sleep(120));
+    expect([editor(), tabRow()]).toEqual([null, []]);
+  });
+
+  test("closing the chat's own tab with \"Close anyway\" tells the editor too; leaving the tab lets its copy be", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" })]);
+    await openOption("sheets#sheets");
+    const editor = () => document.querySelector<HTMLElement>('[data-moss-mount="m-kept"]');
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-kept", held: true, kept: "older" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close The panels" }));
+    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+    expect(editor()?.dataset.closing).toBe("true");
+    await act(() => Bun.sleep(120));
+    expect(editor()).toBeNull();
+  });
+
+  test("closing a chat with two unsaved panels names both, and \"Close anyway\" tells both before they go", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("sheets", "sheets", "Sheets", { component: "KeptSheets" }), added("docs", "docs", "Documents", { component: "KeptDocs" })]);
+    await openOption("sheets#sheets");
+    await openOption("docs#docs");
+    const editors = () => ["m-kept", "m-docs"].map((m) => document.querySelector<HTMLElement>(`[data-moss-mount="${m}"]`));
+    for (const child of ["m-kept", "m-docs"]) await act(async () => emitLayerMessage({ type: "child-hold", child, held: true, kept: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Close The panels" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Sheets, Documents");
+    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+    expect(editors().map((e) => e?.dataset.closing)).toEqual(["true", "true"]);
+    await act(() => Bun.sleep(40));
+    expect(editors().map((e) => e !== null)).toEqual([true, true]);
+    await act(() => Bun.sleep(120));
+    expect(editors()).toEqual([null, null]);
+  });
+
   test("a panel hidden with the panel button comes back with its tabs; a hidden panel whose tab holds unsaved work asks before it goes", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
     await act(async () => emitLayerMessage({ type: "child-hold", child: "m-term", held: true }));
@@ -1821,8 +1905,21 @@ describe("the session tabs in the top bar", () => {
     expect(toggles()).toContain("Terminal");
   });
 
-  test("two open sessions use one default shard and change together on a settings event", async () => {
-    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] });
+  test("a session uses the mark and dark variant from its backend, with a letter for an unknown agent", async () => {
+    const icon = { mediaType: "image/png", data: "YQ==", at: 1 };
+    const iconDark = { ...icon, data: "Yg==" };
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] }, [],
+      [s("code-1", { kind: "coding", backend: "sample" }), s("code-0", { kind: "coding", backend: "unknown" })],
+      undefined, {}, { "agent.backends": () => ({ backends: [{ id: "sample", name: "Sample", icon, iconDark }] }) });
+    const tab = document.querySelector('[data-tab="code-1"]')!;
+    await waitFor(() => expect(tab.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,YQ=="));
+    expect(tab.querySelector("source")?.getAttribute("srcset")).toBe("data:image/png;base64,Yg==");
+    expect(document.querySelector('[data-tab="code-0"] [data-agent-mark=letter]')?.textContent).toBe("U");
+    expect(document.querySelector("[data-tab] [data-shard]")).toBeNull();
+  });
+
+  test("both MOSS backends use one default shard and change together on a settings event", async () => {
+    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1", "code-0"] }, [], SESSIONS.map(row => row.id === "code-1" ? { ...row, backend: "moss" } : row));
     const seeds = () => [...document.querySelectorAll(".cl-tab[data-tab] [data-shard]")].map((node) => node.getAttribute("data-shard"));
     expect(seeds()).toEqual(["session-5", "session-5"]);
     await act(async () => {
@@ -1847,7 +1944,7 @@ describe("the session tabs in the top bar", () => {
   });
 
   test("a turn blocked on a card shows needs-you on the tab's mark, though the engine keeps it at prompting; after the answer the mark clears", async () => {
-    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
+    const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "moss-code", startedAt: 5, status: "prompting" })];
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);
     const shard = () => document.querySelector('.cl-tab[data-tab="code-1"] [data-shard="session-5"]');
     const badge = () => shard()?.querySelector("[data-shard-badge]")?.getAttribute("data-status") ?? null;

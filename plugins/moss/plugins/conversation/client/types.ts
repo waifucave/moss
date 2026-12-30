@@ -372,6 +372,8 @@ export interface NoteItem extends ItemBase {
   shorten?: true;
   failureCode?: string;
   failureDetail?: string;
+  /** The engine's own notice (no internet, an allowance used up, a model that has ended), said in the window's language. */
+  notice?: string;
   delivery?: Delivery;
 }
 
@@ -412,8 +414,8 @@ export const MESSAGE_KINDS: readonly MessageKind[] = [
  *  here (spec §6.4). */
 export interface TurnState {
   running: boolean;
-  /** `waiting`: held on an approval or a question. */
-  phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
+  /** `waiting`: held on an approval or a question; `loading`: the model MOSS runs itself is being loaded. */
+  phase?: "loading" | "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
   retry?: { attempt: number; maxRetries: number; coding?: true; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
   /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
@@ -482,7 +484,7 @@ export interface ConversationActions {
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */
   onOpenAgent?: (agentId: string) => void;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<boolean>;
   /** Runs a plugin's message action for one message from the log (its `seq`), by the user's click. */
   onMessageAction?: (action: MessageAction, item: { seq?: number }) => Promise<ActionOutcome | void>;
   /** Asks about a reply, by its words, beside the session (a side chat). */

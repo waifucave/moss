@@ -777,32 +777,7 @@
   color: var(--moss-color-text-muted);
 }
 
-/* The disclosure's marker is ours, not the system's triangle: a small chevron in the text colour, down when open. */
-.cl-settings__pair-text > summary {
-  display: flex;
-  align-items: center;
-  gap: var(--moss-space-s);
-  cursor: pointer;
-  list-style: none;
-}
-
-.cl-settings__pair-text > summary::-webkit-details-marker {
-  display: none;
-}
-
-.cl-settings__pair-text > summary::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-top: 1.5px solid currentColor;
-  border-right: 1.5px solid currentColor;
-}
-
-.cl-settings__pair-text[open] > summary::before {
-  border-top: none;
-  border-bottom: 1.5px solid currentColor;
-}
+.cl-settings__pair-text .cl-settings__control { flex-wrap: wrap; }
 
 .cl-settings__pair-qrtext {
   margin: var(--moss-space-s) 0 0;
@@ -856,15 +831,38 @@
   gap: var(--moss-space-m);
 }
 
+.cl-settings__level-label {
+  display: block;
+  overflow: hidden;
+}
+
+[data-item="secrets"] .cl-settings__text,
+.cl-settings__row:has([data-level], .cl-settings__level-label) .cl-settings__text {
+  overflow-wrap: anywhere;
+}
+
 .cl-settings__level {
   color: var(--moss-color-text-secondary);
 }
 
 /* The cards this page's own changes raised: over the body, full width, under the head. Nothing here filters, fades or covers a sealed frame. */
 .cl-settings__cards { padding: var(--moss-space-m) var(--moss-space-l); border-bottom: var(--moss-line-width) solid var(--moss-color-hairline); display: flex; flex-direction: column; gap: var(--moss-space-m); flex: none; max-height: 60%; overflow-y: auto }
+.cl-settings__turn { display: contents }
+.cl-settings__turn[hidden] { display: none }
 .cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
 .cl-settings__card-body { display: flex; flex-direction: column; gap: var(--moss-space-m) }
 .cl-settings__card-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: flex-end }
+/* What a plugin's card says once more in technical words, a press away. Closed, its frame keeps its width and takes no height. */
+.cl-settings__card-more:not(:has(iframe)) { display: none }
+.cl-settings__card-more > button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--moss-color-text-muted); font: inherit; font-size: var(--moss-font-size-label, 13px); line-height: 20px; cursor: pointer }
+.cl-settings__card-more > button:hover { color: var(--moss-color-text) }
+.cl-settings__card-more > div:not([data-open]) { height: 0; overflow: hidden; visibility: hidden }
+.cl-settings__card-more > div[data-open] { padding-top: var(--moss-space-s) }
+/* A plugin's card has a Review, which opens the whole card: a quiet word at the card's foot, across from the answers (the kit draws it after the card's own parts). */
+.cl-settings__cards [data-moss-card] { display: grid; max-width: 100% }
+.cl-settings__cards [data-moss-card] > * { grid-area: 1 / 1 }
+.cl-settings__cards .moss-card-review { align-self: end; justify-self: start; margin: 0 0 19px 16px; padding: 0; border: 0; background: none; color: var(--moss-color-text-secondary); font: inherit; font-size: var(--moss-font-size-label, 13px); line-height: 20px; cursor: pointer }
+.cl-settings__cards .moss-card-review:hover { color: var(--moss-color-text) }
 
 .cl-settings.cl-settings__join {
   width: min(100%, 480px);
@@ -1343,6 +1341,10 @@ li:first-child > .cl-settings__group {
   background: var(--moss-plugin-moss-scrim);
 }
 
+/* The same cards with no Settings open: the window's own layer holds and dims them. */
+.cl-settings__alone { display: contents }
+[data-code-settings].cl-settings__alone > .cl-settings__cards { background: none }
+
 /* The permission card's shape and measures (the conversation's code-look.css): a quiet frame, a strip 48 high for the question. */
 [data-code-settings] > .cl-settings__cards .cl-settings__card {
   flex: none;
@@ -1355,6 +1357,9 @@ li:first-child > .cl-settings__group {
   background: var(--moss-color-surface);
 }
 
+/* A card's whole page (its boxes, its review): the page draws everything in it. */
+.cl-settings__cards .cl-settings__card--whole { width: 440px; max-width: 100%; overflow: hidden }
+
 [data-code-settings] > .cl-settings__cards .cl-settings__card-head {
   padding: 14px 16px;
   border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
@@ -1362,9 +1367,32 @@ li:first-child > .cl-settings__group {
 }
 
 [data-code-settings] > .cl-settings__cards .cl-settings__card-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   padding: 14px 16px 4px;
 }
 
 [data-code-settings] > .cl-settings__cards .cl-settings__card-buttons {
   padding: 12px 16px 14px;
+}
+
+/* A card that says much (a plugin with a long list of what it may do) is never taller than the window: its question and its answers stay in sight and
+   only the words between them scroll. */
+[data-code-settings] > .cl-settings__cards [data-moss-card] {
+  flex: none;
+  grid-template-rows: minmax(0, 1fr);
+  max-height: 100%;
+}
+
+/* So with a card's whole page, which has its answers at its own foot: in Settings there is less room than the window's height, which is all the page knows of. */
+[data-code-settings] > .cl-settings__cards .cl-settings__card--whole > iframe {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+[data-code-settings] > .cl-settings__cards .cl-settings__card-head,
+[data-code-settings] > .cl-settings__cards .cl-settings__card-body > *,
+[data-code-settings] > .cl-settings__cards .cl-settings__card-buttons {
+  flex: none;
 }

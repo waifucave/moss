@@ -7,7 +7,6 @@
 //   ui.hello              what a panel calls before it opens its channel: it starts this half and waits until it accepts
 //   ui.open               the Files panel's preview press: reads the file and hands it to its editor's panel
 //   mcp.office            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
-import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
@@ -18,8 +17,10 @@ import { hashOf } from "../shared/last-saved";
 import { changedSince, readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
+import { fileNow, KeptCopies } from "./kept-store";
+import { isKeptMessage } from "../shared/kept-wire";
 import { serveMcp } from "./mcp";
-import { bundledProgramPath, Headless } from "./headless";
+import { Headless } from "./headless";
 import { runTool, TOOLS } from "./tools";
 
 let api: HostPluginApi | undefined;
@@ -27,6 +28,8 @@ let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
 /** What each open document held when it was opened: a write back to its file is checked against it. */
 const guards = new SaveGuards();
+/** The panels' copies of unsaved work, in the plugin's data folder. */
+let kept = new KeptCopies(undefined);
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
   const f = a?.files;
@@ -38,8 +41,10 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
  *  person picked with Save as…). Made as the plugin, from the person's own Save. A write back to the file the document
  *  was opened from is refused, with the file left as it was, when the editor's package lacks content the opened one had
  *  (the answer says what: save-guard.ts); a file the person picked is the person's choice and is written as it is. */
-export function servePanel(channel: Channel, files: () => FileCalls, held: SaveGuards = guards): void {
+export function servePanel(channel: Channel, files: () => FileCalls, held: SaveGuards = guards, copies: KeptCopies = kept): void {
+  const now = fileNow(files);
   channel.on(async (msg, bytes, reply) => {
+    if (isKeptMessage(msg)) return void (reply && await copies.serve(channel, msg, bytes, reply, now));
     const m = msg as ToHost;
     if (m?.op === "checked" && typeof m.path === "string") {
       held.settle(m.path, m.id, m.result);
@@ -71,6 +76,8 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: SaveG
 
 export function start(a: HostPluginApi): void {
   api = a;
+  kept = new KeptCopies(a.storage?.dataFolder);
+  kept.tend();
   frames = new Frames({ send: (event, data) => a.ui.send(event, data) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {
@@ -80,6 +87,7 @@ export function start(a: HostPluginApi): void {
 }
 
 export function stop(): void {
+  kept.end();
   accepting?.();
   accepting = undefined;
   frames = undefined;
@@ -123,15 +131,8 @@ const headlessOf = (a: HostPluginApi): Headless =>
   (headless ??= new Headless({
     files: filesOf(a),
     guards,
-    downloads: a.downloads,
-    confirm: (text) => a.confirm(text),
+    program: (folder, name) => a.downloads.program(folder, name),
     tmpRoot: join(tmpdir(), "office-headless"),
-    // MOSS's own build of an app's program ships in this plugin's folder (the release stages it): used as it is.
-    bundled: (app) => {
-      const rel = bundledProgramPath(app.id, process.platform);
-      const path = rel === undefined ? undefined : join(import.meta.dir, "..", rel);
-      return path !== undefined && existsSync(path) ? path : undefined;
-    },
   }));
 
 /** Whose call this is, from the core's own record: a session's copies are its own, so a call without one works on nothing. */
@@ -146,6 +147,6 @@ export const mcp = {
       name: "office",
       version: "1.0.0",
       tools: TOOLS,
-      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, downloads: a.downloads, headless: headlessOf(a), caller: () => callerOf(a) }, name, args),
+      call: (name, args) => runTool({ frames: ready(), files: filesOf(a), guards, headless: headlessOf(a), caller: () => callerOf(a) }, name, args),
     }),
 };

@@ -129,7 +129,7 @@ test("Codex: the conversation goes to the same place, packed or not, with the on
 
 test("Codex: a conversation whose beginning isn't here any more isn't moved", async () => {
   const from = home("codex", { [`.codex/${roll(A)}`]: meta(A, B) });
-  await expect(from.saved.look(A, "/was")).rejects.toThrow("began from another one of Codex, whose record isn't on this computer any more");
+  await expect(from.saved.look(A, "/was")).rejects.toThrow("began from another one of Codex, whose record isn't on this environment any more");
 });
 
 test("Codex: a conversation gone back in has two files, and both go; one named as another isn't taken in its place", async () => {

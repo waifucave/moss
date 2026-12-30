@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import * as codePages from "../src/main/sealed-pages";
 import { redrawRun } from "./sealed-redraw";
 import { settlingRun } from "./card-settling";
+import { CASES, SIZES, sightRun } from "./card-in-sight";
 import { closingRun } from "./card-closing";
 import * as mossPages from "../../moss/src/main/sealed-pages";
 
@@ -45,8 +46,8 @@ const LABELS: Record<string, string> = {
 };
 const FONTS: Record<string, string | undefined> = { default: undefined, small: "11px", large: "40px" };
 
-interface Case { name: string; kind: "button" | "own"; html: string }
-function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage }: typeof codePages): Case[] {
+interface Case { name: string; kind: "button" | "own" | "field"; html: string }
+function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage, summaryFieldPage }: typeof codePages): Case[] {
   const out: Case[] = [];
   for (const [ln, label] of Object.entries(LABELS)) {
     for (const [fn, size] of Object.entries(FONTS)) {
@@ -64,10 +65,16 @@ function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage }: typeof co
   const word = "x".repeat(600);
   out.push({ name: "own card, a very long unbroken word", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: `Open ${word}?` }, command: { type: "code", code: `cat /${word}/${word}`, language: "sh" }, detail: { type: "text", text: `https://example.com/${word}` } }, options: options.map((o, i) => (i === 0 ? { ...o, label: word.slice(0, 200) } : o)) }) });
   out.push({ name: "own card, taller than its window", kind: "own", html: ownCardPage({ cardId: "card_x", token: TOKEN, origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "Run a command?" }, command: { type: "code", code: Array.from({ length: 120 }, (_, i) => `echo line ${i}`).join("\n"), language: "sh" }, detail: { type: "text", text: "word ".repeat(600) } }, options }) });
+  // A tool card's fields with a command that holds a path: at some length its last word just fits, and a bar that takes width wraps it.
+  for (let n = 0; n < 24; n++) {
+    const path = `/home/Zoë O'Brien/${"m".repeat(n)}/notes`, summary = { who: "Alpha", verb: "run a command", shortened: true, preview: { kind: "lines" as const, lines: [`mv "${path}" "${path}-old"`], hidden: 0, mono: true, shell: true as const } };
+    out.push({ name: `field preview, a path of ${path.length}`, kind: "field", html: summaryFieldPage({ cardId: "card_x", token: TOKEN, field: "preview", summary }) });
+    out.push({ name: `field always, a path of ${path.length}`, kind: "field", html: summaryFieldPage({ cardId: "card_x", token: TOKEN, field: "always", always: `Always allow commands that change files in ${path}` }) });
+  }
   return out.map((c) => ({ ...c, name: `${app}: ${c.name}` }));
 }
 
-interface Measured { name: string; classic: boolean; error?: string; frame: { width: number; height: number }; scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number; innerWidth: number; innerHeight: number; buttons: { left: number; top: number; right: number; bottom: number }[] }
+interface Measured { name: string; classic: boolean; error?: string; frame: { width: number; height: number }; scrollWidth: number; clientWidth: number; reports?: number; scrollHeight: number; clientHeight: number; innerWidth: number; innerHeight: number; buttons: { left: number; top: number; right: number; bottom: number }[] }
 
 describe.if(enabled)("a sealed page never overflows its frame and never shows a scroll bar (real Electron, offscreen)", () => {
   test("every button kind, label, language and font size; the own card; with and without classic scroll bars", () => {
@@ -99,6 +106,8 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
         if (m.error !== undefined) { faults.push(`${at}: ${m.error}`); continue; }
         // No scroll bar takes any room, either way.
         if (m.clientWidth !== m.innerWidth || m.clientHeight !== m.innerHeight) faults.push(`${at}: a scroll bar takes room (client ${m.clientWidth}x${m.clientHeight} of ${m.innerWidth}x${m.innerHeight})`);
+        // A field's height stands still: a page that says another one again and again makes its card jump, and no button on it can be pressed.
+        if ((m.reports ?? 0) > 0) faults.push(`${at}: its size doesn't settle (${m.reports} more in 0.4 s)`);
         // Nothing overflows sideways.
         if (m.scrollWidth > m.clientWidth) faults.push(`${at}: overflows sideways (${m.scrollWidth} > ${m.clientWidth})`);
         // A button page fits its frame whole; an own card may run taller than its window (the window's own cap), never wider.
@@ -205,4 +214,17 @@ describe.if(ci)("a card's button while the island's card settles (real Electron,
     expect([got.signal, got.status, got.cards.length], seen).toEqual([null, 0, 41]);
     expect(got.cards.filter((c) => !c.came || c.went || !c.ends), seen).toEqual([]);
   }, 200_000);
+});
+
+// A card that asks has its question and its answers in the window, whatever else waits: the newest one, in Settings and over the window, in both apps.
+describe.if(enabled)("a card's answers are in sight (real Electron, offscreen)", () => {
+  test("alone or with others that wait, in a large and the smallest window, also once its height changes: from its question to its answers it is in the window, and a press there reaches it", async () => {
+    const got = await sightRun(electron());
+    expect([got.signal, got.status, got.seen.length], got.printed).toEqual([null, 0, CASES.length * SIZES.length]);
+    const faults = got.seen.filter((p) => p.error !== undefined || !p.asked.includes(p.cards.at(-1)!.id) || p.top < 0 || p.bottom - p.top < 60 || p.bottom > p.window || !p.reached)
+      .map((p) => `${p.app}, ${p.layer}, ${p.size.join("x")}, ${p.cards.map((c) => `${c.id} ${c.high.join(" then ")}`).join(" + ")}: ${p.error ?? `asked ${p.asked.join()}, from ${Math.round(p.top)} to ${Math.round(p.bottom)} of ${p.window}, ${p.reached ? "reached" : "not reached"}`}`);
+    expect(faults, faults.join("\n")).toEqual([]);
+    // MOSS Code asks one at a time.
+    expect(got.seen.filter((p) => p.app === "code" && p.asked.length !== 1)).toEqual([]);
+  }, 300_000);
 });

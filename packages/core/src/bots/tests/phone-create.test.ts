@@ -167,6 +167,17 @@ describe("bot.instructions.set from a phone", () => {
     return { ...s, set, get };
   }
 
+  test("a paired phone archives a bot and brings its instructions back intact", async () => {
+    const s = await withNova();
+    const all = s.b.side.methods({ localDevice: "studio0000000000000", phoneMay: s.phone.mayStart });
+    const call = (name: string, params: object) => all[name]!(params, { caller: s.phone.caller() } as never);
+    expect(await call("bot.remove", { id: "nova" })).toEqual({ ok: true });
+    expect(await call("bot.archived", {})).toMatchObject({ bots: [{ id: "nova", name: "Nova" }] });
+    expect(await call("bot.restore", { id: "nova" })).toMatchObject({ bot: { id: "nova" } });
+    expect(await s.get(DESKTOP)).toEqual({ text: "You are Nova." });
+    await s.b.shutdown();
+  });
+
   test("a paired phone reads a bot's instructions and saves them whole; an empty text clears them", async () => {
     const s = await withNova();
     expect(await s.get(s.phone.caller())).toEqual({ text: "You are Nova." });

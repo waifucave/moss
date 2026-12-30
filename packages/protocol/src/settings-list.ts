@@ -16,6 +16,7 @@
 // * Text is the engine's, in English; a client with its own translation for an id may use it. Wire names keep
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
+import { ownTimeZone } from "./own-day";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -40,6 +41,8 @@ export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
 export const LINK_FEATURE_SCREEN_LOCK = "screen-lock-1";
 /** The link feature an engine names when the card that asks to unlock another environment's screen shows where the conversation is (`access.unlock*`). */
 export const LINK_FEATURE_SCREEN_UNLOCK = "screen-unlock-1";
+/** The link feature an engine names when it hears from another environment which bots and sessions use that one (`screen.work.told`). */
+export const LINK_FEATURE_SCREEN_WORK = "screen-work-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";
@@ -84,6 +87,25 @@ export const SettingChoice = z.object({
   now: z.literal(true).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
+
+/** Metadata is separate from the choices: an older app sees only the values it can set.
+ *  A reset removes the override with the existing null write, never a provider id. */
+export interface SettingChoiceList { choices: SettingChoice[]; more?: true; reset?: true }
+export function settingChoiceList(said: unknown): SettingChoiceList {
+  const result: SettingChoiceList = { choices: [] };
+  if (!Array.isArray(said)) return result;
+  // A full page can also have the two markers. A marker never displaces a choice.
+  for (const item of said.slice(0, 258)) {
+    if (item && typeof item === "object" && item.value === undefined) {
+      if (item.more === true) result.more = true;
+      if (item.reset === true) result.reset = true;
+    } else if (result.choices.length < 256) {
+      const choice = SettingChoice.safeParse(item);
+      if (choice.success) result.choices.push(choice.data);
+    }
+  }
+  return result;
+}
 
 /** Whose a setting is: this environment's own, the person's (the same on every environment), or one bot's. */
 export const SettingBelongs = z.union([z.enum(["computer", "person"]), z.object({ bot: BotId })]);
@@ -273,8 +295,9 @@ export const SETTINGS_LIST_METHODS = {
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
-    result: z.object({ choices: z.array(SettingChoice).max(10_000) }),
-    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
+    /** `more`: the list isn't complete, and `settings.set` takes a value that isn't on it too. */
+    result: z.object({ choices: z.array(SettingChoice).max(10_000), more: z.literal(true).optional(), reset: z.literal(true).optional() }),
+    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too. `reset` offers the default through a null write.",
   }),
   settingsIcon: defineMethod({
     name: "settings.icon", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
@@ -326,3 +349,24 @@ export const SETTINGS_LIST_EVENTS = {
     doc: "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
   }),
 } as const;
+
+/** Only a press can make this device the person's clock. Coalesce bursts of typing. */
+export function deviceZoneReporter(zone = ownTimeZone, now = Date.now) {
+  type Client = { request<T>(method: string, params: unknown): Promise<T> };
+  let last: { client: Client; zone: string; at: number } | undefined;
+  return async (client: Client | undefined, event: "input" | "focus" | "connected"): Promise<void> => {
+    if (!client || event !== "input") return;
+    const at = now();
+    if (client === last?.client && at >= last.at && at - last.at < 5_000) return;
+    const here = zone();
+    const turn = last = { client, zone: here, at };
+    try {
+      const result = await client.request<{ computers: SettingsComputerList[] }>("settings.list", {});
+      const self = result.computers.find(c => c.self);
+      const entry = self?.entries.find(e => e.id === "ui.deviceTimeZone");
+      if (turn === last && self && entry && entry.value !== here) {
+        await client.request("settings.set", { computer: self.computer, id: entry.id, value: here });
+      }
+    } catch { if (turn === last) last = undefined; }
+  };
+}

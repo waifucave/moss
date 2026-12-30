@@ -1,8 +1,10 @@
-import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ScenePanel } from "../client";
 import { ModelPreview, previewDoc } from "../client/ModelPreview";
+import { Editors } from "../client/sculpt/editors";
+import { UNREADABLE } from "../shared/contract";
 import { emptyDoc, type SceneDoc } from "../shared/doc";
 import { applyOp } from "../shared/ops";
 
@@ -76,7 +78,158 @@ function mount(f: ReturnType<typeof fakes>, props: { session?: string; bot?: str
   return render(<TestLayer runtime={runtime}><ScenePanel props={{ app: "moss", ...props }} /></TestLayer>);
 }
 
+const scene = (...ops: unknown[]): SceneDoc => ops.reduce<SceneDoc>((doc, op) => {
+  const r = applyOp(doc, op);
+  if ("error" in r) throw new Error(r.error);
+  return r.doc;
+}, emptyDoc());
+
+describe("a scene as a file", () => {
+  const exported = async (f: ReturnType<typeof fakes>, id: string) => {
+    await f.emit("scene-export", { id, scope: { session: "s1" }, format: "stl", path: "scene.stl" });
+    await waitFor(() => f.calls.find((c) => c.name === "exportDone" && c.args.id === id));
+    return f.calls.find((c) => c.name === "exportDone" && c.args.id === id)!.args;
+  };
+
+  test("a model that couldn't be loaded is named and no file is sent without it; hidden, the rest is saved", async () => {
+    const f = fakes(scene({ op: "add", name: "crate", kind: { type: "primitive", shape: "box" } }, { op: "add", name: "椅子 🪑", kind: { type: "model", path: "home/Mac/gone.obj" } }));
+    mount(f);
+    await waitFor(() => /Couldn't load/.test(notesNow()));
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: false, error: "椅子 🪑 couldn't be loaded, so the file would be without it. Hide or remove it to save the rest." });
+    expect(f.calls.some((c) => c.name === "exportData")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Hide 椅子 🪑" }));
+    await flush();
+    expect(await exported(f, "x2")).toMatchObject({ id: "x2", ok: true });
+  }, SLOW);
+
+  test("a model still loading is waited for, and is in the file", async () => {
+    const f = fakes(scene({ op: "add", name: "tri", kind: { type: "model", path: "home/Mac/t.obj" } }));
+    mount(f);
+    // Asked at once, before the model's file was read: 84 bytes and 50 for its one triangle.
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: true, bytes: 134 });
+  }, SLOW);
+
+  test("a first read that failed keeps no export back once a change went through", async () => {
+    const f = fakes(), call = f.api.host.call;
+    f.api.host.call = async (name: string, args: unknown) => { if (name === "get") throw new Error("no answer"); return call(name, args); };
+    mount(f);
+    await flush();
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: false, error: "The 3D plugin didn't answer." });
+    fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+    await flush();
+    expect(await exported(f, "x2")).toEqual({ id: "x2", ok: true, bytes: 684 });
+  }, SLOW);
+
+  test("an empty scene says there is nothing to save", async () => {
+    const f = fakes();
+    mount(f);
+    await flush();
+    expect(await exported(f, "x1")).toEqual({ id: "x1", ok: false, error: "The scene is empty, so there is nothing to save." });
+  });
+});
+
 describe("the 3D panel", () => {
+  test("a scene this build can't read is said, not shown as an empty one", async () => {
+    const f = fakes();
+    const call = f.api.host.call;
+    f.api.host.call = async (name: string, args: unknown) => { if (name === "get") throw new Error(UNREADABLE); return call(name, args); };
+    mount(f);
+    await flush();
+    expect(notes()).toContain("can't read this scene");
+  });
+
+  test("what a remove or a clear took away comes back with Undo, offered until the next change", async () => {
+    const f = fakes();
+    mount(f);
+    await flush();
+    const add = async (shape: string) => { fireEvent.change(screen.getByLabelText("Add"), { target: { value: shape } }); await flush(); };
+    const press = async (name: string) => { fireEvent.click(screen.getByRole("button", { name })); await flush(); };
+    await add("box");
+    await add("cone");
+    const two = f.doc.nodes;
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await press("Clear scene");
+    expect([f.doc.nodes, notes().includes("Removed 2 items.")]).toEqual([[], true]);
+    await press("Undo");
+    expect([f.doc.nodes, screen.queryByRole("button", { name: "Undo" })]).toEqual([two, null]);
+    await press("Remove box");
+    expect(notes()).toContain("Removed box.");
+    await add("sphere");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  test("what a bot removed is said and comes back too; a scene that changed since is left as it is", async () => {
+    const first = applyOp(emptyDoc(), { op: "add", name: "crate", kind: { type: "primitive", shape: "box" } });
+    if ("error" in first) throw new Error(first.error);
+    const f = fakes(first.doc);
+    mount(f);
+    await flush();
+    await f.api.host.call("apply", { op: { op: "clear" } });
+    await f.emit("scene-changed", { scope: { session: "s1" }, doc: f.doc });
+    expect(notes()).toContain("Removed crate.");
+    await f.api.host.call("apply", { op: { op: "add", kind: { type: "group" } } });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await flush();
+    expect([f.doc.nodes.map((n) => n.name), notes().includes("changed since")]).toEqual([["group"], true]);
+  });
+
+  test("two versions kept: a line says from where and when; the other is shown on a press, and stays to be chosen after OK", async () => {
+    const f = fakes(), call = f.api.host.call, asked: string[] = [];
+    const other = { id: "0a1b2c3d", by: "Laptop", at: Date.UTC(2026, 11, 3, 12) };
+    f.api.host.call = (async (name: string, args: unknown) => {
+      if (name === "get") return { doc: f.doc, copies: [other] };
+      if (name === "swap" || name === "seen") { asked.push(name); return name === "swap" ? { ok: true, doc: { ...f.doc, rev: 9 } } : undefined; }
+      return call(name, args);
+    }) as never;
+    mount(f);
+    await flush();
+    expect(notes()).toContain("The later one is shown; the one from Laptop (Dec 3, 2026");
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await flush();
+    expect([asked, screen.queryByRole("button", { name: "OK" })]).toEqual([["seen"], null]);
+    fireEvent.change(screen.getByLabelText("Kept copies"), { target: { value: other.id } });
+    await flush();
+    expect(asked).toEqual(["seen", "swap"]);
+  });
+
+  test("the list reaches an older page and removal is confirmed for just the chosen copy", async () => {
+    const f = fakes(), original = f.api.host.call;
+    const item = (n: number) => ({ id: n.toString(16).padStart(8, "0"), by: "Desk " + n, at: 1000, seen: true });
+    const removed: string[] = [];
+    f.api.host.call = (async (name: string, args: { start?: number; copy: string }) => {
+      if (name === "get") return { doc: f.doc, copies: Array.from({ length: 20 }, (_, i) => item(i)), moreCopies: true };
+      if (name === "copyPage") return { copies: [item(args.start!)], moreCopies: false };
+      if (name === "removeCopy") { removed.push(args.copy); return { ok: true, doc: f.doc }; }
+      return original(name, args);
+    }) as never;
+    mount(f);
+    await flush();
+    fireEvent.click(screen.getByText("Show more copies"));
+    await flush();
+    expect(screen.getByRole("option", { name: /Desk 20/ })).toBeTruthy();
+    fireEvent.click(screen.getByText("Remove a kept copy"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove" }).at(-1)!);
+    expect(removed).toEqual([]);
+    fireEvent.click(screen.getByText("Remove this copy"));
+    await flush();
+    expect(removed).toEqual([item(20).id]);
+    expect(screen.queryByRole("option", { name: /Desk 20/ })).toBeNull();
+    expect(screen.getByRole("option", { name: /Desk 19/ })).toBeTruthy();
+  });
+
+  test("a scene that hasn't come here says on which environment it is, and never looks empty without a word", async () => {
+    const f = fakes(), call = f.api.host.call;
+    f.api.host.call = (async (name: string, args: unknown) => (name === "get" ? { doc: f.doc, elsewhere: { by: "Laptop", at: Date.UTC(2026, 11, 3, 12) } } : call(name, args))) as never;
+    mount(f);
+    await flush();
+    expect(notes()).toContain("This scene is on Laptop (changed Dec 3, 2026");
+    // It arrives: the line goes, and nothing counts as removed.
+    const made = applyOp(emptyDoc(), { op: "add", name: "crate", kind: { type: "primitive", shape: "box" } });
+    if ("error" in made) throw new Error(made.error);
+    await f.emit("scene-changed", { scope: { session: "s1" }, doc: made.doc, copies: [] });
+    expect([notesNow().includes("Laptop"), screen.getByRole("button", { name: "Select crate" }) !== null]).toEqual([false, true]);
+  });
+
   test("with no session or bot it says to open a session and calls nothing", async () => {
     const f = fakes();
     mount(f, {});
@@ -120,6 +273,24 @@ describe("the 3D panel", () => {
       expect(screen.getByRole("tree")).toBeTruthy();
     } finally {
       HTMLCanvasElement.prototype.getContext = original;
+    }
+  });
+
+  test("while a mesh has strokes that aren't saved the panel holds unsaved work, and lets go once there are none", async () => {
+    const own = Object.getOwnPropertyDescriptor(Editors.prototype, "unsaved")!;
+    let unsaved = true;
+    try {
+      Object.defineProperty(Editors.prototype, "unsaved", { configurable: true, get: () => unsaved });
+      const f = fakes();
+      mount(f);
+      await flush();
+      expect(bridgeCalls("holdAwake").at(-1)?.args).toEqual([true]);
+      unsaved = false;
+      fireEvent.change(screen.getByLabelText("Add"), { target: { value: "box" } });
+      await flush();
+      expect(bridgeCalls("holdAwake").at(-1)?.args).toEqual([false]);
+    } finally {
+      Object.defineProperty(Editors.prototype, "unsaved", own);
     }
   });
 

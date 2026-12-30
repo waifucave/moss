@@ -88,6 +88,26 @@ function fakeRegistry(entries: Contribution[], folders: Record<string, string>, 
 const entry = (pluginId: string, name: string, value: Record<string, unknown>, state: Contribution["state"] = "active"): Contribution =>
   ({ point: "mcpServers", pluginId, ref: `mcpServers/${name}`, entryId: name, value: { name, ...value }, state }) as Contribution;
 
+test("a server that loads with one of a bot's own settings: from the start for the bot that has picked one, on demand for every other session, and never for a plugin that isn't MOSS's own", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
+  temps.push(folder);
+  const value = { type: "host", tools: { "*": "on-demand" }, preloadWith: "figure" };
+  const registry = fakeRegistry([entry("moss", "web", value), entry("free", "kit", value)], { moss: folder, free: folder });
+  const asked: string[] = [];
+  const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: () => ["Studio"], picked: (id, key, bot) => { asked.push(`${id} ${key}`); return bot === "juniper"; } });
+  try {
+    await mcp.refresh();
+    const loads = (kind: "bot" | "agent" | "coding", bot?: string) => mcp.servers(kind, undefined, bot).map((s) => [s.plugin, [...new Set(s.tools.map((t) => t.load))].join()]);
+    expect(loads("bot", "juniper")).toEqual([["moss", "preload"], ["free", "on-demand"]]);
+    expect(loads("bot", "kite")).toEqual([["moss", "on-demand"], ["free", "on-demand"]]);
+    expect(loads("agent", "juniper").every(([, load]) => load === "on-demand")).toBe(true);
+    expect(loads("coding").every(([, load]) => load === "on-demand")).toBe(true);
+    expect(new Set(asked)).toEqual(new Set(["moss figure"]));
+  } finally {
+    mcp.close();
+  }
+});
+
 test("a host server's tools are listed with their loading and instructions, placed remote (saveTo) or here, and scoped", async () => {
   const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
   temps.push(folder);
@@ -1376,8 +1396,11 @@ test("a setting's change starts again only the servers that name it: serversNami
     hosted: { type: "host" },
     web: { type: "http", url: "https://${setting:region}.example.com", headers: { k: "${secret:WEATHER_KEY}" } },
   } } };
-  expect(serversNamingSetting(manifest, "WEATHER_KEY")).toEqual(["forecast"]);
-  expect(serversNamingSetting(manifest, "region")).toEqual(["region"]);
+  // A web server's address, headers and app count too: nothing else lists one again once its value is in.
+  expect(serversNamingSetting(manifest, "WEATHER_KEY")).toEqual(["forecast", "web"]);
+  expect(serversNamingSetting(manifest, "region")).toEqual(["region", "web"]);
+  const apps = { contributes: { mcpServers: { drive: { type: "http", url: "https://example.org/mcp", oauth: { clientId: "${setting:appId}", clientSecret: "${secret:appSecret}" } } } } };
+  expect(["appId", "appSecret", "other"].map((key) => serversNamingSetting(apps, key))).toEqual([["drive"], ["drive"], []]);
   // A key no server names (a page's own plain setting) starts nothing.
   for (const key of ["order", "WEATHER", "region2", "plugin"]) expect([key, serversNamingSetting(manifest, key)]).toEqual([key, []]);
   expect(serversNamingSetting(undefined, "x")).toEqual([]);

@@ -27,6 +27,7 @@ import type { MethodHandler } from "../../rpc/handler";
 import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord, writeAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
+import { startRefusal, STARTS_IN_A_ROW, startsBehind } from "../start-chain";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
 import { sessionsCall } from "../bridge/sessions";
@@ -242,11 +243,11 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const call = (method: string, params: unknown) => begins[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); there.up(named(peer).computer); void lists.up(named(peer).computer).then(() => told.up(named(peer).computer)); } }), () => lists.close(), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
-    return { host, get moves() { return moves; }, forget, place, syncOf, call, proposals, starts: begins, methods, press, questions, stopSync: () => sync.close() };
+    return { host, kept: there, get moves() { return moves; }, forget, place, syncOf, call, proposals, starts: begins, methods, press, questions, stopSync: () => sync.close() };
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
-  return { p, host: a.host, call: a.call, starts: a.starts, methods: a.methods, press: a.press, get moves() { return a.moves; }, forget: a.forget, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box, commandSessions };
+  return { p, host: a.host, kept: a.kept, call: a.call, starts: a.starts, methods: a.methods, press: a.press, get moves() { return a.moves; }, forget: a.forget, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box, commandSessions };
 }
 type W = ReturnType<typeof world>;
 const say = (w: W, id: string, text: string, host = w.host) => host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
@@ -582,7 +583,7 @@ describe("a session moved", () => {
         await idle(w, id, 2, w.there.host);
         await following(w, id);
         const press = (method: string, params: unknown) => (from === "where it runs" ? w.there.press(method, params) : w.press(method, params, from));
-        for (const [method, params, answer] of ACTS(id)) expect([method, await press(method, params)]).toEqual([method, takes(from, method) ? answer : "This is done on a computer."]);
+        for (const [method, params, answer] of ACTS(id)) expect([method, await press(method, params)]).toEqual([method, takes(from, method) ? answer : "This is done on an environment."]);
         await waitFor(() => w.p.b.report("config").some((r) => r["option"] === "work-mode" && r["value"] === "plan"), "its agent has the mode where it runs");
         expect(w.there.host.handedMeta(id).pluginsOff).toEqual(["acme/tools"]);
         const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
@@ -826,8 +827,8 @@ describe("a session on another environment", () => {
     const agent = (input: object) => sessionsCall(input, { self: "s_studios", readOnly: false, ask: async (call, params) => { const r = await w.press(call, params); if (typeof r === "string") throw new Error(r); return r; } });
     expect((await agent({ do: "list" })).text).toContain(`${id} · coding · idle`);
     const read = await agent({ do: "read", session: id });
-    expect(read.text).toContain("The user:\nMake the login shorter");
-    expect(read.text).toContain("The agent:\nTwo fields now.");
+    expect(read.text).toContain("The user:\n    Make the login shorter");
+    expect(read.text).toContain("The agent:\n    Two fields now.");
     expect(await agent({ do: "rename", session: id, title: "Shorter login" })).toMatchObject({ isError: false });
     await waitFor(() => w.there.host.get(id)?.title === "Shorter login", "the name on Laptop");
     expect(w.host.get(id)!.title).toBe("Shorter login");
@@ -892,6 +893,36 @@ describe("a session on another environment", () => {
     });
   }
 
+  test("a chain of starts that goes back and forth between two environments is counted on both: eight in a row, and more once the person wrote into it", async () => {
+    const lines = Array.from({ length: 12 }, () => [{ say: "Ready." }]);
+    const shelf: { w?: W } = {}, side = (id: string) => (shelf.w!.host.get(id)?.computer === "Laptop" ? "Laptop" : "Studio");
+    const w = shelf.w = world({ a: lines, b: lines }, {
+      forward: async (view, input, o) => { const to = view.computer === "Laptop" ? shelf.w!.there.host : shelf.w!.host; return to.deliver(view.id, { ...input, ...(o.deliveryId === undefined ? {} : { deliveryId: o.deliveryId }) } as never); },
+      sessionCalls: async () => ({ sessions: [] }), panel: { show: () => {}, treePath: () => undefined },
+      sessionStart: ({ title: _t, ...p }, by) => (side(by.session) === "Laptop" ? shelf.w!.there : shelf.w!).starts["agent.start"]!(p, { caller: { kind: "user", client: "app" }, by, named: {} }) as Promise<{ session: string }>,
+      pluginTools: { watch: () => () => {}, tools: async () => [], call: async () => ({ content: [], isError: true }), judge: async () => ({ allowed: true }) } as never,
+    });
+    const hostOf = (id: string) => (side(id) === "Laptop" ? w.there.host : w.host);
+    const begin = async (from: string, n: number): Promise<{ id?: string; text: string }> => {
+      const to = side(from) === "Laptop" ? "Studio" : "Laptop", at = side(from) === "Laptop" ? w.p.b : w.p.a;
+      await waitFor(() => at.host.get(from) !== undefined || undefined, "its own view");
+      const r = await at.manager.bridgeHandlers().call(from, { callId: `c_${n}`, tool: "Sessions", input: { do: "start", task: `Step ${n}.`, folder: `home/${to}/project1` } });
+      const text = (r.content[0] as { text: string }).text, id = /^Session (\S+) works on it now/.exec(text)?.[1];
+      if (id !== undefined) { await waitFor(() => (w.host.get(id) !== undefined && w.there.host.get(id) !== undefined) || undefined, "both to know it"); await idle(w, id, 1, hostOf(id)); }
+      return { ...(id === undefined ? {} : { id }), text };
+    };
+    const chain = [await session(w)];
+    for (let n = 1; n <= STARTS_IN_A_ROW; n++) { const { id, text } = await begin(chain.at(-1)!, n); expect([n, id === undefined ? text : "begun"]).toEqual([n, "begun"]); chain.push(id!); }
+    expect(chain.map(side)).toEqual(["Studio", "Laptop", "Studio", "Laptop", "Studio", "Laptop", "Studio", "Laptop", "Studio"]);
+    for (const id of chain) expect([id, startsBehind(hostOf(id), id)]).toEqual([id, chain.indexOf(id)]);
+    expect((await begin(chain.at(-1)!, 9)).text).toBe(startRefusal);
+    // The person writes into one in the middle, on Laptop: the chain counts from there, on Studio too.
+    await say(w, chain[5]!, "Go on.", w.there.host);
+    await idle(w, chain[5]!, 2, w.there.host);
+    await waitFor(() => startsBehind(w.host, chain.at(-1)!) === 3 || undefined, "Studio to know that the person wrote there");
+    expect((await begin(chain.at(-1)!, 10)).id).toBeDefined();
+  }, 120_000);
+
   /** A session, one its agent started, and what the first heard from it. (Each scripted agent begins the script anew: the one started never comes to its third turn.) */
   async function asked(there: number) {
     const say2 = (w: string) => [{ say: w }];
@@ -912,7 +943,7 @@ describe("a session on another environment", () => {
       oneKeeper(w, what, "Laptop");
       await rest(w.host, w.there.host);
     };
-    const ask = (host: DurableSessionHost) => host.deliver(child, { from: "session", session: id, text: "And the docs.", depth: 1 });
+    const ask = (host: DurableSessionHost) => host.deliver(child, { from: "session", session: id, text: "And the docs." });
     return { w, id, child, told, rest, move, ask };
   }
 
@@ -2126,7 +2157,7 @@ describe("every coding session on every environment", () => {
       await link(w);
       const id = await laptops(w);
       await waitFor(() => w.host.get(id)?.listed === true && w.host.get(id)?.status === "idle", "listed");
-      for (const [method, params, answer] of ACTS(id)) expect([method, await w.press(method, params, from)]).toEqual([method, takes(from, method) ? answer : "This is done on a computer."]);
+      for (const [method, params, answer] of ACTS(id)) expect([method, await w.press(method, params, from)]).toEqual([method, takes(from, method) ? answer : "This is done on an environment."]);
       const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
       const now = ["Laptop", "The chair", true, "fake-model-b", "read-only", true];
       await waitFor(() => Bun.deepEquals([shown(w.host), shown(w.there.host)], [now, now]), "both show it").catch(() => { throw new Error(JSON.stringify([shown(w.host), shown(w.there.host)])); });
@@ -2160,6 +2191,28 @@ describe("every coding session on every environment", () => {
     }
     expect(await w.press("session.setLevel", { id, level: "automatic", confirmed: true }, "app")).toMatchObject({ ok: true });
     await waitFor(() => w.there.host.get(id)?.level === "automatic" && w.host.get(id)?.level === "automatic", "both show it");
+  });
+
+  test("an agent reads one whose environment is away: what was opened as the copy of then, what never was as not to be read; back, both are read", async () => {
+    const w = world({ b: [[{ say: "Begun." }]] });
+    await link(w);
+    const id = await laptops(w), shut = await laptops(w, "Never opened");
+    await waitFor(() => w.host.get(id) !== undefined && w.host.get(shut) !== undefined, "both listed");
+    const read = (session: string) => sessionsCall({ do: "read", session }, { self: "s_studios", readOnly: false, copy: (x) => w.kept.copy(x), ask: async (call, params) => { const r = await w.press(call, params); if (typeof r === "string") throw new Error(r); return r; } });
+    const linked = await read(id);
+    expect([linked.isError, linked.text.includes("Begun."), linked.text.includes("copy kept here")]).toEqual([false, true, false]);
+    w.p.net.partition(STUDIO, LAPTOP);
+    await waitFor(() => !w.p.net.endpoint(STUDIO).links().some((l) => l.up), "the link down");
+    const copy = await read(id);
+    expect([copy.isError, copy.text]).toEqual([false, expect.stringMatching(/Laptop can't be reached now, so this is the copy kept here, .* Its last change known here was \d{4}-/)]);
+    expect(copy.text).toContain("Begun.");
+    const never = await read(shut);
+    expect([never.isError, never.text]).toEqual([true, expect.stringContaining("Laptop can't be reached now")]);
+    expect(never.text).not.toContain("Nothing was said");
+    await back(w);
+    await waitFor(() => w.host.get(shut)?.listed === undefined, "the one opened meanwhile");
+    const now = await read(shut);
+    expect([now.isError, now.text.includes("Never opened"), now.text.includes("copy kept here")]).toEqual([false, true, false]);
   });
 
   test("a side chat of one that is only listed is opened from here, runs beside it there, and is talked to from here", async () => {
@@ -2253,7 +2306,7 @@ describe("a project goes to another environment", () => {
     expect((await ready(w, lead)).project!.stays).toMatchObject([{ session: codex, why: "program", agent: "fake. fake's record of this session isn't on Studio any more." }]);
     w.moves.stop(lead);
     put(w.p.a.userHome, { [rel]: `${JSON.stringify({ payload: { history_base: { thread_id: "0f0e0d0c-1111-4222-8333-444455556666" } } })}\n` });
-    expect((await ready(w, lead)).project!.stays[0]!.agent).toBe("fake. This session began from another one of Codex, whose record isn't on this computer any more.");
+    expect((await ready(w, lead)).project!.stays[0]!.agent).toBe("fake. This session began from another one of Codex, whose record isn't on this environment any more.");
     w.moves.stop(lead);
     put(w.p.a.userHome, { [rel]: "{}\n" });
     expect((await ready(w, lead)).project).toMatchObject({ sessions: 1, stays: [] });

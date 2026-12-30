@@ -35,6 +35,8 @@ import { TalkHost, type TalkHolder } from "./talk";
 import { Wanted } from "./wanted";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
+import { charge, problem } from "./reports";
+
 export const PROVIDERS = "moss.voice.providers";
 export const MODES = "moss.voice.modes";
 /** The default voice a plugin gives the bot it brings. */
@@ -105,12 +107,19 @@ export function start(given: HostPluginApi): void {
   holds.clear();
   for (const k of Object.keys(stops)) delete stops[k];
   readiness.clear();
+  untold.clear();
   wanted.forget();
   botHold = undefined;
   beginnings.clear();
   playerReady = new Promise<void>((r) => { readied = r; });
   offTalks?.();
   offTalks = talkHost.start();
+  // A background part that was there before this start asks for the state anew (`ready`).
+  try {
+    given.ui.send("fresh", {});
+  } catch {
+    /* no part to tell */
+  }
 }
 
 const named = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
@@ -329,7 +338,7 @@ export async function listensFor(bot: string): Promise<boolean> {
 
 /** What the user said with push-to-talk, as words: the voice picked writes it down (another plugin's `hear`, or the provider's `listen`: the bot's, or the one for
  *  coding sessions), in the language he said he speaks. Its answer is `{ text }`, or `{ note }`: why not, in a sentence of its own that he is shown. */
-export async function transcribe(o: { bot?: string; audio: Uint8Array }, writer: Awaited<ReturnType<typeof writerFor>> | Promise<Awaited<ReturnType<typeof writerFor>>> = writerFor(o.bot)): Promise<Hearing> {
+export async function transcribe(o: { bot?: string; session?: string; audio: Uint8Array }, writer: Awaited<ReturnType<typeof writerFor>> | Promise<Awaited<ReturnType<typeof writerFor>>> = writerFor(o.bot)): Promise<Hearing> {
   const a = need();
   if (o.audio.length === 0) {
     void Promise.resolve(writer).catch(() => undefined);
@@ -340,12 +349,17 @@ export async function transcribe(o: { bot?: string; audio: Uint8Array }, writer:
   const language = await spokenLanguage();
   const args = { audio: o.audio, format: "pcm16-16k", ...(language !== undefined ? { language } : {}) };
   const r = (await ("mode" in by ? a.points.call(MODES, by.mode, "hear", { ...(o.bot !== undefined ? { bot: o.bot } : {}), ...args }, { timeoutMs: LISTEN_MS })
-    : a.points.call(PROVIDERS, by.entry, "listen", args, { timeoutMs: LISTEN_MS }))) as { text?: unknown; note?: unknown } | undefined;
-  if (typeof r?.text === "string") return { ok: true, text: r.text };
+    : a.points.call(PROVIDERS, by.entry, "listen", args, { timeoutMs: LISTEN_MS }))) as { text?: unknown; note?: unknown; costUsd?: unknown } | undefined;
+  if (typeof r?.text === "string") {
+    charge(a, o, r.costUsd);
+    return { ok: true, text: r.text };
+  }
   const note = typeof r?.note === "string" ? r.note.replace(/\s+/g, " ").trim().slice(0, 300) : "";
   return { ok: false, note: note !== "" ? note : "The voice heard nothing." };
 }
 
+/** How long a provider may take to list its voices, while the person looks at the choice. */
+const VOICES_MS = 15_000;
 /** The longest a voice may take to write a recording down: a Mac fetches a language from Apple at the first words in it, and Fish Audio may be busy. */
 const LISTEN_MS = 180_000;
 /** How long `heard` waits before it answers that it is still being written down: the window's own calls end after half a minute. */
@@ -381,6 +395,7 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
   }
   const whom = whomOf(meta);
   const done = (async (): Promise<Hearing> => {
+    const target = { ...(typeof meta.session === "string" ? { session: meta.session } : {}), ...(typeof meta.bot === "string" ? { bot: meta.bot } : {}) };
     const parts: Uint8Array[] = [];
     let size = 0;
     const writer = whom.then((to) => (to === undefined ? { note: "MOSS Voice doesn't listen here." } : writerFor("bot" in to ? to.bot : undefined)));
@@ -392,7 +407,12 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
       const language = await spokenLanguage();
       if (over) return;
       live = new LiveTake({
-        call: (piece) => need().points.call(PROVIDERS, by.entry, "live", { take: utterance, format: "pcm16-16k", ...(language !== undefined ? { language } : {}), ...piece }, { timeoutMs: piece.end === true ? LISTEN_MS : LIVE_MS }),
+        call: async (piece) => {
+          const a = need();
+          const result = await a.points.call(PROVIDERS, by.entry, "live", { take: utterance, format: "pcm16-16k", ...(language !== undefined ? { language } : {}), ...piece }, { timeoutMs: piece.end === true ? LISTEN_MS : LIVE_MS }) as { text?: unknown; costUsd?: unknown } | undefined;
+          if (piece.end && typeof result?.text === "string") charge(a, target, result.costUsd);
+          return result;
+        },
         said: (text) => sendWords(utterance, text),
         failed: (why) => log(`${by.entry.pluginId} stopped taking a recording live (${reason(why)}); it gets it whole`),
       });
@@ -431,7 +451,7 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
       await started;
       const said = size > 0 ? await live?.end() : (live?.drop(), undefined);
       if (said !== undefined) return { ok: true, text: said };
-      return await transcribe({ ...(to !== undefined && "bot" in to ? { bot: to.bot } : {}), audio }, writer);
+      return await transcribe({ ...target, ...(to !== undefined && "bot" in to ? { bot: to.bot } : {}), audio }, writer);
     } catch (err) {
       return { ok: false, note: `The voice couldn't write it down: ${reason(err)}` };
     }
@@ -441,7 +461,22 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
   void done.then(() => setTimeout(() => { if (talks.get(utterance) === done) talks.delete(utterance); }, 60_000));
 }
 
-type Said = { speaking: true } | { speaking: false; note: string };
+/** `none`: there is no voice to speak with, which is no trouble. */
+type Said = { speaking: true } | { speaking: false; note: string; none?: true };
+
+/** Why each session's last answer couldn't be said aloud, as the person was told. */
+const untold = new Map<string, string>();
+/** Tells the person, once for each reason until it spoke again. */
+function unsaid(session: string, why: string): void {
+  if (untold.get(session) === why) return;
+  if (api) problem(api, session, why);
+  untold.set(session, why);
+  try {
+    api?.ui.send("unsaid", { session, why });
+  } catch {
+    /* no part to tell */
+  }
+}
 
 /** Opens the stream to the player; once more after it says it accepts speech, when its frame was still loading. */
 async function openSpeech(meta: Record<string, unknown>, signal: AbortSignal): Promise<WritableStream<Uint8Array>> {
@@ -494,7 +529,8 @@ function aloud(o: { bot: string; session: string; code?: true; language: string 
       void (async () => {
         const voice = o.code === true ? await codeVoice() : undefined;
         const said = await say({ bot: o.bot, session: o.session, text, asked: false, next, signal: turn.signal, ...(o.code === true ? { code: true as const } : {}), ...(voice !== undefined ? { voice } : {}) });
-        if (!said.speaking) log(`${o.bot}'s answer wasn't spoken: ${said.note}`);
+        if (said.speaking) return;
+        log(`${o.bot}'s answer wasn't spoken: ${said.note}`);
       })().catch((err: unknown) => log(`${o.bot}'s answer wasn't spoken: ${reason(err)}`));
       return text;
     },
@@ -553,21 +589,38 @@ export async function talkedTo(session: string): Promise<void> {
   spokenTo.set(session, drop);
 }
 
+const cannot = (err: unknown): string => `Its voice couldn't speak this reply: ${reason(err)}`;
+
 /** Says `text` in `bot`'s voice: through the voice mode the user picked, or the provider's audio to the player. `Sentences`: a text that is still being written,
  *  each piece of it asked for as soon as the one before is made. `next`: it waits for what this bot says now. */
 export async function say(o: { bot: string; session: string; text: string | Sentences; asked: boolean; next?: boolean; signal?: AbortSignal; code?: true; voice?: BotVoice }): Promise<Said> {
+  const result = await speakReply(o).catch((err: unknown): Said => ({ speaking: false, note: cannot(err) }));
+  if (!result.speaking && !result.none && !o.signal?.aborted) unsaid(o.session, result.note);
+  return result;
+}
+
+function spoken(session: string): void {
+  untold.delete(session);
+  // Clear a notice from before this host started, too.
+  if (api) problem(api, session);
+}
+
+async function speakReply(o: Parameters<typeof say>[0]): Promise<Said> {
   const a = need();
-  if (talkHost.session !== undefined) return { speaking: false, note: "You are in a talk." };
+  if (talkHost.session !== undefined) return { speaking: false, none: true, note: "You are in a talk." };
   const picked = await activeMode();
   if (picked.other) {
     if (typeof picked.mode?.value.reply !== "string") return { speaking: false, note: "The voice picked in Settings doesn't speak replies through MOSS Voice." };
     let text = typeof o.text === "string" ? o.text : "";
     if (typeof o.text !== "string") for await (const t of o.text) text += `${text === "" ? "" : " "}${t}`;
-    await a.points.call(MODES, picked.mode, "reply", { ...(o.code === true ? {} : { bot: o.bot }), session: o.session, text, asked: o.asked });
+    const reply = await a.points.call(MODES, picked.mode, "reply", { ...(o.code === true ? {} : { bot: o.bot }), session: o.session, text, asked: o.asked }) as { costUsd?: unknown; note?: unknown } | undefined;
+    if (typeof reply?.note === "string") return { speaking: false, note: reply.note };
+    charge(a, o, reply?.costUsd);
+    spoken(o.session);
     return { speaking: true };
   }
   const voice = o.code === true ? o.voice : await voiceOf(o.bot);
-  if (voice === undefined) return { speaking: false, note: o.code === true ? "Nothing speaks here. Settings, Voice says why." : "This bot has no voice. Choose one in its settings to hear its replies." };
+  if (voice === undefined) return { speaking: false, none: true, note: o.code === true ? "Nothing speaks here. Settings, Voice says why." : "This bot has no voice. Choose one in its settings to hear its replies." };
   const found = await providerOf(voice);
   const provider = found.entry;
   if (provider === undefined) return { speaking: false, note: `${found.note ?? "Its voice plugin isn't installed or is turned off."} This reply can't be spoken.` };
@@ -575,7 +628,7 @@ export async function say(o: { bot: string; session: string; text: string | Sent
   // A default voice speaks only with a provider the user set up.
   if (voice.from === "bot") {
     const r = await providerReady(provider);
-    if (!r.ready) return { speaking: false, note: `${provider.value.name ?? voice.provider} isn't set up: ${r.why ?? ""}` };
+    if (!r.ready) return { speaking: false, none: true, note: `${provider.value.name ?? voice.provider} isn't set up: ${r.why ?? ""}` };
   }
   const abort = new AbortController();
   if (o.signal?.aborted === true) return { speaking: true };
@@ -599,8 +652,11 @@ export async function say(o: { bot: string; session: string; text: string | Sent
     }, { once: true });
     void (async () => {
       let bytes = 0;
+      /** Whose turn it is: the provider's or the player's. */
+      let from: "voice" | "player" = "voice";
       try {
         for (;;) {
+          from = "voice";
           const { done, value } = await reader.read();
           if (abort.signal.aborted) break;
           if (done) {
@@ -609,13 +665,25 @@ export async function say(o: { bot: string; session: string; text: string | Sent
             reader = await soundOf(more.value);
             continue;
           }
+          // A speak stream carries PCM only. Count the use once, even if the person stops playback.
+          if (bytes === 0 && value.length > 0) charge(a, o, undefined);
           bytes += value.length;
+          from = "player";
           await writer.write(value);
         }
+        from = "player";
         if (!abort.signal.aborted) await writer.close();
+        if (!abort.signal.aborted) {
+          if (bytes > 0) spoken(o.session);
+          else unsaid(o.session, "The voice returned no audio.");
+        }
         log(`${o.bot}'s ${o.asked ? "asked " : ""}reply spoken by ${voice.provider} (${bytes} bytes)`);
       } catch (err) {
-        if (!abort.signal.aborted) log(`${o.bot}'s reply wasn't spoken whole: ${reason(err)}`);
+        if (!abort.signal.aborted) {
+          log(`${o.bot}'s reply wasn't spoken whole: ${reason(err)}`);
+          // Not where the player let go of it: the person hears another reply, or stopped this one.
+          if (from === "voice") unsaid(o.session, cannot(err));
+        }
         void writer.abort(reason(err)).catch(() => undefined);
         void reader.cancel(reason(err)).catch(() => undefined);
       } finally {
@@ -625,13 +693,14 @@ export async function say(o: { bot: string; session: string; text: string | Sent
     return { speaking: true };
   } catch (err) {
     mine.delete(abort);
+    if (abort.signal.aborted) return { speaking: true };
     abort.abort();
-    return { speaking: false, note: `Its voice couldn't speak this reply: ${reason(err)}` };
+    return { speaking: false, note: cannot(err) };
   }
 }
 
 /** The bots' turns that are said while they are written, by their session, each until its end is told; `own`: whether MOSS Voice itself says it. */
-const turns = new Map<string, { own: Promise<boolean>; over(): void }>();
+const turns = new Map<string, { bot: string; own: Promise<boolean>; over(): void; /** The person stopped the voice: nothing more of this turn is said. */ hush(): void }>();
 
 /** A bot's turn begins: it is followed from its first word, and said in the bot's voice where it has one and "Speak replies" is on. */
 function follow(bot: string, session: string): void {
@@ -667,7 +736,7 @@ function follow(bot: string, session: string): void {
     for (const e of early.splice(0)) hear(e);
     return true;
   })().catch(() => { over(); return false; });
-  turns.set(session, { own, over });
+  turns.set(session, { bot, own, over, hush: () => { if (!ended) voiced?.stop(); over(); } });
 }
 
 /** The bots' replies (`hooks` entry `replies`, observe only): a turn is said while it is written (`follow`); where it isn't, the stored reply at the turn's end. */
@@ -695,7 +764,8 @@ export async function replies(input: HookInput): Promise<void> {
   const a = need();
   if ((await a.settings.get<boolean>("speakReplies").catch(() => true)) === false) return;
   const said = await say({ bot, session: input.session.id, text: await words(text), asked: false }).catch((err: unknown) => ({ speaking: false as const, note: reason(err) }));
-  if (!said.speaking) log(`${bot}'s reply wasn't spoken: ${said.note}`);
+  if (said.speaking) return;
+  log(`${bot}'s reply wasn't spoken: ${said.note}`);
 }
 
 /** A whole reply as it is said; another plugin's voice is handed it as it stands. */
@@ -725,6 +795,14 @@ function hold(utterance: string, on: boolean): void {
   if (on) holds.add(utterance);
   else if (!holds.delete(utterance)) return;
   sendHolds();
+}
+
+/** The person's stop on a bot or a coding session: what it says ends, and nothing more of the answer that is still being written is said. */
+function hush(who: string): void {
+  const before = stops[who] ?? 0;
+  for (const t of turns.values()) if (t.bot === who) t.hush();
+  spokenTo.get(who)?.();
+  if ((stops[who] ?? 0) === before) stopBot(who);
 }
 
 /** Stops what `bot` says now: its provider streams, and the player (the stage's chip). */
@@ -890,6 +968,33 @@ export const ui = {
     // Two plugins' entries of one id can't be told apart by it.
     return all.filter((e) => all.filter((x) => x.entryId === e.entryId).length === 1).map((e) => ({ value: e.entryId, title: e.value.name ?? e.entryId }));
   },
+  /** The choices of a bot's `voice` setting: what the provider it speaks with lists, and the one it has though it isn't listed. Another can be typed where the
+   *  provider has more than it lists, or can't say now. */
+  async voiceChoices(args: unknown): Promise<(Choice | { more: true } | { reset: true })[]> {
+    const bot = named((args as { bot?: unknown } | null)?.bot);
+    if (bot === undefined) return [{ more: true }];
+    const a = need();
+    const has = named(await a.settings.get<string>("voice", { bot }).catch(() => undefined));
+    const [provider, plugin] = await Promise.all([a.settings.get<string>("provider", { bot }), a.settings.get<string>("providerPlugin", { bot })]).then((r) => r.map(named), () => []);
+    const v: BotVoice | undefined = provider !== undefined ? { provider, ...(plugin !== undefined ? { plugin } : {}), voice: "", from: "user" } : await voiceChoice(bot);
+    const entry = (v === undefined ? undefined : (await providerOf(v)).entry) as PointEntry<{ voices?: unknown; ownVoice?: unknown }> | undefined;
+    const [language, model] = await Promise.all([spokenLanguage(), a.settings.get<string>("model", { bot }).then(named, () => undefined)]);
+    const said = typeof entry?.value.voices !== "string" ? undefined : ((await a.points.call(PROVIDERS, entry, "voices", { ...(model !== undefined ? { model } : {}), ...(language !== undefined ? { language } : {}) }, { timeoutMs: VOICES_MS }).catch((err: unknown) => {
+      log(`${entry.pluginId} didn't list its voices: ${reason(err)}`);
+    })) as { voices?: unknown; more?: unknown } | undefined);
+    const words = (x: unknown, most: number): string => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, most).toWellFormed() : "");
+    const listed = (Array.isArray(said?.voices) ? (said.voices as { id?: unknown; name?: unknown; description?: unknown }[]) : []).flatMap((x) => {
+      const id = named(x?.id), detail = words(x?.description, 200);
+      return id === undefined || id.length > 256 ? [] : [{ value: id, title: words(x.name, 200) || id.slice(0, 200), ...(detail !== "" ? { detail } : {}) }];
+    });
+    const shown = listed.slice(0, 200);
+    return [
+      ...(entry === undefined || entry.value.ownVoice === true ? [{ reset: true as const }] : []),
+      ...(has !== undefined && !shown.some((c) => c.value === has) ? [{ value: has, title: has.slice(0, 200) }] : []), ...shown,
+      // Asked for one language it leaves others out, whatever it says.
+      ...(said?.more === false && language === undefined && listed.length === shown.length ? [] : [{ more: true as const }]),
+    ];
+  },
   /** The choices of a bot's `model` setting: the voice models of the provider that bot speaks with. One it has that isn't among them stays its choice. */
   async modelChoices(args: unknown): Promise<Choice[]> {
     const bot = named((args as { bot?: unknown } | null)?.bot);
@@ -1000,6 +1105,8 @@ export const ui = {
     talkHost.mute(p?.talk, p?.on === false);
     return { ok: true };
   },
+  /** The background part's word on a talk that was on before this host half: its microphone was open. */
+  talkStays(args: unknown): { ok: true } { talkHost.stays((args as { talk?: unknown } | null)?.talk); return { ok: true }; },
   /** The choices of the `conversation` setting, for wherever the settings list is shown: who holds a talk, with what an hour costs. */
   async conversationChoices(): Promise<Choice[]> {
     return [{ value: "", title: "The first that speaks the agent's own words" }, ...(await talkHost.holders()).map((h) => ({
@@ -1039,7 +1146,7 @@ export const ui = {
   /** The user's stop on a bot (the stage's chip while it speaks). */
   async stop(args: unknown): Promise<{ ok: true }> {
     const bot = (args as { bot?: unknown } | null)?.bot;
-    if (typeof bot === "string") stopBot(bot);
+    if (typeof bot === "string") hush(bot);
     return { ok: true };
   },
 };

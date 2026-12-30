@@ -1,3 +1,4 @@
+import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The slash menu's rules, apart from the DOM: when a line is a command line, which commands it matches, the name each
 // shows under, and how the rest of the line becomes the command's args.
@@ -165,7 +166,7 @@ export const RESULT_MAX = 300;
 
 /** A command's result as one short line of text (never markup): a string as it is, an object's `text` or `message`,
  *  "Done." for nothing, else its JSON, cut to `RESULT_MAX`. */
-export function resultText(result: unknown): string {
+export function resultText(result: unknown, max = RESULT_MAX): string {
   let text: string;
   if (result === undefined || result === null) text = windowText("moss.composer.dynamic.done");
   else if (typeof result === "string") text = result;
@@ -179,13 +180,14 @@ export function resultText(result: unknown): string {
     }
   }
   const line = text.replace(/\s+/g, " ").trim() || windowText("moss.composer.dynamic.done");
-  return line.length > RESULT_MAX ? `${line.slice(0, RESULT_MAX - 1)}…` : line;
+  return line.length > max ? line.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : line;
 }
 
 /** Why a run was refused, in the core's or the app's own words, without the transport's prefix. */
-export function refusalText(err: unknown): string {
+export function refusalText(err: unknown, max = RESULT_MAX): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(Error|LayerError|ContractError):\s*/, "").replace(/\s+/g, " ").trim();
   if (text === "") return windowText("moss.composer.dynamic.notRun");
-  return text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX - 1)}…` : text;
+  const said = saidWords(text);
+  return said.length > max ? said.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : said;
 }

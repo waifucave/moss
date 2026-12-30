@@ -17,6 +17,14 @@ function mockSocket(acceptBytes: number) {
 }
 
 describe("ConnWriter", () => {
+  test("a write that fails is told once to who asked to be told, with the socket already closed", () => {
+    const said: string[] = [];
+    const s = { ended: 0, write(): number { throw Object.assign(new Error("gone"), { code: "EPIPE" }); }, end() { this.ended++; } };
+    const w = new ConnWriter(s, 1024, (line) => said.push(`${s.ended} ${line}`));
+    expect([w.enqueue(new Uint8Array(4)), w.enqueue(new Uint8Array(4))]).toEqual([false, false]);
+    expect(said).toEqual(["1 conn-writer: a write failed (EPIPE); the connection is closed"]);
+  });
+
   test("its stats say the queue's peak, its drains and its longest backlog", async () => {
     const s = mockSocket(4);
     const w = new ConnWriter(s, 1024);

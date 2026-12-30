@@ -3,7 +3,9 @@
 // row's own sign-in.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
-import { addedLine, relativeTime, renewsLine, todayLine } from "../src/shared/key-origin-text";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import { addedLine, relativeTime, renewedNote, renewsLine, todayLine } from "../src/shared/key-origin-text";
+import ja from "../src/window/locales/ja.json" with { type: "json" };
 
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
@@ -38,6 +40,18 @@ describe("key origin text", () => {
     expect(todayLine({ window: "other@1440", usedPercent: 100, resetsAt, note: "Today’s share is smaller because many people use MOSS Cloud." }, at)).toBe("Used up for today; new at 01:00. Today’s share is smaller because many people use MOSS Cloud.");
     expect(todayLine({ window: "weekly", usedPercent: 5 }, at)).toBeUndefined();
     expect(todayLine(undefined, at)).toBeUndefined();
+  });
+  test("in a Japanese window these lines are Japanese", () => {
+    const at = new Date(2026, 11, 24, 20, 0).getTime(), resetsAt = new Date(2026, 11, 25, 1, 0).getTime();
+    try {
+      setWindowStrings({ ...EMPTY_STRINGS, lang: "ja", strings: ja.strings });
+      const said = [
+        todayLine({ window: "other@1440", usedPercent: 62.4, resetsAt, note: "Today’s share is smaller because many people use MOSS Cloud." }, at)!, todayLine({ window: "other@1440", usedPercent: 100 }, at)!,
+        addedLine({ computer: "Studio", at: at - 5 * 60_000 }, at)!, renewsLine({ computer: "Studio", self: false })!.text, ...(["renewed", "sign-in", "failed"] as const).map(renewedNote),
+      ];
+      expect(said.slice(0, 4)).toEqual(["今日の残りは38%です。01:00に新しくなります。MOSS Cloudの利用者が多いため、今日の割り当ては少なくなっています。", "今日の分は使い切りました。", "Studioで追加 · 5 分前", "Studioで更新"]);
+      for (const line of said) expect(line.replaceAll("Studio", "").replaceAll("MOSS Cloud", "")).not.toMatch(/[A-Za-z]{2}/);
+    } finally { setWindowStrings(EMPTY_STRINGS); }
   });
   test("a provider reached with the account: signed in to it, one press turns it on; else that press signs in too; a refusal is said in the engine's words", async () => {
     const asked: unknown[] = [];

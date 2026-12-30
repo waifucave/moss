@@ -1,8 +1,9 @@
 // A source run's copy of what a bundled plugin's build file declares for every system (its `all` entries: the Office
-// plugin's GridCraft web build, a release of github.com/waifucave/moss-craft). The release, its dry run and the packaged
+// plugin's GridCraft web build, a release of github.com/waifucave/moss-craft) and for the system it runs on (the editors'
+// command-line programs). The release, its dry run and the packaged
 // stages place them through scripts/release/plugin-staging.ts; an acceptance run from source has no such stage, so CI runs
 // this first. A url entry is downloaded and checked against its pinned SHA-256 as the release checks it; a CI-artifact
-// entry (none is left in a bundled plugin) is read with the workflow's token. A program of the plugin's own for this
+// entry (a program moss-craft hasn't released yet) is read with the workflow's token. A program of the plugin's own for this
 // system (`program`: the PDF panel's reader on a Mac) is built as the release builds it.
 //
 //   bun scripts/ci/stage-source-builds.ts plugins/office
@@ -13,17 +14,18 @@ import { hostShipTarget, type ShipTarget } from "../../packages/core/src/registr
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 
-/** Places a plugin folder's `all` entries and builds its programs for `target`; returns the folders filled. */
+/** Places a plugin folder's `all` entries and those for `target`, and builds its programs for it; returns the folders filled. */
 export async function stageSource(unitDir: string, o: { get?: typeof fetch; ci?: () => { repo: string; token: string }; target?: ShipTarget; run?: (command: readonly string[], cwd: string) => void } = {}): Promise<string[]> {
   const build = parseBuildFile(readFileSync(join(unitDir, BUILD_FILE), "utf8"), join(unitDir, BUILD_FILE));
   const placed: string[] = [];
-  for (const decl of build.fetch.all ?? []) placed.push(await fetchDeclared(unitDir, decl, o.get));
-  const ci = build.ci.all ?? [];
+  const target = o.target ?? hostShipTarget();
+  const own = <T>(by: Partial<Record<ShipTarget | "all", T[]>>): T[] => [...(by.all ?? []), ...((target === undefined ? undefined : by[target]) ?? [])];
+  for (const decl of own(build.fetch)) placed.push(await fetchDeclared(unitDir, decl, o.get));
+  const ci = own(build.ci);
   if (ci.length > 0) {
     const c = (o.ci ?? (() => ({ repo: repositoryOf(ROOT), token: githubToken() })))();
     for (const decl of ci) placed.push(await fetchCiArtifact(unitDir, decl, (d) => downloadCiArtifact(d, { ...c, ...(o.get ? { get: o.get } : {}) })));
   }
-  const target = o.target ?? hostShipTarget();
   for (const p of (target === undefined ? undefined : build.program[target]) ?? []) placed.push(buildProgram(unitDir, p, o.run));
   return placed;
 }

@@ -13,8 +13,9 @@ const listing = (tiers: Record<string, string[]>): ModelCatalogResult => ({ mode
 afterEach(() => installAccountTiers(undefined));
 
 describe("the account tier lists", () => {
-  test("only providers with an account-listed mode are asked", () => {
-    expect(accountListedProviders(catalog)).toEqual(["codex-oauth"]);
+  test("providers with account-listed modes or a live-only account catalogue are asked", () => {
+    expect(accountListedProviders(catalog)).toEqual(["codex-oauth", "siliconflow-cn"]);
+    expect([...tiersOf({ models: [{ id: "vendor/chat" }, { id: "vendor/embedding" }], partial: false, cached: false, warnings: [] }, "siliconflow-cn").keys()]).toEqual(["vendor/chat"]);
   });
 
   test("a list is read once while fresh, again once stale; no sign-in or a failed read is no answer", async () => {

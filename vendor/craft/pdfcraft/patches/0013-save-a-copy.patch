@@ -1,0 +1,209 @@
+diff --git a/apps/pdfcraft-web/src/main.rs b/apps/pdfcraft-web/src/main.rs
+index 3e72ff3..841ea57 100644
+--- a/apps/pdfcraft-web/src/main.rs
++++ b/apps/pdfcraft-web/src/main.rs
+@@ -104,6 +104,7 @@ fn main() {
+                         }
+                         bridge.listen(opens.clone(), cc.egui_ctx.clone());
+                         app.host_save = Some(bridge.save_fn());
++                        app.host_copy = Some(bridge.copy_fn());
+                         app.host_dirty = Some(bridge.dirty_fn());
+                         bridge.post_ready();
+                     } else if query_param("host").as_deref() == Some("parent") {
+@@ -292,6 +293,12 @@ mod host {
+             Box::new(move |name, bytes, save_as| host.post_save(name, bytes, None, save_as))
+         }
+ 
++        /// A copy the page asked for by name: its message carries `id: "asked"`, which no save does.
++        pub fn copy_fn(&self) -> pdfcraft_ui_egui::HostSaveFn {
++            let host = self.host.clone();
++            Box::new(move |name, bytes, save_as| host.post_save(name, bytes, Some("asked"), save_as))
++        }
++
+         pub fn dirty_fn(&self) -> pdfcraft_ui_egui::HostDirtyFn {
+             let host = self.host.clone();
+             // A host starts out clean: the first report is a change only when it is dirty.
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 127a01a..c0174f3 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -420,6 +420,7 @@ impl PdfCraftApp {
+             screen_mode: Default::default(),
+             screen_mode_before_full_screen: Default::default(),
+             host_save: None,
++            host_copy: None,
+             host_dirty: None,
+             os_events: None,
+             close_guard: None,
+diff --git a/crates/ui-egui/src/control/requests.rs b/crates/ui-egui/src/control/requests.rs
+index 3338b81..233af59 100644
+--- a/crates/ui-egui/src/control/requests.rs
++++ b/crates/ui-egui/src/control/requests.rs
+@@ -52,6 +52,11 @@ pub(super) fn handle(app: &mut PdfCraftApp, ctx: &egui::Context, method: &str, p
+             app.set(ctx, str_param("key")?, &value)
+         }
+         "ui.open" => app.open(str_param("path")?),
++        // MOSS: a copy for keeping unsaved work, under the name the other editors have for it.
++        "file.saveCopy" => {
++            only_params(p, method, &["path"])?;
++            app.save_copy(str_param("path")?)
++        }
+         "ui.resize" => {
+             only_params(p, method, &["width", "height"])?;
+             let dimension = |key: &str| -> Result<f32, String> {
+@@ -78,7 +83,7 @@ pub(super) fn handle(app: &mut PdfCraftApp, ctx: &egui::Context, method: &str, p
+             Ok(json!({ "quitting": quitting, "needs_confirmation": !quitting }))
+         }
+         other => Err(format!(
+-            "unknown method {other:?} (ui.state, ui.inspect, ui.click, ui.focus, ui.move, ui.release, ui.wheel, ui.key, ui.type, ui.ime, ui.drop, ui.capsLock, ui.dialog.*, ui.pick, ui.window, ui.dock.apply, ui.dock.reset, ui.panel, ui.resize, ui.quit, ui.command, ui.commands, ui.set, ui.open, ui.screenshot)"
++            "unknown method {other:?} (ui.state, ui.inspect, ui.click, ui.focus, ui.move, ui.release, ui.wheel, ui.key, ui.type, ui.ime, ui.drop, ui.capsLock, ui.dialog.*, ui.pick, ui.window, ui.dock.apply, ui.dock.reset, ui.panel, ui.resize, ui.quit, ui.command, ui.commands, ui.set, ui.open, ui.screenshot, file.saveCopy)"
+         )),
+     })();
+     Reply::from_result(r)
+diff --git a/crates/ui-egui/src/editing/save.rs b/crates/ui-egui/src/editing/save.rs
+index ccf5d40..1e113db 100644
+--- a/crates/ui-egui/src/editing/save.rs
++++ b/crates/ui-egui/src/editing/save.rs
+@@ -261,6 +261,28 @@ impl PdfCraftApp {
+         false
+     }
+ 
++    /// MOSS: writes the document in front as it stands to `path`, whole or not at all: its last saved file with the changes
++    /// since, checked to open again. A copy only: the document's own path, its unsaved mark and its undo steps stay as they
++    /// are, and its Will Save actions don't run. What is still being typed in an open field is not in it yet.
++    pub(crate) fn save_copy(&self, path: &str) -> Result<serde_json::Value, String> {
++        let doc = self.active.and_then(|i| self.views.get(i)).and_then(|v| self.session.get(v.id)).ok_or("no document")?;
++        if path.trim().is_empty() {
++            return Err("file.saveCopy: missing string parameter path".into());
++        }
++        if doc.path.as_deref().is_some_and(|own| crate::same_file(own, path)) {
++            return Err(format!("{path} is the document's own file: a copy goes to another path"));
++        }
++        let bytes = self.session.save_bytes(doc.id).map_err(|e| e.to_string())?;
++        self.session.check_save(doc.id, &bytes).map_err(|e| e.to_string())?;
++        match self.host_copy.as_ref() {
++            Some(hand) => hand(path, &bytes, true)?,
++            None => {
++                self.host.files().write(Path::new(path), &bytes, WriteIntent::SaveAs).map_err(|e| e.to_string())?;
++            }
++        }
++        Ok(serde_json::json!({ "path": path, "bytes": bytes.len() }))
++    }
++
+     /// Deliver through a connected embedding page; `None` leaves an unhosted save to the picker.
+     #[cfg(any(target_arch = "wasm32", test))]
+     pub(super) fn save_to_host(&mut self, ctx: &egui::Context, id: DocId, name: &str, target: SaveTarget) -> Option<bool> {
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 6866661..dc303e8 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -550,6 +550,8 @@ pub struct PdfCraftApp {
+     screen_mode_before_full_screen: craft::ui::shell::ScreenMode,
+     /// Saves documents through a connected embedding page instead of the browser picker.
+     pub host_save: Option<HostSaveFn>,
++    /// MOSS: hands the page a copy it asked for (`file.saveCopy`), told from a save.
++    pub host_copy: Option<HostSaveFn>,
+     /// Reports unsaved work, or an open OCR review, to the embedding page (web, see [`HostDirtyFn`]).
+     pub host_dirty: Option<HostDirtyFn>,
+     /// Requests from the operating system, polled at the start of every frame's logic (macOS Apple
+diff --git a/crates/ui-egui/tests/it/control.rs b/crates/ui-egui/tests/it/control.rs
+index 44be13b..4283567 100644
+--- a/crates/ui-egui/tests/it/control.rs
++++ b/crates/ui-egui/tests/it/control.rs
+@@ -2158,3 +2158,96 @@ fn format_text_size_field_keeps_room_for_its_value() {
+     let align = h.get_by_label_contains("Alignment").rect();
+     assert!(align.max.x <= 330.0, "the alignment menu stays inside the pane: {align:?}");
+ }
++
++/// Everything a copy must leave alone: the document as `ui.state` lists it, its undo steps, and the bytes it was last saved as.
++fn moss_standing(h: &mut Harness<'static, PdfCraftApp>, c: &ControlClient) -> (Value, Value, Vec<u8>) {
++    let document = ok(h, c, "ui.state", json!({}))["documents"][0].clone();
++    let commands = ok(h, c, "ui.commands", json!({}));
++    let steps = commands["commands"].as_array().unwrap().iter().filter(|c| c["id"] == "edit.undo" || c["id"] == "edit.redo").cloned().collect();
++    let app = h.state();
++    (document, Value::Array(steps), app.session.get(app.views[0].id).unwrap().saved_bytes().to_vec())
++}
++
++fn moss_rotation(bytes: Vec<u8>) -> i32 {
++    let mut session = pdfcraft_engine::Session::new();
++    let id = session.open("copy.pdf", None, Arc::new(bytes), None).unwrap();
++    session.get(id).unwrap().info.pages[0].rotation as i32
++}
++
++/// MOSS: the copy holds the unsaved work and opens; the document stays the file it is, as unsaved as it was, with its undo steps.
++#[test]
++fn moss_save_copy_writes_the_document_as_it_stands_and_leaves_it_as_it_is() {
++    let files = Arc::new(ScriptedFiles::new());
++    let (mut h, c) = harness_with_files(2, files.clone());
++    ok(&mut h, &c, "ui.command", json!({"id": "page.rotate"}));
++    h.run_steps(2);
++    let before = moss_standing(&mut h, &c);
++    assert_eq!(before.0["dirty"], true);
++    let path = "写し/copy.pdf";
++    let answer = ok(&mut h, &c, "file.saveCopy", json!({"path": path}));
++    let copy = files.file(std::path::Path::new(path)).expect("the copy was written");
++    assert_eq!((answer["path"].as_str(), answer["bytes"].as_u64()), (Some(path), Some(copy.len() as u64)));
++    assert_eq!(files.written().len(), 1);
++    assert_eq!(moss_rotation(copy), 90);
++    assert_eq!(moss_standing(&mut h, &c), before);
++    ok(&mut h, &c, "ui.command", json!({"id": "edit.undo"}));
++    h.run_steps(2);
++    ok(&mut h, &c, "file.saveCopy", json!({"path": path}));
++    assert_eq!(moss_rotation(files.file(std::path::Path::new(path)).unwrap()), 0, "undo went back over the copy");
++}
++
++/// MOSS: on the disk the copy replaces what is there whole, and a refused one leaves that, and the document, as they were.
++#[test]
++fn moss_save_copy_that_fails_or_has_no_place_leaves_everything_as_it_is() {
++    let files = Arc::new(ScriptedFiles::new().with_file("held.pdf", b"what was there".to_vec()).failing_writes("held.pdf"));
++    let (mut h, c) = harness_with_files(1, files.clone());
++    ok(&mut h, &c, "ui.command", json!({"id": "page.rotate"}));
++    h.run_steps(2);
++    let before = moss_standing(&mut h, &c);
++    for params in [json!({}), json!({"path": " "}), json!({"path": 7}), json!({"path": "a.pdf", "copy": true}), json!({"path": "held.pdf"})] {
++        assert!(call(&mut h, &c, "file.saveCopy", params.clone()).is_err(), "{params}");
++    }
++    assert_eq!(files.file(std::path::Path::new("held.pdf")).unwrap(), b"what was there");
++    assert!(files.written().is_empty());
++    assert_eq!(moss_standing(&mut h, &c), before);
++
++    let dir = std::env::temp_dir().join(format!("moss-pdf-copy-{}", std::process::id()));
++    std::fs::create_dir_all(&dir).unwrap();
++    let (own, copy) = (dir.join("own.pdf"), dir.join("copy.pdf"));
++    std::fs::write(&own, fixture(1)).unwrap();
++    std::fs::write(&copy, b"an older copy").unwrap();
++    let (mut h, c) = harness_pages(1);
++    ok(&mut h, &c, "ui.open", json!({"path": own.to_str().unwrap()}));
++    h.run_steps(4);
++    ok(&mut h, &c, "ui.command", json!({"id": "page.rotate"}));
++    h.run_steps(2);
++    let refused = call(&mut h, &c, "file.saveCopy", json!({"path": own.to_str().unwrap()})).unwrap_err();
++    assert!(refused.contains("own file"), "{refused}");
++    assert_eq!(std::fs::read(&own).unwrap(), fixture(1));
++    ok(&mut h, &c, "file.saveCopy", json!({"path": copy.to_str().unwrap()}));
++    assert_eq!(moss_rotation(std::fs::read(&copy).unwrap()), 90);
++    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no part of a file is left beside it");
++    std::fs::remove_dir_all(&dir).unwrap();
++}
++
++/// MOSS: in a page the copy is handed over as one, never as a save; without a document there is nothing to copy.
++#[test]
++fn moss_save_copy_goes_to_the_page_as_a_copy() {
++    let (mut h, c) = harness_pages(1);
++    ok(&mut h, &c, "ui.command", json!({"id": "page.rotate"}));
++    h.run_steps(2);
++    let got = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, Vec<u8>, bool)>::new()));
++    let sink = got.clone();
++    h.state_mut().host_save = Some(Box::new(|_, _, _| panic!("a copy is not a save")));
++    h.state_mut().host_copy = Some(Box::new(move |name, bytes, as_copy| {
++        sink.borrow_mut().push((name.to_owned(), bytes.to_vec(), as_copy));
++        Ok(())
++    }));
++    let before = moss_standing(&mut h, &c);
++    ok(&mut h, &c, "file.saveCopy", json!({"path": "kept.pdf"}));
++    let (name, bytes, as_copy) = got.borrow_mut().remove(0);
++    assert_eq!((name.as_str(), moss_rotation(bytes), as_copy), ("kept.pdf", 90, true));
++    h.state_mut().host_copy = Some(Box::new(|_, _, _| Err("the page is gone".into())));
++    assert_eq!(call(&mut h, &c, "file.saveCopy", json!({"path": "kept.pdf"})).unwrap_err(), "the page is gone");
++    assert_eq!(moss_standing(&mut h, &c), before);
++}

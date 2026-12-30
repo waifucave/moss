@@ -12,7 +12,7 @@ import {
   headlessCacheRoot, headlessPidPath, HeadlessPool, HEADLESS_MEMORY_LIMIT_BYTES, HEADLESS_TABS_GLOBAL, HEADLESS_TABS_PER_SESSION, HEADLESS_WEDGED_AFTER_TIMEOUTS, sweepHeadless, type HeadlessPoolDeps,
 } from "../../src/computer-use/browser/headless/pool";
 import { headlessComponentsDir } from "../../src/computer-use/browser/headless/components";
-import { headlessHelperEnv, spawnEngineProcess, WinterHeadlessProcess, type EngineChild } from "../../src/computer-use/browser/headless/winter-engine";
+import { HEADLESS_TIMEOUTS, headlessHelperEnv, spawnEngineProcess, WinterHeadlessProcess, type EngineChild } from "../../src/computer-use/browser/headless/winter-engine";
 import type { PrimitiveMetric } from "../../src/computer-use/telemetry";
 import { TransportError } from "../../src/computer-use/browser/transport";
 
@@ -32,7 +32,7 @@ interface Rig {
 const pools: HeadlessPool[] = [];
 afterEach(() => { for (const p of pools.splice(0)) p.stop(); });
 
-function rig(o: { mode?: string; verify?: boolean; memory?: number | ((r: Rig, pid: number) => number); idleExitMs?: number; enabledPollMs?: number; missing?: boolean; sendTimeoutMs?: number; closeSettleMs?: number } = {}): Rig {
+function rig(o: { mode?: string; verify?: boolean; memory?: number | ((r: Rig, pid: number) => number); idleExitMs?: number; enabledPollMs?: number; missing?: boolean; sendTimeoutMs?: number; probeMs?: number; closeSettleMs?: number } = {}): Rig {
   const home = mkdtempSync(join(tmpdir(), "moss-headless-home-"));
   const log = join(home, "fake.log");
   const metrics: PrimitiveMetric[] = [];
@@ -54,7 +54,7 @@ function rig(o: { mode?: string; verify?: boolean; memory?: number | ((r: Rig, p
     log: (l) => logs.push(l),
     ...(o.idleExitMs === undefined ? {} : { idleExitMs: o.idleExitMs }),
     ...(o.enabledPollMs === undefined ? {} : { enabledPollMs: o.enabledPollMs }),
-    timeouts: { hello: 5_000, probe: 300, ...(o.sendTimeoutMs === undefined ? {} : { send: o.sendTimeoutMs }) },
+    timeouts: { hello: 5_000, probe: o.probeMs ?? 300, ...(o.sendTimeoutMs === undefined ? {} : { send: o.sendTimeoutMs }) },
   };
   r.pool = new HeadlessPool(deps);
   pools.push(r.pool);
@@ -371,7 +371,9 @@ describe("the helper's life", () => {
   }, 20_000); // its 2 waits are bounded at 5 s each by until: the test's own timeout must sit above them
 
   test(`${HEADLESS_WEDGED_AFTER_TIMEOUTS} commands in a row that time out, and the helper still answers a check of itself: only that page's tab is lost — the helper and every other tab stay`, async () => {
-    const r = rig({ sendTimeoutMs: 100 });
+    // The check has the time it has in the product: this row is about a helper that does answer, and on a full computer that can take
+    // longer than the 300 ms the other rows wait for one that never will.
+    const r = rig({ sendTimeoutMs: 100, probeMs: HEADLESS_TIMEOUTS.probe });
     const gone: Array<[string, string]> = [];
     r.pool.onTabGone((k, why) => gone.push([k, why]));
     const ok = await r.pool.createTab({ sessionId: "s1", url: "https://a.example/" });
@@ -386,7 +388,8 @@ describe("the helper's life", () => {
     expect(gone).toEqual([]);
     await failure(r.pool.send(stuck.tabKey, "Page.enable"));
     await until("the stuck tab lost", () => gone.length > 0);
-    expect(gone).toEqual([[stuck.tabKey, "crashed"]]);
+    // (With the pool's own word on it, so a red says whether the check went unanswered or the helper went.)
+    expect({ gone, logs: r.logs.slice(-1) }).toEqual({ gone: [[stuck.tabKey, "crashed"]], logs: [expect.stringContaining("the browser itself still answers")] });
     expect(r.pool.running).toBe(true);
     expect(r.spawned).toBe(1);
     expect(((await failure(r.pool.send(stuck.tabKey, "Page.enable"))) as TransportError).code).toBe("tab_gone");
@@ -401,6 +404,25 @@ describe("the helper's life", () => {
     expect(r.metrics.some((m) => m.primitive === "headless.exit")).toBe(false);
   }, 20_000); // its 2 waits are bounded at 5 s each by until: the test's own timeout must sit above them
 
+  test("a computer that slept for longer than the check of the helper lasts: the helper still has its time to answer, and only that page's tab is lost", async () => {
+    const r = rig({ sendTimeoutMs: 100, probeMs: HEADLESS_TIMEOUTS.probe });
+    const gone: Array<[string, string]> = [];
+    r.pool.onTabGone((k, why) => gone.push([k, why]));
+    const ok = await r.pool.createTab({ sessionId: "s1", url: "https://a.example/" });
+    const other = await r.pool.createTab({ sessionId: "s2", url: "https://b.example/" });
+    const stuck = await r.pool.createTab({ sessionId: "s1", url: "http://wedge.test/" });
+    for (let i = 0; i < HEADLESS_WEDGED_AFTER_TIMEOUTS; i++) await failure(r.pool.send(stuck.tabKey, "Page.enable"));
+    // The check is on its way. Asleep: neither the helper nor the engine runs until the check's 3 s are over.
+    process.kill(r.pool.pid!, "SIGSTOP");
+    Bun.sleepSync(HEADLESS_TIMEOUTS.probe + 200);
+    process.kill(r.pool.pid!, "SIGCONT");
+    await until("a tab lost", () => gone.length > 0);
+    expect({ gone, logs: r.logs.slice(-1) }).toEqual({ gone: [[stuck.tabKey, "crashed"]], logs: [expect.stringContaining("the browser itself still answers")] });
+    await r.pool.send(ok.tabKey, "Page.enable");
+    await r.pool.send(other.tabKey, "Page.enable");
+    expect([r.pool.tabCount(), r.spawned]).toEqual([2, 1]);
+  }, 15_000); // its wait is bounded at 5 s by until: the test's own timeout must sit above it
+
   test(`${HEADLESS_WEDGED_AFTER_TIMEOUTS} commands in a row that time out, and the helper does not answer a check of itself either: it is killed as wedged, every tab lost, and the next open starts a fresh one`, async () => {
     const r = rig({ sendTimeoutMs: 100 });
     const gone: Array<[string, string]> = [];
@@ -413,7 +435,7 @@ describe("the helper's life", () => {
     await until("the kill", () => !r.pool.running);
     expect(gone.sort()).toEqual(([[ok.tabKey, "crashed"], [stuck.tabKey, "crashed"]] as Array<[string, string]>).sort());
     expect(r.commands().filter((c) => c.op === "tabs.live").length).toBe(1);
-    expect(r.logs.some((l) => l.includes(`stopped answering (${HEADLESS_WEDGED_AFTER_TIMEOUTS} commands in a row timed out, and it did not answer a check of itself) — restarting it`))).toBe(true);
+    expect(r.logs.some((l) => l.includes(`stopped answering (${HEADLESS_WEDGED_AFTER_TIMEOUTS} commands in a row timed out, and it did not answer a check of itself) — restarting it; 2 tab(s) go with it (the check waited `))).toBe(true);
     expect(r.metrics.find((m) => m.primitive === "headless.exit")).toMatchObject({ exitReason: "crash" });
     await r.pool.createTab({ sessionId: "s1", url: "https://again.example/" });
     expect(r.spawned).toBe(2);

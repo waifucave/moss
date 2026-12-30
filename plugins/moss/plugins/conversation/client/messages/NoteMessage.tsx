@@ -1,11 +1,13 @@
-import { useState } from "react";
-import { turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
+import { useRef, useState } from "react";
+import { useDropWhole } from "../drop-whole";
+import { errorWords, noticeText, turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { IconError, IconInfo, IconPlug, IconWarning } from "../icons";
 import { S } from "../strings";
 import type { Delivery, FinishedTask, NoteItem, NoteSource } from "../types";
 import { DeliveryMark } from "./DeliveryMark";
+import { Preview } from "../Preview";
 import { Folded } from "./Folded";
 
 /** Leave room for the outcome and count even when the name alone is wider than the column. */
@@ -18,11 +20,13 @@ function FinishedTasks({ tasks, delivery }: { tasks: FinishedTask[]; delivery?: 
   let rest = "";
   if (done) rest = name ? S.andTasks(S.tasksCompleted(done)) : S.tasksCompleted(done);
   if (stopped) rest += name || done ? S.andTasks(S.tasksStopped(stopped)) : S.tasksStopped(stopped);
+  const row = useRef<HTMLDivElement>(null);
+  useDropWhole(row, ".cl-conv-event-line__name", name);
   const title = name ? `${name} ${status}${rest}` : rest;
   return (
-    <div className="cl-conv-event-line" data-kind="finished-tasks">
+    <div ref={row} className="cl-conv-event-line" data-kind="finished-tasks">
       <Folded title={title} shownTitle={name ? <>
-        <bdi className="cl-conv-event-line__name">{name}</bdi>
+        <bdi className="cl-conv-event-line__name" dir="auto" title={name}>{name}</bdi>
         <span> <span className="cl-conv-event-line__failed">{status}</span>{rest}</span>
       </> : undefined}>
         <ul className="cl-conv-event-line__list">
@@ -106,7 +110,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
             {": "}
           </>
         )}
-        {again.state === "shortened" ? S.shortenedChat : turnFailureText(item.failureCode, item.text)}
+        {again.state === "shortened" ? S.shortenedChat : <Preview text={item.notice !== undefined ? noticeText(item.notice, item.text) : turnFailureText(item.failureCode, item.text)} max={tone === "error" && !from ? 300 : Infinity} />}
       </span>
       <DeliveryMark delivery={item.delivery} />
       {item.failureDetail && <details><summary>{S.failureDetails}</summary>{item.failureDetail}</details>}
@@ -121,7 +125,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
               tryAgain(item.shorten ? "shorten" : undefined).then(
                 () => setAgain({ state: item.shorten ? "shortened" : "idle" }),
                 (err: unknown) => {
-                  const why = err instanceof Error && err.message.trim() !== "" ? err.message.slice(0, 200) : undefined;
+                  const why = err instanceof Error && err.message !== "" ? errorWords(err).slice(0, 200) : undefined;
                   setAgain({ state: "refused", why: item.shorten ? S.shortenFailed : why ?? S.tryAgainRefused });
                 },
               );

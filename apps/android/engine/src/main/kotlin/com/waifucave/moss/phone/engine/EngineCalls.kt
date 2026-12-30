@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phonecore.CoreException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
@@ -291,6 +293,35 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun saveNote(project: String?, name: String?, text: String?) {
         check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
     }
+    /** `browser.picture`. */
+    suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
+        val answer = try { call("browser.picture", p("id" to id, "after" to after, "computer" to on)) } catch (e: EngineRpcError) {
+            // An engine that has no such call, or that says so of another environment, is told apart. Anything else (out of reach, a slip) passes: it is asked again.
+            throw when (e.code) { -32004L -> TabGone(); -32601L, -32600L, -32602L, -32010L, -32001L -> TabPicturesNotOffered(); else -> e }
+        }
+        val image = answer["image"]
+        if (image["number"].long() == null && answer["loading"].bool() == true) throw TabPageLoading()
+        return TabStill(image["number"].long() ?: return null, java.util.Base64.getDecoder().decode(image["data"].str() ?: return null))
+    }
+    override suspend fun pointAt(tab: String, on: String?): PageReading {
+        val o = call("browser.point", p("id" to tab, "computer" to on))
+        fun number(e: JsonElement?) = requireNotNull((e as? JsonPrimitive)?.doubleOrNull)
+        val width = number(o["width"]); val height = number(o["height"])
+        require(width > 0 && height > 0)
+        return PageReading(clean(o["title"].str().orEmpty()), clean(o["url"].str().orEmpty()), width, height,
+            o["parts"].arr().map { PagePart(PageArea(number(it["x"]), number(it["y"]), number(it["width"]), number(it["height"])), it["kind"].str().orEmpty(), clean(it["name"].str().orEmpty())) },
+            java.util.Base64.getDecoder().decode(requireNotNull(o["picture"]["data"].str())))
+    }
+    override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords {
+        val what = when (of) { is PageChoice.Part -> JsonPrimitive(of.index); is PageChoice.Marked -> p("x" to of.at.x, "y" to of.at.y, "width" to of.at.width, "height" to of.at.height) }
+        val o = try { call("browser.point", p("id" to tab, "of" to what, "computer" to on)) } catch (e: EngineRpcError) {
+            throw if ("The page has changed." in e.words) PageChanged() else e
+        }
+        return PartWords(requireNotNull(o["words"].str()), o["place"].str().orEmpty())
+    }
+    override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) {
+        check(call("browser.device", p("id" to tab, "stream" to stream, "device" to device?.let { p("kind" to it.kind.name, "width" to it.width, "height" to it.height) }, "computer" to on))["ok"].bool() == true)
+    }
     private fun routineOf(o: JsonElement?) = CodingRoutine(requireNotNull(o["id"].str()), clean(requireNotNull(o["computer"].str())),
         clean(o["name"].str().orEmpty()), clean(o["schedule"].str().orEmpty()), clean(o["root"].str().orEmpty()),
         clean(o["backend"].str().orEmpty()), o["model"].str()?.let(clean), o["effort"].str()?.let(clean), paused = o["state"].str() == "paused",
@@ -367,8 +398,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,
             r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long())
     }
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?) =
-        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot,
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?) =
+        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot, "session" to session,
             "timeZone" to java.util.TimeZone.getDefault().id.takeIf { by == "day" }))["groups"])
     override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage {
         val o = call("usage.rows", p("computer" to computer, "since" to from, "until" to to, "cursor" to cursor, "limit" to 50))
@@ -728,8 +759,13 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
 
     suspend fun saveFile(id: String, path: String, bytes: ByteArray, was: FileStamp?): FileSaved {
-        val o = call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
-            "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        // Why it is refused (the folder's own environment may allow no change at its level) is the environment's own sentence.
+        val o = try {
+            call("session.saveFile", p("id" to id, "path" to path, "data" to java.util.Base64.getEncoder().encodeToString(bytes),
+                "was" to was?.let { p("size" to it.size, "modified" to it.modified) }))
+        } catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(clean(e.words)) }
+        // It may still wait for the person's answer to a card there, and be written after it.
+        catch (_: CoreException.Timeout) { return FileSaved.Unanswered }
         return if (o["saved"].bool() == true) FileSaved.Yes(FileStamp(requireNotNull(o["size"].long()), requireNotNull(o["modified"].long())))
             else FileSaved.Not(gone = when (o["why"].str()) { "gone" -> true; "changed" -> false; else -> error("not saved") })
     }
@@ -774,13 +810,6 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
-    suspend fun looks(session: String): OwnWorkListing {
-        val answer = call("bot.looks", p("id" to session))
-        return OwnWorkListing(answer["looks"].arr().mapNotNull { l ->
-            OwnWorkLook(l["at"].long() ?: return@mapNotNull null, l["outcome"].str() ?: return@mapNotNull null, l["found"].str()?.let(clean), l["said"].str()?.let(clean))
-        }, answer["next"].long())
-    }
-
     suspend fun routines(bot: String): RoutineListing {
         val answer = call("routine.list", p("bot" to bot))
         val listed = answer["routines"] as? JsonArray
@@ -795,7 +824,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean),
                 item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt(),
                 item["once"].bool() == true, RoutineThread.of(item["thread"].str()), item["zone"].str()?.let(clean),
-                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean))
+                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean),
+                item["made"]["by"].str(), item["made"]["at"].long())
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 

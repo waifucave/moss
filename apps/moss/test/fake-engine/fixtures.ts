@@ -4,6 +4,8 @@
 // person's, and the real engine never sees it.
 import type { MossApprovalRequest } from "../../../../packages/core/src/approvals/broker";
 import { cardSay } from "../../../../packages/core/src/approvals/card-words";
+import { editCard } from "../../../../packages/core/src/bots/edit-bot";
+import { settingsTools } from "../../../../packages/core/src/settings-list/bot-tools";
 import { partCard } from "../../../../packages/core/src/plugin-host/part-connect";
 import { setUpCardOf } from "../../../../packages/core/src/plugin-host/set-up-cards";
 import { setUpList } from "../../../../packages/core/src/registry/connector-list";
@@ -89,11 +91,11 @@ export function routinesOf(bot: string, now: number): RoutineView[] {
   const file = (n: string) => `home/Studio/.moss/routines/${bot}/${n}.md`;
   if (bot === "juniper") {
     return [
-      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", nextRunAt: nextAt(now, 7, 0) },
+      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", made: { by: "conversation", at: now - 9 * 86_400_000 }, nextRunAt: nextAt(now, 7, 0) },
       { ...base, id: `${bot}-inbox`, name: "Sort the travel inbox", file: file("inbox"), triggers: [{ type: "schedule", summary: "Weekdays at 9:00" }], state: "active", nextRunAt: nextAt(now, 9, 0, [1, 2, 3, 4, 5]) },
       { ...base, id: `${bot}-visa`, name: "Visa paperwork reminders", file: file("visa"), triggers: [{ type: "schedule", summary: "Mondays at 8:30" }], state: "paused" },
       { ...base, id: `${bot}-passport`, name: "Pick up the passport", file: file("passport"), triggers: [{ type: "schedule", summary: `at ${new Date(nextAt(now, 16, 0)).toISOString()}` }], state: "active", once: true, thread: "main", nextRunAt: nextAt(now, 16, 0) },
-      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, nextRunAt: nextAt(now, 19, 0) },
+      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, made: { by: "itself", at: now - 6 * 86_400_000 }, nextRunAt: nextAt(now, 19, 0) },
     ];
   }
   if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "30 12 * * 1-5" }], state: "active", thread: "new", zone: "America/New_York" },
@@ -196,10 +198,44 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
   return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
 }
 
+/** A plugin the person added in a terminal, as the engine's own card asks it: no bot, no session. */
+export function addedPluginCard(now: number): Card {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.kind === "plugin-ok" && c.pluginId === "deck")!;
+  return sealedCard({ ...card, id: "card_added_plugin", issuedAt: now - 5_000 } as Omit<Card, "hash">);
+}
+
 /** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */
 export function editBotCard(now: number): Card {
   const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
   return sealedCard({ ...card, id: "card_edit_bot", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined, fields: { ...card.fields, source: { type: "code", code: "juniper" } } } as Omit<Card, "hash">);
+}
+
+/** The card the engine's own settings tool asks before it sets one of these rows, as Juniper's call raises it. */
+async function askedBySettings(id: string, value: string | boolean): Promise<MossApprovalRequest> {
+  let asked: MossApprovalRequest | undefined;
+  const row = { apps: ["moss"], change: "yes", asOf: 1 } as const;
+  const entries = [{ ...row, id: "browser.proxyAddress", section: "opensky", title: "Your proxy's address", kind: "text", value: "" }, { ...row, id: "bot:kite.lan", section: "bot:kite", title: "Kite: local network", kind: "toggle", value: false }];
+  const set = settingsTools({
+    list: { list: async () => [{ computer: "Studio", device: "a".repeat(32), self: true, online: true, entries }] }, request: async (r: MossApprovalRequest) => { asked = r; return false; },
+    origin: () => "user", session: "bot:juniper", bot: "juniper", home: "/nowhere", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+  } as never).find((t) => t.name === "SettingsSet")!;
+  await set.run({ id, value });
+  if (asked === undefined) throw new Error(`the settings tool asked nothing for ${id}`);
+  return asked;
+}
+const NETWORK_CARDS = {
+  proxy: await askedBySettings("browser.proxyAddress", "http://192.168.1.5:3128"),
+  "bot-lan": await askedBySettings("bot:kite.lan", true),
+  "bot-lan-edit": { computers: [], effect: "other", ...editCard({ editor: "juniper", target: { id: "kite", name: "Kite" }, byRule: false, instructions: undefined, lines: [{ label: "Local network", was: "Off", now: "On" }] }) } as unknown as MossApprovalRequest,
+};
+/** What widens what bots' pages reach, asked in Juniper's conversation with the engine's own requesters: the built-in browser's proxy, and another
+ *  bot's local network, from the settings tool and from `EditBot`. */
+export function networkCard(now: number, which: keyof typeof NETWORK_CARDS): Card {
+  const r = NETWORK_CARDS[which];
+  return sealedCard({
+    id: `card_juniper_${which}`, kind: "change", change: "core-setting", computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null, fields: r.fields, options: r.options!,
+    say: cardSay({ card: { kind: "change", fields: r.fields, options: r.options! }, effect: r.effect, bot: "juniper", name: "Juniper", computers: [], words: r.words! }),
+  } as Omit<Card, "hash">);
 }
 
 /** A command a coding agent of Juniper's asks to run, in the shape the engine gives such a card (agents/manager.ts `cardFields`). */

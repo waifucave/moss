@@ -119,7 +119,7 @@ describe("MOSS connections (C-M1)", () => {
   let stop: (() => void) | undefined;
   afterEach(() => { stop?.(); stop = undefined; });
 
-  async function boot(opts: { earlyList?: boolean; peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs?: number; now?: () => number }; acceptUpdateExit?: () => boolean; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
+  async function boot(opts: { earlyList?: boolean; peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs?: number; now?: () => number }; acceptUpdateExit?: () => boolean; pagesProgramChanged?: () => void; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
     // A plugin's record as the registry holds it (on and running unless a test says otherwise), read on every call.
     const records = opts.records ?? Object.fromEntries(Object.entries(opts.grants ?? {}).map(([id, granted]) => [id, { enabled: true, state: "running" as PluginState, granted }]));
     const home = mkdtempSync(join(tmpdir(), "moss-conns-"));
@@ -196,7 +196,7 @@ describe("MOSS connections (C-M1)", () => {
       ...(opts.grants || opts.records ? { pluginCapabilities: (id: string) => grantsInForce(records[id]) } : {}),
       hostPidOf: (hp) => (hp === "shared" ? PEER_PID : undefined), linkPid: () => PEER_PID,
       ...(opts.realPeer ? {} : { probe: () => peer }), ...(bridge ? { bridge } : {}), handlers: { ...bridgeHandlers, ...laneHandlers, "app.capture": appCaptureHandler({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }), ...appOpenHandlers({ connections: () => moss.connections(), ask: (conn, method, params, ms) => moss.ask(conn, method, params, ms) }) },
-      ...(opts.heartbeat ? { heartbeat: opts.heartbeat } : {}), ...(opts.acceptUpdateExit ? { acceptUpdateExit: opts.acceptUpdateExit } : {}), killApp: (pid, handle) => { killed.push(pid); killedVia.push(handle); }, log: (l) => logs.push(l) });
+      ...(opts.heartbeat ? { heartbeat: opts.heartbeat } : {}), ...(opts.acceptUpdateExit ? { acceptUpdateExit: opts.acceptUpdateExit } : {}), ...(opts.pagesProgramChanged ? { pagesProgramChanged: opts.pagesProgramChanged } : {}), killApp: (pid, handle) => { killed.push(pid); killedVia.push(handle); }, log: (l) => logs.push(l) });
     const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, mossConnections: moss });
     stop = () => { moss.dispose(); pair.dispose(); server.stop(); store.close(); };
     return { logs, socketPath, appToken, legacy, tokens, processes, pair, stops, quits, killed, killedVia, calls, unfollowed, moss, setPeer: (p: PeerFacts) => { peer = p; } };
@@ -812,6 +812,18 @@ describe("MOSS connections (C-M1)", () => {
     expect(b.pair.status()).toMatchObject({ appConnected: false, crashesInWindow: 0, startPending: null });
   });
 
+  test("the browser's side hears whenever the program that runs the pages may be another one: an app's hello, and the background part taking or leaving the screen", async () => {
+    let heard = 0;
+    const b = await boot({ pagesProgramChanged: () => { heard++; } });
+    const app = await Client.connect(b.socketPath);
+    await app.hello("app", b.appToken);
+    expect(heard).toBe(1);
+    b.moss.hostScreen(true);
+    b.moss.hostScreen(false);
+    expect(heard).toBe(3);
+    app.close();
+  });
+
   // lane HS: the engine's lifetime with more than one program (the coordinator's four cases).
   describe("the engine's lifetime with MOSS, MOSS Code and the host", () => {
     const settle = () => Bun.sleep(100);
@@ -849,6 +861,17 @@ describe("MOSS connections (C-M1)", () => {
       await code.hello("app", b.appToken, { surface: "code" });
       // The host takes the screen (the supervisor's state, as the daemon tells the server): the window leaves the pair.
       b.moss.hostScreen(true);
+      code.close();
+      await settle();
+      expect(b.pair.status()).toMatchObject({ stopping: null, startPending: null });
+      expect(b.stops).toEqual([]);
+    });
+    test("(2) MOSS Code's Quit while a host runs: it says so and goes alone; the engine stays", async () => {
+      const b = await boot();
+      const code = await Client.connect(b.socketPath);
+      await code.hello("app", b.appToken, { surface: "code" });
+      b.moss.hostScreen(true);
+      expect((await code.request("pair.quit", { handOver: false })).result).toEqual({ ok: true });
       code.close();
       await settle();
       expect(b.pair.status()).toMatchObject({ stopping: null, startPending: null });

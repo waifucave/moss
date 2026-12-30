@@ -3,6 +3,7 @@
   "lang": "ja",
   "strings": {
     "moss.character.noFigure": "表示できるアバターがありません。「プラグイン」でアバターパックを追加してください。",
+    "moss.character.tookTooLong": "読み込みに時間がかかりすぎました。",
     "moss.character.noRenderer": "{format}に対応するプラグインを追加するか、オンにしてください。",
     "moss.character.settingsDetail": "セッションの横や画面上に1体ずつ表示できます。アバターパックから選んでください。",
     "moss.character.pick": "アバター",
@@ -11,7 +12,7 @@
     "moss.character.own": "自分のモデル",
     "moss.character.notDrawn": "現在{format}のアバターを表示できません",
     "moss.character.onScreen": "画面上に表示",
-    "moss.character.onScreenDetail": "MOSSの実行中、他のウィンドウの上にアバターを表示します。",
+    "moss.character.onScreenDetail": "MOSSの実行中、アバターを画面上に表示します。好きな場所へドラッグできます。右クリックでサイズ変更や非表示ができます。ボットごとのアバターは、MOSSのボットの設定でオンにできます。WaylandのLinuxではウィンドウを自由に置けないため使えません。",
     "moss.character.followBots": "ボットにも追従",
     "moss.character.yours": "自分のモデル一覧",
     "moss.character.yoursDetail": "フォルダやファイルから自分のモデルを追加します。コピーは自分専用としてこのプラグインに保存されます。",
@@ -23,6 +24,22 @@
     "moss.character.license": "ライセンス",
     "moss.character.entry.figure.title": "アバター",
     "moss.character.entry.on-screen.title": "画面上のアバター",
-    "moss.character.entry.settings.title": "アバター"
+    "moss.character.entry.settings.title": "アバター",
+    "moss.character.overFullScreen": "フルスクリーンのアプリの上にも表示",
+    "moss.character.overFullScreenDetail": "オフの場合、アプリが画面全体を使う間は隠れます。これを判別できるのはmacOSだけです。WindowsとLinuxでは表示されたままになることがあります。",
+    "moss.character.inPictures": "スクリーンショットと画面収録に含める",
+    "moss.character.inPicturesDetail": "オフの場合、MacとWindowsではMOSSが撮る画面の画像に含めません。Macでは他のアプリの画像に写ることがあり、Linuxでは常に表示されます。",
+    "moss.character.menu.chat": "{name}のチャットを開く",
+    "moss.character.menu.size": "サイズ",
+    "moss.character.menu.size.small": "小",
+    "moss.character.menu.size.medium": "中",
+    "moss.character.menu.size.large": "大",
+    "moss.character.menu.size.largest": "特大",
+    "moss.character.menu.parts": "パーツ",
+    "moss.character.menu.hide": "呼び戻すまで隠す",
+    "moss.character.menu.off": "画面上の表示をオフにする",
+    "moss.character.menu.where": "MOSSのメニューバーまたはトレイのアイコンから呼び戻せます",
+    "moss.character.onScreenLabel": "画面上の{name}。ドラッグで移動、右クリックでメニューを表示します。",
+    "moss.character.entry.put-away.title": "画面上のキャラクター"
   }
 }

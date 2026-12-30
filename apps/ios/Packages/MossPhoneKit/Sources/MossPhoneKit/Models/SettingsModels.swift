@@ -32,6 +32,13 @@ public enum SettingValue: Hashable, Sendable {
     }
 }
 
+/// A long choice list. `more`: it isn't all there is, and a value that isn't on it may be set too.
+public struct SettingChoices: Hashable, Sendable {
+    public var choices: [SettingChoice]
+    public var more: Bool
+    public init(_ choices: [SettingChoice], more: Bool = false) { self.choices = choices; self.more = more }
+}
+
 /// One of a choice setting's options (`SettingChoice`).
 public struct SettingChoice: Identifiable, Hashable, Sendable {
     public var value: SettingValue
@@ -101,6 +108,27 @@ public struct SettingsEntry: Identifiable, Hashable, Sendable {
     public var asOf: Int64
 
     public var downloadBytes: Int64?
+    static let previousBotLevel = "The previous level is no longer available for bots. They now use Ask if risky."
+    var helpInline: Bool { section == "telemetry" || (id == "computer.level" && help == Self.previousBotLevel) }
+
+    // Settings can come from an environment that still sends the earlier list.
+    var forBotSettings: Self {
+        guard id == "computer.level", kind == "choice" else { return self }
+        var result = self
+        // An older engine still enforces the value it sent. Leave that row intact.
+        guard value == .text("automatic") || value == .text("ask-risky") else { return self }
+        result.choices = choices?.compactMap { choice in
+            var shown = choice
+            switch choice.value {
+            case .text("ask-risky"): shown.title = "Ask if risky"
+            case .text("automatic"): shown.confirm = true
+            default: return nil
+            }
+            return shown
+        }
+        return result
+    }
+
     public var knownKind: SettingKind? { SettingKind(rawValue: kind) }
 
     public func shown(in app: PhoneApp) -> Bool {

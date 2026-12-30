@@ -33,6 +33,21 @@ async function run(home: string, a: { exec: string; bundle: string }, release: s
 }
 
 describe("engine install", () => {
+  test("after a kill between renames an old app repairs mixed files even when every name is present", async () => {
+    const home = join(root, "mixed-set"), a = app("1.0.0");
+    await run(home, a, "1.0.0");
+    // B put a sidecar and the tree in place, but never reached the marker.
+    const sidecar = join(dirname(engineBinaryPath(home)), "moss-link");
+    const tree = join(home, "bin", "plugins", "p", "f");
+    writeFileSync(join(home, "bin", ".staging.jsonl"), JSON.stringify(["1.0.1", null, "other"]) + "\n");
+    writeFileSync(sidecar, "moss-link 1.0.1");
+    writeFileSync(tree, "1.0.1");
+    expect((await run(home, a, "1.0.0")).out[0]).toMatchObject({ installed: true });
+    expect(readFileSync(sidecar, "utf8").trim()).toBe("moss-link 1.0.0");
+    expect(readFileSync(tree, "utf8")).toBe("1.0.0");
+    expect((await run(home, a, "1.0.0")).out[0]).toMatchObject({ installed: false });
+  });
+
   test("a same-build start repairs the missing bundled tree after an interrupted move", async () => {
     const home = join(root, "missing-tree");
     const a = app("1.0.0");
@@ -164,6 +179,15 @@ describe("the home's engine is checked before the app starts it, and engine rese
     // A newer build placed: its files are new, so they are checked in full.
     expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "8"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: true });
     expect(placedChecks.length).toBeGreaterThan(second);
+  });
+
+  test("a reset on a home that never had an engine takes nothing out and makes nothing", async () => {
+    const home = join(root, "never");
+    const out: string[] = [], err: string[] = [];
+    expect(await runEngineReset({ home, platform: "linux", engineRunning: async () => false, out: (l) => out.push(l), err: (l) => err.push(l) })).toBe(0);
+    expect(JSON.parse(out[0]!)).toEqual({ reset: true, removed: [] });
+    expect(err).toEqual([]);
+    expect(existsSync(home)).toBe(false);
   });
 
   test("engine reset takes out the engine, its sidecars, tree, marker and records, refuses while an engine answers, and touches nothing else", async () => {

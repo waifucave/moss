@@ -1,7 +1,7 @@
 // A page and a screen of another environment on a phone (links/through-here.ts): the phone is linked to Desk alone, the page and the display are Studio's.
 // Three devices on the in-memory link, the calls through Desk's one door to Studio's own handlers, the browser's and the screen's real parts on Studio.
 import { afterEach, expect, test } from "bun:test";
-import { SCREEN_STREAM_LABEL, type TabInputEvent } from "@waifucave/moss-protocol";
+import { ERR, SCREEN_STREAM_LABEL, type TabInputEvent } from "@waifucave/moss-protocol";
 import { BrowserService } from "../src/browser";
 import { browserTakeHandlers, browserViewerHandlers } from "../src/browser/methods";
 import { RemoteTake } from "../src/browser/remote-take";
@@ -27,7 +27,7 @@ function world(o: { older?: true; relay?: true } = {}) {
   const phone = (device: string) => (PHONES as readonly string[]).includes(device);
   // Studio: its browser, its screen, and the calls of the environments that carry them here.
   const live = new ThroughHere({ transport: net.endpoint("studio"), phone }), app = new FakeApp(), helper = new FakeHelper(), input: TabInputEvent[] = [];
-  const pages = new BrowserService({ computer: "Studio", app: () => app } as never);
+  const pages = new BrowserService({ computer: "Studio", app: () => app, shrinkPicture: async (bytes: Uint8Array) => ({ width: 640, height: 400, data: Buffer.from(bytes).toString("base64") }) } as never);
   pages.serveStreams({ transport: live.transport } as never);
   const take = new RemoteTake({ service: pages, transport: live.transport, hostInput: async (_tab, events) => { input.push(...events); return true; } });
   const about = { self: () => "Studio", relayed: (viewer: string, on: boolean) => live.relayed(viewer, on) };
@@ -100,6 +100,11 @@ test("a phone watches a page of another environment, takes it over, types in it 
   const tab = await w.pages.open({ kind: "user" }, { owner: { kind: "user" }, url: "https://example.com/" } as never);
   const listed = await p.call<{ computer: string; tabs: { id: string }[] }>("browser.watchable", { computer: "Studio" });
   expect([listed.computer, listed.tabs.map((t) => t.id)]).toEqual(["Studio", [tab.id]]);
+  // Watched, it is its picture: nothing comes on the link but the answer.
+  w.app.answers.screenshot = { format: "png", width: 1280, height: 800, data: "AAAA" };
+  expect(await p.call("browser.picture", { computer: "Studio", id: tab.id })).toEqual({ image: { number: 1, width: 640, height: 400, data: "AAAA" } });
+  expect(await p.call("browser.picture", { computer: "Studio", id: tab.id, after: 1 })).toEqual({});
+  expect([p.got.length, w.app.commands.filter((c) => c.command.kind === "stream").length]).toEqual([0, 0]);
   const { stream } = await p.call<{ stream: string }>("browser.stream", { computer: "Studio", id: tab.id, on: true, codecs: ["jpeg"] });
   await until(() => p.got.length === 1);
   await p.call("browser.take", { computer: "Studio", id: tab.id, stream });
@@ -119,6 +124,8 @@ test("without a name, or with its own, it is the environment the phone is linked
   const w = world({ older: true }), p = w.phoneAt(PHONES[0]);
   expect(await p.call("screen.displays", {})).toMatchObject({ computer: "Desk", displays: [] });
   expect(await p.call("screen.displays", { computer: "Desk" })).toMatchObject({ computer: "Desk" });
+  // (By this code the phone knows it as an older one, which it watches by its stream.)
+  expect(await p.call("browser.picture", { computer: "Studio", id: "tab_1" }).then(() => "shown", (e: Error & { code?: unknown }) => e.code)).toBe(ERR.INVALID_REQUEST);
   const why = (method: string, params: object) => p.call(method, params).then(() => "shown", (e: Error) => e.message);
   expect(await why("screen.displays", { computer: "Studio" })).toBe("Studio can't be shown from here. If it is one of your environments, update MOSS on it.");
   expect(await why("browser.watchable", { computer: "Studio" })).toBe("Studio can't be shown from here. If it is one of your environments, update MOSS on it.");

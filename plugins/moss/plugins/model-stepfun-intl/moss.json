@@ -1,0 +1,25 @@
+{
+  "manifest": 1,
+  "name": "StepFun International",
+  "description": "StepFun International's models, on its openai-chat endpoint. Generated from the SDK's catalog.",
+  "contributes": {
+    "models": [
+      {
+        "provider": "stepfun-intl",
+        "name": "StepFun International",
+        "catalog": "catalog.json",
+        "auth": [
+          {
+            "method": "api-key",
+            "secret": "api-key",
+            "help": "Your StepFun International API key. MOSS keeps it in your credential store and adds it to StepFun International's requests itself."
+          }
+        ],
+        "endpoint": {
+          "protocol": "openai-chat",
+          "baseUrl": "https://api.stepfun.ai/v1"
+        }
+      }
+    ]
+  }
+}

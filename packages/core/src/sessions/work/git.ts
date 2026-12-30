@@ -83,7 +83,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   try {
     // (Without `windowsHide`: an installed engine on Windows has a console without a window, which its gits share. The flag makes a new one for each, 9 ms for one git
     // and 25 for six at once.)
-    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", "-c", "diff.suppressBlankEmpty=false", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   } catch {
     clearInterval(clock);
     done();
@@ -119,7 +119,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
 }
 
 /** The person's own git in `dir`, bounded: whether it worked, and what it said when it didn't. */
-export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number; spawned?: (pid: number) => void } = {}): Promise<{ ok: boolean; out: string; err: string }> {
+export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number; spawned?: (pid: number) => void } = {}): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
   return run([gitProgram(), ...args], { cwd: dir, timeoutMs, ...more });
 }
 

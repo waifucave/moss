@@ -99,7 +99,7 @@ export const STAGE_FILE_PARTIAL_TTL_MS = 15 * 60 * 1000;
 /** A finished file no message named is removed after this long. */
 export const STAGE_FILE_KEEP_MS = 24 * 60 * 60 * 1000;
 
-const StageFileChunk = z.string().min(1).max(STAGE_FILE_CHUNK_B64_MAX_LENGTH);
+const StageFileChunk = utf16(STAGE_FILE_CHUNK_B64_MAX_LENGTH, 1);
 
 // -------------------------------------------------------------------------------------------------
 // Sessions
@@ -460,12 +460,15 @@ export const RoutineView = z.object({
   once: z.literal(true).optional(),
   /** Where it runs (`ROUTINE_THREADS`). A plain string, so that a later one still reads here. Absent on an environment from before 2026-12-27: `chat` says it. */
   thread: utf16(32).optional(),
-  /** The time zone its schedule is read in, where that isn't the person's (a file from before 2026-12-27 can have its own). */
+  /** The effective time zone for this schedule. Older engines only named a routine’s own override. */
   zone: utf16(64, 1).optional(),
   /** `thread` is `fork`, for an app from before `thread`. */
   chat: z.literal(true).optional(),
   /** Its runs of the last 30 days that ended well, and how many of them brought something. */
   lately: z.object({ runs: z.number().int().nonnegative(), brought: z.number().int().nonnegative() }).optional(),
+  /** Who made it, as far as that is known: its bot on its own time (`itself`: no message of the person's was in the turn) or in its conversation while they
+   *  talked (`conversation`), and when. Absent for one the person made in a window. */
+  made: z.object({ by: z.enum(["itself", "conversation"]), at: Timestamp.optional() }).optional(),
   /** Why MOSS paused it, while it stays paused (a plugin's trigger started it too often, §7); the user's resume (the
    *  file's `paused` taken out) clears it. */
   pausedWhy: utf16(300).optional(),
@@ -1448,7 +1451,7 @@ export const SESSIONS_METHODS = {
       id: SessionId,
       mediaType: z.enum(STAGE_IMAGE_MEDIA_TYPES),
       /** Strict base64, at most `STAGE_IMAGE_B64_MAX_LENGTH` (the app's cap: one request line's worth). */
-      dataBase64: z.string().min(1).max(STAGE_IMAGE_B64_MAX_LENGTH),
+      dataBase64: utf16(STAGE_IMAGE_B64_MAX_LENGTH, 1),
     }),
     result: z.object({ path: utf16(4096, 1) }),
     doc: "Stages an image for a session's next message, on the computer that holds it, with the app's caps (§6.6 \"attachments\"): the media types the bytes must sniff as, and the size. `session.send` names it by the path given back; a client off this computer (a phone, lane I) names only images staged so, never a file of its own.",
@@ -1509,9 +1512,9 @@ export const SESSIONS_METHODS = {
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.union([
-      z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+      z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: utf16(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
       /** The next piece of a file, after the ones sent. */
-      z.strictObject({ id: SessionId, upload: utf16(64, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+      z.strictObject({ id: SessionId, upload: utf16(64, 1), dataBase64: utf16(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
     ]),
     /** `path` once the last piece is in: what `session.send`'s `files` names it by. */
     result: z.object({ upload: utf16(64, 1), path: TreePath.optional() }),
@@ -1580,7 +1583,7 @@ export const SESSIONS_METHODS = {
       /** The file's size in bytes. */
       size: z.number().int().min(0).max(KEPT_FILE_MAX),
       /** This chunk's bytes, at most `STAGE_FILE_CHUNK_BYTES` of them; empty once done. */
-      dataBase64: z.string().max(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
+      dataBase64: utf16(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
       /** Where the next chunk starts; equal to `size` once done. */
       offset: z.number().int().nonnegative().max(KEPT_FILE_MAX),
       done: z.boolean(),
@@ -1998,7 +2001,7 @@ export const PicturePreviewEvent = sessionEvent("picture_preview", {
   callId: utf16(256, 1).optional(),
   n: z.number().int().positive(),
   name: utf16(255, 1),
-  preview: z.string().min(1).max(PICTURE_PREVIEW_B64_MAX_LENGTH),
+  preview: utf16(PICTURE_PREVIEW_B64_MAX_LENGTH, 1),
 });
 
 /** What a message between sessions is about, in its sender's few words: the one line its row shows, never the receiver's model's. */
@@ -2094,7 +2097,8 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
  *  the answer comes. `null`: the bot has answered, and there is no line until the next step. Live only: never in a log or a
  *  page of one, sent to the person's own app and devices that follow a bot's conversation, with the current step when they
  *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
- *  client that hears none (an older engine) shows its own words. */
+ *  client that hears none (an older engine) shows its own words. For a code session only that the model MOSS runs itself is
+ *  being loaded, and `null` when it is there. */
 export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
 /** The next whole bubbles of the answer a bot is writing: it comes like messages from a person, each when it is whole. `text` is
  *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
@@ -2271,9 +2275,9 @@ export const SESSIONS_EVENTS = {
     doc: "In a page of a bot's conversation, where a message stood that the bot took back.",
   }),
   turnStep: defineEvent({
-    type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
+    type: "turn_step", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
     fixture: { type: "turn_step", seq: 22, sessionId: "s_alpha", ts: 1781270010000, text: "Listing OpenCode's models" },
-    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
+    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered. For a code session, only that the local model is being loaded.",
   }),
   replyBubble: defineEvent({
     type: "reply_bubble", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,

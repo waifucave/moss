@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.vm
 
+import com.waifucave.moss.phone.ui.phoneText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     /** The sign-ins of the connectors that have some, by plugin; read while its page is open. */
     var signIns by mutableStateOf<Map<String, List<ServiceSignIn>>>(emptyMap()); private set
     var providers by mutableStateOf<List<KeylessProvider>?>(null); private set
+    var archivedBots by mutableStateOf(emptyList<ArchivedBot>()); private set
     private var bots by mutableStateOf(emptyMap<String, String>())
     var busy by mutableStateOf(emptySet<String>()); private set
     var notes by mutableStateOf(emptyMap<String, String>()); private set
@@ -44,7 +46,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     fun reset() {
         turn++
         checked = false; offered = false
-        plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap()
+        plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap(); archivedBots = emptyList()
         muted = null; tools = null; waitingTools = emptyList(); secrets = null; providers = null; signIns = emptyMap()
         busy = emptySet(); notes = emptyMap(); raisedCard = null
     }
@@ -76,6 +78,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         if (mine != turn) return
         checked = true
         if (!offered) return
+        if (app == PhoneApp.moss) read(HostCalls.archivedBots) { archivedBots = it }
         if (muted != null) loadMuted()
         if (tools != null) loadTools()
         if (secrets != null) loadSecrets()
@@ -129,9 +132,19 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
             return true
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: "$what wasn't changed. Try again."))
+            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: phoneText("{0} wasn't changed. Try again.", phoneText(what))))
             return false
         } finally { if (mine == turn) busy = busy - row }
+    }
+
+    suspend fun archive(bot: Bot): Boolean {
+        val row = "archive:${bot.id}"
+        return change(row, bot.name) { client.host(HostCalls.archiveBot(bot.id)) } && row !in notes
+    }
+    suspend fun restore(bot: ArchivedBot) {
+        val row = "restore:${bot.id}"
+        if (change(row, bot.name) { client.host(HostCalls.restoreBot(bot.id)) } && row !in notes)
+            archivedBots = archivedBots.filterNot { it.id == bot.id }
     }
 
     suspend fun setPlugin(plugin: HostPlugin, enabled: Boolean) {
@@ -185,9 +198,8 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     suspend fun addPrivate(place: String): Boolean {
         val typed = place.trim()
         if (typed.isEmpty()) return false
-        val done = change("reads.add", "Private files") { rules = client.host(HostCalls.denyRead(typed)); HostOutcome.Applied }
-        if (!done) notes = notes + ("reads.add" to "Type a folder or file, like ~/Private.")
-        return done
+        // (A refusal says why in the engine's own words; a lost link or a second press is no fault of what was typed.)
+        return change("reads.add", "Private files") { rules = client.host(HostCalls.denyRead(typed)); HostOutcome.Applied }
     }
     suspend fun removePrivate(rule: ReadRule) {
         change("reads:${rule.rule}", "Private files") { rules = client.host(HostCalls.allowRead(rule.rule)); HostOutcome.Applied }

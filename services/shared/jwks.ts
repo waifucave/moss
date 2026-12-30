@@ -118,40 +118,77 @@ async function currentJwks(env: JwksEnv, kid: string | null, fetcher: typeof fet
   return entry.text;
 }
 
+/** What a token's check says when the account service's keys can't be had now: nothing about the token. The caller
+ *  answers 503 (`keysUnavailable`), never 401, so no device takes its sign-in for refused while the keys are away. */
+export const KEYS_UNAVAILABLE = "unavailable";
+export type TokenCheck = AccountIdentity | null | typeof KEYS_UNAVAILABLE;
+/** Seconds after which a caller may ask again: when the keys are next fetched. */
+export const KEYS_RETRY_SECONDS = RETRY_MS / 1000;
+
 /**
- * Verifies an account token against the service's configured keys (see the top of this file). Returns the identity,
- * or null for any token that isn't valid for this service.
+ * Checks a device's account token against the service's configured keys (see the top of this file): the identity,
+ * null for any token that isn't valid for this service, or `KEYS_UNAVAILABLE`. An erase token and a revoke
+ * token are refused here, so no ordinary call takes one.
  */
-/** A device's account token: an erase token is refused here, so no ordinary call takes one. */
+export async function checkAccountTokenFrom(token: string, env: JwksEnv, audience: string, fetcher: typeof fetch = fetch): Promise<TokenCheck> {
+  const identity = await checkAnyTokenFrom(token, env, audience, fetcher);
+  return identity === KEYS_UNAVAILABLE || identity === null || (!identity.erase && identity.revoke === undefined) ? identity : null;
+}
+
+/** The same for the account service's erase token, and nothing else: the one token a service's account wipe takes. */
+export async function checkEraseTokenFrom(token: string, env: JwksEnv, audience: string, fetcher: typeof fetch = fetch): Promise<TokenCheck> {
+  const identity = await checkAnyTokenFrom(token, env, audience, fetcher);
+  return identity === KEYS_UNAVAILABLE || identity === null || (identity.erase && identity.revoke === undefined) ? identity : null;
+}
+
+/** The same for the account service's revoke token for `device`, and nothing else: what a service's `DELETE …/devices/:id` takes beside a device's own token. */
+export async function checkRevokeTokenFrom(token: string, env: JwksEnv, audience: string, device: string, fetcher: typeof fetch = fetch): Promise<TokenCheck> {
+  const identity = await checkAnyTokenFrom(token, env, audience, fetcher);
+  return identity === KEYS_UNAVAILABLE || identity === null || (!identity.erase && identity.revoke === device) ? identity : null;
+}
+
+/** A device's account token, or null: for a caller that answers the same whether the token or the keys failed. */
 export async function verifyAccountTokenFrom(
   token: string,
   env: JwksEnv,
   audience: string,
   fetcher: typeof fetch = fetch,
 ): Promise<AccountIdentity | null> {
-  const identity = await verifyAnyTokenFrom(token, env, audience, fetcher);
-  return identity && !identity.erase ? identity : null;
+  const identity = await checkAccountTokenFrom(token, env, audience, fetcher);
+  return identity === KEYS_UNAVAILABLE ? null : identity;
 }
 
-/** The account service's erase token, and nothing else: the one token a service's account wipe takes. */
+/** The account service's erase token, or null. */
 export async function verifyEraseTokenFrom(
   token: string,
   env: JwksEnv,
   audience: string,
   fetcher: typeof fetch = fetch,
 ): Promise<AccountIdentity | null> {
-  const identity = await verifyAnyTokenFrom(token, env, audience, fetcher);
-  return identity?.erase ? identity : null;
+  const identity = await checkEraseTokenFrom(token, env, audience, fetcher);
+  return identity === KEYS_UNAVAILABLE ? null : identity;
 }
 
-async function verifyAnyTokenFrom(
+/** The account service's revoke token for `device`, or null. */
+export async function verifyRevokeTokenFrom(
+  token: string,
+  env: JwksEnv,
+  audience: string,
+  device: string,
+  fetcher: typeof fetch = fetch,
+): Promise<AccountIdentity | null> {
+  const identity = await checkRevokeTokenFrom(token, env, audience, device, fetcher);
+  return identity === KEYS_UNAVAILABLE ? null : identity;
+}
+
+async function checkAnyTokenFrom(
   token: string,
   env: JwksEnv,
   audience: string,
   fetcher: typeof fetch,
-): Promise<AccountIdentity | null> {
+): Promise<TokenCheck> {
   const jwks = await currentJwks(env, kidOf(token), fetcher, Date.now());
-  if (jwks === null) return null;
+  if (jwks === null) return KEYS_UNAVAILABLE;
   try {
     return await verifyAccountToken(token, {
       jwks,

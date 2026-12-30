@@ -150,6 +150,7 @@ struct ModelPluginsPage: View {
 /// One plugin: its switch, its own fields, its notifications, and removing it, which the engine asks about on its card.
 struct PluginPage: View {
     @Bindable var model: SettingsModel
+    @State private var features: [String] = []
     let id: String
     let onHelp: (SettingsEntry) -> Void
     private var host: HostSettingsModel { model.host }
@@ -189,6 +190,20 @@ struct PluginPage: View {
                     }
                     if up.signIn { signIns(plugin) }
                 }
+                if model.app == .code, model.there == nil, !features.isEmpty {
+                    Section {
+                        if features.contains("plugins") {
+                            NavigationLink("Version and access") {
+                                AnyView(InstalledPlugin(client: model.client, initial: plugin, fromSettings: true))
+                            }
+                            .accessibilityIdentifier("plugin-access")
+                        }
+                        if features.contains("pluginLog") {
+                            NavigationLink("Plugin log") { PluginLog(client: model.client, plugin: plugin) }
+                                .accessibilityIdentifier("plugin-log")
+                        }
+                    }
+                }
                 ToolsOfPlugin(model: model, plugin: id)
                 if plugin.removable, model.there == nil {
                     Section {
@@ -204,6 +219,12 @@ struct PluginPage: View {
             } else {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
+        }
+        // CardList has no rows to mount in the log section until we know what the linked environment offers.
+        .task(id: model.hostRevision) {
+            guard model.app == .code, model.there == nil else { return }
+            let controls = try? await model.client.phoneControls()
+            if !Task.isCancelled { features = controls?.features ?? [] }
         }
         .task { if model.there == nil { await host.loadMuted(); await host.loadTools() } }
         // A sign-in is made on the environment: this page sees it there.
@@ -531,7 +552,7 @@ struct PrivateFilesTab: View {
     @Bindable var model: SettingsModel
     @State private var draft = ""
     private var host: HostSettingsModel { model.host }
-    private func add() { let typed = draft; Task { if await host.addPrivate(typed) { draft = "" } } }
+    private func add() { let typed = draft; Task { if await host.addPrivate(typed), draft == typed { draft = "" } } }
     var body: some View {
         Section {
             if host.rules.isEmpty { Text("No private files yet.").foregroundStyle(Theme.subtle) }
@@ -619,6 +640,7 @@ struct ProviderKeyPage: View {
     let id: String
     let onSaved: () -> Void
     @State private var input = PrivateInput()
+    @State private var unfit = false
     /// Kept while the page is open: the row leaves the list once its key is in.
     @State private var provider: KeylessProvider?
     private var host: HostSettingsModel { model.host }
@@ -637,9 +659,11 @@ struct ProviderKeyPage: View {
                 Section {
                     TypedOnce(label: phoneText("Paste a key"), input: input)
                     PressRow(title: phoneText("Save"), disabled: host.busy.contains("key"), id: "settings-key-save") {
-                        guard let key = input.take() else { return }
+                        guard let key = input.take() else { unfit = true; return }
+                        unfit = false
                         Task { if await host.saveKey(provider, key: key) { await model.reloadSettings(); onSaved() } }
                     }
+                    if unfit { HostNote(text: phoneText("Paste it first, up to 8,192 characters.")) }
                     HostNote(text: host.notes["key"])
                 }
                 if let up = host.plugins.first(where: { $0.id == provider.plugin })?.setUp { SetUpSteps(steps: up.steps) }
@@ -665,6 +689,7 @@ struct SecretPage: View {
     @State private var purpose = ""
     @State private var input = PrivateInput()
     @State private var asking = false
+    @State private var unfit = false
     private var host: HostSettingsModel { model.host }
     private var chosen: String { name ?? newName.trimmingCharacters(in: .whitespaces) }
     /// The engine takes 500 UTF-16 units; a whole character is never cut in two.
@@ -687,9 +712,11 @@ struct SecretPage: View {
                 TypedOnce(label: name == nil ? phoneText("Secret") : phoneText("New secret"), input: input)
                 PressRow(title: name == nil ? phoneText("Save") : phoneText("Replace"), disabled: !ready, id: "settings-secret-save") {
                     let kept = chosen, use = Self.fitted(purpose)
-                    guard let value = input.take() else { return }
+                    guard let value = input.take() else { unfit = true; return }
+                    unfit = false
                     Task { if await host.saveSecret(name: kept, purpose: use, value: value) { onDone() } }
                 }
+                if unfit { HostNote(text: phoneText("Paste it first, up to 8,192 characters.")) }
                 HostNote(text: host.notes["secret"])
             }
             if let name {

@@ -44,6 +44,10 @@ function world(o: { granted?: string[]; name?: string } = {}) {
     host: () => ({
       invoke: (async (req: InvokeRequest) => {
         invoked.push(req);
+        if (req.method === "clear") {
+          app.push({ method: "clear", params: {} });
+          return undefined;
+        }
         if (hold) await new Promise<void>((r) => (release = r));
         // The bundled notifier shows it through the door, as its host half does.
         const u = req.args as NotifierUpdate;
@@ -181,6 +185,22 @@ test("no buttons: app.notify carries an id, words, a session to open, urgent and
   expect(p.safeParse({ id: "a", title: "t", reply: true }).success).toBe(false);
 });
 
+test("answering while the notifier is busy clears the banner last and drops only that bot's waiting update", async () => {
+  for (const waiting of ["luna", "nova"]) {
+    const w = world();
+    w.hold(true);
+    w.service.core({ kind: "card", bot: "luna", session: "b_luna", sessionKind: "bot" });
+    w.service.core({ kind: "question", bot: waiting, session: `b_${waiting}`, sessionKind: "bot" });
+    w.service.answered("luna");
+    w.hold(false);
+    await w.settle();
+    const events = w.app.map((e) => e.method);
+    expect(events).toEqual(waiting === "luna" ? ["app.notify", "clear"] : ["app.notify", "clear", "app.notify"]);
+    expect(w.invoked.filter((r) => r.method === "notify").map((r) => (r.args as NotifierUpdate).bot)).toEqual(waiting === "luna" ? ["luna"] : ["luna", "nova"]);
+    w.service.close();
+  }
+});
+
 test("a notifier gets one update at a time; a newer one replaces the one waiting", async () => {
   const w = world();
   w.hold(true);
@@ -192,6 +212,77 @@ test("a notifier gets one update at a time; a newer one replaces the one waiting
   w.hold(false);
   await w.settle();
   expect(w.invoked.map((r) => (r.args as NotifierUpdate).notification!.title)).toEqual(["1", "3"]);
+});
+
+/** The service over a notifier that takes its time, with what it is asked, in order. */
+function busy(o: { inSight?: (about: { bot?: string; session?: string }) => boolean } = {}) {
+  const home = mkdtempSync(join(tmpdir(), "moss-notify-busy-"));
+  temps.push(home);
+  const calls: string[] = [], shown: string[] = [];
+  let release = () => {};
+  const w = { hold: false };
+  const service: NotifyService = new NotifyService({
+    home, computer: "Studio", clock: { now: () => 1_800_000_000_000 },
+    registry: { get: () => undefined, entries: (point: string) => (point === "notifiers" ? [{ point, pluginId: NOTIFIER, ref: "notifiers/0", value: { id: "desktop", handler: "notifier" }, state: "active" }] : []) as never },
+    host: () => ({
+      invoke: (async (req: InvokeRequest) => {
+        const u = req.args as NotifierUpdate & { bot?: string; session?: string };
+        calls.push(req.method === "clear" ? `clear ${u.bot ?? u.session}` : `${u.kind} ${u.bot ?? u.session} ${u.unseen}`);
+        if (w.hold) await new Promise<void>((r) => (release = r));
+        if (req.method === "notify") await service.apiHandlers()["desktop.show"]!({ pluginId: NOTIFIER, process: "moss" } as never, [{ id: `${u.kind}:${u.bot}`, title: String(u.bot), session: u.session }]);
+        return undefined;
+      }) as never,
+    }),
+    desktop: { notify: (n) => (shown.push(n.id.slice(NOTIFIER.length + 1)), true), close: () => {} },
+    ...o,
+  });
+  const go = async () => { w.hold = false; release(); await new Promise((r) => setTimeout(r, 5)); };
+  return { service, calls, shown, w, go };
+}
+
+test("many at once: each bot's card and message reaches the notifier, in order; only a newer one about the same thing takes its place", async () => {
+  const b = busy();
+  b.w.hold = true;
+  b.service.core({ kind: "message", bot: "b0", session: "s0" });
+  for (let i = 1; i <= 50; i++) b.service.core({ kind: i % 2 === 0 ? "card" : "message", bot: `b${i}`, session: `s${i}` });
+  b.service.core({ kind: "card", bot: "b2", session: "s2" });
+  await b.go();
+  expect(b.calls).toHaveLength(51);
+  expect(new Set(b.shown).size).toBe(51);
+  expect(b.calls.filter((c) => c.startsWith("card b2 "))).toEqual(["card b2 2"]);
+  expect(b.calls.at(-1)).toBe("card b2 2");
+});
+
+test("the person answers one bot: the notifier hears which, after what it was busy with; what waits for the others is still told", async () => {
+  const b = busy();
+  b.w.hold = true;
+  b.service.core({ kind: "card", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "card", bot: "alpha", session: "b_alpha" });
+  b.service.answered("luna");
+  await b.go();
+  expect(b.calls).toEqual(["card luna 1", "clear luna", "card alpha 1"]);
+  // Its count starts again; nothing to clear is no call.
+  b.service.answered("luna");
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "card", sessionKind: "coding", session: "s_1" });
+  await b.go();
+  b.service.answered("s_1");
+  await b.go();
+  expect(b.calls.slice(3)).toEqual(["message luna 1", "card s_1 1", "clear s_1"]);
+});
+
+test("the bot in front of the person: no banner of it; another bot's shows", async () => {
+  let front: string | undefined = "luna";
+  const b = busy({ inSight: ({ bot }) => bot === front });
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  b.service.core({ kind: "message", bot: "alpha", session: "b_alpha" });
+  await b.go();
+  expect(b.shown).toEqual(["message:alpha"]);
+  front = undefined;
+  b.service.core({ kind: "message", bot: "luna", session: "b_luna" });
+  await b.go();
+  expect(b.shown).toEqual(["message:alpha", "message:luna"]);
 });
 
 test("a UI layer's notify.send is its connection's plugin's, through the same router", async () => {
@@ -209,4 +300,71 @@ test("a UI layer's notify.send is its connection's plugin's, through the same ro
   await m({ title: "From my tab" }, { caller: { kind: "plugin", pluginId: "luna" } } as never);
   await w.settle();
   expect((w.invoked[0]!.args as NotifierUpdate).sender.pluginId).toBe("luna");
+});
+
+test("a failing desktop choice hands its notice to the bundled notifier, which also gets the next after switch-off", async () => {
+  const calls: InvokeRequest[] = [];
+  const home = mkdtempSync(join(tmpdir(), "moss-notifier-choice-"));
+  temps.push(home);
+  let enabled = true;
+  const registry = {
+    get: (id: string) => ({ id, name: id, enabled: id === NOTIFIER || enabled, state: "running", source: id === NOTIFIER ? "bundled" : "local" }) as never,
+    entries: (point: string) => (point === "notifiers" ? [NOTIFIER, "banner"].map(pluginId => ({
+      point, pluginId, ref: "notifiers/0", entryId: "desktop", value: { id: "desktop", handler: "show" }, state: "active",
+    })) : []) as never,
+    chosen: () => ({ pluginId: "banner", entryId: "desktop" }),
+  };
+  const service = new NotifyService({
+    home, computer: "Studio", clock: { now: () => 1 }, registry,
+    host: () => ({ invoke: async <R,>(req: InvokeRequest) => {
+      calls.push(req);
+      if (req.pluginId === "banner") throw new Error("unavailable");
+      return undefined as R;
+    } }),
+  });
+  service.core({ kind: "card", bot: "fern" });
+  await Bun.sleep(0);
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER]);
+  expect(calls[1]!.args).toEqual(calls[0]!.args);
+  service.core({ kind: "question", bot: "fern" });
+  await Bun.sleep(0);
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER, "banner", NOTIFIER]);
+  expect(calls[3]!.args).toEqual(calls[2]!.args);
+  enabled = false;
+  service.core({ kind: "question", bot: "fern" });
+  await Bun.sleep(0);
+  expect(calls.map(c => c.pluginId)).toEqual(["banner", NOTIFIER, "banner", NOTIFIER, NOTIFIER]);
+  expect(calls[4]!.args).toMatchObject({ kind: "question", seq: 3 });
+  service.close();
+});
+
+test("a notice answered after its notifier stopped is never handed on", async () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-notifier-answered-"));
+  temps.push(home);
+  const calls: string[] = [];
+  let active = true, finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const registry = {
+    get: (id: string) => ({ id, name: id, enabled: id === NOTIFIER || active, state: "running", source: id === NOTIFIER ? "bundled" : "local" }) as never,
+    entries: (point: string) => (point === "notifiers" ? (active ? [NOTIFIER, "banner"] : [NOTIFIER]).map(pluginId => ({
+      point, pluginId, ref: "notifiers/0", entryId: "desktop", value: { id: "desktop", handler: "show" }, state: "active",
+    })) : []) as never,
+    chosen: () => ({ pluginId: "banner", entryId: "desktop" }),
+  };
+  const service = new NotifyService({
+    home, computer: "Studio", clock: { now: () => 1 }, registry,
+    host: () => ({ invoke: async <R,>(req: InvokeRequest) => {
+      calls.push(req.pluginId + "." + req.method);
+      if (req.pluginId === "banner") { await pending; throw new Error("stopped"); }
+      return undefined as R;
+    } }),
+  });
+  try {
+    service.core({ kind: "card", bot: "fern" });
+    active = false;
+    service.answered("fern");
+    finish();
+    await Bun.sleep(0);
+    expect(calls).toEqual(["banner.notify", NOTIFIER + ".clear"]);
+  } finally { finish(); service.close(); }
 });

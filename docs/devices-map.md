@@ -1,6 +1,6 @@
 # Devices and computers: the map
 
-Begun on 22 November 2026, corrected on 24 December. How the parts work is in [claude/devices-and-environments.md](claude/devices-and-environments.md); this page keeps what proves each and what only real machines can show.
+Begun on 22 November 2026, corrected on 24 and 29 December. How the parts work is in [claude/devices-and-environments.md](claude/devices-and-environments.md); this page keeps what proves each and what only real machines can show.
 
 What exists for spec §8 and §9.1 (C4 Devices, C5 Computers), what proves it today, and what stands between it and two real
 computers. "Live check" means only a person with two machines can show it.
@@ -39,15 +39,28 @@ computers. "Live check" means only a person with two machines can show it.
 - The main environment is handed on from any member with one card there (`main.set`); the chosen one asks nothing more. An older MOSS shows
   its own card, as before.
 - An older MOSS in the group keeps its own pairs and links, and is told nothing of the statements (the hello's `one-group-1`).
+- A removed device comes back with a new key only. With its old one it is refused before any words, whichever side shows the code. A phone makes a new key for
+  each pairing. A computer that hears of its removal signs out of the account, notes that a new key is due (`devices/new-key.json`) and starts again for it by
+  itself once nothing runs on it; the next start makes the key and carries over what is kept under the id (`devices/new-key.ts`). A pairing begun before
+  that says so in both apps and in `moss device pair`. One that left by itself keeps its key.
+- A removal is heard over the links, and by a signed-in environment from the account too (`syncAccountDevices`: every device removed with the account, a phone
+  as well): at its start before the links let anybody in, where the account answers within half a second (`ACCOUNT_FIRST_MS`), and at each sync. An environment
+  that isn't signed in, or has no internet, hears it over its links alone; a signed-in one signs for it there what the account said (`links/one-group.ts`). The
+  removed ids are kept on the drive (`devices/removed-ids.ts`, 2,304 at most), so one of them is let in again by nobody's word. The accounts service with these
+  calls goes out before the apps; an engine keeps a removal the older service doesn't know as owed, and sends it again.
+- The copies a removed computer had of the others' keys and sign-ins are noted as owed with the removal (`devices/copies-owed.json`), listed before a list offers
+  anything, and removed; the restart for the new key waits for that, half a minute at most.
 - Needs nothing new from a service: with the handshake deployed the bots' lease follows, without it the group stands on the links alone.
-- Proven: `devices/tests/belong.test.ts`, `links/tests/one-group.test.ts` (with and without a handshake), `devices/tests/main-methods.test.ts`.
+- Proven: `devices/tests/belong.test.ts`, `links/tests/one-group.test.ts` (with and without a handshake), `devices/tests/main-methods.test.ts`,
+  `devices/tests/new-key.test.ts`, `links/tests/removed-on-account.test.ts` (the keys too), a whole engine that is removed and starts again in `test/daemon-two-engines-pairing.test.ts`.
 
 ## Relays (§8.3)
 - Exists now: the choice (`device.relay.get` / `device.relay.set`, `settings.links.relay`, the sidecar restarts on the new relay),
   the setup guide's relay page in both apps and the same choice in MOSS's Settings and the Settings plugin's Devices section. n0's
   public relays are the default; a person's own `https://` server; none. A relay plugin that is installed (`contributes.relays`, shown
   by its `Relay` label) is listed as "not offered": the links take no relay from a plugin, and `RelayView` has no plugin mode.
-  The engine never calls a `relays` entry's handler yet.
+  The engine calls a `relays` entry's handler for one thing, the sealed memory mail of a computer that is off (`sync/relay-mailbox.ts`:
+  an entry that says `"mail": true`, one such relay at a time), never for a link.
 - Between it and working: live check that a pair behind two NATs connects through n0's relays; `services/relay` (Cloudflare, not
   deployed) is what the not-yet Cloudflare relay plugin would use.
 
@@ -65,7 +78,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
 | Plugin | State | What still stands between it and working |
 |---|---|---|
 | forwarder, trigger-webhook | on | `services/forwarder` deployed at hooks.waifucave.com (its tag keys, account-id key, ticket secret) and `services/accounts` (a signed-in account). Until then a webhook routine is made and the bot is told plainly why it has no URL. Proven end to end against the Worker on wrangler's local runtime: `routines/tests/forwarder-e2e.test.ts` |
-| push | parked (`push-origin`) | no phone or browser app registers a push target yet (`PUT /v1/targets/self`: `native/phone-core`, `apps/ios`, the web page); then `services/push` deployed with APNs and VAPID keys, and `services/accounts`. The host half and the revocation sweep are proven against the Worker in workerd: `services/push/test/plugin-host.test.ts` |
+| push | parked (`push-origin`) | `services/push` deployed with its APNs and VAPID keys, and `services/accounts`; and a browser page that signs up (`PUT /v1/targets/self`: none does yet), since browsers are what this plugin still wakes. **The phones don't need it:** both apps sign up through their environment (`phone.push` on the link: `PhonePush.swift` in `apps/ios`, `PhoneMessaging.kt` in `apps/android`) and the engine itself sends them a sealed preview (`notify/phone-push.ts`), through the same two services and in a build with the app's push set up (`services/push/README.md`). The host half and the revocation sweep are proven against the Worker in workerd: `services/push/test/plugin-host.test.ts` |
 | relay-cloudflare | parked (`device-id`, now stale: the id is `api.plugin.device` with `devices.read`) | the link sidecar takes only iroh relays (`RelayMode::Custom`) and `services/relay` speaks its own room protocol: either the Worker speaks iroh's relay protocol or `native/link` carries a link over a room. Not a deploy |
 | companion-web | parked (`pairing-registry`) | its host half needs a device registry `add`, a link adoption door and a pair store the plugin API doesn't have, and its pairing card would hold the four words in plugin text; the engine's own pairing for a browser is the shape it needs. The core calls no `companions` handler yet |
 | companion-ios | parked (`pairing-registry`) | the phone apps pair by scanning the engine's own QR and speak the `remote` role on the core's link (`native/phone-core`); the core calls no `companions` handler and the apps register no `moss://` scheme, so this plugin has nothing to do as it stands |
@@ -84,7 +97,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
 2. Pair two real computers by QR from Settings (either app): the card appears on each by itself, the same four words show on both cards, both lists show both. Remove one: its card asks first.
 3. The short code goes through `services/handshake`. Working: a short code from machine A joins on B with no QR.
 4. Deploy `services/accounts` (the sign-in project's URL and public key are already in the build). Working: sign-in with Discord or Google from the Account card on two machines shows one account.
-5. Deploy `services/relay`, `services/push`, `services/forwarder`, `services/web` as each plugin above is wanted.
+5. Deploy `services/relay`, `services/push`, `services/forwarder`, `services/web` as each plugin above is wanted, and `services/push` for the phones' notices too.
 6. Live check: with the relay page set to n0's relays, a pair across two networks connects; set to none, it connects only directly.
 
 ## Who holds `devices.manage`, and what `pairing_changed` carries
@@ -133,7 +146,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
 
 ## Calls on another computer: where the checks run
 
-With agent SDK 0.0.87 a call on another computer is answered inside PreToolUse, so the holder acts before the calling
+Since agent SDK 0.0.87 a call on another computer is answered inside PreToolUse, so the holder acts before the calling
 computer's final decision. The calling computer makes its checks first: the pause and the lease (again after any card);
 the plugins' tool.before (deny, rewrite, and an ask that raises the calling computer's own card for every tool); the tree
 router's refusals; the run-later floor for a file tool's write; and a level never wider than the session's own, the bot's

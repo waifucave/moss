@@ -18,8 +18,9 @@ The core and the binding are built, and the real build proven against a real eng
 answer a card, survive the engine restarting and unpair), by `.github/workflows/android-engine.yml`. Nothing here asks for a
 fingerprint, a face or the device credential.
 
-A conversation whose bot or coding session has a browser tab open on the computer shows a Browser button: the live view of that
-tab (`TabWatchScreen`, `TabWatchModel`), as on the iPhone. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
+A conversation whose bot or coding session has a browser tab open on the computer shows a Browser button: that tab
+(`TabWatchScreen`, `TabWatchModel`), as on the iPhone, in its newest picture (`browser.picture`), asked for once a second and only in front. "Take over" starts
+its stream (`browser.stream`), and giving it back ends it. H.264 goes through `MediaCodec` (low-latency mode on Android 11 and
 newer) onto a `SurfaceView`, whole JPEG pictures through `BitmapFactory`; VP8 is said to be unsupported. "Take over" holds the tab
 (the bot waits): taps, a one-finger drag, a two-finger pan and the keyboard then go to the tab, and "Give back" or leaving the
 screen lets the bot go on. Over a slow relay the computer sends pictures only, and the screen says so.
@@ -64,12 +65,23 @@ A session's terminal (`TerminalView`) takes the keyboard while it has the focus:
 
 A text file of a session's folder can be changed where it is shown (`FileEditor`, `FileEdit`; at most 512 KiB). A save names the file as it was
 opened: one that changed on the environment meanwhile isn't written over, and the person replaces it, loads the new one or goes on editing.
-Unsaved words are asked about before the file is left.
+Unsaved words are asked about before the file is left. A folder on another environment is
+judged there: a refusal is said in that environment's words, and a save that waits for a card goes on, its words kept, while the person answers it.
+
+In the browser tab a phone watches, the person can point at a part of the page (`PagePointer`; `browser.point`): they choose in a picture of
+it, so the page gets no press, and the part goes into the message as a picture with the page's own words as a file, each line marked as the page's.
+**Device** shows the page as a phone's or a tablet's, turned or at a size of their own (`browser.device`), while the person has it taken over.
+
+A **private chat** is in no list and not kept on the phone (`SessionsListModel.privates`). When the phone was away for a moment it goes on as it was, and
+the start page offers it again; the environment deletes it after a minute without the phone, and the start page says so.
 
 ## Sharing and the icon's shortcuts
 
-On a hardware keyboard in either composer, Ctrl+Enter sends and Enter adds a line. While a coding agent takes
-messages during a turn, Ctrl+Shift+Enter queues the message for the end of the turn. The Meta key works in place of Ctrl.
+On an attached keyboard Return sends in either composer, Shift+Return adds a line and Escape stops the turn; the keys on the screen keep their
+Return as a line. Ctrl+Return sends too. While a coding agent takes messages during a turn, Ctrl+Shift+Return queues the message for the end of
+the turn. The other shortcuts are the iPad's with Ctrl for Command (`PhoneKeys`; Meta works in place of Ctrl): in MOSS Code Ctrl+N, T, comma, F or
+K, [ and ], Tab, W and 1 to 4 for the sessions and their tabs, Ctrl+Shift with a letter for the session's panels, and a question's letters answer it.
+The system lists them with Meta+/.
 Photos takes multiple pictures and, where the conversation accepts files, videos. A picture or file can go without a caption.
 
 "Share" in any app offers MOSS and MOSS Code (`DoorActivity`, SEND and SEND_MULTIPLE). What is shared goes into the message box of the
@@ -80,12 +92,9 @@ sessions (`AppShortcuts`); a shortcut only opens its place.
 
 ## MOSS Code's tab bar and the keep-current service
 
-MOSS Code has an icon-only bar under the composer and under the session list (MOSS has none). Until the person first edits it,
-it shows the running sessions across all his computers, up to four; after that it is his own list, kept per computer on this
-phone (up to 16). Past four it scrolls. A tap switches the shown conversation (no stacking); a long press opens a menu (change
-icon, move, remove, edit bar); "Edit bar" has a search, because there can be hundreds of sessions. The [shared icon kit](../../docs/moss-brand.md#control-icons) supplies all 24 drawings. The picker follows the order in
-`packages/plugin-sdk/src/ui/session-icons/session-icons.json`. `SessionIconsTest` compares the Android copy with that file. A session's default icon is
-`ids[fnv1a32(session id) % 24]`, the same on every platform.
+MOSS Code's drawer has an icon-only bar of up to four sessions. A tap opens a session. A long press lets the person
+move a tab, remove it or edit the list. A session tab shows the shared shard for MOSS agents, or the agent chooser's mark
+for other agents. The sessions list below keeps only the status and pin. Home uses the MOSS Code app tile.
 
 Every session on the bar is followed live (`session.attach`; the client holds up to 32 followed sessions, the bar's are pinned
 and never let go for another conversation, and a conversation the bar drops is detached), and coming back to the front dials the computer at once and
@@ -98,8 +107,7 @@ is empty. Permissions: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGIN
 bar first has an item; if it is refused the service still runs, only its line is hidden). If Android refuses to start it
 (`ForegroundServiceStartNotAllowedException`), the app logs it once and carries on.
 
-A session's icon is the engine's (`SessionView.icon`, set with `session.setIcon` through phone-core's `set_session_icon`; `null`
-clears it; it syncs to every device as the session's own change). An id the phone does not draw shows the default pick.
+Older clients can still send a session icon. The bar ignores it. The shared line icons remain available for projects.
 
 ### Play Console: foreground-service declaration (MOSS Code)
 
@@ -135,6 +143,13 @@ Every dependency is checked against `gradle/verification-metadata.xml`. A new on
 
 For a picture of one state on a device (the fake build), the activity takes the iPhone's launch arguments as extras, for example
 `adb shell am start -n com.waifucave.moss.android/.MainActivity --es screen conversation --es scenario midTurn`.
+
+## The walks
+
+`WalkTest` (in `:shared`'s JVM tests) taps, types into, scrolls and goes back from every control it finds, from a few starts on every run;
+with `MOSS_WALK=up` or `MOSS_WALK=lost` in the environment it walks every start much longer, the second time with the link lost.
+`scripts/walk.sh <folder> [moss|code]` does the same kind of thing on an emulator that is up, with the fake build installed: dark and
+light, the largest text, a turned device, leaving and coming back, the process ended while away, and random touches.
 
 ## Minimum Android version: 8.0 (API 26)
 

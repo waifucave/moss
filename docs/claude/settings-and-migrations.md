@@ -32,7 +32,7 @@ For the stores, signed streams and downgrade tests, see [Two versions in one gro
 - `<home>/migration/manifest.json` is written atomically per step; a half-migrated home refuses boot `home_half_migrated` until `--resume`/`--rollback` (never auto-resumed). CLI: `moss migrate [--from <dir>] [--status|--resume|--rollback] [--yes]` (`packages/cli/src/commands/migrate.ts`).
 
 ## Runtime-state schema v21 and the way back
-- `runtimes/runtime-state.db` is at schema v21 (`RUNTIME_STATE_SCHEMA_VERSION`; main's `test/cowork/schema-docs-pin.test.ts` pins this doc and `docs/RELEASE-NOTES-cowork-schema.md` to it). Every daemon runs the whole ladder on upgrade, Cowork or not, and every Cowork table stays empty in production (nothing writes a Cowork row; pinned by `test/cowork/boot-quiet.test.ts`). What the last four steps add, all records only (`cowork/schema.ts`):
+- `runtimes/runtime-state.db` is at schema v21 (`RUNTIME_STATE_SCHEMA_VERSION`; main's `test/cowork/schema-docs-pin.test.ts` pins this doc and `docs/RELEASE-NOTES-cowork-schema.md` to it). Every daemon runs the whole ladder on upgrade, in one transaction (all of its steps or none), Cowork or not, and every Cowork table stays empty in production (nothing writes a Cowork row; pinned by `test/cowork/boot-quiet.test.ts`). What the last four steps add, all records only (`cowork/schema.ts`):
   - **v18** (`rebuildsParentTable`): rebuilds `cowork_conversations` with `location_kind` and `backend_session_id`, and adds the write-once `cowork_home_binding`.
   - **v19**: `cowork_session_reservations`, the durable first step of a Cowork `session.create`.
   - **v20**: `cowork_exports.content_digest` and `cowork_export_output_ids` (content-out).

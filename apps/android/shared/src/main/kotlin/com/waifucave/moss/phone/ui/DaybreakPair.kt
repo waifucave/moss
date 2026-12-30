@@ -18,9 +18,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 internal fun FirstPair(model: PairingModel, appName: String, welcome: Boolean, sampleCode: String?, cancel: (() -> Unit)?, submit: (String) -> Unit) {
     var start by remember(model) { mutableStateOf(welcome) }
     var camera by remember { mutableStateOf(false) }
-    var manual by remember { mutableStateOf(false) }
+    // A code half typed when a link was opened is still there when nothing came of the link.
+    var manual by remember(model) { mutableStateOf(model.typedCode.isNotEmpty()) }
     val links = LocalUriHandler.current
-    BackHandler(camera || manual) { camera = false; manual = false }
+    BackHandler(camera || manual) { camera = false; manual = false; model.typedCode = "" }
     if (start) {
         DaybreakPage(model.app, Daybreak.Welcome, phoneText("Welcome to {0}", appName),
             if (model.app == PhoneApp.moss) phoneText("Pair with your environment to talk to your bots from this phone.")
@@ -30,7 +31,7 @@ internal fun FirstPair(model: PairingModel, appName: String, welcome: Boolean, s
         return
     }
     DaybreakPage(model.app, Daybreak.Welcome, if (manual) phoneText("Enter the pairing code") else phoneText("Pair this phone"),
-        phoneText("Open {0} in your environment and choose Show a code.", appName)) {
+        if (manual) phoneText("Choose Copy pairing text beside the QR code in your environment. Paste the full text here.") else phoneText("Open {0} in your environment and choose Show a code.", appName)) {
         when {
             camera -> {
                 if (sampleCode == null) {
@@ -42,16 +43,13 @@ internal fun FirstPair(model: PairingModel, appName: String, welcome: Boolean, s
             }
             manual -> {
                 // In memory only. Neither screen restoration nor the keyboard learns a pairing code.
-                var code by remember { mutableStateOf("") }
-                OutlinedTextField(code, { code = it }, singleLine = true, label = { Text(phoneText("Pairing code")) },
+                OutlinedTextField(model.typedCode, { model.typedCode = it }, singleLine = true, label = { Text(phoneText("Pairing code")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Button(onClick = {
-                    val value = code.trim()
-                    code = ""
-                    submit(value)
-                }, enabled = code.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(phoneText("Join")) }
-                TextButton(onClick = { manual = false }) { Text(phoneText("Scan instead")) }
+                    submit(model.typedCode.trim())
+                }, enabled = model.typedCode.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(phoneText("Join")) }
+                TextButton(onClick = { manual = false; model.typedCode = "" }) { Text(phoneText("Scan instead")) }
             }
             else -> {
                 Button(onClick = { camera = true }, modifier = Modifier.fillMaxWidth()) { Text(phoneText("Scan a code")) }

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LayerMessage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { readUiEntry, readUiPlugins, type UiPlugin } from "../src/main/ui/model";
-import { MOUNT_TOKEN_TTL_MS, UiRuntime, type FrameRef } from "../src/main/ui/runtime";
+import { MOUNT_TOKEN_TTL_MS, surfaceSettingHolds, UiRuntime, type FrameRef } from "../src/main/ui/runtime";
 import { SealedFrames, type SealedCard } from "../src/main/sealed";
 import { FIXTURES, alphaView, mossViews, folderView } from "./fake-core/registry";
 
@@ -332,6 +332,31 @@ describe("one of MOSS's own parts that stops comes back by itself", () => {
       kept.s.rt.holdAwake(kept.editor, true, true);
       kept.ends(kept.editor);
       expect([none.lost, kept.lost, none.said(), kept.said()]).toEqual([[], [], [], []]);
+    });
+
+    test("work that went on without its copy is told as lost, and isn't said to come back; the parents hear that there is one", () => {
+      const e = editing();
+      e.s.rt.holdAwake(e.editor, true, false, true);
+      e.s.sent.length = 0;
+      e.s.rt.holdAwake(e.editor, true, false, "older");
+      expect(e.s.sent.filter((x) => x.m.type === "child-hold" && x.m.child === e.item.mount).map((x) => x.m)).toEqual([{ type: "child-hold", child: e.item.mount, held: true, kept: "older" }]);
+      expect([e.s.rt.heldTitles(), e.s.rt.keptTitles()]).toEqual([["Fixture composer"], []]);
+      e.ends(e.editor);
+      expect(e.lost).toEqual([["Fixture composer"]]);
+    });
+
+    test("work that has its copy isn't told as lost, though Quit still names it; the parents hear of the copy", () => {
+      const e = editing();
+      e.s.sent.length = 0;
+      e.s.rt.holdAwake(e.editor, true);
+      e.s.rt.holdAwake(e.editor, true, false, true);
+      expect(e.s.sent.filter((x) => x.m.type === "child-hold" && x.m.child === e.item.mount).map((x) => x.m)).toEqual([
+        { type: "child-hold", child: e.item.mount, held: true }, { type: "child-hold", child: e.item.mount, held: true, kept: true }]);
+      expect(e.s.rt.heldTitles()).toEqual(["Fixture composer"]);
+      e.ends(e.editor);
+      expect([e.lost, e.said()]).toEqual([[], []]);
+      // The page that comes back holds nothing yet, and a hold of its own is one without a copy.
+      expect(e.s.rt.heldTitles()).toEqual([]);
     });
 
     test("another plugin's part that stops says so in its place, and its lost work is said too", () => {
@@ -832,6 +857,24 @@ describe("what a conversation's inner spots need is the data's own kind (spec re
     for (const name of ["source", "host"]) expect(field(name)).toStartWith("moss-sealed://card/");
     store.fromCore({ ...card, id: "card_code", fields: { what: { type: "code", code: "mcp__notes__Read" } } });
     expect(s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_code", "field:what")).toStartWith("moss-sealed://card/");
+  });
+
+  test("the whole page of a card (its boxes, its review, its answers) is placed by MOSS's own part, for what the person started, bound to the document that placed it; no other card's, and no other plugin's part, whatever it holds", () => {
+    const { s, shell, conv } = conversationPart();
+    const store = s.rt.sealed = new SealedFrames();
+    const plug = (id: string): SealedCard => ({
+      id, kind: "plugin-ok", pluginId: "pack", computer: null, origin: "user", issuedAt: 1, expiresAt: null, hash: "b".repeat(64), fields: { title: { type: "text", text: "Add this plugin?" } },
+      children: [{ id: "pack/one", label: "One", checked: true }], options: [{ id: "approve", kind: "approve", label: "Turn on" }, { id: "deny", kind: "deny", label: "Don't" }],
+    } as SealedCard);
+    for (const id of ["card_his", "card_bots"]) store.fromCore(plug(id));
+    s.rt.personsOwn = (id) => id === "card_his";
+    const url = s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_his", "own")!;
+    expect(url).toStartWith("moss-sealed://card/card_his/own?token=");
+    const token = new URL(url).searchParams.get("token")!;
+    expect([store.boundOf(token), store.windowOf(token)]).toEqual([`p:${shell.shellFrame.processId}:${shell.shellFrame.routingId}`, WIN]);
+    expect(s.rt.serveSeal(token)?.html).toContain('data-id="pack/one"');
+    expect(store.keepTicks(token, [])).toBe(true);
+    expect(() => s.rt.sealedFrameOf(shell.shellFrame, conv.mount, "card_bots", "own")).toThrow("MOSS's own to place");
   });
 
   test("the conversation part (the moss layer) says the session's kind: a code session's add-ons come from sessions.read plugins only, a bot's from conversation.read ones only, an archived one's from neither", () => {
@@ -1340,6 +1383,14 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(setup(surface, { safeMode: true }).rt.surfaceEntries().map((e) => e.id).sort()).toEqual(["island", "on-screen", "pill"]);
   });
 
+  test("a surface that opens by one of several switches: closed while they are unread or all off", () => {
+    const character = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins/character/moss.json"), "utf8")) as { contributes: { ui: Record<string, unknown>[] } };
+    const [read] = readUiPlugins([{ ...folderView(join(FIXTURES, "fixture-surface")), ui: character.contributes.ui.filter((e) => e.spot === "app.surface") }] as never);
+    const surface = setup([read!]).rt.surfaceEntries().find((e) => e.pluginId === "fixture-surface")!;
+    const holds = (have: Record<string, unknown> | undefined) => surfaceSettingHolds(surface.setting, have === undefined ? undefined : new Map(Object.entries(have)), surface.anySetting);
+    expect([holds(undefined), holds({}), holds({ onScreen: false, botOnScreen: false }), holds({ onScreen: true, botOnScreen: false }), holds({ onScreen: false, botOnScreen: true })]).toEqual([undefined, false, false, true, true]);
+  });
+
   test("background parts: app.background components that may run, each in a window of its own whose root shows only it; audio only for a plugin holding it", () => {
     const bg = readUiPlugins([folderView(join(FIXTURES, "fixture-background"))] as never);
     const s = setup(bg);
@@ -1389,9 +1440,11 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(mine("copy-island")).toMatchObject({ floats: true, cards: true, stepsAside: true, tap: true });
     expect(mine("plain-island")).toMatchObject({ floats: false, cards: false, stepsAside: true, tap: true });
     // Tray lines need `tray`; a toggle names the plugin's own surface that is there; each plugin has a few lines.
-    expect(s.rt.trayEntries().filter((t) => t.pluginId !== "moss/pill").map((t) => [t.pluginId, t.title, t.surface ?? t.command])).toEqual([
+    expect(s.rt.trayEntries().filter((t) => !t.pluginId.startsWith("moss/")).map((t) => [t.pluginId, t.title, t.surface ?? t.command])).toEqual([
       ["copy-island", "Hide me", "copy-island#island"], ["copy-island", "Run it", "mine.run"],
     ]);
+    // The avatar plugin's, for the character on the screen.
+    expect(s.rt.trayEntries().find((t) => t.pluginId === "moss/character")).toMatchObject({ title: "Character on the Screen", surface: "moss/character#on-screen" });
     // The bundled pill's own line is read the same way (its manifest says so: a toggle of its own surface).
     expect(s.rt.trayEntries().find((t) => t.pluginId === "moss/pill")).toMatchObject({ title: "Dispatch Pill", surface: "moss/pill#pill" });
     const many = view("loud", ["tray"], { more: [1, 2, 3, 4].map((n) => ({ spot: "app.tray", id: `c${n}`, title: `C${n}`, command: `loud.c${n}` })) });
@@ -1685,6 +1738,9 @@ describe("a plugin's sealed frames: its own cards only (the core's `ownedBy`: it
   test("with approvals.all a plugin places any card, another bot's and a card of no bot too, whoever it is (no id decides it)", () => {
     const { s, docFrame, mount } = placed(false, true);
     for (const id of ["card_own", "card_other", "card_none", "card_named"]) expect(s.rt.sealedFrameOf(docFrame, mount, id, "button:allow_once")).toMatch(/^moss-sealed:\/\/card\//);
+    // A card's whole page is MOSS's own part's alone.
+    s.rt.personsOwn = () => true;
+    expect(() => s.rt.sealedFrameOf(docFrame, mount, "card_own", "own")).toThrow("MOSS's own to place");
   });
 
   test("the add-a-device card's four words stay in main's sealed store: a part that places it (approvals.all, the widest) is given a frame url and nothing of the card's text", () => {

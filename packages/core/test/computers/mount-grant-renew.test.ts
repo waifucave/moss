@@ -121,7 +121,9 @@ describe("tree.renew on the holder", () => {
   test("(3) the holder's level lowered after a renewal: the renewed grant's writes are refused at once", async () => {
     const w = await pair();
     if (!w) return;
-    const { holder, call } = w.remote();
+    const { holder, call: original } = w.remote();
+    // Read only is a coding-session level. Keep the same grant and refusal checks.
+    const call = { ...original, as: { kind: "session" as const, sessionId: original.as.sessionId, sessionKind: "coding" as const } };
     const g = (await holder.grant(["home/Beta/Projects/app"], "make", call)).grants[0]!;
     await holder.renew(g.grant, call);
     await w.beta.node.registry.setLevel("Beta", "read-only", { via: "terminal" });

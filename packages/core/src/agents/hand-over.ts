@@ -1,6 +1,7 @@
 // A session that comes to this computer to stay (agents/moves.ts, move-halves.ts): what of it arrives besides its files, and how
 // it becomes this computer's. The computer it leaves lets go of it first and waits for the answer, so `arrive` is the one moment
 // at which who keeps it changes; asked again later, `kept` says whether it did.
+import { missing, type TellsMissing } from "../sessions/missing";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { BotId, LEVELS, ProjectDetails, ProjectName, SessionChat, SessionIcon, SessionId, SessionPlanning, SessionView, utf16 } from "@waifucave/moss-protocol";
@@ -20,7 +21,7 @@ export const Meta = z.object({
   title: upTo(400), titleBy: upTo(32), pinned: z.boolean().optional(), label: upTo(200), under: SessionId.nullable().optional(), transcript: z.enum(["short", "all"]).optional(), pins: z.array(z.number().int().nonnegative()).max(50).optional(), seen: z.number().int().nonnegative().optional(), backend: upTo(200), model: upTo(200), effort: upTo(32), definition: upTo(400), shellMode: upTo(32),
   attachedComputer: upTo(200), level: upTo(32), planning: SessionPlanning.optional(), chat: SessionChat.optional(), pluginsOff: z.array(z.string().max(200)).max(1_000).optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), linkedPrs: z.array(z.string().max(500)).max(50).optional(),
   watchedPrs: z.array(z.object({ url: z.string().max(500), n: z.number().int(), told: z.enum(["passed", "failed"]).optional() })).max(20).optional(), watchedSessions: z.array(z.string().max(200)).max(50).optional(),
-  idleNotices: z.array(z.object({ session: z.string().min(1).max(200), at: z.number().finite(), depth: z.number().int().nonnegative(), seen: z.number().finite().optional(), reports: z.literal(true).optional() })).max(20).optional(),
+  idleNotices: z.array(z.object({ session: z.string().min(1).max(200), at: z.number().finite(), depth: z.number().int().nonnegative().optional(), seen: z.number().finite().optional(), reports: z.literal(true).optional() })).max(20).optional(),
   refusedSuggestions: z.array(z.string().max(2_000)).max(200).optional(), tasksClearedAt: z.number().finite().optional(),
   archived: z.boolean().optional(), archivedWhy: upTo(300), organizedAt: z.object({ title: z.number().optional(), pinned: z.number().optional(), archived: z.number().optional(), transcript: z.number().optional(), pins: z.number().optional(), label: z.number().optional(), under: z.number().optional() }).optional(),
   startedBy: z.unknown().optional(), reports: z.literal(true).optional(), branchOf: upTo(200), wroteBy: z.array(z.string().max(200)).max(200).optional(), moved: z.array(Moved).max(MOVES_KEPT).optional(),
@@ -45,9 +46,11 @@ export const Begin = z.object({
 /** What starts an agent here for a bot, or a member for a project, whose own session runs on another computer (`AgentRequest`'s), with its task: it
  *  is there and at work, or it isn't there. An environment whose MOSS is older knows no such call. */
 export const BeginAgent = Begin.pick({ start: true, backend: true, model: true, effort: true, title: true, definition: true }).extend({
-  root: z.string().min(1).max(4096), session: SessionId, task: z.string().max(4_000_000), depth: z.number().int().nonnegative().optional(),
+  root: z.string().min(1).max(4096), session: SessionId, task: z.string().max(4_000_000),
   /** `level`: what the bot asked it to work at most at. */
   bot: BotId.optional(), level: z.enum(LEVELS).optional(), project: z.object({ id: SessionId, name: z.string().max(400) }).optional(),
+  /** The turn that starts it goes back to the bot alone (`bots/unasked.ts`). */
+  unasked: z.literal(true).optional(),
 }).refine((p) => (p.bot === undefined) !== (p.project === undefined), "a bot's or a project's");
 export const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });
 /** Starts a session on another computer, which keeps it: its id. Undefined where that computer's MOSS is too old to. */
@@ -57,7 +60,7 @@ export type StartAgentThere = (computer: string, p: Omit<z.input<typeof BeginAge
 type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
-  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list"> & Partial<Pick<DurableSessionHost, "settled">>;
+  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list"> & Partial<Pick<DurableSessionHost, "settled">> & TellsMissing;
   manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat" | "firstWords" | "checkImported">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
@@ -163,8 +166,9 @@ export class HandOver {
     return got.view.id;
   }
 
-  /** Where it lies, if that move brought it here to stay. */
+  /** Where it lies, if that move brought it here to stay. One that can't be read now may have: that is asked again, never answered with no. */
   kept(id: string, move: string): string | undefined {
+    if (this.o.host.get(id) === undefined && this.o.host.unsure?.(id) === true) throw missing(this.o.host, id);
     const k = this.o.host.handed(id);
     return k?.move === move && this.o.host.keptHere(id) ? this.o.host.get(id)?.root : undefined;
   }

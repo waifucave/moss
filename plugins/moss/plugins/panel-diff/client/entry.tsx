@@ -4,7 +4,7 @@
 // A refusal shows as a line saying why, and an empty list as "No changes" with the core's notice (not a repository, another
 // computer that can't be reached). Asked for from the transcript, it shows what those very steps changed instead, as each edit
 // was made (`session.turnChanges`), with the way over to the session's; where nothing of them is kept, the session's at once.
-import { useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DiffFiles, DiffLayoutSwitch, DiffPanel, DiffShows, DiffTitle } from "./DiffPanel";
@@ -113,7 +113,7 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
         (err: unknown) => {
           if (!live) return;
           const why = err instanceof Error ? err.message : String(err), late = / took longer than \d+ ms/.test(why);
-          if (late && again) read(false); else setRefused(late ? S.tooLong : why);
+          if (late && again) read(false); else setRefused(late ? S.tooLong : saidWords(why));
         },
       );
     };
@@ -194,7 +194,7 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
         {...(without.length > 0 ? { without: S.without(without) } : {})}
         {...(core && session ? { onSeen: seen, readLines: (path: string, from: number, to: number) => core.call("session.diffLines", { id: session, path, from, to, ...asked }) } : {})}
         {...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {})}
-        {...(diff.notice ? { notice: diff.notice } : {})}
+        {...(diff.notice ? { notice: S.notice(diff.notice) } : {})}
       />
     </>
   );

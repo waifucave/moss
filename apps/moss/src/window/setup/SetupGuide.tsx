@@ -7,6 +7,7 @@ import { ProviderChoices, ModelChoice } from "@waifucave/moss-plugin-sdk/daybrea
 import { reactionFor, sunrise } from "@waifucave/moss-plugin-sdk/daybreak";
 import { FacePicker } from "../bots/BotPanel";
 import { bridge } from "../bridge";
+import { sentence } from "../../../../../plugins/moss/plugins/settings/client/listed-words";
 import { SignInRow } from "../settings/SettingsPage";
 import type { BotFace, PairingRow, ModelRow, ProviderRow, SetupRow } from "../../shared/view";
 
@@ -79,7 +80,7 @@ export function SignedOutLine(props: { tag: string; notRunning?: boolean; /** Th
 export const reaskDelayMs = (tries: number): number => Math.min(1000 * 2 ** tries, 5000);
 
 export function SetupGuide(props: { botId?: string; botFace?: BotFace; pairing?: PairingRow; onStep?(step: SetupStep): void;
-  setup: SetupRow | undefined; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: (bot?: string) => void; reaskMs?: (tries: number) => number }) {
+  setup: SetupRow | undefined; /** Counts the sign-ins and keys that changed, here or elsewhere. */ rev?: number; botName: string; initialStep?: SetupStep; onClose: () => void; onDone: (bot?: string) => void; reaskMs?: (tries: number) => number }) {
   const [step, setStep] = useState<SetupStep>(props.initialStep ?? "providers");
   const [footer, setFooter] = useState<HTMLDivElement | null>(null);
   const [model, setModel] = useState<{ row: ModelRow; picked?: string }>();
@@ -115,7 +116,7 @@ export function SetupGuide(props: { botId?: string; botFace?: BotFace; pairing?:
             <button type="button" className="day-choice" onClick={pair} data-setup="pair">{windowText("moss.bots.alreadyHaveMOSSSomewhereElsePairIt")}</button>
             <Actions onSkip={skip} next={{ label: windowText("moss.bots.iMNew"), data: "begin", run: () => setStep("providers") }} />
           </> : step === "join" ? <Join pairing={props.pairing} onBack={() => setStep(back)} onSkip={skip} onJoined={() => props.onDone(props.botId)} />
-            : step === "providers" ? <Providers onBack={() => setStep("welcome")} setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs}
+            : step === "providers" ? <Providers onBack={() => setStep("welcome")} setup={props.setup} rev={props.rev} reaskMs={props.reaskMs ?? reaskDelayMs}
                 onNext={() => setStep("model")} onSkip={skip} />
             : step === "model" ? <Model previous={model} setup={props.setup} reaskMs={props.reaskMs ?? reaskDelayMs} onBack={() => setStep("providers")} onSkip={skip}
                 onNext={(row, picked) => { setModel({ row, picked }); setStep("face"); }} />
@@ -143,15 +144,15 @@ function Actions(props: { onBack?: () => void; onSkip?: () => void; skip?: strin
   );
 }
 
-/** A provider is added when one of its ways in is signed in, or when the engine counts one of its providers as one the
+/** A provider is added when one of its ways in is signed in (a sign-in only started, `refreshing`, is not one the person has), or when the engine counts one of its providers as one the
  *  person has (2026-11-24: a local server that answers, which takes no key). */
-const added = (p: ProviderRow, setup?: SetupRow) => p.auth.some((a) => a.state === "signed-in" || (a.state === "refreshing" && a.method !== "core"))
+const added = (p: ProviderRow, setup?: SetupRow) => p.auth.some((a) => a.state === "signed-in")
   || (p.providers ?? []).some((id) => setup?.providers.includes(id) === true);
 /** A local server that answers but lists no model yet. */
 const localEmpty = (p: ProviderRow, setup?: SetupRow) => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
 
 /** Step 1: the model providers the installed model plugins offer, each opened to its own way in. */
-function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs: (tries: number) => number; onNext: () => void; onSkip: () => void }) {
+function Providers(props: { onBack(): void; setup: SetupRow | undefined; rev?: number; reaskMs: (tries: number) => number; onNext: () => void; onSkip: () => void }) {
   const [rows, setRows] = useState<ProviderRow[] | "waiting" | undefined>(undefined);
   const [repair, setRepair] = useState<string>();
   const [open, setOpen] = useState<string | undefined>(undefined);
@@ -164,12 +165,13 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
   useEffect(() => () => { newest.current++; }, []);
   const load = (): void => {
     const mine = ++newest.current;
-    void bridge().setupProviders().then((r) => { if (mine === newest.current) setRows("waiting" in r ? "waiting" : r); });
+    // Providers that can't be read again stay as they are shown, with what is being typed into one.
+    void bridge().setupProviders().then((r) => { if (mine === newest.current) setRows((now) => !("waiting" in r) ? r : Array.isArray(now) ? now : "waiting"); });
     void bridge().setup().then((s) => { if (mine === newest.current && !("waiting" in s)) setSetup(s); });
   };
   useEffect(load, []);
-  // A key or a sign-in finished elsewhere (the browser, MOSS Code): read the rows again.
-  useEffect(load, [props.setup?.providers.join(",")]);
+  // A key or a sign-in finished elsewhere (the browser, MOSS Code), or one ended without an answer: read the rows again.
+  useEffect(load, [props.setup?.providers.join(","), props.rev]);
   // The engine may not serve the plugins yet when the guide opens (its start still going: `waiting`), or lists none for a moment:
   // ask again, slower each time (`reaskDelayMs`), for as long as the guide is open and until the rows come. A computer with no
   // model plugin at all is asked about every 5 s.
@@ -196,6 +198,7 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
           renderRow={(p, alone) => <Provider key={p.id} row={p} setup={setup} onCheck={load}
             open={open === p.id || alone} onToggle={() => setOpen(o => o === p.id ? undefined : p.id)} onChanged={load} />} />}
       {rows === undefined || rows === "waiting" ? null : <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : setup?.localModel !== undefined ? WORDS.withoutOne(setup.localModel.name) : WORDS.needOne}</p>}
+      {setup?.default && count > 1 && <p className="muted small">{windowText("moss.bots.guide.defaultModel", { model: setup.default.model })}</p>}
       <Actions onBack={props.onBack} onSkip={props.onSkip} {...(count === 0 && setup?.localModel !== undefined ? { skip: WORDS.start } : {})} next={{ label: WORDS.next, disabled: count === 0, run: props.onNext, data: "next" }} />
     </>
   );
@@ -207,8 +210,8 @@ function waysOf(p: ProviderRow): string {
   if (p.auth.some((a) => a.method === "oauth-pkce" || a.method === "custom")) ways.push(WORDS.methodSignIn);
   if (p.auth.some((a) => a.method === "core")) ways.push(WORDS.methodAccount);
   if (p.auth.some((a) => a.method === "api-key")) ways.push(WORDS.methodKey);
-  if (ways.length === 0 && p.local !== undefined) return WORDS.methodNone;
-  return ways.join(" or ");
+  if (ways.length === 0) return p.local !== undefined ? WORDS.methodNone : "";
+  return ways.reduce((one, other) => windowText("moss.bots.guide.methodEither", { one, other }));
 }
 
 function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => void; open: boolean; onToggle: () => void; onChanged: () => void }) {
@@ -238,14 +241,14 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
             </>
           ) : null}
           {/* Where the messages go, read while choosing; once it is on, the row has nothing left to explain. */}
-          {p.auth.map((a) => (a.method === "core" && a.help !== undefined && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small" data-setup-help={p.pluginId}>{a.help}</p> : null))}
+          {p.auth.map((a) => (a.method === "core" && a.help !== undefined && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small" data-setup-help={p.pluginId}>{sentence(a.help)}</p> : null))}
           <fieldset className="setup__ways" disabled={!accepted}>
             <ul className="kv ma2-keys">
               {p.auth.map((a) => (
                 <SignInRow key={a.index} underName row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.saved !== undefined ? { saved: a.saved } : {}), ...(a.account !== undefined ? { account: a.account } : {}), ...(a.reason !== undefined ? { reason: a.reason } : {}) }} onChanged={props.onChanged} />
               ))}
             </ul>
-            {p.auth.map((a) => (a.help !== undefined && a.method !== "core" && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{a.help}</p> : null))}
+            {p.auth.map((a) => (a.help !== undefined && a.method !== "core" && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{sentence(a.help)}</p> : null))}
           </fieldset>
         </div>
       ) : null}
@@ -275,8 +278,9 @@ function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: Se
       const st = "waiting" in s ? props.setup : s;
       setModels(ready);
       setSetup(st);
-      const only = st?.providers.length === 1 ? st.providers[0] : undefined;
-      const first = st?.default?.model ?? (only ? st?.recommended?.[only]?.model : undefined) ?? "";
+      // This suggestion stays in the picker until Next. Skip doesn't write a model.
+      const suggested = st?.providers.map(id => st.recommended?.[id]?.model).find(tag => ready.some(m => m.id === tag));
+      const first = st?.default?.model ?? suggested ?? "";
       setValue(ready.some(m => m.id === first) ? first : "");
       if (props.previous?.row.id === first) pick(props.previous.picked);
     }).catch(again);
@@ -296,7 +300,7 @@ function Model(props: { previous?: { row: ModelRow; picked?: string }; setup: Se
   return (
     <>
       <h1 id="setup-title">{WORDS.modelTitle}</h1>
-      <p>{windowText("moss.bots.newConversationsUseThisModel")}</p>
+      <p>{current && (setup?.providers.length ?? 0) > 1 ? windowText("moss.bots.guide.defaultModel", { model: current }) : windowText("moss.bots.newConversationsUseThisModel")}</p>
       {models === undefined ? <p className="muted">{WORDS.loading}</p> : !models.length ? <p className="muted">{WORDS.noModels}</p> :
         <ModelChoice models={models} initial={value} scope="Bot" initialEffort={picked ?? (value === current ? setup?.default?.effort : undefined)}
           onPick={(id, effort) => { setValue(id); pick(effort); setWhy(undefined); }} />}
@@ -346,6 +350,8 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJ
   const [busy, setBusy] = useState(false);
   const [failed, fail] = useState(false);
   const pairing = props.pairing;
+  /** One that is still going: an ended one leaves the field for the next code. */
+  const going = pairing !== undefined && pairing.ended === undefined && pairing.joined !== true;
   const [started, setStarted] = useState(false);
   const joined = started && pairing?.joined === true;
   useEffect(() => { if (joined) props.onJoined(); }, [joined]);
@@ -364,17 +370,17 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJ
   return <>
     <h1 id="setup-title">{joined ? windowText("moss.bots.welcomeBack") : windowText("moss.bots.joinYourEnvironments")}</h1>
     <p>{windowText("moss.bots.botsEligibleKeysAndSupportedSignIns")}</p>
-    {!pairing ? <>
+    {!going && !joined ? <>
       <p>{windowText("moss.bots.onYourOtherEnvironmentOpenSettingsDevices")}</p>
       <input ref={field} type="password" autoComplete="off" maxLength={4096} aria-label={windowText("moss.bots.pairingCode")} placeholder={windowText("moss.bots.pairingCode")}
         className="ma2-field" onKeyDown={e => { if (e.key === "Enter") void join(); }} />
-      {failed && <p role="alert">{windowText("moss.bots.couldnTJoinCheckTheCodeOr")}</p>}
-    </> : <div role="status">{joined ? windowText("moss.bots.checkThisEnvironmentSSetupAsYour") : pairing.ended ?
-      windowText("moss.bots.pairingStoppedTryANewCode") : pairing.joining ? <>
+      {failed ? <p role="alert">{windowText("moss.bots.couldnTJoinCheckTheCodeOr")}</p>
+        : started && pairing?.ended !== undefined ? <p role="status">{windowText("moss.bots.pairingStoppedTryANewCode")}</p> : null}
+    </> : <div role="status">{joined ? windowText("moss.bots.checkThisEnvironmentSSetupAsYour") : pairing?.joining ? <>
         <p>{windowText("moss.bots.pairCheck", { peer: pairing.peerName ?? windowText("moss.bots.theOtherEnvironment") })}</p>
         <ol className="day-words">{pairing.words?.map((word, i) => <li key={i}>{word}</li>)}</ol>
       </> : windowText("moss.bots.finishOrCancelTheCurrentPairingIn")}</div>}
     <Actions onBack={() => { cancel(); props.onBack(); }} onSkip={() => { cancel(); props.onSkip(); }}
-      next={{ label: pairing ? windowText("moss.bots.cancel") : windowText("moss.bots.join"), disabled: busy || joined, run: pairing ? cancel : join, data: "join" }} />
+      next={{ label: going ? windowText("moss.bots.cancel") : windowText("moss.bots.join"), disabled: busy || joined, run: going ? cancel : join, data: "join" }} />
   </>;
 }

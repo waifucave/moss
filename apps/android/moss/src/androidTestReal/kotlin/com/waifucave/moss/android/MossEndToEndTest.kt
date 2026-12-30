@@ -204,6 +204,29 @@ class MossEndToEndTest {
             runCatching { InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS") }
             val client = Engines.client(ctx, PhoneApp.moss, RelayChoice.Disabled, callTimeoutMs = CALL_TIMEOUT_MS)
             client.unpair()
+            // The code's link, as the phone's own Camera opens it: the phone asks nothing. Not confirmed there nothing is paired, and
+            // stopped on the phone it is over on both sides: the card there is withdrawn.
+            val phonesBefore = Runner.text("/phones")
+            val linked = PairingModel(client, PhoneApp.moss)
+            linked.opened("https://moss.waifucave.com/pair/moss#" + Runner.json("/pair?hold=1").getString("qr"))
+            assertEquals("Studio", (linked.step as? PairingModel.Step.Confirming)?.proposal?.computer)
+            val asking = launch { linked.confirm() }
+            // Its part is sent before anything is looked at (this test's one thread is given to it).
+            delay(1_000)
+            eventually("the environment asks its person") { Runner.json("/adds").getInt("waiting") == 1 }
+            assertTrue("waits: ${linked.step}", linked.step is PairingModel.Step.Confirming)
+            // Submitting the same proposal twice while the first answer waits is refused.
+            val alreadySent = (linked.step as PairingModel.Step.Confirming).proposal
+            val duplicateAnswer = runCatching { client.confirmPairing(alreadySent) }.exceptionOrNull()
+            assertTrue(duplicateAnswer is PairingException && duplicateAnswer.error == PairingError.expired)
+            assertEquals(1, Runner.json("/adds").getInt("waiting"))
+            linked.cancel()
+            asking.join()
+            assertEquals(PairingModel.Step.Scanning, linked.step)
+            eventually("its card is withdrawn") { Runner.json("/adds").getInt("waiting") == 0 }
+            assertEquals(phonesBefore, Runner.text("/phones"))
+            assertNull(client.pairedComputer())
+
             // Pairing, as the pairing screen drives it: the code the computer shows, the four words compared with the ones the
             // engine's person read on its add card, then confirmed.
             val offer = Runner.json("/pair")
@@ -489,8 +512,14 @@ class MossEndToEndTest {
 
             chatGoesFurther(client)
 
+            // An unpairing asked on another environment than the one in use takes nothing.
+            client.unpair("not-the-one-in-use")
+            assertNotNull(client.pairedComputer())
+
             // Unpairing leaves nothing of the pairing or of this phone's identity in the store.
             val settings = SettingsModel(client, "test")
+            // (As the screen does: it reads which one is in use before it can unpair it.)
+            settings.load()
             settings.unpair()
             assertNull(client.pairedComputer())
             assertEquals(0, client.store.itemCount())

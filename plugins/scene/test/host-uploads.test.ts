@@ -2,7 +2,6 @@
 // capped, one file at a time per scope, and a half-sent file is dropped.
 import { describe, expect, test } from "bun:test";
 import { Scenes } from "../host/scenes";
-import { SceneStore } from "../host/store";
 import { IDLE_MS, MAX_EXPORT_BYTES, Uploads } from "../host/uploads";
 import { fakeApi } from "./host-fakes";
 
@@ -13,7 +12,7 @@ function setup(o: { max?: number; idleMs?: number } = {}) {
   const written: { path: string; text: string }[] = [];
   const f = fakeApi();
   (f.api as unknown as { files: unknown }).files = { write: async (path: string, data: Uint8Array) => { written.push({ path, text: Buffer.from(data).toString() }); } };
-  const scenes = new Scenes(f.api, new SceneStore(f.api), o);
+  const scenes = new Scenes(f.api, undefined, o);
   return { scenes, written, f };
 }
 

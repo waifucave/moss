@@ -12,7 +12,7 @@ import { usePreview } from "./previews";
 import { SessionBlock } from "./conversation/SessionBlock";
 import { endOf } from "./fileName";
 import { bridge } from "./bridge";
-import { Face } from "./faces/Face";
+import { BotIcon } from "./faces/BotIcon";
 import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
 
@@ -63,7 +63,7 @@ export function SideStrip(now: {
           {/* The Library is a page of its own, with its own title: here only the way back to the chat. */}
           {shown.id === "files" && file === undefined ? <header className="side__head side__head--over"><button type="button" className="rail-button" aria-label={windowText("moss.bots.pages.closeLibrary")} title={windowText("moss.bots.pages.backChat")} onClick={() => props.onAt(undefined)}><MossIcon name="close" size={22} /></button></header> : <header className="side__head">
             {file !== undefined ? <button type="button" className="rail-button" aria-label={windowText("moss.bots.allFiles")} title={windowText("moss.bots.allFiles")} onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
-            <h2 title={file?.name}>{file?.name ?? shown.name}</h2>
+            <h2 title={file?.name}>{file?.name ?? (shown.id === "screen" ? windowText("moss.bots.named.screenOf", { name: bot.name }) : shown.name)}</h2>
             <button type="button" className="rail-button" aria-label={props.wide ? windowText("moss.bots.backBesideTheChat") : windowText("moss.bots.fillTheWindow")} title={props.wide ? windowText("moss.bots.backBesideTheChat") : windowText("moss.bots.fillTheWindow")} aria-pressed={props.wide} onClick={() => props.onWide(!props.wide)}>
               <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
             </button>
@@ -93,7 +93,7 @@ const None = ({ children }: { children: ReactNode }) => <p className="side__none
 const kindOf = (name: string): string => (endOf(name) || "file").toUpperCase();
 
 /** The strip shows the small preview. In a tab the file itself takes its place. */
-export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {
+export function FileView({ bot, file, bare, source, onPage }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean; /** An HTML page's source in its place. */ source?: boolean; /** Hears whether the file is shown as a page, which has a source. */ onPage?: (page: boolean) => void }) {
   const [failed, setFailed] = useState<string>();
   const act = (action: "open" | "reveal"): void => {
     const done = file.library !== undefined ? bridge().openShown?.({ ...file, bot }, action) : file.seq === undefined || file.n === undefined ? undefined : bridge().openReplyFile?.(bot, file.seq, file.n, action);
@@ -106,11 +106,13 @@ export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /
     return () => read({ bot, name, kind, ...(library !== undefined ? { library } : {}), ...(seq !== undefined ? { seq } : {}), ...(n !== undefined ? { n } : {}) });
   }, [bare, bot, library, seq, n, name, kind]);
   const whole = useFileLook(load);
+  const page = source === true ? undefined : whole?.page, paged = whole?.page !== undefined && whole.text !== undefined;
+  useEffect(() => { onPage?.(paged); }, [paged, onPage]);
   const look = whole?.picture !== undefined || whole?.text !== undefined ? whole : small;
   return (
     <div className="side__file">
-      <div className="side__sheet" data-kind={file.kind} data-player={whole?.page || whole?.media ? "" : undefined}>
-        {whole?.page ? <FileFrame name={name} src={whole.page} />
+      <div className="side__sheet" data-kind={file.kind} data-player={page || whole?.media ? "" : undefined}>
+        {page ? <FileFrame name={name} src={page} />
           : whole?.media ? <LibraryMedia name={name} {...whole.media} />
           : look?.picture !== undefined ? <img src={look.picture} alt={file.name} /> : look?.text !== undefined ? <pre className="file-page__text">{look.text}</pre> : <p className="side__none"><strong><MossIcon name="file" size={44} />{kindOf(file.name)}</strong>{windowText("moss.bots.openItToSeeItInIts")}</p>}
       </div>
@@ -146,7 +148,7 @@ function EveryRoutine({ bots, cardsKey, readAgain, onPlugin }: { bots: readonly 
       <None>{q !== "" ? windowText("moss.bots.nothingFound") : windowText("moss.bots.pages.routineExample")}</None>
     </div>
     <div className="library__foot">
-      <label><MossIcon name="search" size={18} /><input type="search" aria-label={windowText("moss.bots.pages.searchRoutines")} placeholder={windowText("moss.bots.pages.searchRoutines")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
+      <label><MossIcon name="search" size={18} /><input type="search" aria-label={windowText("moss.bots.pages.searchRoutines")} placeholder={windowText("moss.bots.pages.searchRoutines")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing && e.keyCode !== 229 && query !== "") { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} /></label>
     </div>
   </div>;
 }
@@ -183,7 +185,7 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
   return <div className="side__cards" data-agents>{groups.map(({ bot, own }) => {
     const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
     return <section key={bot.id} className="agent-blocks">
-      <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
+      <h3><BotIcon bot={bot} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
       <ul>{shown.map((a) => <li key={a.id}><SessionBlock now={a} session={{ id: a.id, title: a.title ?? (a.task ? windowText("moss.bots.session.fork") : typeof a.agent?.name === "string" ? a.agent.name : windowText("moss.bots.session.agent")) }} /></li>)}</ul>
       {all ? null : <button type="button" className="agent-blocks__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>{windowText("moss.bots.showAdditional", { count: own.length - shown.length })}</button>}
     </section>;

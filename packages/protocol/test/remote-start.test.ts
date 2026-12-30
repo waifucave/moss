@@ -69,8 +69,11 @@ const CODE_CONTROLS = [
   // page they point at, and the page shown as a phone's or a tablet's.
   "session.saveFile", "browser.point", "browser.device",
 ];
+// A tab they watch, as its newest picture; its stream starts when they take it over (2026-12-29). A computer may ask for it too.
+const WATCHED = ["browser.picture"];
 const ONE_GROUP = ["device.leave", "device.environments", "device.samePhone", "device.replacesPhone"];
 /** The person's reaction to a message of a bot's, and a thread of replies. */
+const BOT_ARCHIVE = ["bot.remove", "bot.archived", "bot.restore"];
 const BOT_MESSAGES = ["session.react", "session.thread"];
 /** What a phone does with a chat or session besides talking to it: bringing it to another environment, and writing a chat's message anew. */
 const MOVE_AND_ANEW = ["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy", "session.branch"];
@@ -146,10 +149,10 @@ describe("the remote role's calls", () => {
     expect(method.params.safeParse({ v: 2 }).success).toBe(false);
     expect(method.params.safeParse({ v: 1, registration: { app: "code" } }).success).toBe(false);
   });
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, `session.read` (the person has it open), `session.keepAwake` and `session.setPlugin` (one session's own switches), and `bot.order` and `bot.setOrder` (the person puts their bots in order), and a coding session's work (its branch, changes, pull request and background tasks), and the 21 calls of Settings' own pages, and `bot.instructions.set` (the person changes what a bot should do, the owner, 2026-12-22), and a bot's routine read, changed and run now (`routine.get`, `routine.create`, `routine.edit`, `routine.remove`, `routine.runNow`), and the five of a coding session's message box, and the six of a move and of a chat's message written anew, and the two of a session's further folders (the owner, 2026-12-24), and the three of the devices' one group, and the two of a bot's messages (a reaction, a thread of replies), and a bot's memory, to read (the controller's ruling of 2026-12-24)", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, `session.read` (the person has it open), `session.keepAwake` and `session.setPlugin` (one session's own switches), and `bot.order` and `bot.setOrder` (the person puts their bots in order), and a coding session's work (its branch, changes, pull request and background tasks), and the 21 calls of Settings' own pages, and `bot.instructions.set` (the person changes what a bot should do, the owner, 2026-12-22), and a bot's routine read, changed and run now (`routine.get`, `routine.create`, `routine.edit`, `routine.remove`, `routine.runNow`), and the five of a coding session's message box, and the six of a move and of a chat's message written anew, and the two of a session's further folders (the owner, 2026-12-24), and the three of the devices' one group, and the two of a bot's messages (a reaction, a thread of replies), a bot's memory to read, and archiving, listing and restoring bots", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, ...CODE_CONTROLS, ...BOT_MESSAGES, "mcpApp.open", "mcpApp.request", ...MEMORY, ...KEPT_FILES, ...PROPOSED, ...AS_AT_A_COMPUTER, "agent.finishProject", "unlock.about", "unlock.enter", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.looks", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "screen.bot", "screen.take", "screen.giveBack", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.read", "session.keepAwake", "session.setPlugin", "session.files", ...SESSION_WORK, ...MESSAGE_BOX, ...MOVE_AND_ANEW, ...ONE_GROUP, "secret.pending", "secret.submit", "phone.push", "bot.order", "bot.setOrder", ...SETTINGS_BY_HAND, "routine.get", "routine.create", "routine.edit", "routine.remove", "routine.runNow"].sort());
-    expect(allowedMethods("remote").size).toBe(246);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, ...WATCHED, ...BOT_ARCHIVE, ...CODE_CONTROLS, ...BOT_MESSAGES, "mcpApp.open", "mcpApp.request", ...MEMORY, ...KEPT_FILES, ...PROPOSED, ...AS_AT_A_COMPUTER, "agent.finishProject", "unlock.about", "unlock.enter", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "screen.bot", "screen.work", "screen.works", "screen.take", "screen.giveBack", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.read", "session.keepAwake", "session.setPlugin", "session.files", ...SESSION_WORK, ...MESSAGE_BOX, ...MOVE_AND_ANEW, ...ONE_GROUP, "secret.pending", "secret.submit", "phone.push", "bot.order", "bot.setOrder", ...SETTINGS_BY_HAND, "routine.get", "routine.create", "routine.edit", "routine.remove", "routine.runNow"].sort());
+    expect(allowedMethods("remote").size).toBe(251);
   });
 
   test("bot.instructions.set is the person's own call from a paired phone: one bot's instructions, nothing else, no longer than the desktop's", () => {
@@ -250,11 +253,11 @@ describe("the remote role's calls", () => {
   // The two exceptions by name: a phone may delete a bot's routine for good, "with a check" (the owner, 2026-12-26), and make one by hand ("routines add a
   // plus on each so user can create new ones manually", 2026-12-25). Nothing else follows from them.
   const ROUTINES_BY_HAND = ["routine.remove", "routine.create"];
-  test("only the named code and settings controls and making and removing a routine extend the phone list in these areas", () => {
+  test("only the named code, settings, routine and bot archive controls extend the phone list in these areas", () => {
     const remote = allowedMethods("remote");
-    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|icon|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m) && !CODE_CONTROLS.includes(m) && !ROUTINES_BY_HAND.includes(m));
+    const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|delete|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.(?!(list|choices|icon|set)$)|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m) && !SETTINGS_BY_HAND.includes(m) && !CODE_CONTROLS.includes(m) && !ROUTINES_BY_HAND.includes(m));
     expect(reach.length).toBeGreaterThan(5);
-    for (const m of reach) expect([m, remote.has(m)]).toEqual([m, false]);
+    for (const m of reach) expect([m, remote.has(m)]).toEqual([m, BOT_ARCHIVE.includes(m)]);
   });
 });
 
@@ -289,14 +292,19 @@ describe("the one settings list (G1)", () => {
 });
 
 describe("watching a computer's browser from another of the person's devices", () => {
-  test("browser.watchable and browser.stream are read-only calls of a phone and of another computer; the app's chunks are the app's alone", () => {
-    for (const spec of [BROWSER_METHODS.browserWatchable, BROWSER_METHODS.browserStream]) {
+  test("browser.watchable, browser.picture and browser.stream are read-only calls of a phone and of another computer; the app's chunks are the app's alone", () => {
+    for (const spec of [BROWSER_METHODS.browserWatchable, BROWSER_METHODS.browserPicture, BROWSER_METHODS.browserStream]) {
       expect([spec.name, [...spec.roles]]).toEqual([spec.name, ["remote", "peer"]]);
       expect([spec.name, spec.userOnly === true, (spec as { change?: unknown }).change === undefined]).toEqual([spec.name, false, true]);
       expect([spec.name, allowedMethods("remote").has(spec.name), allowedMethods("peer").has(spec.name)]).toEqual([spec.name, true, true]);
       // The web companion's list stays the shorter one, and the app and layers keep browser.tabs.
       expect([spec.name, allowedMethods("web").has(spec.name)]).toEqual([spec.name, false]);
     }
+    // Who may look at a picture is who may watch the stream, by the same marks.
+    const marks = (m: object) => { const { capability, noSessions, userOnly, roles } = m as Record<string, unknown>; return { capability, noSessions, userOnly, roles }; };
+    expect(marks(BROWSER_METHODS.browserPicture)).toEqual(marks(BROWSER_METHODS.browserStream));
+    const picture = BROWSER_METHODS.browserPicture.params;
+    expect([{ id: "tab_1" }, { id: "tab_1", after: 3, computer: "Studio" }, { id: "tab_1", after: -1 }, { after: 1 }].map((p) => picture.safeParse(p).success)).toEqual([true, true, false, false]);
     expect([...BROWSER_METHODS.browserStreamData.roles]).toEqual(["app"]);
     for (const role of ["remote", "web", "peer", "layer", "cli"] as const) expect([role, allowedMethods(role).has("browser.stream.data")]).toEqual([role, false]);
     expect([...BROWSER_METHODS.browserTabs.roles]).toEqual(["app", "layer"]);
@@ -333,8 +341,9 @@ describe("watching a computer's browser from another of the person's devices", (
     expect(BROWSER_INPUT_LINE_MAX).toBe(4096);
   });
 
-  test("another computer reaches both through peer.call as the person's own call, with no signed answer", () => {
+  test("another computer reaches them through peer.call as the person's own call, with no signed answer", () => {
     expect(peerCallVerdict("browser.watchable", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.picture", "remote", { kind: "user" })).toBe("allowed");
     expect(peerCallVerdict("browser.stream", "remote", { kind: "user" })).toBe("allowed");
     expect(peerCallVerdict("browser.stream.data", "remote", { kind: "user" })).toBe("refused");
     // Taking a tab over is the person's own call on the other computer, never a session's, a plugin's or the core's there.

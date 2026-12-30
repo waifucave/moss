@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ListedEnvironment, type ListedSetting, settingsDoor } from "../client/door";
+import { refusal } from "../client/listed-words";
 import { fieldWords, rulePlace } from "../client/list";
 import { PLACES, type SettingsAppName } from "../client/places";
 import { SettingsModal } from "../client/SettingsModal";
@@ -10,6 +11,13 @@ import type { SettingsModalProps } from "../client/types";
 import { VALUES } from "../gallery/fixtures";
 
 afterEach(cleanup);
+
+test("download refusals keep the available space and folder, and unrelated errors stay out", () => {
+  for (const text of ["It needs 3 GB of free space, and there is 1.2 GB.", "It can't be saved in /test/models. See whether that disk works and MOSS may write there."]) {
+    expect(refusal(new Error(text))).toBe(text);
+  }
+  expect(refusal(new Error("other failure"))).toBeUndefined();
+});
 const settle = () => act(async () => { await Bun.sleep(5); });
 
 const entry = (id: string, over: Partial<ListedSetting> = {}): ListedSetting => ({ id, section: "x", title: id, kind: "toggle", value: true, belongs: "computer", change: "yes", ...over });
@@ -29,6 +37,7 @@ const ENTRIES: ListedSetting[] = [
   RELAY,
   entry("bots.agentsPerBot", { title: "Agents at once", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
   entry("bots.helperLimit", { title: "Helpers across bot sessions", kind: "number", min: 1, max: 200, value: 60 }),
+  entry("coding.startLevel", { title: "New coding sessions start at", kind: "choice", value: "ask", choices: [{ value: "ask", title: "Ask before every action" }, { value: "automatic", title: "Fully automatic" }] }),
   entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
   entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
   entry("ui.newSessionKeyTaken", { title: "Another program has this key", kind: "state", value: "Pick another letter" }),
@@ -44,6 +53,8 @@ const ENTRIES: ListedSetting[] = [
   entry("plugin:weather.token", { title: "Token", kind: "secret", value: undefined, set: true, belongs: "person" }),
   entry("computer.smallWindow", { title: "Small window while an agent uses your screen", kind: "toggle", value: true }),
   entry("computer.attachedPointer", { title: "Show a pointer in attached apps", kind: "toggle", value: true }),
+  entry("browser.proxy", { title: "Proxy for MOSS's browser", kind: "choice", value: "off", choices: [{ value: "off", title: "No proxy" }, { value: "system", title: "This system's proxy" }] }),
+  entry("browser.proxyAddress", { title: "Your proxy's address", kind: "text", value: "" }),
   entry("opensky:foreground", { title: "Your mouse and keyboard", kind: "choice", value: "ask", choices: APP_CHOICES }),
   entry("opensky:com.example.notebook", { title: "Notebook", kind: "choice", value: "always", choices: APP_CHOICES }),
   entry("plugin:moss/push.origin", { title: "Push address", kind: "text", value: "https://push.example.test", change: "no" }),
@@ -163,7 +174,7 @@ describe("every place is a row", () => {
     "screen.permissions": () => document.querySelector("[data-item=screen]"),
     "ui.appearance": () => screen.queryByRole("radiogroup", { name: "Light or dark" }),
     "ui.theme": () => screen.queryByRole("radiogroup", { name: "Theme" }),
-    "ui.language": () => screen.queryByRole("button", { name: "Change" }),
+    "ui.language": () => screen.queryAllByRole("button", { name: "Change" }).find(button => button.closest(".cl-settings__row")?.textContent?.includes("Language")) ?? null,
     "plugin:moss/settings.appearance.textSize": () => screen.queryByRole("radiogroup", { name: "Text size" }),
     "plugin:moss/shell.appearance.shard": () => document.querySelector("[data-item='appearance.shard']"),
     "plugin:moss/notifications.needsYou": () => screen.queryByRole("switch", { name: "When a bot needs you" }),
@@ -189,7 +200,16 @@ describe("every place is a row", () => {
     }
     for (const [page, keys] of pages) {
       test(`${app}: ${page} shows ${keys.length} of them`, async () => {
-        mount(page, { app, props: {
+        const rows = [
+          ...ENTRIES,
+          ...["model.titles", "model.reviewer", "model.dream", "model.cleaner"].flatMap(id => [
+            entry(id, { kind: "choice", choicesFrom: id, value: "auto" }),
+            entry(id + ".effort", { kind: "choice", choices: [{ value: "default", title: "Default effort" }], value: "default" }),
+          ]),
+          entry("ui.timeZone", { kind: "choice", choicesFrom: "timeZones", value: "auto" }),
+          entry("ui.deviceTimeZone", { kind: "state", change: "no", value: "Asia/Tokyo" }),
+        ];
+        mount(page, { app, entries: rows, props: {
           values: { ...VALUES, plugins: PLUGINS, phoneAlerts: push(app) },
           onRequestLevel: () => {}, onSetRelay: () => {}, relay: { mode: "n0" }, attach: mode, onSetAttach: () => {}, onOpenLanguage: () => {},
           shard: { value: DEFAULT_SHARD, save: async () => {} }, toolType: { ...mode, title: "Tool type" },
@@ -327,6 +347,22 @@ describe("OpenSky's apps", () => {
     expect(small.getAttribute("aria-checked")).toBe("true");
   });
 
+  for (const [said, shown] of [["MOSS can't use a proxy with a name and password. Type an address without them.", "MOSS can't use a proxy with a name and password. Type an address without them."], ["the link went", "Your proxy's address wasn't changed. Try again."]] as const) {
+    test(`a proxy's address the engine doesn't take: ${shown}`, async () => {
+      const { of } = mount("opensky", { answers: { "settings.set": () => { throw new Error(said); } } });
+      await settle();
+      const field = screen.getByRole("textbox", { name: "Your proxy's address" });
+      fireEvent.change(field, { target: { value: "http://me:pw@proxy.test:1" } });
+      fireEvent.submit(field.closest("form")!);
+      await settle();
+      expect(of("settings.set")).toEqual([{ computer: "Studio", id: "browser.proxyAddress", value: "http://me:pw@proxy.test:1" }]);
+      expect(screen.getByRole("alert").textContent).toBe(shown);
+      expect(screen.getByRole("alert").closest(".cl-settings__text")).not.toBeNull();
+      // What was typed stays, to be corrected.
+      expect((field as HTMLInputElement).value).toBe("http://me:pw@proxy.test:1");
+    });
+  }
+
   test("each app with its icon, its name and its three answers, the mouse and keyboard first; a press sends the new answer", async () => {
     const { of } = mount("opensky");
     await settle();
@@ -367,6 +403,27 @@ describe("the rows", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove it" })); });
     expect(of("settings.set")).toHaveLength(2);
     expect(of("settings.set")[1]).toMatchObject({ id: "model.localFiles", value: "removed" });
+  });
+
+  test("where the download stands is said beside its buttons in a few words, and under the row's name when it is a sentence", async () => {
+    const at = (title: string, button: string) => mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "stopped", choices: [{ value: "stopped", title }, { value: "on", title: button }] }) });
+    for (const [title, under, button] of [["Paused, 42% of 1.2 GB", false, "Try again"], ["On this environment, 1.2 GB", true, "No room for both: remove it and download again"], ["It can't be saved in /Users/sam/.moss/run/local-model. See whether that disk works and MOSS may write there.", true, "Try again"]] as const) {
+      at(title, button);
+      await settle();
+      const line = document.querySelector<HTMLElement>("[data-item='model.localFiles']")!, said = line.querySelectorAll("[role=status]");
+      expect([said.length, said[0]!.textContent, said[0]!.closest(".cl-settings__text") !== null]).toEqual([1, title, under]);
+      cleanup();
+    }
+  });
+
+  test("no room for a second copy: Download again says so on its button, asks, and goes back with his yes", async () => {
+    const { of } = mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "here", choices: [
+      { value: "here", title: "On this environment, 1.2 GB" }, { value: "again", title: "No room for both: remove it and download again", confirm: true as const }, { value: "removed", title: "Remove" }] }) });
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "No room for both: remove it and download again: Local model download" })); });
+    expect(of("settings.set")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove it" })); });
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.localFiles", value: "again", confirmed: true }]);
   });
 
   test("the default model is said by its name; Change opens a search over the models, and a pick goes back as the entry's", async () => {
@@ -503,6 +560,25 @@ describe("private files", () => {
   });
 });
 
+test("the Escape that only cancels a conversion leaves a Settings field and the secret's form as typed", async () => {
+  mount("coding");
+  await settle();
+  const prefix = screen.getByRole("textbox", { name: "New branches start with" }) as HTMLInputElement;
+  fireEvent.change(prefix, { target: { value: "しごと/" } });
+  fireEvent.keyDown(prefix, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(prefix, { key: "Escape", keyCode: 229 });
+  expect(prefix.value).toBe("しごと/");
+  cleanup();
+  mount("keys", { app: "moss", props: { keys: [], onKeySave: async () => undefined } });
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Add a secret" }));
+  const purpose = screen.getByLabelText("What it is for") as HTMLInputElement;
+  fireEvent.change(purpose, { target: { value: "メール" } });
+  fireEvent.keyDown(purpose, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(purpose, { key: "Escape", keyCode: 229 });
+  expect((screen.getByLabelText("What it is for") as HTMLInputElement).value).toBe("メール");
+});
+
 describe("saved secrets (MOSS)", () => {
   test("listed by name and purpose, added and replaced through a private field, removed after a second press; never on MOSS Code", async () => {
     const { of } = mount("keys", { app: "moss", props: { keys: [], onKeySave: async () => undefined } });
@@ -556,4 +632,35 @@ describe("devices", () => {
     mount("devices", { others: [{ ...laptop, online: false }] });
     expect(screen.queryByRole("button", { name: "Laptop's settings" })).toBeNull();
   });
+});
+
+test("beside a list that isn't complete what he typed can be taken; one that is complete offers only what is on it; a value that isn't on it is shown as it is", async () => {
+  const voice = (value: string) => entry("model.default", { title: "Voice", kind: "choice", choicesFrom: "plugin:moss/voice.voice", value, belongs: "person" });
+  const choices = [{ value: "clara", title: "Clara" }, { value: "bo", title: "Bo" }];
+  for (const more of [true, undefined]) {
+    const { of } = mount("models", { entries: [voice("7f/own-voice")], answers: { "settings.choices": () => ({ choices, ...(more ? { more } : {}) }) } });
+    await settle();
+    expect(document.body.textContent).toContain("7f/own-voice");
+    fireEvent.click(document.querySelector<HTMLButtonElement>("[data-pick-open]")!);
+    const type = (value: string) => fireEvent.change(screen.getByRole("searchbox", { name: "Find: Voice" }), { target: { value } });
+    type("Clara");
+    expect(screen.queryByRole("button", { name: "Use “Clara”" })).toBeNull();
+    type(" 声の id ");
+    const own = screen.queryByRole("button", { name: "Use “声の id”" });
+    expect(own !== null).toBe(more === true);
+    expect(screen.queryByText("Nothing matches.") !== null).toBe(more !== true);
+    if (own !== null) { fireEvent.click(own); await settle(); }
+    expect(of("settings.set")).toEqual(more ? [{ computer: "Studio", id: "model.default", value: "声の id" }] : []);
+    cleanup();
+  }
+});
+
+test("a named list can offer a reset independently of typed choices", async () => {
+  const voice = entry("model.default", { title: "Voice", kind: "choice", choicesFrom: "plugin:moss/voice.voice", value: "clara", belongs: "person" });
+  const { of } = mount("models", { entries: [voice], answers: { "settings.choices": () => ({ choices: [{ value: "clara", title: "Clara" }], reset: true }) } });
+  await settle();
+  fireEvent.click(document.querySelector<HTMLButtonElement>("[data-pick-open]")!);
+  fireEvent.click(screen.getByRole("button", { name: "Use default" }));
+  await settle();
+  expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.default", value: null }]);
 });

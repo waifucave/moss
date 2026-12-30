@@ -79,6 +79,7 @@ class TabWatchImpl(private val w: CWatch) : TabWatching {
     }
 
     override val relayed: Boolean get() = w.relayed()
+    override val stream: String get() = w.stream()
     override fun ack(timestamp: Long) { try { w.ack(timestamp) } catch (e: Exception) {} }
     override fun requestKeyframe() { w.requestKeyframe() }
     override fun stop() { w.stop() }

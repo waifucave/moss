@@ -279,7 +279,7 @@ describe("the dev stage from the repository's plugins/", () => {
       // The browser is composed now: its panel is offered like any other.
       expect(opened.registry.entries("ui").some((e) => e.pluginId === "moss/browser-view")).toBe(true);
       for (const p of all.filter(notYet)) expect([p.id, grantsInForce(p)]).toEqual([p.id, []]);
-      const notLoaded = all.filter((p) => !["running", "waiting"].includes(p.state) && !(p.state === "off" && (p.manifest?.enabledByDefault === false || p.reason?.startsWith("Not for this computer"))) && !notYet(p))
+      const notLoaded = all.filter((p) => !["running", "waiting"].includes(p.state) && !(p.state === "off" && (p.manifest?.enabledByDefault === false || p.reason?.startsWith("Not for this environment"))) && !notYet(p))
         .map((p) => `${p.id}: ${p.state}${p.reason ? ` (${p.reason})` : ""}`);
       expect(all.find((p) => p.id === "alpha/extras")?.state).toBe("off");
       // OpenSky too, on by default: its Mac half is a part of MOSS Screen, so no app of its own has to be there.
@@ -288,7 +288,7 @@ describe("the dev stage from the repository's plugins/", () => {
       for (const p of all.filter(notYet)) {
         expect([p.id, await ph.host.ensureStarted(p.id).then(() => "started", () => "not started")]).toEqual([p.id, "not started"]);
       }
-      const hosted = all.filter((p) => p.manifest?.host !== undefined && (p.manifest.host.runtime ?? "bun") === "bun" && !notYet(p) && !p.reason?.startsWith("Not for this computer"));
+      const hosted = all.filter((p) => p.manifest?.host !== undefined && (p.manifest.host.runtime ?? "bun") === "bun" && !notYet(p) && !p.reason?.startsWith("Not for this environment"));
       // (Six of MOSS's hosts are parked in this build; the rest start.)
       expect(hosted.length).toBeGreaterThan(5);
       const failed: string[] = [];

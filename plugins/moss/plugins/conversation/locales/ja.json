@@ -49,10 +49,12 @@
     "moss.conversation.turnThinking": "{bot}が考えています",
     "moss.conversation.turnWorking": "{bot}が作業中です",
     "moss.conversation.turnWaiting": "{bot}が回答を待っています",
+    "moss.conversation.turnLoading": "ローカルモデルを読み込んでいます",
     "moss.conversation.turnCompacting": "会話を圧縮中",
     "moss.conversation.codeRetry": "リクエストに失敗 · 再試行中（{attempt}/{max}）",
     "moss.conversation.connectionProblem": "接続の問題",
     "moss.conversation.connectionDetail": "プロバイダーから応答がなかったため、MOSSがリクエストを再試行しました。",
+    "moss.conversation.effortCleared": "このエージェントでは、このモデルの思考量を設定できません。MOSSが選択を解除しました。",
     "moss.conversation.compacted": "セッションを圧縮しました",
     "moss.conversation.compactedFrom": "セッションを圧縮しました · 圧縮前は{count}トークン",
     "moss.conversation.tasksCompleted": {

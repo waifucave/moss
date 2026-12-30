@@ -1,4 +1,4 @@
-import { kitText } from "@waifucave/moss-plugin-sdk/ui";
+import { editorLanguage, kitText } from "@waifucave/moss-plugin-sdk/ui";
 // The editor in this frame's document: FilmCraft in its page host mode (`data-host="page"` on its canvas: `filmcraft:ready`,
 // `:failed`, `:dirty` and `:save` are heard on the canvas; `window.filmcraft` is its API and exists BEFORE the app runs, so only the
 // ready event says it is running). The glue's `start(canvasId)` is called after its `init`. A module starts once per document, so
@@ -51,8 +51,8 @@ export interface EditorLike {
   restart(afterMs?: number): void;
   /** The shown project's bytes as the editor saves it in place, only if the editor shows the project the panel opened. */
   save(): Promise<{ name: string; bytes: Uint8Array }>;
-  /** A copy of the project (Save a Copy), named `name`. */
-  copy(name: string): Promise<{ name: string; bytes: Uint8Array }>;
+  /** A copy of the project (Save a Copy), named `name`. `aside`: one that becomes no file of the project (plugins/office/client/kept.ts). */
+  copy(name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }>;
   /** One export file of the active sequence (Motion: of the active composition; `resolution` is full, half, third or quarter). */
   exportAs(kind: ExportKind, o?: { resolution?: string }): Promise<{ name: string; bytes: Uint8Array }>;
   /** The project was stored under `name`: the editor's report is read again and its own file is that. */
@@ -320,6 +320,7 @@ export class FilmEditor implements EditorLike {
 
   start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       try {
@@ -603,11 +604,13 @@ export class FilmEditor implements EditorLike {
     });
   }
 
-  copy(name: string): Promise<{ name: string; bytes: Uint8Array }> {
+  copy(name: string, aside?: true): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       if (this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
       if (this.#bound !== undefined) await this.#assertBound();
-      return this.#copyOf(name);
+      const made = await this.#copyOf(name);
+      if (aside === true) this.#copied = undefined;
+      return made;
     });
   }
 

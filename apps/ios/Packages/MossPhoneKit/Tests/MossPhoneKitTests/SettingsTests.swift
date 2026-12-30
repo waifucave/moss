@@ -31,6 +31,9 @@ final class SettingsTests: XCTestCase {
         let codeIds = code.sections.flatMap(\.entries).map(\.id)
         XCTAssertTrue(codeIds.contains("plugin:moss/settings.appearance.textSize"))
         XCTAssertTrue(codeIds.contains("computers.mode"))
+        XCTAssertFalse(mossIds.contains("coding.startLevel"))
+        XCTAssertTrue(codeIds.contains("coding.startLevel"))
+        XCTAssertEqual(code.entry(id: "coding.startLevel")?.choices?.count, 5)
         XCTAssertFalse(codeIds.contains("bot:alpha.name"), "moss only")
         XCTAssertFalse(codeIds.contains("future.widget"), "unknown kind must be skipped")
     }
@@ -68,6 +71,23 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(moss.choices(for: modelEntry).map(\.value), [.text("fireworks/kimi-k3"), .text("anthropic/claude-sonnet"), .text("openai/gpt-5")])
         await moss.choose(modelEntry, value: .text("anthropic/claude-sonnet"))
         XCTAssertEqual(moss.entry(id: "model.default")?.value, .text("anthropic/claude-sonnet"))
+
+        // Only beside a list that isn't all there is can another value be typed.
+        XCTAssertNil(moss.typedChoice("my own", for: modelEntry))
+        await client.setSettingsChoices("models", moss.choices(for: modelEntry), more: true)
+        await moss.loadChoices(for: modelEntry)
+        XCTAssertEqual(moss.typedChoice("  声-9 ", for: modelEntry), "声-9")
+        XCTAssertNil(moss.typedChoice("   ", for: modelEntry))
+        XCTAssertNil(moss.typedChoice("openai/gpt-5", for: modelEntry))
+
+        let reset = SettingChoice(value: .null, title: "Default")
+        var field = modelEntry
+        field.value = .text("default")
+        XCTAssertFalse(moss.isCurrent(reset, for: field))
+        field.value = .null
+        XCTAssertTrue(moss.isCurrent(reset, for: field))
+        field.value = nil
+        XCTAssertTrue(moss.isCurrent(reset, for: field))
 
         let botName = try XCTUnwrap(moss.entry(id: "bot:alpha.name"))
         await moss.setText(botName, text: "Alpha Prime")
@@ -133,13 +153,24 @@ final class SettingsTests: XCTestCase {
         await model.load()
         let level = try XCTUnwrap(model.entry(id: "computer.level"))
         XCTAssertEqual(level.change, .confirm)
+        XCTAssertEqual(level.choices?.map(\.title), ["Ask if risky", "Fully automatic"])
+
+        var old = level
+        old.value = .text("read-only")
+        old.choices?.append(SettingChoice(value: .text("read-only"), title: "Read only"))
+        XCTAssertEqual(old.forBotSettings.value, .text("read-only"))
+        XCTAssertFalse(old.forBotSettings.helpInline)
+        var current = level
+        current.value = .text("ask-risky")
+        current.help = SettingsEntry.previousBotLevel
+        XCTAssertTrue(current.forBotSettings.helpInline)
 
         // Lowering to a non-confirm option sends immediately without confirmation.
-        await model.choose(level, value: .text("ask"))
+        await model.choose(level, value: .text("ask-risky"))
         XCTAssertNil(model.pendingConfirmation)
         var calls = await client.settingsSetCalls
         XCTAssertEqual(calls.count, 1)
-        XCTAssertEqual(calls[0].value, .text("ask"))
+        XCTAssertEqual(calls[0].value, .text("ask-risky"))
         XCTAssertFalse(calls[0].confirmed)
 
         // Choosing a confirm option sends NOTHING until confirmed.
@@ -149,7 +180,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(model.pendingConfirmation?.choice.title, "Fully automatic")
         calls = await client.settingsSetCalls
         XCTAssertEqual(calls.count, 1, "confirm option must send nothing before confirmation")
-        XCTAssertEqual(model.entry(id: "computer.level")?.value, .text("ask"))
+        XCTAssertEqual(model.entry(id: "computer.level")?.value, .text("ask-risky"))
 
         // Cancelling clears confirmation and still sends nothing.
         model.cancelConfirmation()

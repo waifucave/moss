@@ -1,6 +1,7 @@
 // A command an agent wrote in a block of its own, marked as shell: beside Copy stands Run, and one press runs exactly the line that shows, in a
 // terminal of the session (`terminal.runLine`: the app proves the press, the engine looks the line up in the reply). While it runs, and after, what
 // it says last stands below, with the way to its terminal. Nothing here runs anything by itself: a block drawn, scrolled or loaded again only shows.
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { lastLines, screenOf, type TerminalChunk, waitsForPerson } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import { WINDOWS_MARKS } from "@waifucave/moss-plugin-sdk/shell-line";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
@@ -51,7 +52,7 @@ function useSaid(tab: string | undefined, running: boolean, line: string, follow
   return { chunks: lastLines(screenOf(own.slice(-20_000)), LINES), waits: running && quiet && waitsForPerson(own) };
 }
 
-export function ShellLine({ at, line, language, onCopy, children }: { at: number; line: string; language: string; onCopy?: (text: string) => void; children: ReactNode }) {
+export function ShellLine({ at, line, language, onCopy, children }: { at: number; line: string; language: string; onCopy?: (text: string) => void | Promise<boolean>; children: ReactNode }) {
   const here = useContext(ReplyLines), reply = here?.windows !== true && WINDOWS_MARKS.includes(language.toLowerCase()) ? undefined : here;
   const tab = reply?.ran?.find((r) => r.line.seq === reply.seq && r.line.at === at);
   // From the press until its terminal is there.
@@ -66,7 +67,7 @@ export function ShellLine({ at, line, language, onCopy, children }: { at: number
     if (running || reply === undefined || onRunLine === undefined) return;
     setAsked(true);
     setRefused(undefined);
-    void onRunLine({ seq: reply.seq, at }, line).then(undefined, (err: unknown) => setRefused(err instanceof Error && err.message !== "" ? err.message : S.lineRefused)).finally(() => setAsked(false));
+    void onRunLine({ seq: reply.seq, at }, line).then(undefined, (err: unknown) => setRefused(err instanceof Error && err.message !== "" ? errorWords(err) : S.lineRefused)).finally(() => setAsked(false));
   };
   const end = tab === undefined || running ? undefined : away && tab.running ? S.lineAway(reply?.environment) : tab.code === 0 ? S.lineEnded : tab.code == null ? S.lineStopped : S.lineFailed(tab.code);
   return (

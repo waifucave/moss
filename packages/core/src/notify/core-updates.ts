@@ -108,7 +108,7 @@ export class CoreNotices {
   readonly #followed = new Map<string, Followed>();
   readonly #offWatch: Unsubscribe;
 
-  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe">; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview?: string, title?: string) => void;
+  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe"> & { localCardCount?(view: SessionView): number }; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview?: string, title?: string) => void;
     /** How the MOSS Code phones stand for an update now (`PhoneAlerts.standing`), and the shared time: what `say` needs. */
     standing?: (update: Parameters<CoreNoticeSink["core"]>[0]) => PhoneStanding; now?: () => number; log?: (line: string) => void }) {
     this.#offWatch = o.host.watch((view) => this.#view(view));
@@ -151,6 +151,20 @@ export class CoreNotices {
     return standing === "none" ? "No phone of theirs is set up to show it, so say it in your reply too." : "Sent to the user's phone.";
   }
 
+  /** The person read a bot's conversation, on any device: what it said is seen. A card or a question that waits there still does. */
+  read(bot: string): void {
+    for (const f of this.#followed.values()) if (f.as === "bot" && f.bot === bot && f.cards + f.questions === 0) this.o.sink.answered(f.key);
+  }
+
+  /** A session or a bot's conversation the person deleted: nothing of it waits any more. */
+  gone(id: string): void {
+    const f = this.#followed.get(id);
+    if (f === undefined) return;
+    f.off();
+    this.#followed.delete(id);
+    this.o.sink.answered(f.key);
+  }
+
   #view(view: SessionView): void {
     const as = followedAs(view);
     let f = this.#followed.get(view.id);
@@ -162,10 +176,12 @@ export class CoreNotices {
       }
       return;
     }
+    // Mirrored cards count on the session's row, but already have a notifier at the source.
+    const cards = this.o.host.localCardCount?.(view) ?? view.needsYou?.cards ?? 0;
     if (f === undefined) {
       try {
         const off = this.o.host.subscribe(view.id, (record) => this.#record(view.id, record));
-        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), notes: [], ...(view.title === undefined ? {} : { title: view.title }), cards: view.needsYou?.cards ?? 0, questions: view.needsYou?.questions ?? 0 };
+        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), notes: [], ...(view.title === undefined ? {} : { title: view.title }), cards, questions: view.needsYou?.questions ?? 0 };
       } catch (err) {
         this.o.log?.(`[notify] not following ${view.id}: ${err instanceof Error ? err.message : String(err)}`);
         return;
@@ -175,7 +191,6 @@ export class CoreNotices {
     }
     if (as !== "bot") f.finishes = startedByPerson(view);
     f.title = view.title;
-    const cards = view.needsYou?.cards ?? 0;
     const questions = view.needsYou?.questions ?? 0;
     if (cards > f.cards) this.#announce({ kind: "card", ...this.#named(f, view.id) });
     if (questions > f.questions) this.#announce({ kind: "question", ...this.#named(f, view.id) });

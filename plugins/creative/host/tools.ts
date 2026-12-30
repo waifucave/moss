@@ -59,10 +59,10 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "CreativeScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeSave", description: "Saves the open document. PDF and Design with no path: to the document's own .pdf or .figcraft. Vector never saves in place: a path ending .svg is always needed (a Save as; an .ai, .eps, .pdf or .vectorcraft is saved as .svg only). Design never writes a .fig or a .json in place: save a .figcraft, or export a .fig, .png, .jpg, .webp, .svg or .pdf under another name. With a path: the file there, in the format its extension names (it may be the file that was opened, except for a picture in Photo). A file that is already there and isn't the open document is refused without `replace: true`.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" }, replace: REPLACE_PARAM }, ["app"]) },
   // Photo: PhotoCraft's own command-line program on a session's own copy of a picture, one process per call, no panel.
-  { name: "PhotoStatus", description: "Whether PhotoCraft's command-line program is downloaded, and the picture this session has open in it (and whether it has unsaved edits). Never asks for the download.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
-  { name: "PhotoOpen", description: "Opens a .png, .jpg, .webp, .tif, .bmp, .gif, .psd or .pcraft file for editing without a panel: PhotoCraft's command-line program works on a copy that is this session's own. The first PhotoOpen or PhotoExecute asks the person to download the program.", inputSchema: obj({ path: { type: "string", description: "The picture's path." }, discard: { type: "boolean", description: "Drop this session's unsaved edits to it and read the file again." } }, ["path"]) },
-  { name: "PhotoCommands", description: "PhotoCraft's commands (ids, titles), optionally only those matching `search`. Use them with PhotoExecute. Never asks for the download.", inputSchema: obj({ search: { type: "string" }, path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
-  { name: "PhotoInspect", description: "The open picture's size, mode and layers, as JSON. Never asks for the download.", inputSchema: obj({ path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
+  { name: "PhotoStatus", description: "The picture this session has open in PhotoCraft's command-line program, which comes with MOSS, and whether it has unsaved edits.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "PhotoOpen", description: "Opens a .png, .jpg, .webp, .tif, .bmp, .gif, .psd or .pcraft file for editing without a panel: PhotoCraft's command-line program works on a copy that is this session's own.", inputSchema: obj({ path: { type: "string", description: "The picture's path." }, discard: { type: "boolean", description: "Drop this session's unsaved edits to it and read the file again." } }, ["path"]) },
+  { name: "PhotoCommands", description: "PhotoCraft's commands (ids, titles), optionally only those matching `search`. Use them with PhotoExecute.", inputSchema: obj({ search: { type: "string" }, path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
+  { name: "PhotoInspect", description: "The open picture's size, mode and layers, as JSON.", inputSchema: obj({ path: PHOTO_PATH }), annotations: { readOnlyHint: true } },
   { name: "PhotoExecute", description: "Runs one PhotoCraft command (from PhotoCommands, e.g. image.adjustments.invert) on the open picture's copy, with its parameters. Layers stay from one command to the next: the command works on the top one, or on the one `layer` names; a layer.select of its own isn't kept. PhotoSave writes the result.", inputSchema: obj({ command: { type: "string" }, params: { type: "object" }, layer: { anyOf: [{ type: "integer" }, { type: "string" }], description: "The layer to work on: its id, or its name (the topmost of that name). For this command only." }, path: PHOTO_PATH }, ["command"]) },
   { name: "PhotoSave", description: "Saves the open picture. With no path: a .psd or .pcraft over its own file; any other picture stays as it is and a .psd is written beside it, which is the document from then on. With a path: a copy made in the format its extension names (.png, .jpg, .webp, .tif, .bmp, .gif, .psd), never over the picture that was opened; a file that is already there is refused without `replace: true`.", inputSchema: obj({ path: { type: "string" }, replace: REPLACE_PARAM }) },
   // Photo library: LightCraft's own web build in its panel, a library of photos (a copy of each is added; nothing here writes over a photo).
@@ -116,6 +116,10 @@ async function chosen(d: Served, app: CreativeApp): Promise<Frame | undefined> {
 /** Whether `path` names the file a panel's document is. */
 const opened = async (d: ToolDeps, f: Frame, path: string): Promise<boolean> => (f.state?.target !== undefined && samePath(f.state.target, path)) || (await isPicked(d.files, f.state?.picked, path));
 
+/** Whether a file is at `path`. A place that can't be asked about is refused as that: nothing is written over a file nobody saw. */
+const there = (d: ToolDeps, path: string): Promise<boolean> =>
+  d.files.stat(path).then((s) => s !== null, (e) => refuse(`Not saved: it couldn't be checked whether ${baseName(path)} is already there (${message(e)}). Give a path that can be reached.`));
+
 /** A copy is never written over a file a panel has open or a picture it keeps, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {
   for (const app of APPS) {
@@ -124,7 +128,7 @@ async function mayWrite(d: Served, path: string, replace: boolean): Promise<void
       if (f.state?.kept !== undefined && samePath(f.state.kept, path)) refuse(`Not saved: ${baseName(path)} is the picture that was opened in ${panelOf(d, app, f)}, and it stays as it is. Give another path.`);
     }
   }
-  if (!replace && (await d.files.stat(path).catch(() => null)) !== null) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
+  if (!replace && (await there(d, path))) refuse(`Not saved: ${baseName(path)} is already there and isn't the open document. Pass replace: true to write over it, or give another path.`);
 }
 
 const button = (app: CreativeApp) => `its "${app.title}" button in the session's bar`;
@@ -213,7 +217,7 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         return text(json(await photoOf(d).status(me)));
       case "PhotoOpen": {
         if (typeof args.path !== "string" || args.path === "") refuse("PhotoOpen needs a path");
-        return text(await photoOf(d).open(args.path as string, args.discard === true, true, me));
+        return text(await photoOf(d).open(args.path as string, args.discard === true, me));
       }
       case "PhotoCommands":
         return text(await photoOf(d).commands(typeof args.search === "string" ? args.search : "", args.path, me));
@@ -311,7 +315,7 @@ async function open(d: Served, args: Record<string, unknown>): Promise<string> {
   if (inView !== undefined && args.show !== true && !frames.some((f) => own(d, f))) {
     const name = baseName(path), there = panelOf(d, app, inView), shown = inView.state?.name || "a document with no file yet";
     if (await opened(d, inView, path)) return `${name} is open already in ${there}: the tools work there, in front of the person.`;
-    if (app.panel === "photo" && d.photo !== undefined) return `${await d.photo.open(path, args.discard === true, true, d.me)} Work on it with PhotoExecute, PhotoInspect and PhotoSave. The person doesn't see it: CreativeOpen with show: true opens it in ${there}, in place of ${shown}.`;
+    if (app.panel === "photo" && d.photo !== undefined) return `${await d.photo.open(path, args.discard === true, d.me)} Work on it with PhotoExecute, PhotoInspect and PhotoSave. The person doesn't see it: CreativeOpen with show: true opens it in ${there}, in place of ${shown}.`;
     return refuse(`${name} wasn't opened: this session has no ${app.title} panel of its own, and ${there} shows ${shown}. Pass show: true to open it there in place of ${shown}, or ask the person to open the ${app.title} panel in this session.`);
   }
   const file = await readForPanel(d.files, path, app);
@@ -374,6 +378,8 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   const got = await relay(d, frame, { op: "copy", format: f.format, name: baseName(path) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
   if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
   if (!looksLike(f.format, got.bytes!)) refuse(`the editor's file isn't a .${f.format} file, so nothing was written`);
+  // Making the file takes a while: what came to `path` meanwhile is not written over either.
+  if (!itself) await mayWrite(d, path, replace);
   // Vector's own .svg: its save is a copy over the file that was opened.
   const since = itself && !replace ? await changedSince(d.files, path, (got.msg as { was?: string } | null)?.was) : undefined;
   if (since !== undefined) return refuse(changed(since));

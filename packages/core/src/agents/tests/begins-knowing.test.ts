@@ -20,6 +20,7 @@ import { agentGlossary } from "../plugin-reach";
 import { readAgentRecord } from "../records";
 import { StartPlaces } from "../places";
 import { agentMethods } from "../rpc";
+import { startRefusal, STARTS_IN_A_ROW, startsBehind } from "../start-chain";
 import { ALLOWS_SENDS, waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -79,7 +80,8 @@ describe("another program's agent", () => {
     expect(heard.indexOf("Your task is only this:")).toBeLessThan(heard.indexOf("Write the wood into the list."));
     await t.say(made, "And the legs?");
     await t.idle(made, 2);
-    expect(t.w.report("prompt").map((r) => String(r["text"])).at(-1)).toBe("And the legs?");
+    // The person's words reach it as they are, once. (The report on its first turn reaches the other session around then, before or after.)
+    expect(t.w.report("prompt").map((r) => String(r["text"])).filter((p) => p.includes("And the legs?"))).toEqual(["And the legs?"]);
     // The first one keeps its own, and hears what came of it.
     expect(readAgentRecord(t.w.mossHome, id)!.agentSessionId).toBe(sid);
     await waitFor(() => t.host.history(id).length > before || undefined, "the report");
@@ -103,6 +105,22 @@ describe("another program's agent", () => {
     const [isError, text] = await t.sessions(id, { do: "start", task: "x", begin_with: "all" });
     expect([isError, text]).toEqual([true, 'begin_with is "task" or "conversation".']);
   });
+
+  test("sessions start one another eight times in a row without the person, and once more after they wrote into the chain; what they write each other isn't counted", async () => {
+    const t = make(SCRIPT), chain = [await t.start("Which wood?")];
+    for (let n = 1; n <= STARTS_IN_A_ROW; n++) {
+      chain.push(t.begun((await t.sessions(chain.at(-1)!, { do: "start", task: `Step ${n}.` }))[1]));
+      await t.idle(chain.at(-1)!, 1);
+    }
+    const last = chain.at(-1)!;
+    expect(chain.map((id) => startsBehind(t.host, id))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    for (let n = 1; n <= 12; n++) { await t.host.deliver(chain[2]!, { from: "session", session: last, text: `Word ${n}.` }); await t.idle(chain[2]!, n + 2); }
+    expect(startsBehind(t.host, chain[2]!)).toBe(2);
+    expect(await t.sessions(last, { do: "start", task: "Step 9." })).toEqual([true, startRefusal]);
+    await t.say(last, "Go on.");
+    await t.idle(last, 2);
+    expect((await t.sessions(last, { do: "start", task: "Step 9." }))[0]).toBe(false);
+  }, 120_000);
 
   test("another model takes the conversation too", async () => {
     const t = make(SCRIPT);

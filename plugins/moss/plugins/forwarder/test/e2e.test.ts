@@ -9,10 +9,11 @@ import { existsSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { watchWorkerChild } from "@waifucave/moss-service-shared/testing/worker-child";
-import { ForwarderClient, type ClientState, type Delivery } from "../src/client";
+import { type Clock, ForwarderClient, type ClientState, type Delivery } from "../src/client";
 import { memoryKeys, type ForwarderKeys } from "../src/keys";
 import { b64u, fromUtf8, utf8 } from "../src/wire/bytes";
-import { PONG } from "../src/wire/protocol";
+import { PING, PONG } from "../src/wire/protocol";
+import { FakeClock } from "./fakes";
 
 const serviceDir = join(import.meta.dir, "../../../../../services/forwarder");
 const ready = existsSync(join(serviceDir, "node_modules/wrangler/package.json"));
@@ -84,18 +85,36 @@ async function token(account: string, device: string): Promise<string> {
   return `${header}.${claims}.${b64u(new Uint8Array(signature))}`;
 }
 
-function computer(account: string, device: string, keys: Promise<ForwarderKeys>) {
+/** `clock`: the client's time is the row's to move, with the product's own keep-alives; without one it is the machine's, with short ones. */
+function computer(account: string, device: string, keys: Promise<ForwarderKeys>, clock?: Clock) {
   const deliveries: Delivery[] = [];
   const states: ClientState[] = [];
   let answered = 0;
+  // What a failed row says: the states, what the client logged (why it dropped a connection), its keep-alives' slowest answer, and how long this process stood still.
+  const from = performance.now(), said: string[] = [];
+  const say = (what: string) => void said.push(`${Math.round(performance.now() - from)} ms ${what}`);
+  const waiting: number[] = [];
+  let slowest = 0, still = 0, ticked = performance.now();
+  const ticks = setInterval(() => { const now = performance.now(); still = Math.max(still, now - ticked - 50); ticked = now; }, 50);
+  ticks.unref();
+  const story = () => [...said, `slowest keep-alive answer ${Math.round(slowest)} ms, ${waiting.length} not answered${waiting.length === 0 ? "" : ` (the oldest for ${Math.round(performance.now() - waiting[0]!)} ms)`}, this process stood still for ${Math.round(still)} ms at most`].join("\n  ");
   const client = new ForwarderClient({
     // The client's own kind of socket, its answered keep-alives counted.
     connect: (url) => {
       const socket = new WebSocket(url);
-      socket.addEventListener("message", (event) => { if (event.data === PONG) answered++; });
+      const send = socket.send.bind(socket);
+      if (waiting.length > 0) say(`(on the connection before, ${waiting.length} keep-alives got no answer, the first for ${Math.round(performance.now() - waiting[0]!)} ms)`);
+      waiting.length = 0;
+      socket.send = (data) => { if (data === PING) waiting.push(performance.now()); send(data); };
+      socket.addEventListener("message", (event) => {
+        if (event.data !== PONG) return;
+        answered++;
+        slowest = Math.max(slowest, performance.now() - (waiting.shift() ?? performance.now()));
+      });
       return socket;
     },
-    onState: (state) => states.push(state),
+    onState: (state) => { states.push(state); say(state); },
+    log: (level, message) => say(`${level}: ${message}`),
     origin: harness.url,
     fetch: async (url, init = {}) => {
       const headers = new Headers(init.headers);
@@ -105,18 +124,36 @@ function computer(account: string, device: string, keys: Promise<ForwarderKeys>)
     // The core's key store, in memory: the same promise for one computer across its restarts.
     keys: { publicKey: async () => (await keys).publicKey(), open: async (input) => (await keys).open(input) },
     onDelivery: (d) => deliveries.push(d),
-    pingIntervalMs: 100,
-    pongTimeoutMs: 2_000,
+    ...(clock === undefined ? { pingIntervalMs: 100, pongTimeoutMs: 2_000 } : { clock }),
   });
-  return { client, deliveries, states, answered: () => answered };
+  return { client, deliveries, states, answered: () => answered, story };
 }
 
-async function until(predicate: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await predicate())) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
-    await Bun.sleep(20);
-  }
+/**
+ * Waits for `predicate`, for `ms` of the time in which the Worker answers: beside the wait it is asked one ordinary request after the other, and a look
+ * counts only when one was answered since the last. The local runtime stands still for seconds now and then (3.4 s seen for such a request, on an idle
+ * Windows runner); that is the machine's, while something that stays away though the Worker answers is what a row is about. The row's own limit bounds it all.
+ */
+async function until(predicate: () => boolean | Promise<boolean>, what: string | (() => string), ms = 10_000): Promise<void> {
+  let answers = 0, seen = 0, slowest = 0, waiting = true;
+  const asking = (async () => {
+    while (waiting) {
+      const at = performance.now();
+      await (await fetch(`${harness.url}/`)).text();
+      slowest = Math.max(slowest, performance.now() - at);
+      answers++;
+      await Bun.sleep(20);
+    }
+  })();
+  // A Worker that is gone fails the row through the harness's guard.
+  asking.catch(() => {});
+  try {
+    for (let left = ms; !(await predicate()); await Bun.sleep(20)) {
+      if (answers > seen) left -= 20;
+      seen = answers;
+      if (left <= 0) throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}\n  (the Worker answered ${answers} ordinary requests meanwhile, the slowest in ${Math.round(slowest)} ms)`);
+    }
+  } finally { waiting = false; }
 }
 
 /** Waits until the service holds nothing of `client`'s routines any more: it deletes a webhook when the acknowledgement reaches it. */
@@ -162,8 +199,10 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
   }, 30_000);
 
   row("a webhook posted to the Worker reaches the environment's socket, opened, and is deleted once taken", async () => {
-    const { client, deliveries, states, answered } = computer("e2e-account-1", "laptop", memoryKeys());
+    const clock = new FakeClock();
+    const { client, deliveries, states, answered, story } = computer("e2e-account-1", "laptop", memoryKeys(), clock);
     await client.start();
+    await clock.advance(0);
     await until(() => client.state === "open", "the connection");
     const routineKey = key();
     const { url } = await client.registerRoutine("on-push", routineKey);
@@ -172,11 +211,15 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await until(() => deliveries.length === 1, "the delivery");
     expect(fromUtf8(deliveries[0]!.request.body)).toBe("over real sockets");
     deliveries[0]!.ack();
-    // Several keep-alives, each answered by the auto-response, on the one connection made at the start.
-    const before = answered();
-    await until(() => answered() >= before + 3, "three more keep-alives' answers");
-    expect(client.state).toBe("open");
-    expect(states.filter((s) => s === "open")).toHaveLength(1);
+    // Several keep-alives over the real socket, each answered by the auto-response, on the one connection made at the start. The client's time goes on
+    // only once an answer is there, from one keep-alive to the next (30 s, three times the wait for an answer), so how fast the machine is doesn't
+    // matter; an answer that doesn't come is said by `until`.
+    for (let i = 1; i <= 4; i++) {
+      await clock.advance(30_000);
+      await until(() => answered() >= i, () => `the answer to keep-alive ${i}\n  ${story()}`);
+      expect(answered()).toBe(i);
+    }
+    if (states.filter((s) => s === "open").length !== 1 || client.state !== "open") throw new Error(`the connection didn't last:\n  ${story()}`);
     await nothingHeld(client);
     const routines = await client.listRoutines();
     expect(routines).toEqual([{ id: "on-push", device: "laptop", held: 0, allowGet: false }]);
