@@ -236,9 +236,47 @@ final class CodeRestUITests: XCTestCase {
         // It has the cursor already, behind its last digit.
         width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
         XCTAssertEqual(width.value as? String, "412", "the new width stands there")
+        try probeApply()
         app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
         try shot("page-sized-\(look)")
         press("Fit"); says("Fit")
+    }
+
+    private func probeApply() throws {
+        let began = Date()
+        func under(_ step: String) {
+            let at = app.buttons["Apply"].firstMatch.exists ? app.buttons["Apply"].firstMatch.frame : .zero
+            guard at != .zero, let root = try? app.snapshot() else { return }
+            for e in AuditRunner.descendants(root) where e.frame.contains(CGPoint(x: at.midX, y: at.midY)) {
+                print("IW SIZE UNDER \(step): type \(e.elementType.rawValue) id '\(e.identifier)' label '\(e.label.prefix(30))' frame \(e.frame) enabled \(e.isEnabled) focus \(e.hasFocus)")
+            }
+        }
+        func note(_ step: String) {
+            let apply = app.buttons.matching(identifier: "Apply"), ask = app.alerts.firstMatch, there = ask.exists
+            var words = "IW SIZE \(Int(Date().timeIntervalSince(began))) s \(step): question \(there ? "\(ask.frame)" : "none") device \(app.buttons["page-device"].firstMatch.value ?? "none")"
+            for i in 0..<apply.count { let b = apply.element(boundBy: i); words += " | Apply \(i) \(b.frame) enabled \(b.isEnabled) hittable \(b.isHittable)" }
+            if there { words += " | fields \(ask.textFields.allElementsBoundByIndex.map { "\($0.value ?? "")" })" }
+            words += " | keyboard \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "none") menus \(app.menuItems.count) windows \(app.windows.count)"
+            print(words)
+        }
+        note("typed"); under("typed"); try shot("page-1-typed")
+        app.buttons["Apply"].firstMatch.tap()
+        try shot("page-2-pressed"); note("pressed"); under("pressed")
+        Thread.sleep(forTimeInterval: 2); try shot("page-3-later"); note("later")
+        if app.alerts.firstMatch.exists { app.buttons["Apply"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1); try shot("page-4-again"); note("pressed again") }
+        if app.alerts.firstMatch.exists {
+            let at = app.buttons["Apply"].firstMatch.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).press(forDuration: 0.2)
+            Thread.sleep(forTimeInterval: 1); note("held where it stands")
+        }
+        if app.alerts.firstMatch.exists { app.textFields["Height"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1); app.buttons["Apply"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1); try shot("page-5-other-field"); note("from the other field") }
+        if app.alerts.firstMatch.exists { app.buttons["Cancel"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1); note("cancel") }
+        if !app.alerts.firstMatch.exists {
+            app.buttons["page-device"].firstMatch.tap(); app.buttons["Size"].firstMatch.tap()
+            _ = app.textFields["Width"].firstMatch.waitForExistence(timeout: 10); Thread.sleep(forTimeInterval: 1); note("asked again")
+            app.buttons["Apply"].firstMatch.tap(); Thread.sleep(forTimeInterval: 1); try shot("page-6-untouched"); note("pressed, nothing typed")
+        }
+        throw NSError(domain: "the probe ends here", code: 1)
     }
 
     /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.

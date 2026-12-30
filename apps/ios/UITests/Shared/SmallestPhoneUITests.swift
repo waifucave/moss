@@ -28,6 +28,8 @@ final class SmallestPhoneUITests: XCTestCase {
     /// Where the session's menu can stand: from its button down to the message box. A row scrolled out of it is still in the tree, and a press there, beside
     /// the menu, closes it.
     private var menuRoom: CGRect?
+    /// The same for the menus of the list of sessions, the system's own: they end over its message box, and their entries go on below it unseen.
+    private var listRoom: CGRect?
     private func press(_ element: XCUIElement, for time: TimeInterval = 0, line: UInt = #line) {
         XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 40), "\(element)", line: line)
         let box = item("chrome-composer")
@@ -36,21 +38,24 @@ final class SmallestPhoneUITests: XCTestCase {
             menuRoom = CGRect(x: screen.minX, y: top, width: screen.width, height: box.frame.minY - top)
             print("IW ROOM of the session's menu \(menuRoom!)")
         }
+        if element.identifier == "sessions-more", box.exists {
+            listRoom = CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: box.frame.minY - screen.minY)
+            print("IW ROOM of the list's menus \(listRoom!)")
+        }
         if time > 0 { element.press(forDuration: time) } else { element.tap() }
     }
 
-    /// `box`: where the menu stands. A press beside it closes it, and an entry scrolled out of it is still in the tree.
-    private struct Entry { let label: String, frame: CGRect, room: CGRect?, overKeys: Bool, box: CGRect }
+    private struct Entry { let label: String, frame: CGRect, room: CGRect?, overKeys: Bool }
     /// The entries of the menu that holds most of `some`: the system's is a list narrower than the screen, ours has a name. (An entry that was scrolled out of
     /// the system's menu is no longer in it, so one alone wouldn't do.)
     private func entries(with some: [String]) throws -> [Entry] {
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .menuItem]
         func held(_ box: XCUIElementSnapshot) -> [Entry] {
-            // What our own rows scroll in, or the screen where they stand whole. The system's menu says nothing of its own.
+            // What our own rows scroll in, or the screen where they stand whole. The system's menu says nothing of its own: its frame is as tall as the screen.
             let own = AuditRunner.descendants(box).first { $0.elementType == .scrollView }?.frame ?? screen
-            let room = box.elementType == .collectionView ? nil : box.identifier == "session-menu" ? menuRoom.map { $0.intersection(own) } ?? own : own
+            let room = box.elementType == .collectionView ? listRoom : box.identifier == "session-menu" ? menuRoom.map { $0.intersection(own) } ?? own : own
             return AuditRunner.descendants(box).filter { kinds.contains($0.elementType) && !$0.label.isEmpty && !$0.frame.isEmpty }
-                .map { Entry(label: $0.label, frame: $0.frame, room: room, overKeys: box.identifier == "attachment-card", box: box.frame) }.sorted { $0.frame.minY < $1.frame.minY }
+                .map { Entry(label: $0.label, frame: $0.frame, room: room, overKeys: box.identifier == "attachment-card") }.sorted { $0.frame.minY < $1.frame.minY }
         }
         let menus = AuditRunner.descendants(try app.snapshot()).filter {
             ["session-menu", "attachment-card"].contains($0.identifier) || ($0.elementType == .collectionView && $0.frame.width < screen.width - 1)
@@ -61,7 +66,6 @@ final class SmallestPhoneUITests: XCTestCase {
     }
     private func takesAPress(_ entry: Entry) -> Bool {
         guard entry.frame.minY >= screen.minY, entry.frame.maxY <= screen.maxY, entry.frame.minX >= screen.minX, entry.frame.maxX <= screen.maxX else { return false }
-        guard entry.box.insetBy(dx: 0, dy: 8).contains(CGPoint(x: entry.frame.midX, y: entry.frame.midY)) else { return false }
         if let room = entry.room, entry.frame.minY < room.minY - 1 || entry.frame.maxY > room.maxY + 1 { return false }
         // The plus's card lies in a window over the keyboard, where the test tool calls nothing hittable: there it is the room its rows have that counts.
         if entry.overKeys { return true }
@@ -97,7 +101,7 @@ final class SmallestPhoneUITests: XCTestCase {
             var before: [CGRect] = [], still = 0
             for _ in 0..<25 {
                 let now = try entries(with: seen + [holds])
-                print("IW AT \(name) \(up ? "down" : "up") in \(Int(now.first?.box.minY ?? 0))…\(Int(now.first?.box.maxY ?? 0)): \(now.map { "\($0.label.prefix(14))@\(Int($0.frame.minY))" }.joined(separator: " "))")
+                print("IW AT \(name) \(up ? "down" : "up"): \(now.map { "\($0.label.prefix(14))@\(Int($0.frame.minY))" }.joined(separator: " "))")
                 XCTAssertFalse(now.isEmpty, "\(name): the menu is gone after \(seen)", line: line)
                 for entry in now {
                     if !seen.contains(entry.label) { seen.append(entry.label) }
