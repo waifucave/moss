@@ -159,6 +159,7 @@ interface Pending {
   role: "host" | "joiner";
   appJoin?: boolean;
   appHost?: boolean;
+  releaseOwner?: () => void;
   companion?: PhoneIntroduction;
   secret: Bytes;
   expiresAt: number;
@@ -284,7 +285,7 @@ export class PairingService {
   /** Shows a code and QR for another device to join (`device.pair.begin`). `ttlMs`: how long this one waits (a cloud
    *  computer's takes as long as the VM needs to boot, `computers/cloud-join.ts`); the service's own by default.
    *  `qrOnly`: no short code and no rendezvous slot, only the QR's text (nobody types it). */
-  async begin(opts: { ttlMs?: number; qrOnly?: boolean; appHost?: boolean } = {}): Promise<PairingView> {
+  async begin(opts: { ttlMs?: number; qrOnly?: boolean; appHost?: boolean; owner?: AbortSignal } = {}): Promise<PairingView> {
     if (this.#o.newKey?.due() === true) throw new ContractError("refused", PAIRING_NEW_KEY);
     const id = toBase64Url(randomBytes(16));
     const expiresAt = this.#o.clock.now() + (opts.ttlMs ?? this.#o.ttlMs ?? PAIRING_TTL_MS);
@@ -308,12 +309,13 @@ export class PairingService {
     const view: PairingView = { pairingId: id, qr, expiresAt, ...(code ? { code } : {}) };
     const p = this.#newPending(id, "host", secret, expiresAt, view, slot);
     p.appHost = opts.appHost === true;
+    this.#bindOwner(p, opts.owner);
     this.#emit(p);
     return { ...view };
   }
 
   /** Joins another device's pairing by its code or QR (`device.pair.join`): dials it, and both show the same words. */
-  async join(input: string, opts: { appJoin?: boolean } = {}): Promise<PairingView> {
+  async join(input: string, opts: { appJoin?: boolean; owner?: AbortSignal } = {}): Promise<PairingView> {
     if (this.#o.newKey?.due() === true) throw new ContractError("refused", PAIRING_NEW_KEY);
     const offer = await this.#parse(input.trim());
     if (offer.expiresAt <= this.#o.clock.now()) throw new ContractError("refused", "the pairing has expired");
@@ -322,10 +324,15 @@ export class PairingService {
     const view: PairingView = { pairingId: offer.id, expiresAt: offer.expiresAt };
     const p = this.#newPending(offer.id, "joiner", offer.secret, offer.expiresAt, view);
     p.appJoin = opts.appJoin === true;
+    this.#bindOwner(p, opts.owner);
     const conn = await this.#o.wire.dial({ key: offer.hostKey, ...(offer.relay ? { relay: offer.relay } : {}), direct: offer.direct, lan: offer.lan }, { alpn: ALPN_PAIR, timeoutMs: STEP_TIMEOUT_MS }).catch((err: unknown) => {
       this.#fail(p, "the other device can't be reached");
       throw new ContractError("offline", "the other device can't be reached", { cause: String(err) });
     });
+    if (opts.owner?.aborted) {
+      conn.close(CLOSE_NORMAL, "cancelled");
+      throw new ContractError("refused", "Pairing cancelled.");
+    }
     p.conn = conn;
     const stream = conn.openStream(WIRE_PRIORITY.control);
     this.#bind(p, stream);
@@ -475,6 +482,25 @@ export class PairingService {
     if (p.peerConfirm) await this.#finish(p);
   }
 
+  /** A terminal owns its offer or join until both confirmations have crossed.
+   *  Its socket may close even before the terminal learns the pairing id. */
+  #bindOwner(p: Pending, owner?: AbortSignal): void {
+    if (!owner) return;
+    const lost = () => {
+      if (p.ownConfirm && p.peerConfirm) return;
+      if (p.status === "cancelled" || p.status === "failed" || p.status === "paired") return;
+      this.#fail(p, "Pairing cancelled.");
+      p.conn?.close(CLOSE_NORMAL, "cancelled");
+      this.#remove(p);
+    };
+    if (owner.aborted) {
+      lost();
+      throw new ContractError("refused", "Pairing cancelled.");
+    }
+    owner.addEventListener("abort", lost, { once: true });
+    p.releaseOwner = () => owner.removeEventListener("abort", lost);
+  }
+
   async cancel(pairingId: string): Promise<void> {
     const p = this.#pending.get(pairingId);
     if (!p) return;
@@ -499,6 +525,7 @@ export class PairingService {
   async #end(p: Pending): Promise<void> {
     if (p.status !== "paired") {
       p.status = "cancelled";
+      if (p.slot) void this.#o.rendezvous?.remove(p.slot).catch(() => undefined);
       await this.#send(p, ["cancel"]).catch(() => undefined);
       p.conn?.close(CLOSE_NORMAL, "cancelled");
     }
@@ -718,6 +745,7 @@ export class PairingService {
   // ---- both sides ----
 
   #agreed(p: Pending, transcript: Bytes): void {
+    if (p.status !== "waiting" || this.#pending.get(p.id) !== p) throw new ContractError("refused", "Pairing cancelled.");
     p.transcript = transcript;
     p.words = sasWords(p.secret, transcript);
     p.status = "words";
@@ -1264,6 +1292,7 @@ export class PairingService {
   }
 
   #remove(p: Pending): void {
+    p.releaseOwner?.();
     this.#stopExpiry(p);
     if (this.#pending.get(p.id) !== p) return;
     this.#pending.delete(p.id);
@@ -1280,6 +1309,7 @@ export class PairingService {
   }
 
   #emit(p: Pending): void {
+    if (p.status === "failed" || p.status === "paired") p.releaseOwner?.();
     if (p.companion) {
       if (p.status === "failed") this.#remove(p);
       return;

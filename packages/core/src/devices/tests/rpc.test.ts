@@ -67,7 +67,8 @@ async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOv
   });
   const events: { type: string; step?: string; reason?: string; peerName?: string }[] = [];
   stops.push(devicesEvents({ registry, transport, pairing, clock: clk }, (e) => events.push(e)));
-  const call = (method: string, params: unknown, caller: Caller) => methods[method]!(params, { caller });
+  const call = (method: string, params: unknown, caller: Caller, terminalClosed?: AbortSignal) =>
+    methods[method]!(params, { caller, ...(terminalClosed ? { terminalClosed } : {}) });
   return { name, key, registry, pairing, broker, brokerClock, call, events, upNow, store, sent };
 }
 
@@ -77,6 +78,37 @@ describe("a terminal's pairing and removal, and the person's apps", () => {
     const card = c.broker.cards().find((k) => k.id === id)!;
     expect(await c.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: c.broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
   };
+
+  test("a terminal that closes while the card waits withdraws its join and the card", async () => {
+    const net = new MemoryNetwork();
+    const host = await computer(net, "Studio"), other = await computer(net, "Laptop");
+    const owner = new AbortController();
+    const view = await host.call("device.pair.begin", {}, app) as { qr: string; pairingId: string };
+    await other.call("device.pair.join", { code: view.qr }, terminal, owner.signal);
+    await waitFor(() => host.broker.cards().length === 1);
+    const card = host.broker.cards()[0]!;
+    owner.abort();
+    await waitFor(() => host.broker.cards().length === 0);
+    expect(await Promise.resolve().then(() => answer(host, card.id, "approve")).catch(() => "gone")).not.toBe("accepted");
+    expect(other.pairing.get(view.pairingId)).toBeUndefined();
+    expect(host.registry.get(other.key.id)).toBeUndefined();
+  });
+
+  test("ending the command withdraws its code, including before the first reply", async () => {
+    const net = new MemoryNetwork();
+    const host = await computer(net, "Studio"), other = await computer(net, "Laptop");
+    const owner = new AbortController();
+    const view = await host.call("device.pair.begin", {}, terminal, owner.signal) as { qr: string; pairingId: string };
+    owner.abort();
+    expect(host.pairing.get(view.pairingId)).toBeUndefined();
+    const joining = new AbortController();
+    const second = await host.call("device.pair.begin", {}, app) as { qr: string; pairingId: string };
+    const pending = other.call("device.pair.join", { code: second.qr }, terminal, joining.signal);
+    joining.abort();
+    await expect(pending).rejects.toThrow("cancelled");
+    expect(other.pairing.get(second.pairingId)).toBeUndefined();
+    expect(host.broker.cards()).toEqual([]);
+  });
 
   test("a terminal host with only a phone connected still needs all four words and asks no screen", async () => {
     for (const match of [false, true]) {

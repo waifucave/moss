@@ -46,6 +46,7 @@ export class MethodError extends Error {
 
 export interface MethodContext {
   caller: Caller;
+  terminalClosed?: AbortSignal;
   /** Made at another of the person's environments, which carried it here (rpc/handler.ts). */
   from?: { device: string };
 }
@@ -560,7 +561,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.devicePairBegin.name]: handler(M.devicePairBegin, async (_p, ctx) => {
       requireUser(ctx, "pair a device");
-      const view = await pairing.begin({ appHost: !inTerminal(ctx) });
+      const view = await pairing.begin({ appHost: !inTerminal(ctx), ...(ctx.terminalClosed ? { owner: ctx.terminalClosed } : {}) });
       if (!inTerminal(ctx)) drive(view.pairingId);
       return view;
     }),
@@ -571,7 +572,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         throw new MethodError(MOSS_ERR.NOT_THE_USER, "Join from this environment's own app.");
       }
       // One confirm, on the environment showing the code: this one asks nothing, in its app and in its terminal alike, and follows that confirm.
-      const view = await pairing.join(p.code, { appJoin: true });
+      const view = await pairing.join(p.code, { appJoin: true, ...(ctx.terminalClosed ? { owner: ctx.terminalClosed } : {}) });
       if (inTerminal(ctx)) {
         watchPairings();
         byTerminal.add(view.pairingId);
