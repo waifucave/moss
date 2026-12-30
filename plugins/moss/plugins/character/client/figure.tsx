@@ -13,7 +13,7 @@
 // * In a test or acceptance build its root carries which figure it shows (`data-figure`), what it follows (`data-activity`) and the last cue it sent.
 import type { HostMessageCall, PointMessage } from "@waifucave/moss-plugin-sdk";
 import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FIGURE_POINT, RENDERER_SPOT, useFigure, useSetting, type FigureChoice, type FormatDecl } from "./choice";
 import { boxOrDefault, catalogueOf, cleanFigureBox, cleanFigureCue, cleanFigureNames, cleanFigureShape, judgeCue, type FigureBox, type FigureCue, type FigureCueResult, type FigureNames, type FigureReport, type FigureShape } from "./figure-cues";
 import { cuesFor, followed, merge, type ActivityView, expressionOf, HOLD_MS, RESTING_MORE_MS, RESTING_MS, restingMotion } from "./mood";
@@ -58,6 +58,15 @@ function useFraming(el: HTMLElement | null): FigureFraming | undefined {
   }, [el]);
   return framing;
 }
+
+const lessMotion = (): MediaQueryList | undefined => (typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined);
+const followLess = (heard: () => void): (() => void) => {
+  const m = lessMotion();
+  m?.addEventListener?.("change", heard);
+  return () => m?.removeEventListener?.("change", heard);
+};
+/** The person asked their computer for less motion; a change of it counts at once. The figure stands still then: its expression and a blink stay. */
+export const useLessMotion = (): boolean => useSyncExternalStore(followLess, () => lessMotion()?.matches === true, () => false);
 
 /** The activity feed this figure follows: the kinds it reads, kept current. (A bot's own figure reads the bots' alone: every kind is two of the calls a second
  *  all of this plugin's pages share.) */
@@ -188,6 +197,8 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   reportRef.current = link.report;
   const cueRef = useRef(link.cue);
   cueRef.current = link.cue;
+  const less = useLessMotion(), lessRef = useRef(less);
+  lessRef.current = less;
   const [el, setEl] = useState<HTMLElement | null>(null);
   const framing = useFraming(el);
   const [lastCue, setLastCue] = useState<string | undefined>(undefined);
@@ -206,6 +217,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
     if (cue === undefined) return { ok: false, reason: "invalid", message: "a cue is an expression, a motion, an outfit part with on or off, the pace, or a point to look at" };
     const no = judgeCue(reportRef.current, cue);
     if (no !== undefined) return no;
+    if (lessRef.current && (cue.type === "motion" || (cue.type === "lookAt" && cue.point !== null))) return { ok: false, reason: "unsupported", message: "the person asked this computer for less motion, so the figure stands still; its expressions still show" };
     send(cue);
     // One that was chosen stands for a while, whatever the state does meanwhile (or until the next); then the state's own is back.
     if (cue.type === "expression") {
@@ -272,18 +284,18 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
   };
   useEffect(() => {
     if (state === undefined || !hasFormat) return;
-    for (const c of cuesFor(state, names, canPace, states)) if (c.type !== "expression") send(c);
+    for (const c of cuesFor(state, names, canPace, states)) if (c.type !== "expression" && !(c.type === "motion" && lessRef.current)) send(c);
     if (held.current === undefined) wear.current();
     // A new state (or a model that loaded) plays its cues once.
   }, [state, end, names, canPace, formatName, hasFormat, packSays]);
   // At rest it does one of its small movements now and then, where its pack names some for that.
   useEffect(() => {
-    if (state !== "idle" || restingMotion(names, states) === undefined) return;
+    if (less || state !== "idle" || restingMotion(names, states) === undefined) return;
     let timer: ReturnType<typeof setTimeout>;
     const next = (): void => { timer = setTimeout(() => { const name = document.hidden ? undefined : restingMotion(names, states); if (name !== undefined) send({ type: "motion", name }); next(); }, RESTING_MS + Math.random() * RESTING_MORE_MS); };
     next();
     return () => clearTimeout(timer);
-  }, [state, names, packSays]);
+  }, [less, state, names, packSays]);
   // What a bot's own character can do is kept for the bot, who is told of it (the host half's `body`): said once by each figure, so two environments with
   // another version of a model don't answer each other.
   const saidCan = useRef<string | undefined>(undefined);
@@ -325,7 +337,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
       {shown === undefined
         ? place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noFigure}</p>
         : late !== undefined && late === loading ? (place === "panel" ? <p className="cl-figure__empty" role="status">{S.tookTooLong}</p> : null)
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: screen?.small === true ? SMALL_FPS : HEAD_FPS, credit: "never", textureBudget: screen?.small === true ? SMALL_TEXTURES / 2 : SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: screen?.small === true ? SMALL_FPS : HEAD_FPS, credit: "never", textureBudget: screen?.small === true ? SMALL_TEXTURES / 2 : SMALL_TEXTURES } : {}), ...(less ? { reducedMotion: true } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
       {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>
   );

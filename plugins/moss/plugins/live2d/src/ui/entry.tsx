@@ -22,6 +22,8 @@ export interface AvatarSpotProps {
   maxFps?: { quiet: number; speaking: number; calm?: number; typing?: number };
   /** The most its textures may take of the graphics memory, in MiB (16 to 256; 256 without it). */
   textureBudget?: number;
+  /** The person asked for less motion: it stands still, with its expression and its blink. */
+  reducedMotion?: boolean;
   /** Asked for a picture of itself, that many pixels a side (`setPicture`). */
   picture?: number;
   /** Where its pack says its face is (`FacePlace`). */
@@ -37,5 +39,5 @@ export interface Live2dEntryProps {
 export function Live2dAvatarEntry({ props }: Live2dEntryProps): ReactElement {
   const name = props.name ?? "", face = readFace(props.face);
   return <Live2dAvatar src={props.file} name={name} speech={props.speech ?? null} {...(props.control ? { control: props.control } : {})} {...(props.shape === true ? { shape: true } : {})} {...(props.maxFps !== undefined ? { maxFps: props.maxFps } : {})}
-    {...(typeof props.textureBudget === "number" ? { textureBudget: props.textureBudget } : {})} {...(typeof props.picture === "number" ? { picture: props.picture } : {})} {...(face !== undefined ? { face } : {})} />;
+    {...(props.reducedMotion === true ? { reducedMotion: true } : {})} {...(typeof props.textureBudget === "number" ? { textureBudget: props.textureBudget } : {})} {...(typeof props.picture === "number" ? { picture: props.picture } : {})} {...(face !== undefined ? { face } : {})} />;
 }
