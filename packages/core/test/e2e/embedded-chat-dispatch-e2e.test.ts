@@ -367,7 +367,7 @@ describe("embedded sessions under failure — a real daemon", () => {
     }
   }, E2E_TEST_MS);
 
-  test("I-2: the wrapper throws mid-turn with the engine still alive; the resume KILLS it and never runs a second engine beside it", async () => {
+  test("I-2: the wrapper throws mid-turn; its engine is stopped with it, and the resume never runs a second one beside it", async () => {
     const events: Array<{ backendSessionId: string; event: "start" | "exited"; worker: number }> = [];
     const ctx = await bootWith({ workerEntry: join(import.meta.dir, "..", "fixtures", "embedded-garble-worker.ts"), onLifecycle: (e) => events.push(e) });
     try {
@@ -381,10 +381,10 @@ describe("embedded sessions under failure — a real daemon", () => {
       const t0 = Date.now();
       while (driver.state === "live" && Date.now() - t0 < WAIT_BOUND_MS) await Bun.sleep(20);
       expect(driver.state).toBe("resumable");
-      // …while its engine is STILL running (a hang turn never ends on its own).
+      // …and its engine, whose hang turn never ends on its own, is gone too: from agent SDK 0.0.167 leaving a query in the middle of a turn stops the turn.
       const backend = ctx.rt.records.get(sid)!.backendSessionId!;
       await Bun.sleep(300);
-      expect(daemon.embedded.live()).toEqual([backend]);
+      expect(daemon.embedded.live()).toEqual([]);
       // The resume: a second incarnation of the same backend session.
       await client.call(METHODS.sessionSetModel, { sessionId: sid, model: "winter-test/echo" });
       const evCount = client.events.length;
