@@ -862,6 +862,8 @@
     "moss.kit.said.confirmDeletionOnYourPhoneFirst": "Confirm deletion on your phone first.",
     "moss.kit.said.joinFromThisEnvironmentsOwnApp": "Join from this environment's own app.",
     "moss.kit.said.approveThePairingOnTheEnvironment": "Approve the pairing on the environment showing the code.",
+    "moss.kit.said.folderSaveMember": "This file is not part of the active folder save.",
+    "moss.kit.said.folderSaveChanged": "A file changed during the folder save.",
     "moss.kit.said.theFileChangedWhileItWas": "The file changed while it was being saved. Save a copy to keep both versions.",
     "moss.kit.said.yourBotsArePausedCantReach": "Your bots are paused: {a} can't reach {b}, or the MOSS service that says which environment runs them. They start again as soon as it reaches either.",
     "moss.kit.said.yourBotsAreStillRunningOn": "Your bots are still running on {a}, so they stay there for now. Your choice is kept: they move when the turn there ends.",

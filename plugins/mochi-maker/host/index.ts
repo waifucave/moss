@@ -7,8 +7,9 @@
 //   ui                     what the panel calls: register, unregister, ack, decline, reply, editorEntry, recent*, autosave*
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { acceptChannels, writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
-import { serveChannel } from "./channel";
+import { acceptChannels, writeLarge } from "@waifucave/moss-plugin-sdk";
+import { ProjectChannel, type PickedFiles } from "./project-channel";
+import { serveChannel, type ChannelHandlerLike } from "./channel";
 import { editorFolder } from "./editor-folder";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
@@ -25,7 +26,7 @@ export interface MochiHostApi {
   /** The streams the plugin channel stands on; absent in a test that has no channel. */
   readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
-  readonly files?: Pick<FilesApi, "writeBegin" | "writePiece" | "writeEnd">;
+  readonly files?: PickedFiles;
 }
 
 /** Where the panel's page serves the editor's files from: the plugin's own folder. */
@@ -41,6 +42,7 @@ let api: MochiHostApi | undefined;
 let data: PluginData | undefined;
 let relay: PanelRelay | undefined;
 /** The API the MCP server was given: the host runs each tool call inside its call, so `ui.send` through it carries the call's session. */
+const saves = new Set<ProjectChannel>();
 let stopChannels: (() => void) | undefined;
 let callApi: MochiHostApi | undefined;
 
@@ -58,16 +60,19 @@ export function start(a: MochiHostApi): void {
   data = a.storage.dataFolder === undefined ? undefined : new PluginData(a.storage.dataFolder);
   relay = new PanelRelay({ send: (event, value) => (callApi ?? ready().api).ui.send(event, value) });
   // Each panel opens a channel by this name; its requests are answered by the handlers below.
-  stopChannels = a.streams === undefined ? undefined : acceptChannels({ streams: a.streams }, CHANNEL_NAME, serveChannel(ui as Record<string, (args: unknown, bytes?: Uint8Array) => unknown>)) as () => void;
+  stopChannels = a.streams === undefined ? undefined : acceptChannels({ streams: a.streams }, CHANNEL_NAME, servePanel) as () => void;
 }
 
-export function stop(): void {
+export async function stop(): Promise<void> {
+  const closing = [...saves].map((c) => c.close());
+  saves.clear();
   stopChannels?.();
   stopChannels = undefined;
   api = undefined;
   data = undefined;
   relay = undefined;
   callApi = undefined;
+  await Promise.all(closing);
 }
 
 export const mcp = {
@@ -126,7 +131,7 @@ export const ui = {
     const dir = r.dir === null || r.dir === undefined ? null : str(r.dir, 512);
     const token = typeof r.token === "string" && r.token !== "" ? str(r.token, 512) : undefined;
     const files = (Array.isArray(r.files) ? r.files : []).map((f: unknown) => [str((f as unknown[])[0], 1024), Number((f as unknown[])[1])] as const);
-    return store().endCopy({ key: str(r.key, 80), name: str(r.name, 256), dir, ...(token !== undefined ? { token } : {}), time: Number(r.time) }, files);
+    return store().endCopy({ ...(typeof r.baseline === "string" ? { baseline: str(r.baseline, 64) } : {}), key: str(r.key, 80), name: str(r.name, 256), dir, ...(token !== undefined ? { token } : {}), time: Number(r.time) }, files);
   },
   autosaveDrop: async (a: unknown) => { await store().dropCopy(str(rec(a).key, 80), Number(rec(a).time)); },
   autosaveLatest: async () => (await store().latest()),
@@ -137,3 +142,29 @@ export const ui = {
   },
   autosaveClear: async (a: unknown) => { await store().clear(str(rec(a).key, 80)); },
 };
+
+// A save belongs to the channel that started it. Closing it queues release
+// behind any member still being written, even when the page cannot reply.
+export function servePanel(channel: ChannelHandlerLike): void {
+  const files = ready().api.files;
+  const handlers: Record<string, (a: unknown, bytes?: Uint8Array) => unknown> = { ...ui };
+  if (files) {
+    const project = new ProjectChannel(files);
+    saves.add(project);
+    channel.onClose?.(() => { saves.delete(project); void project.close().catch(() => {}); });
+    handlers.projectStamp = (a) => project.stamp(rec(a).token, rec(a).writing === true);
+    handlers.beginSave = (a) => project.begin(rec(a).token);
+    handlers.endSave = (a) => project.end(rec(a).token);
+    const expected = (a: unknown) => rec(a).expectedHash === null ? null : str(rec(a).expectedHash, 64);
+    const published = async (result: Promise<unknown>) => {
+      try { await result; return { ok: true }; }
+      catch (e) { return { ok: false, code: (e as { code?: string })?.code ?? "failed" }; }
+    };
+    handlers.projectPart = (a, bytes) => published(project.part(str(rec(a).path, 4096), Number(rec(a).offset), rec(a).last === true, expected(a), bytes));
+    handlers.preserveJournal = (a) => published(project.preserve(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));
+    handlers.removeProjectFile = (a) => published(project.remove(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));
+    handlers.writeFile = (a, bytes) => rec(a).project === true
+      ? published(project.whole(str(rec(a).path, 4096), expected(a), bytes)) : ui.writeFile(a, bytes);
+  }
+  serveChannel(handlers)(channel);
+}

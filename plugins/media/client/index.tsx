@@ -1,5 +1,5 @@
 import type { EditProps } from "../../../vendor/craft/edit";
-import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Media plugin's components: the panels (Video and Motion), one component parameterised by its app, and the Files panel's "Open in
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
@@ -84,6 +84,7 @@ export function MediaPanel({ aside, tab, privateChat, closing, app, documentId, 
       ) : null}
       {view.editor === "loading" ? <p className="media__line" data-media-starting="">{editorText("moss.kit.editor.starting", { app: app.title })}</p> : null}
       {view.editor === "failed" ? <p className="media__line media__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
+      <EditorLanguageNote started={ed.canvas?.lang} className="media__held" quiet="media__quiet" />
       <div className="media__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <QuietStrip app={app} view={view} ctl={ctl} editor={ed} appearance={appearance} /> : null}
         <div ref={stage} className="media__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />

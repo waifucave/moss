@@ -1,4 +1,4 @@
-import { kitText } from "@waifucave/moss-plugin-sdk/ui";
+import { editorLanguage, kitText } from "@waifucave/moss-plugin-sdk/ui";
 // Motion's editor in this frame's document: EffectCraft's web build, started the way its own page starts it. It has NO ready event: the
 // glue's exports are wrapped into `window.effectcraft` (request, execute, files, saveToBrowser, …) and `start(canvasId)` is called; the
 // editor is running when start's promise has settled and a `ui.inspect` is answered (about 1.2 to 2 s). Its page flags are read from the
@@ -221,6 +221,7 @@ export class EffectEditor implements EditorLike {
 
   start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
+    this.canvas.lang = editorLanguage();
     this.#set("loading");
     this.#starting = (async () => {
       try {

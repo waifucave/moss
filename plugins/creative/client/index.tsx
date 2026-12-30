@@ -1,4 +1,4 @@
-import { kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
+import { EditorLanguageNote, kitText as editorText } from "@waifucave/moss-plugin-sdk/ui";
 // The Creative plugin's components: the four panels (Vector, PDF, Design, Photo), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -78,6 +78,7 @@ export function CreativePanel({ tab, privateChat, closing, aside, save, app, doc
       ) : null}
       {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">{editorText("moss.kit.editor.starting", { app: app.title })} {app.id === "vectorcraft" ? editorText("moss.kit.editor.first") : ""}</p> : null}
       {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{editorText("moss.kit.editor.launchFailed", { app: app.title, why: view.editorError ?? editorText("moss.kit.editor.noReason") })}</p> : null}
+      <EditorLanguageNote started={ed.canvas?.lang} className="creative__held" quiet="creative__quiet" />
       <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
         {started ? <CreativeToolbar app={app} view={view} ctl={ctl} canvas={ed.canvas} appearance={appearanceOf(tokens)} /> : null}
         <div ref={stage} className="creative__stage" data-shown={started && view.editor !== "failed" ? "true" : "false"} />
@@ -232,6 +233,7 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
   const lib = view.library;
   return (
     <div className="creative" data-creative-panel={LIBRARY.id} data-creative-state={started ? (view.editor === "ready" && !view.shown ? "restoring" : view.editor) : `download-${view.fetched}`} data-library-photos={lib.photos ?? ""} data-library-backup={lib.backup} onPointerDown={() => ctl.touched()}>
+      <EditorLanguageNote started={ed.canvas?.lang} className="creative__held" quiet="creative__quiet" />
       {started ? null : view.fetched === "unbundled" ? (
         <p role="alert" className="creative__line creative__line--error">{editorText("moss.kit.editor.missingEditor", { app: LIBRARY.title })}</p>
       ) : (
