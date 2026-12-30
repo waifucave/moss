@@ -74,20 +74,23 @@ class KeptThroughRestartTest {
     /** Android starts the window again for some changes of the phone: the screen that is watched is there again, not the page under it. */
     private fun theScreenThatIsWatchedIsThereAgain(code: Boolean) {
         val restart = StateRestorationTester(compose)
+        // (Its cross, which the page has from the start.)
+        fun watched() = compose.onAllNodesWithContentDescription("Done").fetchSemanticsNodes().size
+        fun waitForPage() = compose.waitUntil(15_000) { compose.waitForIdle(); watched() == 1 }
         val start = FakeLaunch.of(Screen.settings, Scenario.screenShare).still()
         val client = start.client()
         restart.setContent { if (code) MossCodeApp(client, start.launch) else MossApp(client, start.launch) }
         waitFor("settings-screen-watch")
         compose.onNodeWithTag("settings-screen-watch").performSemanticsAction(SemanticsActions.OnClick)
-        waitFor("screen-picture")
+        waitForPage()
         restart.emulateSavedInstanceStateRestore()
-        waitFor("screen-picture")
+        waitForPage()
         // Left, it stays left.
         compose.onNodeWithContentDescription("Done").performClick()
         waitFor("settings-screen-watch")
         restart.emulateSavedInstanceStateRestore()
         waitFor("settings-screen-watch")
-        assertEquals(0, compose.onAllNodesWithTag("screen-picture").fetchSemanticsNodes().size)
+        assertEquals(0, watched())
     }
 
     @Test fun theScreenThatIsWatchedInMossIsThereAgain() = theScreenThatIsWatchedIsThereAgain(code = false)
