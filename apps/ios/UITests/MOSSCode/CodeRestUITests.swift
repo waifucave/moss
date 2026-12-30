@@ -232,7 +232,7 @@ final class CodeRestUITests: XCTestCase {
         let device = app.buttons["page-device"].firstMatch
         func says(_ size: String) {
             let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
-            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? "")")
+            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? ""), a question open: \(app.alerts.firstMatch.exists)")
         }
         func press(_ row: String) {
             device.tap()
@@ -249,8 +249,7 @@ final class CodeRestUITests: XCTestCase {
         let width = app.textFields["Width"].firstMatch
         XCTAssertTrue(width.waitForExistence(timeout: 10))
         try shot("page-size-\(look)")
-        // Behind its last digit: in the middle of the number the keys would leave some of it.
-        width.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        // It has the cursor already, behind its last digit. A tap would open the iPad's edit menu, and the next one, on Apply, would only close that.
         width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
         XCTAssertEqual(width.value as? String, "412", "the new width stands there")
         app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
