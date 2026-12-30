@@ -9,8 +9,10 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -290,6 +292,22 @@ class BotFigureInTheAppTest {
         compose.waitUntil(20_000) { count("bot-character") == 0 && count("bot-top-face") == 1 }
         assertTrue(pages.last().closed)
     }
+    /** She stands at the top while the card of the computer her bot uses stands at the foot. */
+    private fun sheAndTheCard() {
+        val l = FakeLaunch.of(Screen.conversation, scenario = Scenario.computer, openID = "ember").still(); client = l.client().also { it.setCharacter(SampleCharacter(), "ember", null) }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalFigureMetered provides { false }, LocalFigurePages provides { { s, h -> PageDouble(s, h).also(pages::add) } }) { MossApp(client, l.launch, false) }
+        }
+        compose.waitUntil(20_000) { pages.isNotEmpty() && count("computer-card") == 1 }
+        compose.runOnUiThread { pages.last().stands() }
+        compose.waitUntil(10_000) { count("bot-character") == 1 }
+        compose.waitForIdle()
+        val top = compose.onNodeWithTag("bot-top-title").fetchSemanticsNode().boundsInRoot; val card = compose.onNodeWithTag("computer-card").fetchSemanticsNode().boundsInRoot; val screen = compose.onAllNodes(isRoot())[0].fetchSemanticsNode().boundsInRoot
+        assertTrue("the card $card lies under the bot's name $top", card.top >= top.bottom && card.bottom <= screen.bottom && !card.isEmpty)
+    }
+    @Test fun sheAndTheComputersCardShareTheChat() = sheAndTheCard()
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun andOnASmallPhone() = sheAndTheCard()
+
     @Test fun aBotWithoutOneKeepsItsFace() { open(null); compose.waitForIdle(); assertEquals(1 to 0, count("bot-top-face") to count("bot-character")) }
     @Test fun mobileDataIsAskedOnTheScreen() {
         open(SampleCharacter(files = SampleCharacter().files + Triple("body.moc3", "application/octet-stream", ByteArray(4 * 1024 * 1024) { 7 })), metered = true)
@@ -304,17 +322,20 @@ class BotFigureInTheAppTest {
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
-class BotFigurePictures(private val place: String, private val dark: Boolean, private val largest: Boolean) {
+open class BotFigurePictures(private val place: String, private val dark: Boolean, private val largest: Boolean) {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun picture() {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
-        val launch = FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(); val client = launch.client().also { it.setCharacter(null, "alpha", samplePortrait()) }
+        // (Where the bot uses a computer its card stands at the foot.)
+        val card = place.startsWith("card"); val bot = if (card) "ember" else "alpha"
+        val launch = FakeLaunch.of(Screen.conversation, scenario = if (card) Scenario.computer else Scenario.quiet, openID = bot).still(); val client = launch.client().also { it.setCharacter(null, bot, samplePortrait()) }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(dark, if (largest) 2f else 1f) { MossApp(client, launch.launch, dark) } }
         }
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("bot-portrait", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        if (card) compose.waitUntil(15_000) { compose.onAllNodesWithTag("computer-card-picture", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         if (place == "panel") {
             compose.onNode(androidx.compose.ui.test.hasContentDescription("Open the side panel")).performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("bot-portrait", useUnmergedTree = true).fetchSemanticsNodes().size > 1 }
@@ -324,6 +345,17 @@ class BotFigurePictures(private val place: String, private val dark: Boolean, pr
     }
     companion object {
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} dark={1} largest={2}")
-        fun all() = listOf("chat", "panel").flatMap { p -> listOf(false, true).flatMap { d -> listOf(false, true).map { l -> arrayOf<Any>(p, d, l) } } }
+        fun all() = listOf("chat", "panel", "card").flatMap { p -> listOf(false, true).flatMap { d -> listOf(false, true).map { l -> arrayOf<Any>(p, d, l) } } }
+    }
+}
+
+/** The same on a small phone. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w320dp-h568dp-xhdpi")
+class BotFigureSmallPictures(place: String, dark: Boolean, largest: Boolean) : BotFigurePictures(place, dark, largest) {
+    companion object {
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} dark={1} largest={2}")
+        fun all() = listOf(false, true).flatMap { d -> listOf(false, true).map { l -> arrayOf<Any>("card-small", d, l) } }
     }
 }

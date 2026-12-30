@@ -316,8 +316,9 @@ public actor FakeEngineClient: EngineClient {
         if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
         // A bot with a character, in the chat the run opens.
         if let c = SampleCharacter.fromProcess {
-            character = c; characterOf = "alpha"
-            botList[0].portrait = SampleCharacter.portrait
+            let bot = UserDefaults.standard.string(forKey: "open") ?? "alpha", i = botList.firstIndex { $0.id == bot } ?? 0
+            character = c; characterOf = botList[i].id
+            botList[i].portrait = SampleCharacter.portrait
         }
         // And a coding session (c3) that wrote to other agents.
         if ProcessInfo.processInfo.arguments.contains("-sentMessages") { conversations["c3"] = SampleData.sentMessages }

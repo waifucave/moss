@@ -270,6 +270,9 @@ character_pictures() {
   shoot "$look" moss "$MOSS" "character-$device" -screen conversation -scenario quiet -open alpha -character
   shoot "$look" moss "$MOSS" "character-$device-panel" -screen conversation -scenario quiet -open alpha -character -rail
   shoot "$look" moss "$MOSS" "character-$device-largest" -screen conversation -scenario quiet -open alpha -character -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # Her at the top and the card of the computer the bot uses at the foot.
+  shoot "$look" moss "$MOSS" "character-$device-card" -screen conversation -scenario computer -open ember -character
+  shoot "$look" moss "$MOSS" "character-$device-card-largest" -screen conversation -scenario computer -open ember -character -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 }
 
 reply_pictures() {
@@ -1130,6 +1133,16 @@ if [[ "${PICTURES_ONLY:-}" == *private-entry* || "${PICTURES_ONLY:-}" == *title-
     reply_pictures "$PAD" -pad "$AP"
   done
   alone "$PAD" "$SIM"
+fi
+
+# A bot with a character on the smallest iPhone.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-character* ]]; then
+  SMALL="$(Scripts/pick-sim.sh smallest)" || exit 1
+  alone "$SIM" "$SMALL"
+  xcrun simctl status_bar "$SMALL" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcrun simctl install "$SMALL" "$PROD/MOSS.app" || exit 1
+  for AP in light dark; do xcrun simctl ui "$SMALL" appearance "$AP" || exit 1; character_pictures "$SMALL" small "$AP"; done
+  alone "$SMALL" "$SIM"
 fi
 
 # A routine's form on an iPad: a page starts it, and a service that isn't connected.
