@@ -39,7 +39,9 @@ export function refusal(err: unknown): string | undefined {
   const said = err instanceof Error ? err.message : "";
   const key = REFUSALS.find((k) => said.includes(en.strings[k]));
   if (key !== undefined) return windowText(key);
-  return DOWNLOAD.some(({ says }) => says.test(said)) ? downloadLabel(said) : undefined;
+  // The shared sentence table translates the size and folder without changing their values.
+  return /^(?:It needs 3 GB of free space, and there is .+|It can't be saved in .+\. See whether that disk works and MOSS may write there)\.$/.test(said)
+    ? saidWords(said) : undefined;
 }
 
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {

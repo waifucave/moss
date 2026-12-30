@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type ListedEnvironment, type ListedSetting, settingsDoor } from "../client/door";
+import { refusal } from "../client/listed-words";
 import { fieldWords, rulePlace } from "../client/list";
 import { PLACES, type SettingsAppName } from "../client/places";
 import { SettingsModal } from "../client/SettingsModal";
@@ -10,6 +11,13 @@ import type { SettingsModalProps } from "../client/types";
 import { VALUES } from "../gallery/fixtures";
 
 afterEach(cleanup);
+
+test("download refusals keep the available space and folder, and unrelated errors stay out", () => {
+  for (const text of ["It needs 3 GB of free space, and there is 1.2 GB.", "It can't be saved in /test/models. See whether that disk works and MOSS may write there."]) {
+    expect(refusal(new Error(text))).toBe(text);
+  }
+  expect(refusal(new Error("other failure"))).toBeUndefined();
+});
 const settle = () => act(async () => { await Bun.sleep(5); });
 
 const entry = (id: string, over: Partial<ListedSetting> = {}): ListedSetting => ({ id, section: "x", title: id, kind: "toggle", value: true, belongs: "computer", change: "yes", ...over });
