@@ -4,9 +4,11 @@ import Foundation
 struct DemoContent: Decodable, Sendable {
     struct Said: Decodable, Sendable { let me: Bool?; let ago: Int64; let text: String }
     struct DemoBot: Decodable, Sendable { let id, name: String; let face: BotFaceSpec; let unread: Bool?; let messages: [Said] }
-    struct DemoSession: Decodable, Sendable { let id, title, root: String; let ago: Int64; let messages: [Said] }
+    struct DemoSession: Decodable, Sendable { let id, title, root: String; let chat: Bool?; let ago: Int64; let messages: [Said] }
     struct Asks: Decodable, Sendable { let ask: String; let fields: [[String]]; let allow, deny, yes, no: String }
-    struct Reply: Decodable, Sendable { let when: [String]; let doing: String; let say: String?; let card: Asks? }
+    /// A key a bot asks for with a card. What is typed there is never read.
+    struct Key: Decodable, Sendable { let name, purpose, yes, no: String }
+    struct Reply: Decodable, Sendable { let when: [String]; let doing: String; let say: String?; let card: Asks?; var key: Key? }
 
     let environment, otherwise, otherwiseCode, picture: String
     let bots: [DemoBot]

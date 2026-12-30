@@ -293,7 +293,7 @@ public struct SettingsScreen: View {
                 }
             } else {
                 let hits = model.search(query).filter { hit in
-                    examples == nil || ["Environment", "This phone", "Status", "Screen", "About", "Version", "Built"].contains(hit.title)
+                    examples == nil || ["Environment", "This phone", "Status", "Screen", "About", "Version", "Built"].contains(hit.title) || hit.entryID == "computer.level"
                 }
                 if hits.isEmpty {
                     ContentUnavailableView.search(text: query)

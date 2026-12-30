@@ -11,9 +11,11 @@ import org.json.JSONObject
 class DemoContent(root: JSONObject) {
     class Said(val me: Boolean, val ago: Long, val text: String)
     class DemoBot(val id: String, val name: String, val face: BotFaceSpec, val unread: Boolean, val messages: List<Said>)
-    class DemoSession(val id: String, val title: String, val root: String, val ago: Long, val messages: List<Said>)
+    class DemoSession(val id: String, val title: String, val root: String, val ago: Long, val messages: List<Said>, val chat: Boolean = false)
     class Asks(val ask: String, val fields: List<Pair<String, String>>, val allow: String, val deny: String, val yes: String, val no: String)
-    class Reply(val words: List<String>, val doing: String, val say: String?, val card: Asks?)
+    /** A key a bot asks for with a card. What is typed there is never read. */
+    class Key(val name: String, val purpose: String, val yes: String, val no: String)
+    class Reply(val words: List<String>, val doing: String, val say: String?, val card: Asks?, val key: Key? = null)
 
     val environment: String = root.getString("environment")
     val picture: String = root.getString("picture")
@@ -23,7 +25,7 @@ class DemoContent(root: JSONObject) {
         val face = b.getJSONObject("face")
         DemoBot(b.getString("id"), b.getString("name"), BotFaceSpec(face.getString("shape"), face.getString("color"), face.getString("eyes")), b.optBoolean("unread"), said(b))
     }
-    val sessions = root.getJSONArray("sessions").each { DemoSession(it.getString("id"), it.getString("title"), it.getString("root"), it.getLong("ago"), said(it)) }
+    val sessions = root.getJSONArray("sessions").each { DemoSession(it.getString("id"), it.getString("title"), it.getString("root"), it.getLong("ago"), said(it), it.optBoolean("chat")) }
     private val replies = root.getJSONArray("replies").each(::reply)
     private val repliesCode = root.getJSONArray("repliesCode").each(::reply)
 
@@ -38,7 +40,7 @@ class DemoContent(root: JSONObject) {
     private fun reply(r: JSONObject) = Reply(r.getJSONArray("when").strings(), r.getString("doing"), r.optString("say").ifEmpty { null }, r.optJSONObject("card")?.let { c ->
         Asks(c.getString("ask"), c.getJSONArray("fields").let { f -> (0 until f.length()).map { f.getJSONArray(it).strings().let { (label, value) -> label to value } } },
             c.getString("allow"), c.getString("deny"), c.getString("yes"), c.getString("no"))
-    })
+    }, r.optJSONObject("key")?.let { Key(it.getString("name"), it.getString("purpose"), it.getString("yes"), it.getString("no")) })
 
     companion object {
         fun read(context: Context, language: String = PhoneWords.language) =

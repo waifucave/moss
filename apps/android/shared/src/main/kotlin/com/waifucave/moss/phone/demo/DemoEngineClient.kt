@@ -33,6 +33,10 @@ class DemoEngineClient(
     private val said = mutableMapOf<String, List<ChatMessage>>()
     private val unread = content.bots.filter { it.unread }.map { it.id }.toMutableSet()
     private val asking = linkedMapOf<String, Pair<Card, DemoContent.Asks>>()
+    private class Wanted(val prompt: SecretPrompt, val key: DemoContent.Key, val session: String)
+    private val keys = mutableListOf<Wanted>()
+    /** What the bots may do without asking: one of a bot's two levels. */
+    private var level = "ask-risky"
     private val working = mutableMapOf<String, Job>()
     private var count = 0
     private var bots: List<Bot>
@@ -45,7 +49,7 @@ class DemoEngineClient(
         bots = content.bots.map { Bot(it.id, it.name, face = it.face, state = BotState.idle, computer = content.environment, mainSession = "s-${it.id}") }
         rows = content.sessions.map {
             SessionRow(it.id, computer = content.environment, title = it.title, status = SessionStatus.idle, startedAt = now - (it.ago + 60) * 60_000, updatedAt = now - it.ago * 60_000,
-                backend = "moss-code", model = "demo", root = it.root, level = "ask-risky")
+                backend = "moss-code", model = "demo", root = it.root, level = "ask-risky", chat = it.chat)
         }
         for (b in content.bots) said["s-${b.id}"] = messages(b.id, b.messages, MessageRole.bot).map { it.copy(message = it.id) }
         for (s in content.sessions) said[s.id] = messages(s.id, s.messages, MessageRole.agent)
@@ -74,8 +78,20 @@ class DemoEngineClient(
     /** Only the environment that was pressed: a press on one that isn't there any more takes nothing. */
     override suspend fun unpair(pressed: String?) { if (pressed == null || pressed == computer.id) leave() }
     override suspend fun codeDirectory() = CodeDirectory(listOf(CodeEnvironment(content.environment, "online")), linksAvailable = true)
-    /** The phone's own pages of Settings are the demo's too; an environment's have nothing to set. */
-    override suspend fun settingsList(computer: String?) = listOf(SettingsComputerList(content.environment, "demo", isSelf = true, online = true))
+    /** The phone's own pages of Settings are the demo's too; of an environment's, the bots' level. */
+    override suspend fun settingsList(computer: String?) = listOf(SettingsComputerList(content.environment, "demo", isSelf = true, online = true, entries = listOf(levelEntry())))
+    private fun levelEntry() = SettingsEntry("computer.level", "levels", "Approval level", help = "What bots and agents on this environment may do without asking you.",
+        apps = listOf("moss"), kind = "choice",
+        choices = listOf(SettingChoice(SettingValue.Text("ask-risky"), "Ask if risky"), SettingChoice(SettingValue.Text("automatic"), "Fully automatic", confirm = true)),
+        value = SettingValue.Text(level), change = SettingChange.confirm, asOf = now())
+    override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry {
+        val next = (value as? SettingValue.Text)?.value
+        if (id != "computer.level" || next !in listOf("ask-risky", "automatic")) throw NotInDemo()
+        if (next == "automatic" && level != next && !confirmed) throw SettingsRefused("Confirm this change first.")
+        level = next!!
+        tell(EngineEvent.SettingsChanged(content.environment, listOf(id)))
+        return levelEntry()
+    }
     override val code: CodeTools = object : CodeTools by Refusing.tools {
         override val controls = MutableStateFlow(PhoneControls())
         override suspend fun compare(id: String, base: String?, target: String?) = sessionChanges(id)
@@ -121,6 +137,8 @@ class DemoEngineClient(
     override suspend fun sessionChanges(id: String) = SessionChanges(listOf(FileChange(fileName, "modified", 1, 1,
         listOf(PatchLine("del", before, old = 1), PatchLine("add", after, new = 1)))))
     override suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage {
+        // A chat has a folder of its own, with nothing in it yet.
+        if (path.isEmpty() && rows.any { it.id == id && it.chat }) return SessionFilePage(entries = emptyList())
         if (path.isEmpty()) return SessionFilePage(entries = listOf(FolderItem(fileName, false)))
         val bytes = after.toByteArray()
         if (path != fileName || offset !in 0L..bytes.size.toLong()) throw NotInDemo()
@@ -139,7 +157,7 @@ class DemoEngineClient(
         if (edit is SessionEdit.Archived && edit.value) awake.remove(id)
         change(id) { it.edited(edit) }
     }
-    override suspend fun recentStart() = RecentStart(RecentStart.Choice("moss-code", "demo"), roots = content.sessions.map { it.root }.distinct())
+    override suspend fun recentStart() = RecentStart(RecentStart.Choice("moss-code", "demo"), roots = content.sessions.filterNot { it.chat }.map { it.root }.distinct())
     override suspend fun startSession(request: StartRequest): String {
         val id = "demo-session-${++count}"
         val row = SessionRow(id, computer = content.environment, status = SessionStatus.idle, startedAt = now(), updatedAt = now(), backend = "moss-code", model = "demo", root = request.root, chat = request.chat, level = "ask-risky")
@@ -181,11 +199,18 @@ class DemoEngineClient(
         working[session]?.cancel()
         working[session] = scope.launch {
             delay(pace)
-            if (reply.card != null) ask(reply.card, session, of) else finish(session, reply.say)
+            when {
+                reply.key != null && of != null -> askKey(reply.key, session, of)
+                reply.card != null && !automatic(session) -> ask(reply.card, session, of)
+                else -> finish(session, reply.say ?: reply.card?.yes)
+            }
         }
     }
+    /** Fully automatic asks nobody: a bot by the environment's level, a session by its own. */
+    private fun automatic(session: String) = (if (botOf(session) != null) level else rows.firstOrNull { it.id == session }?.level) == "automatic"
     override suspend fun stop(session: String) {
         working[session]?.cancel()
+        if (keys.removeAll { it.session == session }) tell(EngineEvent.SecretPromptsChanged)
         asking.values.firstOrNull { it.first.session == session }?.let { (card) -> asking.remove(card.id); tell(EngineEvent.CardResolved(card.id)) }
         finish(session, null)
     }
@@ -216,12 +241,44 @@ class DemoEngineClient(
             fields = names.zip(asks.fields.map { SealedValue.Text(it.second) }).toMap(),
             options = listOf(CardOption("allow", CardOption.Kind.approve, asks.allow), CardOption("deny", CardOption.Kind.deny, asks.deny)),
             say = CardSay(asks.ask.replace("{bot}", bot?.name.orEmpty()), labels = names.zip(asks.fields.map { it.first }).toMap()))
+        rest(session)
+        asking[card.id] = card to asks
+        tell(EngineEvent.CardRequested(card))
+    }
+    /** A decision can wait indefinitely. The work indication ends before it is shown. */
+    private fun rest(session: String) {
         working.remove(session)
         tell(EngineEvent.TurnStep(session, null))
         tell(EngineEvent.StatusLine(session, null))
         change(session) { it.copy(status = SessionStatus.idle) }
-        asking[card.id] = card to asks
-        tell(EngineEvent.CardRequested(card))
+    }
+
+    // A key: the card, and what stays of it in the chat, which is its name. The value goes no further than this call.
+
+    private fun askKey(key: DemoContent.Key, session: String, bot: Bot) {
+        rest(session)
+        keys.removeAll { it.session == session }
+        keys += Wanted(SecretPrompt("demo-key-${++count}", bot.id, key.name, key.purpose.replace("{bot}", bot.name), false), key, session)
+        tell(EngineEvent.SecretPromptsChanged)
+    }
+    override suspend fun pendingSecrets() = keys.map { it.prompt }
+    override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean {
+        val asked = keys.firstOrNull { it.prompt.request == prompt.request }
+        if (asked == null || value.isEmpty()) return false
+        keys.remove(asked)
+        val row = ChatMessage(prompt.request, MessageRole.note, prompt.name, now(), savedSecret = prompt.name)
+        said[asked.session] = said[asked.session].orEmpty() + row
+        tell(EngineEvent.Message(asked.session, row))
+        tell(EngineEvent.SecretPromptsChanged)
+        finish(asked.session, asked.key.yes)
+        return true
+    }
+    override suspend fun refuseSecret(prompt: SecretPrompt): Boolean {
+        val asked = keys.firstOrNull { it.prompt.request == prompt.request } ?: return false
+        keys.remove(asked)
+        tell(EngineEvent.SecretPromptsChanged)
+        finish(asked.session, asked.key.no)
+        return true
     }
     override suspend fun cards() = asking.values.map { it.first }
     override suspend fun shows(card: Card, app: PhoneApp) = true

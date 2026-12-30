@@ -91,6 +91,7 @@ struct SessionChangesList: View {
 
 /// The session's own switches. What the environment says after a press is what shows.
 struct SessionOptionsList: View {
+    @Environment(\.demoExamples) private var examples
     let session: String
     @Environment(SessionsListModel.self) private var model
     @Environment(\.sessionControls) private var controls
@@ -142,6 +143,9 @@ struct SessionOptionsList: View {
                                 SessionExport(client: model.pageClient, row: chat)
                             }
                         }
+                    } else if examples != nil, let row = model.sessions.first(where: { $0.id == session }) {
+                        // (The demo has none of the panels a session's own menu has it under.)
+                        Section { NavigationLink("Export session") { SessionExport(client: model.pageClient, row: row) } }
                     }
                     if !options.connectors.isEmpty {
                         Section("Connectors") {

@@ -124,6 +124,63 @@ final class DemoTests: XCTestCase {
         }
     }
 
+    private func settled(_ done: () async -> Bool) async -> Bool {
+        for _ in 0..<400 { if await done() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
+        return false
+    }
+
+    func testAKeyIsAskedForSavedByItsNameOrRefused() async throws {
+        for (language, words, name, yes, no) in [("en", "Set up the weather forecast", "Weather service key", "the forecast is set up", "All right, no key."),
+                                                 ("ja", "天気予報を設定して", "天気サービスのキー", "天気予報を設定しました", "キーがないので")] {
+            let client = client(language), bot = await client.bots()[0]
+            for saves in [true, false] {
+                await client.send(session: bot.mainSession, text: words, clientMessageId: "\(saves)", images: [], files: [])
+                let came = await settled { await !client.secretPending().isEmpty }
+                XCTAssertTrue(came)
+                let prompt = try XCTUnwrap(await client.secretPending().first)
+                XCTAssertEqual(prompt.bot, bot.id); XCTAssertEqual(prompt.name, name)
+                XCTAssertTrue(prompt.purpose.contains(bot.name))
+                let empty = await client.secretSubmit(prompt, value: "")
+                XCTAssertFalse(empty)
+                let taken = saves ? await client.secretSubmit(prompt, value: "made-up-word") : await client.secretRefuse(prompt)
+                XCTAssertTrue(taken)
+                let left = await client.secretPending(), last = await client.history(session: bot.mainSession, before: nil, limit: 60).messages.last?.text ?? ""
+                XCTAssertTrue(left.isEmpty)
+                XCTAssertTrue(last.contains(saves ? yes : no), last)
+            }
+            let all = await client.history(session: bot.mainSession, before: nil, limit: 60).messages
+            XCTAssertEqual(all.compactMap(\.savedSecret), [name])
+            XCTAssertFalse(all.contains { String(describing: $0).contains("made-up-word") }, "what was typed is nowhere")
+        }
+    }
+
+    func testABotHasTwoLevelsAndFullyAutomaticAsksNobody() async throws {
+        let client = client(), bot = await client.bots()[0].mainSession
+        let entries = await client.settingsList(computer: nil).flatMap(\.entries), entry = try XCTUnwrap(entries.first)
+        XCTAssertEqual(entries.map(\.id), ["computer.level"])
+        XCTAssertEqual(entry.choices?.map(\.title), ["Ask if risky", "Fully automatic"])
+        XCTAssertEqual(entry.value, .text("ask-risky"))
+        do { _ = try await client.settingsSet(computer: "Demo computer", id: entry.id, value: .text("automatic"), confirmed: false); XCTFail("without a confirmation") } catch { XCTAssertTrue(error is SettingsRefused) }
+        do { _ = try await client.settingsSet(computer: "Demo computer", id: entry.id, value: .text("read-only"), confirmed: true); XCTFail("a third level") } catch {}
+        let set = try await client.settingsSet(computer: "Demo computer", id: entry.id, value: .text("automatic"), confirmed: true)
+        XCTAssertEqual(set.value, .text("automatic"))
+        let said = await ask(client, bot, "Write to the hotel and ask for a late checkout")
+        XCTAssertEqual(said, "Sent. I will tell you when they answer.")
+        // A session has its own level.
+        let session = await ask(client, "demo-search", "Delete the old build folder")
+        XCTAssertEqual(session, "a card")
+    }
+
+    func testAChatIsExported() async throws {
+        let client = client(), rows = await client.sessions(), chat = try XCTUnwrap(rows.first { $0.chat })
+        let file = SessionDocument(row: chat, messages: await client.exportMessages(chat.id)).text
+        XCTAssertTrue(file.contains("Suggest three short names") && file.contains("Little Gale"), file)
+        let files = try await client.files(session: chat.id, path: "", offset: 0).entries
+        XCTAssertEqual(files?.count, 0)
+        let roots = await client.recentStart().roots
+        XCTAssertFalse(roots.contains(chat.root ?? ""))
+    }
+
     func testAnythingElseSaysWhatCanBeTriedAndAnAttachmentStaysHere() async {
         let client = client(), bot = await client.bots()[0].mainSession
         let joke = await ask(client, bot, "Tell me a joke")

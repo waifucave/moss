@@ -150,6 +150,12 @@ final class ShopPictures: XCTestCase {
             XCTAssertTrue(says("Sent. I will tell you when they answer."))
             write("Write to the hotel and ask for a late checkout"); allow("Deny")
             XCTAssertTrue(says("All right, I sent nothing."))
+            write("Set up the weather forecast")
+            XCTAssertTrue(says("Save Weather service key?")); try picture("demo-key-light")
+            let field = app.secureTextFields["private-entry-field"]
+            XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 15)); field.tap(); field.typeText("made-up")
+            app.buttons["Save"].firstMatch.tap()
+            XCTAssertTrue(says("the forecast is set up")); try picture("demo-key-saved-light")
             panel()
             app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'rail-bot-' AND label CONTAINS 'Basil'")).firstMatch.tap()
             XCTAssertTrue(says("from 18 receipts")); try picture("demo-other-bot-light")
@@ -158,6 +164,14 @@ final class ShopPictures: XCTestCase {
         }
         let about = app.buttons[code ? "About MOSS Code" : "About MOSS"].firstMatch
         XCTAssertTrue(about.waitForExistence(timeout: 20)); try picture("demo-settings-light")
+        if !code {
+            let levels = app.buttons["settings-tab-levels"].firstMatch
+            XCTAssertTrue(levels.wait(for: \.isHittable, toEqual: true, timeout: 10)); levels.tap()
+            let bar = app.navigationBars["Approval level"]
+            XCTAssertTrue(bar.waitForExistence(timeout: 10)); XCTAssertTrue(says("Ask if risky")); try picture("demo-levels-light")
+            bar.buttons.firstMatch.tap()
+            XCTAssertTrue(about.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        }
         about.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "settings-privacy-policy").firstMatch.waitForExistence(timeout: 20))
         app.navigationBars["About"].buttons.firstMatch.tap()
@@ -310,6 +324,17 @@ final class ShopPictures: XCTestCase {
             try picture("demo-panel-\(panel.lowercased())-light")
             app.navigationBars[panel].buttons["Done"].firstMatch.tap()
         }
+        // A chat's own controls hold its export.
+        session("A name for the small boat").tap()
+        XCTAssertTrue(says("Little Gale"))
+        let menu = app.buttons["session-more"].firstMatch
+        XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 15)); menu.tap()
+        app.buttons["Options"].firstMatch.tap()
+        let export = app.buttons["Export session"].firstMatch
+        XCTAssertTrue(export.waitForExistence(timeout: 15))
+        if !export.isHittable { app.swipeUp() }
+        export.tap()
+        XCTAssertTrue(says("Save to Files")); XCTAssertFalse(saysError); try picture("demo-export-light")
     }
 
     private var saysError: Bool {

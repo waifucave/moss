@@ -133,8 +133,63 @@ class DemoTest {
         val client = DemoEngineClient(DemoContent.read(context, "en"), this, pace = 0) { left++ }
         assertTrue(runCatching { client.beginPairing("anything") }.exceptionOrNull() is PairingException)
         assertTrue(runCatching { client.runCommand("demo-search", "ls") }.exceptionOrNull() is NotInDemo)
+        client.unpair("another")
+        assertEquals("an environment that isn't the demo's", 0, left)
         client.unpair()
-        assertEquals(1, left)
+        client.unpair(client.pairedComputer().id)
+        assertEquals(2, left)
+    }
+
+    @Test fun aKeyIsAskedForSavedByItsNameOrRefused(): Unit = runBlocking {
+        for ((language, words, name, yes, no) in listOf(
+            listOf("en", "Set up the weather forecast", "Weather service key", "the forecast is set up", "All right, no key."),
+            listOf("ja", "天気予報を設定して", "天気サービスのキー", "天気予報を設定しました", "キーがないので"))) {
+            val client = DemoEngineClient(DemoContent.read(context, language), this, pace = 0)
+            val bot = client.bots().first()
+            for (saves in listOf(true, false)) {
+                client.send(bot.mainSession, words, "$words $saves", emptyList(), emptyList()); answered()
+                val prompt = client.pendingSecrets().single()
+                assertEquals(bot.id to name, prompt.bot to prompt.name)
+                assertTrue(prompt.purpose, bot.name in prompt.purpose)
+                assertTrue(client.cards().isEmpty())
+                assertFalse("an empty one is not taken", client.submitSecret(prompt, ""))
+                assertTrue(if (saves) client.submitSecret(prompt, "made-up-word") else client.refuseSecret(prompt))
+                assertTrue(client.pendingSecrets().isEmpty())
+                assertTrue(client.last(bot.mainSession).text, (if (saves) yes else no) in client.last(bot.mainSession).text)
+            }
+            val all = client.history(bot.mainSession, null, 60).messages
+            assertEquals(listOf(name), all.mapNotNull { it.savedSecret })
+            assertTrue("what was typed is nowhere", all.none { "made-up-word" in it.toString() })
+        }
+    }
+
+    @Test fun aBotHasTwoLevelsAndFullyAutomaticAsksNobody(): Unit = runBlocking {
+        val client = DemoEngineClient(DemoContent.read(context, "en"), this, pace = 0)
+        val bot = client.bots().first().mainSession
+        val entry = client.settingsList().single().entries.single()
+        assertEquals("computer.level", entry.id)
+        assertEquals(listOf("Ask if risky", "Fully automatic"), entry.choices!!.map { it.title })
+        assertEquals(SettingValue.Text("ask-risky"), entry.value)
+        val automatic = SettingValue.Text("automatic")
+        assertTrue(runCatching { client.settingsSet("Demo computer", entry.id, automatic) }.exceptionOrNull() is SettingsRefused)
+        assertTrue(runCatching { client.settingsSet("Demo computer", entry.id, SettingValue.Text("read-only"), true) }.isFailure)
+        assertEquals(automatic, client.settingsSet("Demo computer", entry.id, automatic, confirmed = true).value)
+        client.send(bot, "Write to the hotel and ask for a late checkout", "free", emptyList(), emptyList()); answered()
+        assertTrue(client.cards().isEmpty())
+        assertEquals("Sent. I will tell you when they answer.", client.last(bot).text)
+        // A session has its own level.
+        client.send("demo-search", "Delete the old build folder", "asked", emptyList(), emptyList()); answered()
+        assertEquals("demo-search", client.cards().single().session)
+    }
+
+    @Test fun aChatIsExported(): Unit = runBlocking {
+        val client = DemoEngineClient(DemoContent.read(context, "en"), this)
+        val chat = client.sessions().single { it.chat }
+        assertEquals("Chat", chat.place)
+        val file = exportConversation(client, chat.id).decodeToString()
+        assertTrue(file, "Suggest three short names" in file && "Little Gale" in file)
+        assertTrue(client.sessionFiles(chat.id, "", 0).entries!!.isEmpty())
+        assertFalse("a chat's folder is no place to start in", chat.root in client.recentStart().roots)
     }
 
     private fun first(code: Boolean, dark: Boolean = false, largest: Boolean = false, japanese: Boolean = false) {
@@ -186,6 +241,72 @@ class DemoTest {
         compose.waitForIdle()
         compose.onNodeWithTag("demo-line").assertDoesNotExist()
         compose.onNodeWithText("Get started").assertExists()
+    }
+
+    private fun input(view: android.view.View): android.widget.EditText? {
+        if (view is android.widget.EditText && view.contentDescription?.toString()?.endsWith("Paste or type it here") == true) return view
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) input(view.getChildAt(i))?.let { return it }
+        return null
+    }
+    @Test fun aBotAsksForAKey() {
+        first(code = false)
+        write("Set up the weather forecast")
+        says("Save Weather service key?")
+        picture("demo-moss-android-key-light")
+        compose.runOnIdle { requireNotNull(input(compose.activity.window.decorView)).setText("made-up-word") }
+        compose.onNodeWithText("Save").performClick()
+        says("the forecast is set up")
+        compose.onNodeWithTag("private-entry-card").assertDoesNotExist()
+        compose.onNodeWithTag("private-entry-saved").assertExists()
+        compose.onNodeWithText("made-up-word", substring = true).assertDoesNotExist()
+        picture("demo-moss-android-key-saved-light")
+    }
+
+    @Test fun theBotsLevelIsChosenInSettings() {
+        first(code = false)
+        panel()
+        compose.onNode(hasContentDescription("Settings") and hasClickAction()).performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("settings-tab-levels").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("settings-tab-levels").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Approval level: Ask if risky").performClick()
+        compose.waitForIdle()
+        for (choice in listOf("Ask if risky", "Fully automatic")) compose.onNode(hasText(choice) and hasAnyAncestor(isPopup())).assertIsDisplayed()
+        compose.onNode(hasText("Fully automatic") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithText("Confirm").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithContentDescription("Approval level: Fully automatic").fetchSemanticsNodes().isNotEmpty() }
+        picture("demo-moss-android-levels-light")
+    }
+
+    @Test fun aChatsExportIsInItsMenu() {
+        first(code = true)
+        panel()
+        says("A name for the small boat")
+        compose.onAllNodes(hasContentDescription("A name for the small boat", substring = true) and hasClickAction()).onLast().performClick()
+        says("Little Gale")
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Export session").performScrollTo().performClick()
+        compose.onNodeWithText("Prepare export").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Prepare export").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Couldn’t read the complete session.").assertDoesNotExist()
+        picture("demo-code-android-export-light")
+    }
+
+    /** The one question of a pairing is the environment's: a link that arrives closes the demo and goes on by itself. */
+    @Test fun aPairingLinkClosesTheDemoAndIsNotAskedAbout() {
+        val launch = FakeLaunch.of(scenario = Scenario.unpaired).still()
+        val client = launch.client()
+        val links = PairingLinkInbox()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalStill provides true) {
+                OffersDemo(PhoneApp.moss, links, dark = false) { MossApp(client, launch.launch, false, links) }
+            }
+        }
+        compose.onNodeWithTag("try-demo").performScrollTo().performClick()
+        compose.onNodeWithTag("demo-line").assertIsDisplayed()
+        assertEquals(0, client.pairingDials)
+        compose.runOnIdle { links.offer("https://moss.waifucave.com/pair/moss#moss-pair:abc") }
+        compose.waitUntil(20_000) { client.pairingDials == 1 }
+        compose.onNodeWithTag("demo-line").assertDoesNotExist()
     }
 
     @Test fun aSessionAnswers() {

@@ -1237,6 +1237,9 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     if (LocalDemoExamples.current == null && com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text(phoneText("Folders")) }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
                         onClick = { menu = false; foldering = true })
                     DropdownMenuItem({ Text(phoneText("Options")) }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
+                    // (The demo has no session tools, where it stands otherwise.)
+                    if (LocalDemoExamples.current != null && !side) DropdownMenuItem({ Text(phoneText("Export session")) }, leadingIcon = { Icon(MossIcon.ExportFile.vector, null) },
+                        onClick = { menu = false; model.page = CodePage.Export })
                     if (onSideChats != null) DropdownMenuItem({ Text(phoneText("Side chats")) }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })
                 }
             }

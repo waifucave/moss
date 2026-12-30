@@ -15,6 +15,9 @@ actor DemoEngineClient: EngineClient {
     private var said: [String: [ChatMessage]] = [:]
     private var unread: Set<String>
     private var asking: [String: (card: Card, asks: DemoContent.Asks)] = [:]
+    private var keys: [(prompt: PrivatePrompt, key: DemoContent.Key, session: String)] = []
+    /// What the bots may do without asking: one of a bot's two levels.
+    private var level = "ask-risky"
     private var working: [String: Task<Void, Never>] = [:]
     private var listeners: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private var count = 0
@@ -26,7 +29,7 @@ actor DemoEngineClient: EngineClient {
         botList = content.bots.map { Bot(id: $0.id, name: $0.name, face: $0.face, state: .idle, computer: content.environment, mainSession: "s-" + $0.id) }
         rows = content.sessions.map {
             SessionRow(id: $0.id, computer: content.environment, title: $0.title, status: .idle, startedAt: now - ($0.ago + 60) * 60_000, updatedAt: now - $0.ago * 60_000,
-                       backend: "moss-code", model: "demo", root: $0.root, level: "ask-risky")
+                       backend: "moss-code", model: "demo", root: $0.root, level: "ask-risky", chat: $0.chat == true)
         }
         unread = Set(content.bots.filter { $0.unread == true }.map(\.id))
         func messages(_ id: String, _ all: [DemoContent.Said], _ other: MessageRole) -> [ChatMessage] {
@@ -59,9 +62,23 @@ actor DemoEngineClient: EngineClient {
     func cancelPairing(_ proposal: PairingProposal) {}
     func unpair() { leave() }
     func environmentStates() -> [CodeEnvironment] { [CodeEnvironment(name: content.environment, state: "online")] }
-    /// The phone's own pages of Settings are the demo's too; an environment's have nothing to set.
+    /// The phone's own pages of Settings are the demo's too; of an environment's, the bots' level.
     func settingsList(computer: String?) -> [SettingsComputerList] {
-        [SettingsComputerList(computer: content.environment, device: "demo", isSelf: true, online: true, entries: [])]
+        [SettingsComputerList(computer: content.environment, device: "demo", isSelf: true, online: true, entries: [levelEntry])]
+    }
+    private static let levelID = "computer.level"
+    private var levelEntry: SettingsEntry {
+        SettingsEntry(id: Self.levelID, section: "levels", title: "Approval level", help: "What bots and agents on this environment may do without asking you.",
+                      apps: ["moss"], kind: "choice",
+                      choices: [SettingChoice(value: .text("ask-risky"), title: "Ask if risky"), SettingChoice(value: .text("automatic"), title: "Fully automatic", confirm: true)],
+                      value: .text(level), change: .confirm, asOf: Self.now())
+    }
+    func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) throws -> SettingsEntry {
+        guard id == Self.levelID, case .text(let next) = value, ["ask-risky", "automatic"].contains(next) else { throw NotInDemo() }
+        guard confirmed || next != "automatic" || level == next else { throw SettingsRefused(words: "Confirm this change first.") }
+        level = next
+        emit(.settingsChanged(computer: content.environment, ids: [id]))
+        return levelEntry
     }
     // A listener can own a model which itself owns this client. Close the streams
     // when the visit ends, including when a pairing link closes the cover.
@@ -73,6 +90,7 @@ actor DemoEngineClient: EngineClient {
         for listener in listeners.values { listener.finish() }
         listeners.removeAll()
         asking.removeAll()
+        keys.removeAll()
         said.removeAll()
         instructions.removeAll()
     }
@@ -100,6 +118,7 @@ actor DemoEngineClient: EngineClient {
     }
     func sessions() -> [SessionRow] { rows }
     func history(session: String, before: Int64?, limit: Int) -> MessagePage { MessagePage(session: session, messages: before == nil ? said[session] ?? [] : []) }
+    func exportMessages(_ id: String) -> [ChatMessage] { said[id] ?? [] }
     func newBotOptions() -> NewBotOptions { NewBotOptions(models: [ModelChoice(id: "demo", name: "Demo")], defaultModel: "demo") }
     private var instructions: [String: String] = [:]
     func task(for id: String) -> String { instructions[id] ?? "" }
@@ -129,6 +148,8 @@ actor DemoEngineClient: EngineClient {
     }
     func files(session: String, path: String, offset: Int) throws -> SessionFilePage {
         if path.isEmpty {
+            // A chat has a folder of its own, with nothing in it yet.
+            if rows.first(where: { $0.id == session })?.chat == true { return SessionFilePage(entries: [], data: nil, size: nil, modified: nil, next: nil) }
             return SessionFilePage(entries: [.init(name: Self.file, folder: false)], data: nil, size: nil, modified: nil, next: nil)
         }
         let bytes = Data(Self.after.utf8)
@@ -158,7 +179,7 @@ actor DemoEngineClient: EngineClient {
         }
     }
 
-    func recentStart() -> RecentStart { RecentStart(last: .init(backend: "moss-code", model: "demo"), roots: Array(Set(content.sessions.map(\.root))).sorted()) }
+    func recentStart() -> RecentStart { RecentStart(last: .init(backend: "moss-code", model: "demo"), roots: Array(Set(content.sessions.filter { $0.chat != true }.map(\.root))).sorted()) }
     func startSession(_ request: StartRequest) -> String {
         count += 1
         let id = "demo-session-\(count)", now = Self.now()
@@ -205,11 +226,18 @@ actor DemoEngineClient: EngineClient {
         working[session] = Task {
             try? await Task.sleep(for: pace)
             guard !Task.isCancelled else { return }
-            if let asks = reply.card { ask(asks, in: session, of: of) } else { finish(session, reply.say) }
+            if let key = reply.key, let of { ask(for: key, in: session, of: of) }
+            else if let asks = reply.card, !automatic(session) { ask(asks, in: session, of: of) }
+            else { finish(session, reply.say ?? reply.card?.yes) }
         }
+    }
+    /// Fully automatic asks nobody: a bot by the environment's level, a session by its own.
+    private func automatic(_ session: String) -> Bool {
+        (bot(of: session) != nil ? level : rows.first { $0.id == session }?.level) == "automatic"
     }
     func stop(session: String) {
         working[session]?.cancel()
+        if keys.contains(where: { $0.session == session }) { keys.removeAll { $0.session == session }; emit(.secretPromptsChanged) }
         if let open = asking.values.first(where: { $0.card.session == session }) { asking[open.card.id] = nil; emit(.cardResolved(id: open.card.id)) }
         finish(session, nil)
     }
@@ -241,13 +269,43 @@ actor DemoEngineClient: EngineClient {
                         fields: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { SealedValue.text($0[1]) })),
                         options: [CardOption(id: "allow", kind: .approve, label: asks.allow), CardOption(id: "deny", kind: .deny, label: asks.deny)],
                         say: .init(ask: asks.ask.replacingOccurrences(of: "{bot}", with: bot?.name ?? ""), labels: Dictionary(uniqueKeysWithValues: zip(names, asks.fields.map { $0[0] }))))
-        // A decision can wait indefinitely. End the work indication before presenting it.
+        rest(session)
+        asking[card.id] = (card, asks)
+        emit(.cardRequested(card))
+    }
+    /// A decision can wait indefinitely. End the work indication before presenting it.
+    private func rest(_ session: String) {
         working[session] = nil
         emit(.turnStep(subject: session, text: nil))
         emit(.statusLine(subject: session, line: nil))
         change(session) { $0.status = .idle }
-        asking[card.id] = (card, asks)
-        emit(.cardRequested(card))
+    }
+
+    // A key: the card, and what stays of it in the chat, which is its name. The value goes no further than this call.
+
+    private func ask(for key: DemoContent.Key, in session: String, of bot: Bot) {
+        count += 1
+        rest(session)
+        keys.removeAll { $0.session == session }
+        keys.append((PrivatePrompt(request: "demo-key-\(count)", bot: bot.id, name: key.name, purpose: key.purpose.replacingOccurrences(of: "{bot}", with: bot.name), replacing: false), key, session))
+        emit(.secretPromptsChanged)
+    }
+    func secretPending() -> [PrivatePrompt] { keys.map { $0.prompt } }
+    func secretSubmit(_ prompt: PrivatePrompt, value: String) -> Bool {
+        guard !value.isEmpty, let i = keys.firstIndex(where: { $0.prompt.id == prompt.id }) else { return false }
+        let asked = keys.remove(at: i), row = ChatMessage.receipt(id: prompt.id, name: prompt.name, at: Self.now())
+        said[asked.session, default: []].append(row)
+        emit(.message(subject: asked.session, row))
+        emit(.secretPromptsChanged)
+        finish(asked.session, asked.key.yes)
+        return true
+    }
+    func secretRefuse(_ prompt: PrivatePrompt) -> Bool {
+        guard let i = keys.firstIndex(where: { $0.prompt.id == prompt.id }) else { return false }
+        let asked = keys.remove(at: i)
+        emit(.secretPromptsChanged)
+        finish(asked.session, asked.key.no)
+        return true
     }
     func cards() -> [Card] { asking.values.map(\.card).sorted { $0.issuedAt < $1.issuedAt } }
     func shows(_ card: Card, in app: PhoneApp) -> Bool { true }

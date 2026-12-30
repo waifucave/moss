@@ -2,7 +2,7 @@
   "$comment": "The demo of both phone apps, on iPhone and Android: all of it is made up. The apps' own code around it is DemoEngineClient (Demo/ here, demo/ in apps/android/shared). `when`: the message holds one of these words. `ago`: minutes.",
   "en": {
     "environment": "Demo computer",
-    "otherwise": "This is a demo, so I know only a few answers. Ask me “What is on my list today?”, “Plan a quiet weekend by the sea” or “Write to the hotel and ask for a late checkout”.",
+    "otherwise": "This is a demo, so I know only a few answers. Ask me “What is on my list today?”, “Plan a quiet weekend by the sea”, “Set up the weather forecast” or “Write to the hotel and ask for a late checkout”.",
     "otherwiseCode": "This is a demo, so I know only a few answers. Try “Run the tests”, “Make the title larger” or “Delete the old build folder”.",
     "picture": "Your attachment stayed on this phone: in the demo nobody looks at it.",
     "bots": [
@@ -20,6 +20,10 @@
       ] }
     ],
     "replies": [
+      { "when": ["weather"], "doing": "Setting up the forecast", "key": {
+        "name": "Weather service key",
+        "purpose": "With it, {bot} can read the forecast. This is a demo: type any made-up word. It is not kept or sent.",
+        "yes": "Thank you, the forecast is set up. Saturday by the sea: dry, 14 degrees, a light wind.", "no": "All right, no key. I can’t look up the weather without one." } },
       { "when": ["list", "today"], "doing": "Looking at your day", "say": "Three things today:\n\n1. **10:30** Dentist, 20 minutes on foot\n2. **12:00** Flowers for Mira\n3. **18:00** Call with the band\n\nNothing clashes. I can remind you half an hour before each." },
       { "when": ["weekend", "sea"], "doing": "Comparing small places by the sea", "say": "Here is a quiet one:\n\n| | Plan |\n|:--|:--|\n| Saturday | The 9:12 train, a walk along the cliffs, supper at the harbour |\n| Sunday | Breakfast late, the lighthouse, home by 18:00 |\n\nTwo people pay about **€180**, with the room. Say so if you want it warmer or cheaper." },
       { "when": ["hotel", "checkout"], "doing": "Writing to the hotel", "card": {
@@ -40,6 +44,10 @@
       { "id": "demo-notes", "title": "Write the release notes", "root": "/demo/notes-app", "ago": 1700, "messages": [
         { "me": true, "ago": 1710, "text": "Write short release notes from this week’s changes." },
         { "ago": 1700, "text": "**This week**\n\n- Notes open twice as fast\n- You can pin a note\n- Fixed: a long title no longer covers the date" }
+      ] },
+      { "id": "demo-boat", "title": "A name for the small boat", "chat": true, "root": "/demo/chats/boat", "ago": 200, "messages": [
+        { "me": true, "ago": 201, "text": "Suggest three short names for a small sailing boat." },
+        { "ago": 200, "text": "Three that are easy to call across the water:\n\n1. **Tern**\n2. **Pebble**\n3. **Little Gale**" }
       ] }
     ],
     "repliesCode": [
@@ -55,7 +63,7 @@
   },
   "ja": {
     "environment": "デモ用コンピュータ",
-    "otherwise": "これはデモなので、答えられることは限られています。「今日の予定は？」「海辺で静かな週末を計画して」「ホテルにレイトチェックアウトをお願いするメールを書いて」と聞いてみてください。",
+    "otherwise": "これはデモなので、答えられることは限られています。「今日の予定は？」「海辺で静かな週末を計画して」「天気予報を設定して」「ホテルにレイトチェックアウトをお願いするメールを書いて」と聞いてみてください。",
     "otherwiseCode": "これはデモなので、答えられることは限られています。「テストを実行して」「タイトルを大きくして」「古いビルドフォルダを削除して」を試してください。",
     "picture": "添付したものはこのデバイスに残っています。デモでは誰も見ません。",
     "bots": [
@@ -73,6 +81,10 @@
       ] }
     ],
     "replies": [
+      { "when": ["天気", "weather"], "doing": "天気予報を設定中", "key": {
+        "name": "天気サービスのキー",
+        "purpose": "{bot}が天気予報を確認するために使います。これはデモなので、適当な文字を入力してください。保存も送信もされません。",
+        "yes": "ありがとうございます。天気予報を設定しました。土曜日の海辺は晴れ、14度、風は弱めです。", "no": "わかりました。キーがないので、天気は調べられません。" } },
       { "when": ["予定", "今日", "list", "today"], "doing": "今日の予定を確認中", "say": "今日は3つあります。\n\n1. **10:30** 歯医者（歩いて20分）\n2. **12:00** ミラさんへの花\n3. **18:00** バンドとの電話\n\n重なりはありません。それぞれ30分前にお知らせできます。" },
       { "when": ["週末", "海", "weekend", "sea"], "doing": "海辺の小さな町を比べています", "say": "静かなプランです。\n\n| | 予定 |\n|:--|:--|\n| 土曜日 | 9:12の電車、崖沿いの散歩、港で夕食 |\n| 日曜日 | 遅めの朝食、灯台、18:00までに帰宅 |\n\n2人で宿泊込み約**18,000円**です。もっと暖かい所や安い所がよければ教えてください。" },
       { "when": ["ホテル", "チェックアウト", "hotel", "checkout"], "doing": "ホテルへのメールを書いています", "card": {
@@ -93,6 +105,10 @@
       { "id": "demo-notes", "title": "リリースノートを書く", "root": "/demo/notes-app", "ago": 1700, "messages": [
         { "me": true, "ago": 1710, "text": "今週の変更から短いリリースノートを書いて。" },
         { "ago": 1700, "text": "**今週の変更**\n\n- ノートが2倍速く開きます\n- ノートをピン留めできます\n- 修正：長いタイトルが日付に重ならなくなりました" }
+      ] },
+      { "id": "demo-boat", "title": "小さなヨットの名前", "chat": true, "root": "/demo/chats/boat", "ago": 200, "messages": [
+        { "me": true, "ago": 201, "text": "小さなヨットに付ける短い名前を3つ考えて。" },
+        { "ago": 200, "text": "水の上でも呼びやすい名前です。\n\n1. **かもめ**\n2. **こいし**\n3. **そよかぜ**" }
       ] }
     ],
     "repliesCode": [
