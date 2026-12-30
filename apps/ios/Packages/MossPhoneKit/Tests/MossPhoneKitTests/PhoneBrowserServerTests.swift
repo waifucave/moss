@@ -390,20 +390,21 @@ final class PhoneBrowserServerTests: XCTestCase {
 
 /// Swift's shared threads all waiting, as the system has them wait while the answer to a lookup of its own is late.
 final class ThreadsWaiting: @unchecked Sendable {
-    private let gate = DispatchSemaphore(value: 0), lock = NSLock()
-    private var count = 0
+    private let gate = DispatchSemaphore(value: 0)
     private let all = ProcessInfo.processInfo.activeProcessorCount
-    private func hold() { lock.withLock { count += 1 }; gate.wait() }
+    private func hold() { gate.wait() }
     /// Runs `body` meanwhile, on the main thread, which goes on as an app's does.
     @MainActor
     func during(_ body: () -> Void) {
         for _ in 0..<all { Task.detached(priority: .userInitiated) { self.hold() } }
         defer { for _ in 0..<all { gate.signal() } }
-        XCTAssertTrue(Self.main(10) { self.lock.withLock { self.count } == self.all }, "every shared thread waits")
+        // Asked for after them, so it gets a thread only when each of them has one and one is left. Who holds the threads isn't counted: a task left over from an
+        // earlier row may have one of them, and one of these then waits for its place.
         let other = OtherWork()
         Task.detached(priority: .userInitiated) { other.done = true }
-        XCTAssertFalse(Self.main(0.5) { other.done }, "other work of the app waits for them")
+        XCTAssertFalse(Self.main(0.5) { other.done }, "other work of the app waits for a thread")
         body()
+        XCTAssertFalse(other.done, "and did so all the while")
     }
     private final class OtherWork: @unchecked Sendable { var done = false }
     /// The main thread goes on until `condition`, `seconds` at most.
