@@ -255,6 +255,7 @@
 "App icon %@" = "App icon %1$@";
 "App icon %lld" = "App icon %1$lld";
 "Appearance" = "Appearance";
+"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "Applies to new coding sessions on this environment. Existing sessions keep their own level.";
 "Applies when this turn ends." = "Applies when this turn ends.";
 "Apply" = "Apply";
 "Approval" = "Approval";
@@ -280,10 +281,6 @@
 "Ask about this in a side chat" = "Ask about this in a side chat";
 "Ask before every action" = "Ask before every action";
 "Ask before every tool" = "Ask before every tool";
-"New coding sessions start at" = "New coding sessions start at";
-"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "Applies to new coding sessions on this environment. Existing sessions keep their own level.";
-"Ask if risky" = "Ask if risky";
-"The previous level is no longer available for bots. They now use Ask if risky." = "The previous level is no longer available for bots. They now use Ask if risky.";
 "Ask before risky actions" = "Ask before risky actions";
 "Ask before risky actions, edits allowed" = "Ask before risky actions, edits allowed";
 "Ask beside this session" = "Ask beside this session";
@@ -292,6 +289,7 @@
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated.";
 "Ask for it again" = "Ask for it again";
 "Ask for update" = "Ask for update";
+"Ask if risky" = "Ask if risky";
 "Ask once" = "Ask once";
 "Ask or tell me anything" = "Ask or tell me anything";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.";
@@ -467,6 +465,7 @@
 "Change %lld to %@?" = "Change %1$lld to %2$@?";
 "Change %lld to %lld?" = "Change %1$lld to %2$lld?";
 "Changed" = "Changed";
+"Changed on your environment" = "Changed on your environment";
 "Changes" = "Changes";
 "Changes apply from the next message." = "Changes apply from the next message.";
 "Changes in this turn" = "Changes in this turn";
@@ -1370,6 +1369,7 @@
 "Keep it on {0} for next time" = "Keep it on {0} for next time";
 "Keep it on %@ for next time" = "Keep it on %1$@ for next time";
 "Keep it on %lld for next time" = "Keep it on %1$lld for next time";
+"Keep mine" = "Keep mine";
 "Keep open" = "Keep open";
 "Keep planning" = "Keep planning";
 "Keep searching" = "Keep searching";
@@ -1665,6 +1665,7 @@
 "New branches start with" = "New branches start with";
 "New chat" = "New chat";
 "New coding session" = "New coding session";
+"New coding sessions start at" = "New coding sessions start at";
 "New file" = "New file";
 "New for {0}" = "New for {0}";
 "New for %@" = "New for %1$@";
@@ -2983,6 +2984,7 @@
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "The pictures exceed the model's limit. Send fewer or smaller pictures.";
 "The plugin couldn’t be updated." = "The plugin couldn’t be updated.";
 "The preview ended. Check that Device Preview is available on the linked Mac." = "The preview ended. Check that Device Preview is available on the linked Mac.";
+"The previous level is no longer available for bots. They now use Ask if risky." = "The previous level is no longer available for bots. They now use Ask if risky.";
 "The project environment is offline." = "The project environment is offline.";
 "The provider" = "The provider";
 "The provider didn’t respond. MOSS tried the request again." = "The provider didn’t respond. MOSS tried the request again.";
@@ -3310,6 +3312,7 @@
 "Use this folder" = "Use this folder";
 "Use this model" = "Use this model";
 "Use up to 120 characters." = "Use up to 120 characters.";
+"Use what is there" = "Use what is there";
 "Use “{0}”" = "Use “{0}”";
 "Use “%@”" = "Use “%1$@”";
 "Use “%lld”" = "Use “%1$lld”";
@@ -4056,6 +4059,9 @@
 "{0} unseen" = "{0} unseen";
 "%@ unseen" = "%1$@ unseen";
 "%lld unseen" = "%1$lld unseen";
+"{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?";
+"%@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "%1$@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?";
+"%lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "%1$lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?";
 "{0} wasn't changed. Try again." = "{0} wasn't changed. Try again.";
 "%@ wasn't changed. Try again." = "%1$@ wasn't changed. Try again.";
 "%lld wasn't changed. Try again." = "%1$lld wasn't changed. Try again.";

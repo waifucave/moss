@@ -255,6 +255,7 @@
 "App icon %@" = "アプリアイコン%1$@";
 "App icon %lld" = "アプリアイコン%1$lld";
 "Appearance" = "外観";
+"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "この環境で新しく始めるコーディングセッションに適用されます。既存のセッションのレベルは変わりません。";
 "Applies when this turn ends." = "このターンの終了時に適用します。";
 "Apply" = "適用";
 "Approval" = "承認";
@@ -280,10 +281,6 @@
 "Ask about this in a side chat" = "サイドチャットでこれについて質問";
 "Ask before every action" = "操作ごとに確認";
 "Ask before every tool" = "ツールごとに確認";
-"New coding sessions start at" = "新しいコーディングセッションの開始レベル";
-"Applies to new coding sessions on this environment. Existing sessions keep their own level." = "この環境で新しく始めるコーディングセッションに適用されます。既存のセッションのレベルは変わりません。";
-"Ask if risky" = "リスクがある場合に確認";
-"The previous level is no longer available for bots. They now use Ask if risky." = "以前の承認レベルはボットでは使えなくなりました。現在は「リスクがある場合に確認」が適用されています。";
 "Ask before risky actions" = "リスクのある操作の前に確認";
 "Ask before risky actions, edits allowed" = "リスクのある操作の前に確認、編集は許可";
 "Ask beside this session" = "このセッションの横で質問";
@@ -292,6 +289,7 @@
 "Ask follows your environment's level. Always block refuses every use, and the bot is told. A tool that only reads may run without a card at Ask; a connector's tool at Ask shows a card each time below Fully automatic. An always-allowed tool also runs in routines, and after its plugin is updated." = "「確認」は環境の承認レベルに従います。「常にブロック」は毎回拒否し、ボットに伝えます。読み取り専用ツールは「確認」でもカードなしで実行される場合があります。コネクタのツールは「全自動」を除き毎回カードを表示します。「常に許可」のツールはルーチンでもプラグインの更新後も実行できます。";
 "Ask for it again" = "もう一度頼む";
 "Ask for update" = "最新情報を依頼";
+"Ask if risky" = "リスクがある場合に確認";
 "Ask once" = "一度だけ聞く";
 "Ask or tell me anything" = "何でも聞いてください";
 "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back." = "「確認」では全チャット共通のカードを1枚表示します。「使わない」ではメッセージを保留し、再接続後に送信します。";
@@ -467,6 +465,7 @@
 "Change %lld to %@?" = "%1$lldを%2$@に変更しますか？";
 "Change %lld to %lld?" = "%1$lldを%2$lldに変更しますか？";
 "Changed" = "変更済み";
+"Changed on your environment" = "環境側で変更されています";
 "Changes" = "変更内容";
 "Changes apply from the next message." = "次のメッセージから反映されます。";
 "Changes in this turn" = "このターンの変更";
@@ -1370,6 +1369,7 @@
 "Keep it on {0} for next time" = "次回のために{0}に保存";
 "Keep it on %@ for next time" = "次回のために%1$@に保存";
 "Keep it on %lld for next time" = "次回のために%1$lldに保存";
+"Keep mine" = "自分の内容を残す";
 "Keep open" = "開いたままにする";
 "Keep planning" = "計画を続ける";
 "Keep searching" = "検索を続ける";
@@ -1665,6 +1665,7 @@
 "New branches start with" = "新しいブランチの接頭辞";
 "New chat" = "新しいチャット";
 "New coding session" = "新しいコーディングセッション";
+"New coding sessions start at" = "新しいコーディングセッションの開始レベル";
 "New file" = "新しいファイル";
 "New for {0}" = "{0}に新規作成";
 "New for %@" = "%1$@に新規作成";
@@ -2983,6 +2984,7 @@
 "The pictures exceed the model's limit. Send fewer or smaller pictures." = "画像がモデルの上限を超えています。枚数を減らすか、サイズを小さくしてください。";
 "The plugin couldn’t be updated." = "プラグインを更新できませんでした。";
 "The preview ended. Check that Device Preview is available on the linked Mac." = "プレビューが終了しました。接続先のMacでデバイスプレビューを利用できるか確認してください。";
+"The previous level is no longer available for bots. They now use Ask if risky." = "以前の承認レベルはボットでは使えなくなりました。現在は「リスクがある場合に確認」が適用されています。";
 "The project environment is offline." = "プロジェクトの実行環境はオフラインです。";
 "The provider" = "プロバイダー";
 "The provider didn’t respond. MOSS tried the request again." = "プロバイダーから応答がなかったため、MOSSがリクエストを再試行しました。";
@@ -3310,6 +3312,7 @@
 "Use this folder" = "このフォルダを使う";
 "Use this model" = "このモデルを使う";
 "Use up to 120 characters." = "120文字以内で入力してください。";
+"Use what is there" = "今の内容を使う";
 "Use “{0}”" = "「{0}」を使う";
 "Use “%@”" = "「%1$@」を使う";
 "Use “%lld”" = "「%1$lld」を使う";
@@ -4056,6 +4059,9 @@
 "{0} unseen" = "未読{0}件";
 "%@ unseen" = "未読%1$@件";
 "%lld unseen" = "未読%1$lld件";
+"{0} was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「{0}」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
+"%@ was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$@」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
+"%lld was changed on your environment in the meantime. Keep what you wrote, or use what is there now?" = "その間に、環境側で「%1$lld」が変更されました。自分で書いた内容を残しますか、今の内容を使いますか？";
 "{0} wasn't changed. Try again." = "{0}を変更できませんでした。もう一度お試しください。";
 "%@ wasn't changed. Try again." = "%1$@を変更できませんでした。もう一度お試しください。";
 "%lld wasn't changed. Try again." = "%1$lldを変更できませんでした。もう一度お試しください。";
