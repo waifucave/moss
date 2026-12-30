@@ -501,8 +501,9 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     @State private var below: CGFloat = 0
     /// The height of the price beside the answers, which stands there only while the words scroll: it is no part of whether they do.
     @State private var priced: CGFloat = 18
-    /// Where the last line stands, from the top of what the words show.
-    @State private var end: CGFloat = .infinity
+    /// The last line stands in what the words show.
+    @State private var atEnd = false
+    @State private var eye = CardEye()
     @State private var inSight = false
     @State private var here = false
     @State private var place = UUID().uuidString
@@ -515,7 +516,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     private var long: Bool { whole > free + 1 }
     private var most: CGFloat { long && price != nil ? max(96, free - priced - 12) : free }
     private func standing(here: Bool) -> CardsModel.Standing {
-        .init(card, height: whole, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || end <= most + 1), inFront: here && !covered && (page.isEmpty || inSight))
+        .init(card, height: whole, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight))
     }
 
     var body: some View {
@@ -525,7 +526,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                     words.frame(maxWidth: .infinity, alignment: .leading)
                     // As much room as a pill's press area reaches past it, so the last one is never cut.
                     Color.clear.frame(height: 8)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView(axis: .vertical)).maxY }) { end = $0 }
+                        .onGeometryChange(for: Bool.self, of: { g in g.bounds(of: .scrollView(axis: .vertical)).map { $0.maxY >= g.size.height - 1 } ?? false }) { atEnd = $0 }
+                        .background { CardEyeMark(eye: eye).allowsHitTesting(false).accessibilityHidden(true) }
                 }
                 .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
                     // Before it has its width its words stand in a narrow, very high column: that is no height of theirs.
@@ -553,8 +555,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                 answers.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { below = $0 }
             }
         }
-        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now) }
-        .onAppear { here = true; model.stands(place, standing(here: true)) }
+        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now, eye: eye) }
+        .onAppear { here = true; model.stands(place, standing(here: true), eye: eye) }
         .onDisappear { here = false; model.leaves(place) }
     }
 }

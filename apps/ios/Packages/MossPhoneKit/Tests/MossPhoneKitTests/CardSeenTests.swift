@@ -21,6 +21,12 @@ import UIKit
         let c = SampleData.noInternetCard
         return Card(id: c.id, kind: c.kind, session: c.session, bot: c.bot, origin: c.origin, issuedAt: issued, expiresAt: .max, hash: String(repeating: hash, count: 64), fields: c.fields, options: c.options)
     }
+    private final class Drawn: @unchecked Sendable {
+        private let lock = NSLock()
+        private var told = false
+        func again() { lock.withLock { told = true } }
+        var anew: Bool { lock.withLock { told } }
+    }
     private func takesAYes(_ cards: CardsModel) async throws -> Bool {
         let end = Date().addingTimeInterval(10)
         while Date() < end {
@@ -82,9 +88,33 @@ import UIKit
         for name in waiting.cutFields { cards.open(name, of: waiting) }
         try await Task.sleep(for: .seconds(1))
         #expect(!cards.mayAnswer(waiting), "opening is not reading")
+        // It may wait for hours: while nobody scrolls it, nothing a view watches is written.
+        let drawn = Drawn()
+        withObservationTracking { _ = cards.mayAnswer(waiting); _ = cards.waitReason(waiting); _ = cards.presentations } onChange: { drawn.again() }
+        try await Task.sleep(for: .seconds(2))
+        #expect(!drawn.anew)
         func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
         let box = try #require(scroll(place.host.view))
         #expect(box.contentSize.height > box.bounds.height + 1)
+        box.setContentOffset(CGPoint(x: 0, y: box.contentSize.height - box.bounds.height), animated: false)
+        #expect(try await takesAYes(cards))
+    }
+
+    /// The view never says that the last line came into sight: the slow look reads it from the screen.
+    @Test func theSlowLookFindsWhatNobodySaid() async throws {
+        let cards = CardsModel(client: FakeEngineClient(scenario: .quiet), app: .moss, now: { SampleData.now }, settleWait: .zero)
+        await cards.load()
+        await cards.apply(.cardRequested(card("6")))
+        let waiting = try #require(cards.cards.first), eye = CardEye()
+        let host = UIHostingController(rootView: ScrollView { VStack(spacing: 0) { Color.gray.frame(height: 900); CardEyeMark(eye: eye).frame(height: 8) } }.frame(height: 300))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        cards.stands("here", .init(waiting, height: 908, scrolls: true, endInSight: false, inFront: true), eye: eye)
+        try await Task.sleep(for: .seconds(1))
+        #expect(!cards.mayAnswer(waiting))
+        func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
+        let box = try #require(scroll(host.view))
         box.setContentOffset(CGPoint(x: 0, y: box.contentSize.height - box.bounds.height), animated: false)
         #expect(try await takesAYes(cards))
     }

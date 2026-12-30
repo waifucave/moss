@@ -1,5 +1,6 @@
 import SwiftUI
 import QuartzCore
+import UIKit
 
 /// The part of a scroll view a person can actually see: its visible rect less the bars over it (the navigation bar, the
 /// composer), in the scroll content's coordinates, and only while the surface is presented (settled in its place, the app
@@ -144,4 +145,20 @@ private struct SeenInViewport: ViewModifier {
         guard !surface.isEmpty, viewport.height > 1, frame.height > 0 else { return }
         if viewport.insetBy(dx: -1, dy: -1).contains(frame) { seen(surface) }
     }
+}
+
+/// Reads by itself, when asked, whether the mark at the end of a card's words stands in what their scroll view shows. Nothing of it is a view's state.
+@MainActor final class CardEye {
+    fileprivate(set) weak var mark: UIView?
+    var seesIt: Bool {
+        guard let mark, mark.window != nil, mark.bounds.height > 0,
+              let scroll = sequence(first: mark.superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UIScrollView }).first else { return false }
+        let at = mark.convert(mark.bounds, to: scroll), shown = scroll.bounds.inset(by: scroll.adjustedContentInset)
+        return shown.height > 1 && at.minY >= shown.minY - 1 && at.maxY <= shown.maxY + 1
+    }
+}
+struct CardEyeMark: UIViewRepresentable {
+    let eye: CardEye
+    func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; eye.mark = v; return v }
+    func updateUIView(_ v: UIView, context: Context) { eye.mark = v }
 }
