@@ -22,23 +22,45 @@ private struct RestWatched: ViewModifier {
     }
 }
 
-/// A page of the system's own parts alone, with a menu: what the simulator does by itself.
+/// A page of the system's own parts alone, with a menu: what the simulator does by itself. `-menuPart`: with one thing more that the sessions' list has.
 private struct EmptyMenuPage: View {
+    private static let part: String = {
+        let asked = ProcessInfo.processInfo.arguments
+        return asked.firstIndex(of: "-menuPart").flatMap { asked.indices.contains($0 + 1) ? asked[$0 + 1] : nil } ?? ""
+    }()
     var body: some View {
         NavigationStack {
             Text(verbatim: "Empty")
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu {
-                    Button("One") {}
-                    Button("Two") {}
-                    // As the sessions' list has them: menus within the menu, in a part of its own.
-                    if ProcessInfo.processInfo.arguments.contains("-menusWithin") {
-                        Section {
-                            Menu("Three") { Button("Four") {} }
-                            Menu("Five") { Button("Six") {} }
-                            Button("Seven") {}
-                        }
+                .toolbar {
+                    if Self.part == "neighbour" {
+                        ToolbarItem(placement: .topBarTrailing) { Circle().frame(width: 24, height: 24) }.sharedBackgroundVisibility(.hidden)
                     }
-                } label: { MossGlyph(.more, size: 20) }.accessibilityIdentifier("empty-menu") } }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu { rows } label: { MossGlyph(.more, size: 20) }.menuOrder(Self.part == "order" ? .fixed : .automatic).accessibilityIdentifier("empty-menu")
+                    }
+                }
+        }
+    }
+    @ViewBuilder private var rows: some View {
+        switch Self.part {
+        case "within":
+            Button("One") {}
+            Section {
+                Menu("Three") { Button("Four") {} }
+                Menu("Five") { Button("Six") {} }
+                Button("Seven") {}
+            }
+        case "tall": ForEach(0..<14, id: \.self) { n in Button("Row \(n)") {} }
+        case "keys":
+            Button("One") {}.keyboardShortcut("n")
+            Button("Two") {}.keyboardShortcut("f")
+        case "drawings":
+            Button(phoneText("New session"), menu: .edit) {}
+            Button(phoneText("New project"), menu: .peopleAdd) {}
+            Menu { Button("Four") {} } label: { Label(phoneText("More"), moss: .more, size: CodeMark.menuSide) }
+        default:
+            Button("One") {}
+            Button("Two") {}
         }
     }
 }

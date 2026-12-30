@@ -35,14 +35,49 @@ final class RestUITests: XCTestCase {
     }
 
     func testAnEmptyPage() { rests("empty", ["-emptyPage"], menu: "empty-menu") }
-    func testAnEmptyPageWithMenusWithinItsMenu() { rests("empty, menus within", ["-emptyPage", "-menusWithin"], menu: "empty-menu") }
+    /// How long the app takes to rest with its menu open: an empty page's with one part more of what the sessions' list has, and the list's own.
+    func testHowLongAnOpenMenuTakesToRest() {
+        guard code else { return }
+        var pages = ["", "within", "tall", "keys", "drawings", "neighbour", "order"].map { ($0, ["-emptyPage", "-menuPart", $0], "empty-menu") }
+        pages += [("the list, quiet", ["-screen", "sessions", "-scenario", "quiet", "-stillMotion"], "sessions-more")]
+        for (name, arguments, menu) in pages {
+            let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+            app.launchArguments = arguments + ["-restWatch"]
+            app.launch()
+            let open = app.buttons[menu].firstMatch
+            XCTAssertTrue(open.waitForExistence(timeout: 40), name)
+            Thread.sleep(forTimeInterval: 6)
+            let began = Date()
+            open.tap()
+            print("IW REST menu \(name.isEmpty ? "plain" : name): rests after \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+            app.terminate()
+        }
+    }
     func testTheList() {
         guard code else { return }
         rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more")
     }
     func testAnOpenOne() {
-        guard code else { return rests("chat, still", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-stillMotion"], menu: "Add to message") }
+        guard code else { return }
         rests("session", ["-screen", "session", "-open", "c2", "-scenario", "quiet"], menu: "session-more")
+    }
+
+    /// How many times the faces were drawn in ten seconds.
+    private func faces(_ said: String) -> Int { said.range(of: "faces=").flatMap { Int(said[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
+
+    /// What a bot's living face costs in its chat, with the side panel open, and held still.
+    func testWhatTheFacesCost() {
+        guard !code else { return }
+        for (name, arguments) in [("chat", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet"]), ("panel", ["-screen", "home", "-rail"]),
+                                  ("chat, still", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-stillMotion"])] {
+            let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+            app.launchArguments = arguments + ["-restWatch"]
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any)["rest-watch"].firstMatch.waitForExistence(timeout: 40), name)
+            Thread.sleep(forTimeInterval: 53)
+            for (n, said) in says(app).enumerated() { print("IW REST moss \(name) \(n): \(said.prefix(60))") }
+            app.terminate()
+        }
     }
 
     /// A bot's face lives where it is seen. Under Settings it isn't.
@@ -58,6 +93,12 @@ final class RestUITests: XCTestCase {
         for (n, said) in says(app).enumerated() { print("IW REST moss under settings \(n): \(said.prefix(60))") }
         Thread.sleep(forTimeInterval: 22)
         for (n, said) in says(app).enumerated() { print("IW REST moss under settings, then seen \(n): \(said.prefix(60))") }
-        XCTAssertGreaterThan(says(app).count, 5)
+        let all = says(app)
+        XCTAssertGreaterThan(all.count, 5)
+        // (The first tens of seconds are the app's start and Settings coming up; the last ones are the chat again.)
+        if all.count > 5 {
+            XCTAssertEqual(faces(all[3]), 0, "under Settings no face is drawn")
+            XCTAssertGreaterThan(faces(all[all.count - 1]), 100, "seen again, it moves")
+        }
     }
 }
