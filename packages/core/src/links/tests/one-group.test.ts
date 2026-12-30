@@ -363,8 +363,12 @@ for (const service of [false, true]) {
         const stay = b.links.registry.belong().stay;
         expect(b.links.registry.belong().parted).toBeDefined();
         await pair(b, phone);
-        await remove(b, phone);
+        const removing = remove(b, phone);
+        // The local change is immediate. Its acknowledgement from the other member needs the first pairing to finish.
+        expect(group.wasRemoved(idOf(phone))).toBe(true);
         expect(b.links.registry.belong().stay).toBe(stay);
+        finish.resolve();
+        await removing;
       } finally {
         finish.resolve();
         group.paired = paired;
