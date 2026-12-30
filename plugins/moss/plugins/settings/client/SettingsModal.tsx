@@ -5,7 +5,7 @@ import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
+import { FadingText, HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
 import { hasToolGroups, PermissionChoice, TOOL_WORDS, ToolGroups } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
@@ -933,7 +933,7 @@ function Page({ props }: { props: SettingsModalProps }) {
                 {/* A pick only asks: the level that holds stays marked until the engine has it (in MOSS, once its card is answered).
                     Where a level can't be changed (an environment that is off), it is said, not drawn as a choice. */}
                 {props.onRequestLevel && !l.fixed ? (
-                  <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
+                  <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, <FadingText key={o.id} className="cl-settings__level-label" text={o.label} />]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
                 ) : (
                   <span className="cl-settings__level" data-level={l.level}>{l.oldTitle ?? name(l.level)}</span>
                 )}

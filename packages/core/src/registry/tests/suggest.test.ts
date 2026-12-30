@@ -60,6 +60,16 @@ describe("finding", () => {
     }
   });
 
+  test("an unknown connector's long id says how much was left out", async () => {
+    const w = world();
+    const id = "x".repeat(200);
+    const { text, isError } = await w.s.run("s1", { id });
+    expect(isError).toBe(true);
+    const match = /"(x+) \[(\d+) characters omitted\]"/.exec(text);
+    expect(match?.[1]?.length).toBe(id.length - Number(match?.[2]));
+    expect(w.installed).toEqual([]);
+  });
+
   test("nothing fits, so nothing is proposed", async () => {
     const w = world();
     for (const words of ["moonquartz", "unsplash"]) {

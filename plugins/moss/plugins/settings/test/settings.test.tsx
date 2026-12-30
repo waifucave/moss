@@ -318,7 +318,11 @@ describe("the settings window", () => {
     setup({ section: "levels", app: "moss", onRequestLevel: h.onRequestLevel });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);
     expect(screen.queryByText(/open MOSS/)).toBeNull();
-    expect(screen.getByRole("radiogroup", { name: "Studio's level" }).classList.contains("cl-settings__segmented--list")).toBe(true);
+    const list = screen.getByRole("radiogroup", { name: "Studio's level" });
+    expect(list.classList.contains("cl-settings__segmented--list")).toBe(true);
+    for (const radio of within(list).getAllByRole("radio")) {
+      expect(radio.querySelector('[dir="auto"]')?.getAttribute("title")).toBe(radio.textContent);
+    }
   });
 
   test("nothing of the reference app's own features: no code page, no desktop page", () => {
