@@ -48,6 +48,16 @@ class UsageLinesTest {
         assertEquals(UsageLine("3 others", "6 in · 0 out · $6.00", 11), lines.last())
     }
 
+    @Test fun missingModelTotalsNeverMakeTheCostLookComplete() {
+        val sources = listOf(of("source", 100, 40, 3.0))
+        for (measure in UsageMeasure.entries) {
+            assertEquals("Cost is incomplete. Usage by model couldn’t be loaded.", sources.headline(measure, null).third)
+            assertEquals(null, sources.headline(measure, sources).third)
+        }
+        assertEquals("$3.00", sources.headline(UsageMeasure.Cost, null).first)
+        assertEquals("Not priced", listOf(of("source", 100, 40, 0.0)).headline(UsageMeasure.Cost, null).first)
+    }
+
     @Test fun allTogetherSaysWhatIsNotPriced() {
         val (some, partly) = listOf(of("a", 10, 1, 1234.4), of("b", 5, 0, null)).sum()
         assertEquals("$1,234" to true, some.costWords to partly)

@@ -671,6 +671,7 @@
 "Copying to %lld" = "Copying to %1$lld";
 "Correct" = "Correct";
 "Cost" = "Cost";
+"Cost is incomplete. Usage by model couldn’t be loaded." = "Cost is incomplete. Usage by model couldn’t be loaded.";
 "Cost per day" = "Cost per day";
 "Couldn't change the mode." = "Couldn't change the mode.";
 "Couldn't change the page's size." = "Couldn't change the page's size.";

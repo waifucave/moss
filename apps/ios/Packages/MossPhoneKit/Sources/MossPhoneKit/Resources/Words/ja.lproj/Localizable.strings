@@ -671,6 +671,7 @@
 "Copying to %lld" = "%1$lldにコピー中";
 "Correct" = "正解";
 "Cost" = "費用";
+"Cost is incomplete. Usage by model couldn’t be loaded." = "モデル別の使用量を読み込めなかったため、費用は一部のみです。";
 "Cost per day" = "日別の費用";
 "Couldn't change the mode." = "モードを変更できませんでした。";
 "Couldn't change the page's size." = "ページのサイズを変更できませんでした。";
