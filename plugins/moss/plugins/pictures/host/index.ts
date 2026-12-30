@@ -2,8 +2,9 @@
 // key makes the request, and this one never sees it.
 //
 // * Nothing named: the person's choice in Settings, else the cheapest model that is ready. A picture priced by the maker comes before one billed by tokens.
-// * What a picture costs is told to the engine BEFORE the maker is asked (`notifications/moss/spend`), so a call that is stopped still writes it, and again in the
-//   result (`moss/spend`), where `{ none: true }` says nothing was billed. A picture is never asked for twice.
+// * What a picture costs is written down by the engine BEFORE the maker is asked (the request `moss/spend`; with no yes to it nothing is asked for), and told
+//   again in the result (`moss/spend`), where `{ none: true }` says nothing was billed. A picture is never asked for twice.
+// * Once the maker's answer has begun, a stop ends nothing here: the picture is paid for, so it is taken whole and handed over.
 // * The pictures go back as files the engine puts in the session's outputs folder (`moss/output`); the pictures a call names are the copies the engine made in this
 //   process's temporary folder (`moss/inputFiles`), and no other path is read.
 import { randomUUID } from "node:crypto";
@@ -20,6 +21,13 @@ export const QUOTE_TOOL = "quote_image";
 /** Under the ten minutes the engine gives a call, so this one always answers with what it cost. */
 const DRAW_MS = 585_000;
 const READY_TTL_MS = 60_000;
+/** How long the engine may take to write a cost down. */
+const SPEND_MS = 15_000;
+/** The largest picture that is kept. */
+const PICTURE_MAX_MB = 64;
+export const PICTURE_MAX_BYTES = PICTURE_MAX_MB * 1024 * 1024;
+/** The longest first line an answer may have. */
+const HEAD_MAX_BYTES = 1024 * 1024;
 
 export type PicturesApi = { readonly points: Pick<HostPluginApi["points"], "entries" | "call" | "stream">; readonly settings: Pick<SettingsApi, "get"> };
 
@@ -78,7 +86,7 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
     return api.points.call<Quote | { refused: string }>(PROVIDERS, p.entry, "quote", { ...asked, model: p.model.id }, { timeoutMs: 8_000 });
   };
 
-  /** The model a call uses, and what it would cost, or why there is none. */
+  /** The model a call uses, and what it would cost, or why there is none. Throws when what it would cost can't be learnt. */
   const pick = async (args: Args): Promise<(Picked & { quote: Quote }) | { refused: string }> => {
     const all = await offered();
     if (all.length === 0) return { refused: "No image model is installed." };
@@ -97,13 +105,18 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
     for (const e of new Set(all.map((x) => x.entry))) states.set(e, { ready: false });
     await Promise.all([...states.keys()].map(async (e) => states.set(e, await ready(e))));
     let refused: string | undefined;
+    // One that doesn't answer is passed over, with all its models.
+    const silent = new Map<PointEntry<Provider>, unknown>();
     for (const p of all.filter((x) => states.get(x.entry)!.ready).sort((a, b) => byPrice(a.model, b.model))) {
-      const q = await quote(p, args);
+      if (silent.has(p.entry)) continue;
+      let q: Quote | { refused: string };
+      try { q = await quote(p, args); } catch (err) { silent.set(p.entry, err); continue; }
       if (!("refused" in q)) return { ...p, value: valueOf(p.entry, p.model), by: "cheapest", quote: q };
       refused ??= q.refused;
     }
-    const why = [...states].filter(([, s]) => !s.ready).map(([e, s]) => `${nameOf(e)}: ${s.why ?? "not set up"}`);
-    return { refused: refused ?? `No image model is ready. ${why.join("; ")}.` };
+    if (refused === undefined && silent.size > 0) throw [...silent.values()][0];
+    const why = [...states].filter(([, s]) => !s.ready).map(([e, s]) => `${nameOf(e)} isn't ready: ${s.why ?? "not set up"}.`);
+    return { refused: refused ?? ["No image model is ready.", ...why].join(" ") };
   };
 
   return { offered, ready, pick };
@@ -124,7 +137,7 @@ export async function modelChoices(): Promise<Choice[]> {
   const out: Choice[] = [{ value: "", title: "Cheapest ready" }];
   for (const { entry, model } of all) {
     const can = await p.ready(entry);
-    out.push({ value: valueOf(entry, model), title: `${nameOf(entry)} ${model.title}`, detail: model.words, ...(can.ready ? {} : { off: can.why ?? "not set up" }) });
+    out.push({ value: valueOf(entry, model), title: `${nameOf(entry)} ${model.title}`, detail: model.usd === undefined ? "billed by tokens" : `about $${amount(model.usd)} a picture`, ...(can.ready ? {} : { off: can.why ?? "not set up" }) });
   }
   return out;
 }
@@ -151,7 +164,7 @@ export const TOOLS = [{
   title: "Make a picture",
   description: "Makes a picture from words, or changes pictures, with an image model on the person's own account. Every call costs money. Answers the saved files: a bot sends one with SendMessage by its file_… id, a session with send_file.",
   inputSchema: INPUT_SCHEMA,
-  _meta: { "moss/cardLine": QUOTE_TOOL, "moss/inputFiles": ["images", "mask"] },
+  _meta: { "moss/costs": true, "moss/cardLine": QUOTE_TOOL, "moss/inputFiles": ["images", "mask"] },
 }];
 
 const slug = (prompt: string): string => prompt.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().split(" ").slice(0, 6).join("-").slice(0, 60) || "picture";
@@ -211,22 +224,58 @@ async function handed(path: unknown, temp: string): Promise<{ bytes: Uint8Array;
   return real === undefined || format === undefined || !real.startsWith(root + sep) ? undefined : { bytes: new Uint8Array(await readFile(real)), format };
 }
 
-/** The line a draw begins with, and each picture's bytes after it. */
-export async function readDrawn(stream: ReadableStream<Uint8Array>): Promise<{ head: Record<string, unknown>; pictures: { format: string; bytes: Uint8Array }[] }> {
-  const all = new Uint8Array(await new Response(stream).arrayBuffer());
-  const end = all.indexOf(10);
-  if (end < 0) throw new Error("the answer had no first line");
-  const head = JSON.parse(new TextDecoder().decode(all.subarray(0, end))) as unknown;
-  if (!obj(head)) throw new Error("the answer's first line isn't an object");
-  const out: { format: string; bytes: Uint8Array }[] = [];
-  let at = end + 1;
-  for (const i of Array.isArray(head.images) ? head.images : []) {
-    const n = obj(i) && typeof i.bytes === "number" ? i.bytes : -1;
-    if (!obj(i) || typeof i.format !== "string" || MIME[i.format] === undefined || n < 1 || at + n > all.length) throw new Error("the answer's pictures don't match its first line");
-    out.push({ format: i.format, bytes: all.subarray(at, at + n) });
-    at += n;
+/** The line a draw begins with, and each picture's bytes after it. A picture over `max` is passed over as it comes, never held. `began`: the maker's
+ *  answer is here. */
+export async function readDrawn(stream: ReadableStream<Uint8Array>, o: { max?: number | undefined; began?(): void } = {}): Promise<{ head: Record<string, unknown>; pictures: { format: string; bytes: Uint8Array }[]; tooLarge: number }> {
+  const max = o.max ?? PICTURE_MAX_BYTES, reader = stream.getReader();
+  const more = async (): Promise<Uint8Array | undefined> => {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return undefined;
+      if (value.length > 0) return value;
+    }
+  };
+  try {
+    let line = new Uint8Array(0), rest: Uint8Array | undefined;
+    while (rest === undefined) {
+      const piece = await more();
+      if (piece === undefined) throw new Error("the answer had no first line");
+      if (line.length === 0) o.began?.();
+      const end = piece.indexOf(10), to = end < 0 ? piece.length : end;
+      if (line.length + to > HEAD_MAX_BYTES) throw new Error("the answer's first line is too long");
+      const joined = new Uint8Array(line.length + to);
+      joined.set(line);
+      joined.set(piece.subarray(0, to), line.length);
+      line = joined;
+      if (end >= 0) rest = piece.subarray(end + 1);
+    }
+    const head = JSON.parse(new TextDecoder().decode(line)) as unknown;
+    if (!obj(head)) throw new Error("the answer's first line isn't an object");
+    const sent = (Array.isArray(head.images) ? head.images : []).map((i: unknown) => {
+      if (!obj(i) || typeof i.format !== "string" || MIME[i.format] === undefined || !Number.isSafeInteger(i.bytes) || (i.bytes as number) < 1) throw new Error("the answer's pictures don't match its first line");
+      return { format: i.format, size: i.bytes as number };
+    });
+    const pictures: { format: string; bytes: Uint8Array }[] = [];
+    const last = sent.findLastIndex((i) => i.size <= max);
+    for (const { format, size } of sent.slice(0, last + 1)) {
+      const bytes = size > max ? undefined : new Uint8Array(size);
+      for (let at = 0; at < size; ) {
+        if (rest.length === 0) {
+          const piece = await more();
+          if (piece === undefined) throw new Error("the answer's pictures don't match its first line");
+          rest = piece;
+        }
+        const n = Math.min(rest.length, size - at);
+        bytes?.set(rest.subarray(0, n), at);
+        rest = rest.subarray(n);
+        at += n;
+      }
+      if (bytes !== undefined) pictures.push({ format, bytes });
+    }
+    return { head, pictures, tooLarge: sent.length - pictures.length };
+  } finally {
+    void reader.cancel().catch(() => {});
   }
-  return { head, pictures: out };
 }
 
 export interface ToolResult { content: Record<string, unknown>[]; isError?: boolean; structuredContent?: unknown; _meta?: Record<string, unknown> }
@@ -235,7 +284,7 @@ const spendOf = (model: string, usd: number | undefined): Record<string, unknown
   const slash = model.indexOf("/");
   return { provider: model.slice(0, slash), model: model.slice(slash + 1), ...(usd === undefined ? {} : { usd }) };
 };
-const money = (usd: number): string => `$${usd < 0.01 ? usd.toFixed(4) : Number(usd.toFixed(3)).toString()}`;
+const amount = (usd: number): string => (usd < 0.01 ? usd.toFixed(4) : Number(usd.toFixed(3)).toString());
 
 /** What a card said a call would do, kept to it: the model, the size and no more pictures than that. */
 function held(args: Args, fixed: unknown): Args {
@@ -244,22 +293,23 @@ function held(args: Args, fixed: unknown): Args {
   return { ...args, model: fixed.model, ...(count === undefined ? {} : { count }), ...(typeof fixed.size === "string" ? { size: fixed.size } : {}) };
 }
 
-export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeIn } = {}) {
+export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeIn; max?: number } = {}) {
   const p = pictures(api);
   const temp = o.temp ?? tmpdir();
   return {
     async quote(args: Args): Promise<ToolResult> {
       const picked = await p.pick(args);
-      if ("refused" in picked) return { content: [{ type: "text", text: picked.refused }], isError: true };
+      if ("refused" in picked) return { content: [{ type: "text", text: picked.refused }], isError: true, _meta: { "moss/refused": true } };
       const q = picked.quote;
       const line = `${q.title} from ${nameOf(picked.entry)} · ${q.count} ${q.count === 1 ? "picture" : "pictures"}${q.size === undefined ? "" : ` · ${q.size}`} · ${q.words}`;
-      return { content: [{ type: "text", text: line }], _meta: { "moss/fixed": { model: picked.value, count: q.count, ...(q.size === undefined ? {} : { size: q.size }) }, "moss/sendsTo": nameOf(picked.entry) } };
+      return { content: [{ type: "text", text: line }], _meta: { "moss/fixed": { model: picked.value, count: q.count, ...(q.size === undefined ? {} : { size: q.size }) }, "moss/sendsTo": nameOf(picked.entry), ...(q.usd === undefined ? {} : { "moss/price": { usd: q.usd } }) } };
     },
 
     async make(args: Args, more: { fixed?: unknown; signal?: AbortSignal; notice?(spend: Record<string, unknown>): Promise<void> } = {}): Promise<ToolResult> {
       const asked = held(args, more.fixed);
       if (typeof asked.prompt !== "string" || asked.prompt.trim() === "") return refusal("Say what the picture should show.");
-      const picked = await p.pick(asked);
+      let picked: Awaited<ReturnType<typeof p.pick>>;
+      try { picked = await p.pick(asked); } catch { return refusal("The image model didn't answer, so no picture was asked for."); }
       if ("refused" in picked) return refusal(picked.refused);
       const images: { bytes: Uint8Array; format: string }[] = [];
       for (const path of Array.isArray(asked.images) ? asked.images : []) {
@@ -276,19 +326,28 @@ export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeI
       const room = await takeRoom(temp, q.count);
       if (room === undefined) return refusal("There isn't room on this environment's disk to keep a picture, so none was asked for. Free some space first.");
       try {
-        await more.notice?.(estimate);
+        try {
+          await more.notice?.(estimate);
+        } catch {
+          return refusal("What the picture would cost couldn't be written down, so none was asked for.");
+        }
         let drawn: Awaited<ReturnType<typeof readDrawn>>;
+        const stop = new AbortController(), onStop = () => stop.abort();
+        if (more.signal?.aborted === true) return refusal("It was stopped before a picture was asked for.");
+        more.signal?.addEventListener("abort", onStop, { once: true });
         try {
           drawn = await readDrawn(await api.points.stream(PROVIDERS, picked.entry, "draw",
             { ...rest, model: picked.model.id, ...(images.length === 0 ? {} : { images }), ...(mask === undefined ? {} : { mask: mask.bytes }) },
-            { timeoutMs: DRAW_MS, ...(more.signal === undefined ? {} : { signal: more.signal }) }));
+            { timeoutMs: DRAW_MS, signal: stop.signal }), { max: o.max, began: () => more.signal?.removeEventListener("abort", onStop) });
         } catch {
           return refusal(may, estimate);
+        } finally {
+          more.signal?.removeEventListener("abort", onStop);
         }
-        const { head, pictures: made } = drawn;
+        const { head, pictures: made, tooLarge } = drawn;
         if (typeof head.refused === "string") return refusal(head.refused, head.billed === "maybe" ? estimate : undefined);
-        if (made.length === 0) return refusal(may, estimate);
         const usd = typeof head.costUsd === "number" && head.costUsd > 0 ? head.costUsd : q.usd;
+        if (made.length === 0) return tooLarge === 0 ? refusal(may, estimate) : refusal(`${q.title} sent a picture larger than ${PICTURE_MAX_MB} MB, which is more than MOSS keeps. It is billed all the same, so it wasn't asked for again.`, spendOf(picked.model.id, usd));
         const links: Record<string, unknown>[] = [];
         let lost = 0;
         for (const [i, m] of made.entries()) {
@@ -303,10 +362,16 @@ export function tool(api: PicturesApi, o: { temp?: string; write?: typeof writeI
           const name = `${slug(asked.prompt)}${made.length === 1 ? "" : `-${i + 1}`}`;
           links.push({ type: "resource_link", uri: pathToFileURL(path).href, name, mimeType: MIME[m.format], _meta: { "moss/output": true } });
         }
-        const cost = usd === undefined ? "billed by tokens" : `about ${money(usd)}`;
-        const why = picked.by === "cheapest" ? " No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings." : "";
+        const cost = usd === undefined ? "billed by tokens" : `about $${amount(usd)}`;
+        // Each a sentence of its own: a window says them in its language one by one.
+        const said = [
+          `Drawn with ${q.title} (${nameOf(picked.entry)}), ${cost}.`,
+          ...(picked.by === "cheapest" ? ["No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings."] : []),
+          ...(lost === 0 ? [] : [`${lost} of ${made.length} couldn't be written to this environment's disk, though drawn and billed.`, "Free some space before asking again."]),
+          ...(tooLarge === 0 ? [] : [`${tooLarge} of ${made.length + tooLarge} were larger than ${PICTURE_MAX_MB} MB, which is more than MOSS keeps, though drawn and billed.`]),
+        ];
         return {
-          content: [{ type: "text", text: `Drawn with ${q.title} (${nameOf(picked.entry)}), ${cost}.${why}${lost === 0 ? "" : ` ${lost} of ${made.length} couldn't be written to this environment's disk, though drawn and billed. Free some space before asking again.`}` }, ...links],
+          content: [{ type: "text", text: said.join(" ") }, ...links],
           ...(links.length === 0 ? { isError: true } : {}),
           structuredContent: { kind: "cost", label: q.title, value: cost },
           _meta: { "moss/spend": spendOf(picked.model.id, usd) },
@@ -323,7 +388,16 @@ const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /** A small MCP server: the one tool, and the quote the engine asks for by name. */
 export async function serve(transport: McpServerTransport, t: ReturnType<typeof tool>): Promise<void> {
   const running = new Map<string | number, AbortController>();
+  const asked = new Map<string, (error: unknown) => void>();
+  let nth = 0;
   const send = (m: Record<string, unknown>) => transport.send({ jsonrpc: "2.0", ...m }).catch(() => {});
+  /** The engine's word that it has the cost written down. */
+  const spend = (requestId: string | number, said: Record<string, unknown>) => new Promise<void>((resolve, reject) => {
+    const id = `spend-${++nth}`;
+    const timer = setTimeout(() => asked.get(id)?.(new Error("no answer")), SPEND_MS);
+    asked.set(id, (error) => { clearTimeout(timer); asked.delete(id); if (error === undefined) resolve(); else reject(error); });
+    void send({ id, method: "moss/spend", params: { requestId, ...said } });
+  });
   transport.onmessage = (m) => {
     const method = typeof m.method === "string" ? m.method : undefined;
     const params = obj(m.params) ? m.params : {};
@@ -333,6 +407,7 @@ export async function serve(transport: McpServerTransport, t: ReturnType<typeof 
     }
     const id = m.id;
     if (typeof id !== "string" && typeof id !== "number") return;
+    if (method === undefined) return asked.get(String(id))?.(m.error);
     if (method === "initialize") {
       const version = VERSIONS.includes(String(params.protocolVersion)) ? String(params.protocolVersion) : VERSIONS[0]!;
       void send({ id, result: { protocolVersion: version, capabilities: { tools: {} }, serverInfo: { name: "moss-pictures", version: "1" } } });
@@ -345,7 +420,7 @@ export async function serve(transport: McpServerTransport, t: ReturnType<typeof 
       const answer = params.name === QUOTE_TOOL ? t.quote(args) : t.make(args, {
         signal: stop.signal,
         ...(obj(params._meta) ? { fixed: params._meta["moss/fixed"] } : {}),
-        notice: (spend) => send({ method: "notifications/moss/spend", params: { requestId: id, ...spend } }),
+        notice: (said) => spend(id, said),
       });
       void answer
         .then((result) => send({ id, result }), (err: unknown) => send({ id, result: { content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }], isError: true } }))

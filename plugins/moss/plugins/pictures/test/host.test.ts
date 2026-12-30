@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { INPUT_SCHEMA, QUOTE_TOOL, serve, tool, writeIn, type Model, type PicturesApi } from "../host/index";
+import { INPUT_SCHEMA, PICTURE_MAX_BYTES, QUOTE_TOOL, readDrawn, serve, tool, writeIn, type Model, type PicturesApi } from "../host/index";
 import manifest from "../moss.json" with { type: "json" };
 
 const model = (id: string, title: string, more: Partial<Model> = {}): Model => ({ id, title, words: "", sizes: [], maxCount: 4, takesImages: 4, mask: true, transparent: false, ...more });
@@ -88,7 +88,7 @@ describe("GenerateImage", () => {
     const r = await tool(w.api, { temp }).make({ prompt: "x" }, { notice: w.notice });
     expect(text(r)).toStartWith("Drawn with Flare (OpenAI), billed by tokens.");
     const none = await tool(world({ notReady: ["google", "openai"] }).api, { temp }).make({ prompt: "x" });
-    expect([text(none), none.isError, none._meta]).toEqual(["No image model is ready. OpenAI: add your key in Settings first; Google: add your key in Settings first.", true, { "moss/spend": { none: true } }]);
+    expect([text(none), none.isError, none._meta]).toEqual(["No image model is ready. OpenAI isn't ready: add your key in Settings first. Google isn't ready: add your key in Settings first.", true, { "moss/spend": { none: true } }]);
   }));
 
   test("the person's choice draws, and a model the call names over it", () => inTemp(async (temp) => {
@@ -104,7 +104,7 @@ describe("GenerateImage", () => {
     const t = tool(w.api, { temp });
     const q = await t.quote({ prompt: "x", count: 2 });
     expect(text(q)).toBe("Lite from Google · 2 pictures · about $0.06");
-    expect(q._meta).toEqual({ "moss/fixed": { model: "moss/model-google#google#google/lite", count: 2 }, "moss/sendsTo": "Google" });
+    expect(q._meta).toEqual({ "moss/fixed": { model: "moss/model-google#google#google/lite", count: 2 }, "moss/sendsTo": "Google", "moss/price": { usd: 0.06 } });
     w.settings.model = "moss/model-google#google#google/big";
     await t.make({ prompt: "x", count: 4 }, { fixed: q._meta!["moss/fixed"] });
     expect(drawn(w)).toEqual([{ prompt: "x", count: 2, model: "google/lite" }]);
@@ -130,8 +130,13 @@ describe("GenerateImage", () => {
 
   test("the server lists the one tool with its marks, answers the quote it doesn't list, and tells the spend for its call", () => inTemp(async (temp) => {
     const out: Record<string, unknown>[] = [];
+    let refuses = false;
     const w = world();
-    const transport = { start: async () => {}, close: async () => {}, send: async (m: Record<string, unknown>) => void out.push(m) } as Parameters<typeof serve>[0];
+    const transport = { start: async () => {}, close: async () => {}, send: async (m: Record<string, unknown>) => {
+      out.push(m);
+      // The engine, which writes the cost down and says so.
+      if (m.method === "moss/spend") { w.said.push("written down"); queueMicrotask(() => transport.onmessage!({ jsonrpc: "2.0", id: m.id, ...(refuses ? { error: { code: -32000, message: "no" } } : { result: {} }) } as never)); }
+    } } as Parameters<typeof serve>[0];
     await serve(transport, tool(w.api, { temp }));
     const ask = async (id: number, method: string, params: Record<string, unknown>) => {
       transport.onmessage!({ jsonrpc: "2.0", id, method, params });
@@ -139,10 +144,62 @@ describe("GenerateImage", () => {
       return out.find((m) => m.id === id)!.result as Record<string, unknown>;
     };
     const listed = (await ask(1, "tools/list", {})).tools as { name: string; _meta: unknown }[];
-    expect(listed.map((t) => [t.name, t._meta])).toEqual([["GenerateImage", { "moss/cardLine": QUOTE_TOOL, "moss/inputFiles": ["images", "mask"] }]]);
+    expect(listed.map((t) => [t.name, t._meta])).toEqual([["GenerateImage", { "moss/costs": true, "moss/cardLine": QUOTE_TOOL, "moss/inputFiles": ["images", "mask"] }]]);
     expect(((await ask(2, "tools/call", { name: QUOTE_TOOL, arguments: { prompt: "x" } })).content as { text: string }[])[0]!.text).toContain("Lite from Google");
     await ask(3, "tools/call", { name: "GenerateImage", arguments: { prompt: "x" } });
-    expect(out.filter((m) => m.method === "notifications/moss/spend").map((m) => m.params)).toEqual([{ requestId: 3, provider: "google", model: "lite", usd: 0.03 }]);
+    expect(out.filter((m) => m.method === "moss/spend").map((m) => m.params)).toEqual([{ requestId: 3, provider: "google", model: "lite", usd: 0.03 }]);
+    expect(w.said).toEqual(["written down", "asked the maker"]);
+    // Where it can't be written down, no picture is asked for.
+    refuses = true;
+    const none = await ask(4, "tools/call", { name: "GenerateImage", arguments: { prompt: "x" } });
+    expect([text(none as never), none._meta, drawn(w).length]).toEqual(["What the picture would cost couldn't be written down, so none was asked for.", { "moss/spend": { none: true } }, 1]);
+  }));
+
+  test("with no model ready the card's question answers why at once, and a price that can't be learnt is no such answer", () => inTemp(async (temp) => {
+    const none = await tool(world({ notReady: ["google", "openai"] }).api, { temp }).quote({ prompt: "x" });
+    expect([text(none), none.isError, none._meta]).toEqual(["No image model is ready. OpenAI isn't ready: add your key in Settings first. Google isn't ready: add your key in Settings first.", true, { "moss/refused": true }]);
+    const w = world(), call = w.api.points.call;
+    let silent = ["google"];
+    const api = { ...w.api, points: { ...w.api.points, call: (async (...a: Parameters<typeof call>) => { if (a[2] === "quote" && silent.includes(a[1].entryId)) throw new Error("no answer"); return call(...a); }) as typeof call } };
+    // One that doesn't answer is passed over for the next.
+    const other = await tool(api, { temp }).quote({ prompt: "x" });
+    expect([text(other), other._meta!["moss/price"]]).toEqual(["Flare from OpenAI · 1 picture · billed by tokens", undefined]);
+    silent = ["google", "openai"];
+    await expect(tool(api, { temp }).quote({ prompt: "x" })).rejects.toThrow("no answer");
+    expect(text(await tool(api, { temp }).make({ prompt: "x" }))).toBe("The image model didn't answer, so no picture was asked for.");
+  }));
+
+  test("a stop before the maker's answer ends the request; one after its first word leaves the picture whole", () => inTemp(async (temp) => {
+    const run = async (when: "before" | "after") => {
+      const stop = new AbortController(), w = world();
+      const enc = new TextEncoder();
+      const api = { ...w.api, points: { ...w.api.points, stream: (async (_p: string, _e: unknown, _h: string, _a: unknown, o: { signal: AbortSignal }) => new ReadableStream<Uint8Array>({
+        async start(c) {
+          o.signal.addEventListener("abort", () => { try { c.error(new Error("stopped")); } catch { /* over */ } });
+          if (when === "before") return void setTimeout(() => stop.abort(), 5);
+          c.enqueue(enc.encode(`${JSON.stringify({ model: "google/lite", images: [{ format: "png", bytes: 3 }] })}\n`));
+          setTimeout(() => { stop.abort(); try { c.enqueue(new Uint8Array([1, 2, 3])); c.close(); } catch { /* ended */ } }, 10);
+        },
+      })) as unknown as PicturesApi["points"]["stream"] } };
+      return tool(api, { temp }).make({ prompt: "x" }, { signal: stop.signal });
+    };
+    const kept = await run("after");
+    expect([...await readFile(fileURLToPath(String(kept.content[1]!.uri)))]).toEqual([1, 2, 3]);
+    const ended = await run("before");
+    expect([text(ended), ended._meta]).toEqual(["Lite didn't finish. It may still be billed, so it wasn't asked for again.", { "moss/spend": { provider: "google", model: "lite", usd: 0.03 } }]);
+  }));
+
+  test("a picture over the size that is kept is passed over and said, and the others are handed over", () => inTemp(async (temp) => {
+    const one = world({ answer: { model: "google/lite", images: [{ format: "png", bytes: 11 }] }, bytes: new Array<number>(11).fill(7) });
+    const r = await tool(one.api, { temp, max: 10 }).make({ prompt: "x" });
+    expect([text(r), r.isError, r._meta]).toEqual(["Lite sent a picture larger than 64 MB, which is more than MOSS keeps. It is billed all the same, so it wasn't asked for again.", true, { "moss/spend": { provider: "google", model: "lite", usd: 0.03 } }]);
+    const some = world({ answer: { model: "google/lite", images: [{ format: "png", bytes: 11 }, { format: "png", bytes: 2 }] }, bytes: [...new Array<number>(11).fill(7), 8, 9] });
+    const half = await tool(some.api, { temp, max: 10 }).make({ prompt: "x", count: 2 });
+    expect([half.content.length, half.isError, [...await readFile(fileURLToPath(String(half.content[1]!.uri)))]]).toEqual([2, undefined, [8, 9]]);
+    expect(text(half)).toContain("1 of 2 were larger than 64 MB, which is more than MOSS keeps, though drawn and billed.");
+    expect(PICTURE_MAX_BYTES).toBe(64 * 1024 * 1024);
+    await expect(readDrawn(new Blob(["no line"]).stream())).rejects.toThrow("no first line");
+    expect((await readdir(temp)).filter((f) => f.endsWith(".room"))).toEqual([]);
   }));
 
   test("the manifest names the tool and the point this code reads", () => {
