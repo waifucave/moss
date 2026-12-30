@@ -118,6 +118,7 @@ public final class TabBarModel {
         self.client = client; self.sessions = sessions; self.store = store; self.computer = computer
         self.hostID = hostID; self.draftStore = draftStore
         reloadStored()
+        Self.bars.add(self)
     }
 
     private func reloadStored() {
@@ -292,9 +293,14 @@ public final class TabBarModel {
         if barIDs != lastKept || !dropped.isEmpty {
             lastKept = barIDs
             let c = client
-            Task { await c.keepFollowing(barIDs); for id in dropped { await c.stopFollowing(session: id) } }
+            // (Another window of the app keeps its own sessions, over the same link.)
+            let others = Self.bars.allObjects.filter { $0 !== self && $0.loop != nil && $0.client as AnyObject === c as AnyObject }
+            let all = barIDs + others.flatMap { $0.lastKept }
+            let inUse = Set(all + others.flatMap { $0.models.keys })
+            Task { await c.keepFollowing(all); for id in dropped where !inUse.contains(id) { await c.stopFollowing(session: id) } }
         }
     }
+    private static let bars = NSHashTable<TabBarModel>.weakObjects()
     /// A session that is gone from the computer's list drops out of the person's own bar (never while the list is not read).
     private func pruneDeleted() {
         guard edited, sessions.loaded, !sessions.loadFailed else { return }

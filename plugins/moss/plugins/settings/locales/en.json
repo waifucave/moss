@@ -494,6 +494,7 @@
     "moss.settings.list.noRelay": "No relay",
     "moss.settings.list.aServerOfYourOwn": "A server of your own",
     "moss.settings.list.whenTwoOfYourDevicesCan": "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted.",
+    "moss.settings.list.relayServerHelp": "Like https://relay.example.com. Saving an address uses it. Empty: n0's public relays.",
     "moss.settings.list.howAgentsReachYourOtherEnvironments": "How agents reach your other environments",
     "moss.settings.list.attachedAnAgentWorksOnOne": "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.",
     "moss.settings.list.attached": "Attached",

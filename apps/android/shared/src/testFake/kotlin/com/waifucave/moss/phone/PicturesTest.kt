@@ -101,6 +101,11 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 private fun host(name: String, vararg path: String, code: Boolean = false) =
     Picture("${if (code) "code" else "moss"}-host-$name", code, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), path = path.map { "settings-$it" })
 
+/** The Account tab and what else the desktop's Settings has beside its lists: as it is, in Japanese and with the largest letters. */
+private fun own(name: String, vararg path: String) = listOf("", "-ja", "-largest").map { how ->
+    Picture("code-own-$name$how", true, FakeLaunch.of(Screen.settings, scenario = Scenario.work).still(), fontScale = if (how == "-largest") 2f else 1f, path = path.map { "settings-$it" })
+}
+
 private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
     Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
 
@@ -139,7 +144,7 @@ val PICTURES = listOf(
     setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
     // Claude on Google Cloud: its key's page with the one kept for Gemini, its own page, and the models with what its place doesn't have.
     *listOf(false, true).flatMap { code -> listOf(claudeOnGoogle("key", code, "tab-keys", "add-provider", "provider-moss/model-vertex-anthropic#0"), claudeOnGoogle("page", code, "tab-plugins", "model-plugins", CLAUDE_ON_GOOGLE),
-        claudeOnGoogle("models", code, "tab-keys", "choices-keys.defaultModel")) }.toTypedArray(),
+        claudeOnGoogle("models", code, "tab-keys", "choices-model.default")) }.toTypedArray(),
     moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
     host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
     host("connector-tools", "tab-tools", "tools-notes"),
@@ -177,6 +182,9 @@ val PICTURES = listOf(
     host("device", "tab-devices", "device-laptop0000000002", code = true),
     host("voice", "tab-plugin:moss/voice", code = true),
     host("settings", code = true),
+    *(own("tab", "tab-account") + own("setup", "tab-account", "setup") + own("file", "tab-account", "file") + own("others", "tab-coding", "others", "others-look")).toTypedArray(),
+    *(own("plugins", "tab-plugins", "pick-notes.app") + own("relay", "tab-devices", "row-links.relayAddress")).map { it.copy(show = true) }.toTypedArray(),
+    *own("access", "tab-plugins", "plugin-weather", "plugin-access").toTypedArray(),
     Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
@@ -1049,7 +1057,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onRoot().performTouchInput { swipeUp(startY = bottom * 0.75f, endY = bottom * 0.35f) }
                     compose.waitForIdle()
                 }
-                if (making) compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+                // (Nor does a press there reach the last tab.)
+                if (making || tag == "settings-tab-coding") compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
                 else if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
@@ -1127,7 +1136,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
-        if (picture.name in setOf("moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
+        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-tab") compose.waitUntil(10_000) { compose.onAllNodesWithText("Take over").fetchSemanticsNodes().isNotEmpty() }

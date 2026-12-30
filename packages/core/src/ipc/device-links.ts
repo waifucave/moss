@@ -131,6 +131,7 @@ export interface DaemonLinksInput {
   startingUntil?: Promise<unknown>;
   /** `KeptThere.carry`, once the sessions are up. */
   carry?: DevicesMethodsDeps["carry"];
+  openPage?: DevicesMethodsDeps["openPage"];
   /** The MOSS server's lane handlers, filled in once the links are up. */
   handlers: Record<string, MossHandler>;
   /** Opens a sensitive change's card (lane C's broker, `brokerCardOpener`); `refuseUntilBroker` until C-M3. */
@@ -253,7 +254,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
       ...(input.answerKeyRotation ? { answerKeyRotation: input.answerKeyRotation } : {}),
       ...(input.answerKeyServed ? { answerKey: false as const } : {}),
       ...(input.pairingApp ? { pairingApp: input.pairingApp } : {}),
-      ...(input.personAt ? { personAt: input.personAt } : {}), ...(input.carry ? { carry: input.carry } : {}),
+      ...(input.personAt ? { personAt: input.personAt } : {}), ...(input.carry ? { carry: input.carry } : {}), ...(input.openPage ? { openPage: input.openPage } : {}),
       terminalChanges: new TerminalChanges(input.home), log,
       ...(input.programKeys ? { programKeys: input.programKeys } : {}),
     })));

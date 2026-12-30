@@ -50,7 +50,7 @@ final class SettingsTabsTests: XCTestCase {
     func testASearchFindsASettingAndNamesItsTab() async {
         let (_, code) = await make(app: .code)
         let hits = code.search("relay")
-        XCTAssertEqual(hits.map(\.title), ["Relay"])
+        XCTAssertEqual(hits.map(\.title), ["Relay", "Relay server's address"])
         XCTAssertEqual(hits.first?.tabTitle, "Devices")
         XCTAssertEqual(hits.first?.page, .tab("devices", focus: "links.relay"), "the hit opens its tab at the setting")
         let sound = code.search("SOUND")

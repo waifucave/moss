@@ -79,6 +79,8 @@ targets:
       properties:
         CFBundleDisplayName: MOSS Code
         CFBundleURLTypes: [{CFBundleURLName: com.waifucave.moss.code.open, CFBundleURLSchemes: [mosscode]}]
+        # On an iPad a session can have a window of its own.
+        UIApplicationSceneManifest: {UIApplicationSupportsMultipleScenes: true}
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

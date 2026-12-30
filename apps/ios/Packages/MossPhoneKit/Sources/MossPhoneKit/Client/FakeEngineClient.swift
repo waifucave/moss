@@ -1539,7 +1539,7 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
-        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog"], privateChats: privateChats)
+        return PhoneControls(features: rare + ["private", "worktree", "archive", "outside", "terminals", "plugins", "toolPreview", "indexApproval", "fileSearch", "libraryCreate", "designFile", "deleteSession", "saveFile", "browserPoint", "browserDevice", "pluginLog", "settingsFile", "account", "otherAgents", "onePicks", "pluginPanels"], privateChats: privateChats)
     }
     private var terminals: [String: FakeTerminal] = [:]
     /// What reached a terminal, a piece for each call.
@@ -2437,7 +2437,7 @@ public actor FakeEngineClient: EngineClient {
             let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
             return answeredQuestions.contains(q.callId) ? nil : q
         }
-        guard let q = SampleData.questions[session], !answeredQuestions.contains(q.callId) else { return nil }
+        guard let q = SampleData.questions[asksNow && session == "c2" ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
     }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
@@ -2858,8 +2858,18 @@ public actor FakeEngineClient: EngineClient {
             return try request.answer(String(decoding: JSONSerialization.data(withJSONObject: reply), as: UTF8.self), visible: { $0 })
         }
         if ["routine.edit", "routine.create"].contains(request.method), request.params.contains(#""trigger""#) { while checksHeld { try await Task.sleep(for: .milliseconds(20)) } }
-        // Three calls may name another environment, which answers them itself.
-        let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list"].contains(request.method)
+        // A plugin's panel: a tab of the environment's own, with the sample page's pictures.
+        if request.method == "session.pluginPanels" {
+            return try request.answer(#"{"panels":[{"id":"mcp-board#board","title":"Task board","plugin":"mcp-board"},{"id":"mcp-notes#notes","title":"Notes","plugin":"mcp-notes"}]}"#, visible: { $0 })
+        }
+        if request.method == "session.openPluginPanel" {
+            let asked = (try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any]
+            let title = asked?["panel"] as? String == "mcp-notes#notes" ? "Notes" : "Task board"
+            openedTab = ViewableTab(id: "sample-panel-" + title, computer: "Studio", owner: .other, title: title, url: "")
+            return try request.answer(#"{"tab":{"id":"sample-panel-\#(title)","computer":"Studio","title":"\#(title)","viewport":{"width":\#(asked?["width"] ?? 390),"height":\#(asked?["height"] ?? 600)},"heldByUser":false}}"#, visible: { $0 })
+        }
+        // These calls may name another environment, which answers them itself.
+        let named = ["plugin.list", "plugin.setEnabled", "plugin.auth.list", "account.status", "account.signIn", "account.signOut", "settings.file", "settings.saveFile"].contains(request.method)
             ? ((try? JSONSerialization.jsonObject(with: Data(request.params.utf8))) as? [String: Any])?["computer"] as? String : nil
         let there = knowsOthers && named != paired?.name ? named : nil
         if let there, settingsEnvironments.first(where: { $0.computer == there })?.online != true { throw SettingsRefused(words: "\(there) can't be reached now. Try again when it is back.") }
@@ -3090,6 +3100,7 @@ public actor FakeEngineClient: EngineClient {
             }
         }
         if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
+        if ProcessInfo.processInfo.arguments.contains("-comesWhileSpeaking"), !playing { playing = true; Task { await comesWhileSpeaking() } }
         if scenario == .computer { Task { await playComputer() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
@@ -3098,6 +3109,21 @@ public actor FakeEngineClient: EngineClient {
 
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
+    private var asksNow = false
+    /// Once the microphone is on (a scripted ear): an answer begins and ends, a bot's card and a session's question come, and one more message.
+    private func comesWhileSpeaking() async {
+        while !ScriptedEar.began { try? await Task.sleep(for: .milliseconds(100)) }
+        let sessions = ["s_alpha", "c2"]
+        for s in sessions { statusLines[s] = "Thinking"; emit(.statusLine(subject: s, line: "Thinking")) }
+        try? await Task.sleep(for: .seconds(2))
+        for s in sessions { finishTurn(session: s, reply: "This answer is done.") }
+        try? await Task.sleep(for: .seconds(1))
+        asksNow = true
+        raise(SampleData.cards[0])
+        emit(.questionChanged(subject: "c2"))
+        try? await Task.sleep(for: .seconds(2))
+        for s in sessions { finishTurn(session: s, reply: "One more message.") }
+    }
     private var coded = 0
     private func playSteps() async {
         if playing { return }

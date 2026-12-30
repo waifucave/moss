@@ -19,7 +19,7 @@ import { OPENSKY_ROWS } from "../approvals/opensky-rows";
 import { ContractError } from "../contracts/common";
 import { MAX_HELPERS } from "../agents/moss-code/helper-limit";
 import { scriptWorkerAvailable } from "../runtime-sdk/script-worker";
-import { REASONING_EFFORTS, AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, type InternalJobRole } from "../settings";
+import { REASONING_EFFORTS, AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE, validRelayUrl, type InternalJobRole } from "../settings";
 import { bytesText } from "../computers/copy-room";
 import type { ModelFilesState } from "../local-model/files";
 import { botLevel, BOT_LEVELS } from "../bots/level";
@@ -39,6 +39,9 @@ export interface SetHow {
 /** Why a proxy's address isn't taken, where the person types it. The address itself is never said back. */
 export const PROXY_SIGN_IN = "MOSS can't use a proxy with a name and password. Type an address without them.";
 export const PROXY_ADDRESS = "Type a proxy's address, like http://192.168.1.5:3128 or socks5://proxy.example:1080.";
+
+/** Why a relay server's address isn't taken, where the person types it. */
+export const RELAY_ADDRESS = "A relay server's address is an https:// address.";
 
 /** One entry of this environment's list, with the setter that calls the owning handler (none: it is shown only). */
 export interface OwnSetting {
@@ -539,6 +542,17 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       } else {
         await s.call("device.relay.set", { mode: value });
       }
+    });
+    put({
+      id: "links.relayAddress", section: "devices", title: "Relay server's address", apps: BOTH, kind: "text", value: relay.mode === "custom" ? relay.url ?? "" : "", belongs: "computer", rule: "open",
+      help: "Like https://relay.example.com. Saving an address uses it. Empty: n0's public relays.",
+    }, async (value) => {
+      const typed = (value as string).trim();
+      // (Emptied while another choice stands: that choice stays.)
+      if (typed === "") { if (relay.mode === "custom") await s.call("device.relay.set", { mode: "n0" }); return; }
+      const url = validRelayUrl(typed);
+      if (url === undefined) throw new ContractError("invalid", RELAY_ADDRESS);
+      await s.call("device.relay.set", { mode: "custom", url });
     });
   }
   if (screen !== undefined) {

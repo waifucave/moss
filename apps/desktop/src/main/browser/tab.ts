@@ -32,6 +32,8 @@ export const REPAINT_EVERY_MS = 1_000;
 
 export interface TabEnv {
   reading?: boolean;
+  /** No page of the web: a panel of the app's own, drawn here to be watched as a tab (`BrowserHost.draw`). The app's guards stay on its page. */
+  panel?: { title: string };
   computer: string;
   report(event: AppTabEvent): void;
   /** Why a page didn't load, where Chromium's own word only says that its proxy (our network filter) couldn't connect. */
@@ -105,6 +107,11 @@ export abstract class BrowserTab {
   /** Wires the page's events; called once by each kind's constructor, after its contents exist. */
   protected wire(): void {
     const c = this.contents;
+    if (this.env.panel !== undefined) {
+      for (const ev of ["did-start-loading", "did-stop-loading"] as const) c.on(ev as "did-start-loading", () => this.changed());
+      c.on("render-process-gone", (_e, details) => { if (details.reason !== "clean-exit") { this.closedBy = "crash"; this.close(); } });
+      return;
+    }
     hardenSession(c.session); // already done before the tab was made (`prepareTabSession`); a no-op then
     // The URL rule for navigations however they start (the session refuses the requests too), no `beforeunload`
     // prompt, no <webview>, the WebRTC policy.
@@ -161,8 +168,8 @@ export abstract class BrowserTab {
       computer: this.env.computer,
       owner: this.owner,
       partition: this.partition,
-      url: destroyed ? "about:blank" : c.getURL() || "about:blank",
-      title: destroyed ? "" : c.getTitle(),
+      url: destroyed || this.env.panel !== undefined ? "about:blank" : c.getURL() || "about:blank",
+      title: this.env.panel?.title ?? (destroyed ? "" : c.getTitle()),
       place: this.place,
       viewport: { ...this.laid },
       loading: destroyed ? false : c.isLoading(),
@@ -203,6 +210,7 @@ export abstract class BrowserTab {
   }
 
   async navigate(url: string): Promise<void> {
+    if (this.env.panel !== undefined) throw new Error("a panel shows no page");
     if (!isBrowserUrlAllowed(url)) throw new Error(`the browser doesn't open ${url}`);
     // Not awaited to the load's end: a slow page shouldn't hold the call (the bot waits for what it needs).
     this.sent++;
@@ -212,6 +220,7 @@ export abstract class BrowserTab {
   }
 
   async cdp(method: string, params?: Record<string, unknown>): Promise<unknown> {
+    if (this.env.panel !== undefined) throw new Error("a panel has no developer tools");
     const result = await this.debugger.call(method, params);
     if (PRESENTING_RESETS[method] !== undefined) {
       this.presented.add(method);
