@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.PanelTab
 import com.waifucave.moss.phone.vm.SessionsListModel
 import kotlinx.coroutines.*
 import java.io.File
@@ -72,8 +73,12 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
 
 @Composable
 private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, toSession: () -> Unit, close: () -> Unit) {
-    var path by remember { mutableStateOf(initialPath.orEmpty()) }
-    var file by remember { mutableStateOf(initialPath != null) }
+    // The files are where they were left, while their tab is open.
+    val kept = LocalPanels.current?.model?.panels?.takeIf { action == CodeAction.Files }
+    val left = kept?.folder?.takeIf { initialPath == null }
+    var path by remember { mutableStateOf(initialPath ?: left?.first.orEmpty()) }
+    var file by remember { mutableStateOf(initialPath != null || left?.second == true) }
+    SideEffect { kept?.folder = path to file }
     var search by remember(id) { mutableStateOf(false) }
     var hit by remember(id) { mutableStateOf<FolderHit?>(null) }
     val searchState = remember(id) { FolderSearch() }
@@ -122,6 +127,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                 }
                 TextButton(onClick = { shut() }) { Text(phoneText("Done")) }
             }
+            PanelTabs(PanelTab.Own(when (action) { CodeAction.Changes -> CodePage.Changes; CodeAction.Options -> CodePage.Options; else -> CodePage.Files }), before = ::leave)
             val shown = patch
             when {
                 search && hit == null -> if (canSearch) FolderResults(id, code, searchState) { picked ->

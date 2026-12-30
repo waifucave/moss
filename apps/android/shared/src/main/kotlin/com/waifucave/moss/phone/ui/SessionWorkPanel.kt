@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.PanelTab
 import com.waifucave.moss.phone.vm.SessionsListModel
 import kotlinx.coroutines.*
 
@@ -76,7 +78,7 @@ internal val LocalWork = compositionLocalOf<WorkBoard?> { null }
 
 @Composable
 internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions: List<ChatMessage>, reconnecting: Boolean,
-                         openSession: (SessionRow) -> Unit): WorkBoard? {
+                         model: ConversationModel, openSession: (SessionRow) -> Unit): WorkBoard? {
     if (row == null || sessions == null || row.chat || row.sideOf != null) return null
     val scope = rememberCoroutineScope()
     val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope) }
@@ -90,7 +92,9 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
     }
     LaunchedEffect(board, front, row.pinsAt) { if (front) board.readPins() }
     val page = board.pages.lastOrNull()
-    if (page != null) WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
+    if (page != null) CompositionLocalProvider(LocalPanels provides remember(model, board) { PanelRow(model, board) }) {
+        WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
+    }
     val refused = page?.board?.takeIf { it.failed } ?: board.takeIf { it.failed }
     if (refused != null) AlertDialog(onDismissRequest = { refused.failed = false },
         title = { Text(phoneText("Couldn’t update the session")) },
@@ -196,6 +200,7 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
                 NameText(title, MossType.title, MossTheme.colors.text, Modifier.weight(1f))
                 TextButton(onClick = ::close) { Text(phoneText("Done")) }
             }
+            if (root.pages.size == 1 && page.row == null) PanelTabs(PanelTab.Own(if (page.overview) CodePage.Overview else CodePage.Tasks))
             key(page) {
                 LaunchedEffect(front) {
                     if (front) do {

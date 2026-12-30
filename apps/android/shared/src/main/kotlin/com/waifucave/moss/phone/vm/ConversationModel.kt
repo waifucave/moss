@@ -973,6 +973,12 @@ class ConversationModel(
     /** What a command opens: the composer's sheets, or a panel of the session's. */
     var opens by mutableStateOf<BoxPanel?>(null)
     var page by mutableStateOf<CodePage?>(null)
+    /** The session's panels that are open, whichever of them is shown. */
+    val panels = OpenPanels()
+    /** The plugin's panel that is shown. */
+    var pluginPanel by mutableStateOf<PluginPanel?>(null)
+    /** What the session's own menu opened: a panel, or an edit of its row. */
+    internal var panelAction by mutableStateOf<com.waifucave.moss.phone.ui.CodeAction?>(null)
     var turnInfo by mutableStateOf(TurnInfo())
     var terminal by mutableStateOf<String?>(null)
     private val watch = Mutex()

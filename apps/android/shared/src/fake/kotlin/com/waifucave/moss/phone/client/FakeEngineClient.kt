@@ -851,6 +851,13 @@ class FakeEngineClient(
         if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         if (request.method == "session.phoneFeatures") return request.answer(org.json.JSONObject().put("features", org.json.JSONArray(if (scenario == Scenario.work) code.controls.value.features.toList() else emptyList<String>())).toString()) { it }
         hostCalls.add(request.method to request.params.toString())
+        // A plugin's panel: a tab of the environment's own, with the sample page's pictures.
+        if (request.method == "session.pluginPanels") return request.answer("""{"panels":[{"id":"mcp-board#board","title":"Task board","plugin":"mcp-board"},{"id":"mcp-notes#notes","title":"Notes","plugin":"mcp-notes"}]}""") { it }
+        if (request.method == "session.openPluginPanel") {
+            val title = if (request.params.getString("panel") == "mcp-notes#notes") "Notes" else "Task board"
+            openedPanel = "sample-panel-$title"
+            return request.answer("""{"tab":{"id":"$openedPanel","computer":"${SampleData.computerName}","title":"$title","viewport":{"width":${request.params.getInt("width")},"height":${request.params.getInt("height")}},"heldByUser":false}}""") { it }
+        }
         if (request.method in setOf("bot.remove", "bot.archived", "bot.restore")) {
             val id = request.params.optString("id")
             fun row(bot: Bot) = org.json.JSONObject().put("id", bot.id).put("name", bot.name)
@@ -1798,12 +1805,14 @@ class FakeEngineClient(
     var tabProblem: Exception? = null
     /** What each call for a picture said it had, in order. */
     val pictureAsks = mutableListOf<Long?>()
+    /** The plugin's panel that was opened last, by its tab. */
+    private var openedPanel: String? = null
     override suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
         reaches(on)
         pictureAsks.add(after)
         tabProblem?.let { throw it }
         if (!offersPictures) throw TabPicturesNotOffered()
-        if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
+        if ((scenario != Scenario.browserTab || id != SampleData.alphaTab.id) && id != openedPanel) throw Failure("no such tab")
         if (!stillSet) { stillSet = true; still = TabStill(1, tabStill()) }
         return (still ?: throw TabPageLoading()).takeIf { it.number != after }
     }
@@ -1812,7 +1821,7 @@ class FakeEngineClient(
     override suspend fun watchTab(id: String, on: String?): TabWatching {
         reaches(on)
         maybeFail()
-        if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
+        if ((scenario != Scenario.browserTab || id != SampleData.alphaTab.id) && id != openedPanel) throw Failure("no such tab")
         val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
         w.refusesTake = takeRefused
         if (gatesTakes) w.gateTake()

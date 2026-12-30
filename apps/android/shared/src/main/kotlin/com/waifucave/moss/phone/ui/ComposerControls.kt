@@ -181,7 +181,7 @@ fun EffortSlider(efforts: List<String>, selected: String?, onSelect: (String) ->
 
 /** A bottom sheet over a dimmed screen: a handle, a title and Done, and the content scrolling under them. A tap outside it closes it. */
 @Composable
-internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, /** Between its head and what scrolls. */ under: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -192,6 +192,7 @@ internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, con
                     TextButton(onClick = onDismiss) { Text(phoneText("Done"), style = MossType.body, color = c.text, fontWeight = FontWeight.SemiBold) }
                 }
             }
+            under()
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp), content = content)
         }
     }

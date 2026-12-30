@@ -273,7 +273,7 @@ fun ConversationScreen(
     val read = remember(drawn.messages, bot != null) { if (bot != null) readQuestions(drawn.messages) else QuestionsRead(drawn.messages, emptyMap()) }
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
-    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, onOpenSession)
+    val work = sessionWork(row, sessions, drawn.messages, model.reconnecting, model, onOpenSession)
     val mode = model.turnInfo.mode
     var unfolded by remember(model, mode) { mutableStateOf(emptySet<String>()) }
     var openingSteps by remember(model, mode) { mutableStateOf<String?>(null) }
@@ -1088,7 +1088,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var menu by remember(session.id) { mutableStateOf(false) }
     var organizing by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
-    var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    var action by model::panelAction
+    DisposableEffect(model) { onDispose { model.panelAction = null; model.pluginPanel = null } }
     // (Without a connection nothing is said of it: it is one all the same.)
     val privateChat = session.isPrivate || session.id in model.engine.code.controls.collectAsState().value.privateChats
     var deleting by remember(session.id) { mutableStateOf(false) }
@@ -1113,12 +1114,14 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var requestedFile by remember(session.id) { mutableStateOf<String?>(null) }
     val request = model.turnInfo.request?.takeIf { it.at != model.requestedPanel?.at && it.what in setOf("terminal", "file", "page", "changes", "tasks") }
     val boardHere = LocalWork.current
-    if (sessions != null) key(session.id) {
+    val panelRow = remember(model, boardHere) { PanelRow(model, boardHere) }
+    if (sessions != null) CompositionLocalProvider(LocalPanels provides panelRow.takeIf { !side }) { key(session.id) {
+        model.pluginPanel?.let { key(it.id) { PluginPanelPage(panelRow, it) } }
         SessionActionPanel(session, sessions, action, onArchived, requestedFile) { action = null; requestedFile = null }
         val board = LocalWork.current
         model.page?.let { page ->
             when (page) {
-                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
+                CodePage.Move, CodePage.Folders, CodePage.New, CodePage.Files, CodePage.Changes, CodePage.Options, CodePage.Tasks, CodePage.Overview ->
                     LaunchedEffect(page) {
                         model.page = null
                         when (page) {
@@ -1126,6 +1129,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                             CodePage.Folders -> foldering = true
                             CodePage.New -> create?.invoke()
                             CodePage.Files -> action = CodeAction.Files
+                            CodePage.Changes -> action = CodeAction.Changes
                             CodePage.Options -> action = CodeAction.Options
                             else -> board?.open(overview = page == CodePage.Overview)
                         }
@@ -1133,7 +1137,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 else -> key(page) { SessionTools(page, session, model, sessions, onBrowser) }
             }
         }
-    }
+    } }
     if (sessions != null && !side) SessionKeys(session, model) { action = it }
     val height = if (largeText()) Modifier.heightIn(min = sessionHeaderHeight()).padding(vertical = 6.dp)
         else Modifier.height(sessionHeaderHeight())
