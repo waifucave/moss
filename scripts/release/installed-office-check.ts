@@ -1,8 +1,8 @@
-// An installed MOSS's own program does a bot's work, on a GitHub-hosted runner: the engine of an install (a deb, an AppImage, the app
-// out of a dmg, an NSIS install) is started as it is on a throwaway MOSS home, given the acceptance's stand-in model on 127.0.0.1
-// (a provider's address is an ordinary setting), and its own `moss task` starts a coding session that calls OfficeOpen on a .docx with
-// no panel. What proves it is the tool's answer as the model gets it: the file was opened by the command-line program that came in the
-// installer, and nothing was downloaded.
+// An installed MOSS's own program does a bot's work, on a GitHub-hosted runner: the engine of an install (a deb, an AppImage, an NSIS
+// install) is started as it is on a throwaway MOSS home, given the acceptance's stand-in model on 127.0.0.1 (a provider's address is an
+// ordinary setting), and its own `moss task` starts a coding session that calls OfficeOpen on a .docx with no panel. What proves it is the
+// tool's answer as the model gets it: the file was opened by the command-line program that came in the installer, and nothing was downloaded.
+// On a Mac the engine runs plugin code only when MOSS's team signed it, which CI's build isn't: install-check.ts asks the dmg's program itself.
 //
 //   bun scripts/release/installed-office-check.ts <label> <the install's moss-core>
 import { spawn } from "node:child_process";
@@ -36,7 +36,9 @@ async function main(label: string, core: string): Promise<void> {
     child.stdin.end(o.input ?? "");
   });
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, "settings.json"), settingsWithFake(undefined, fake.url));
+  // "Always allow" for the one tool, as a person sets it on the plugin's page: nobody is here to answer a card.
+  const settings = { ...(JSON.parse(settingsWithFake(undefined, fake.url)) as object), mcp: { toolPermissions: { "office-office": { OfficeOpen: "allow" } } } };
+  writeFileSync(join(home, "settings.json"), `${JSON.stringify(settings, null, 2)}\n`);
   writeFileSync(join(folder, "Report.docx"), minimalDocx());
   let log = "";
   const engine = spawn(core, ["daemon", "run"], { cwd: home, env: { ...env, ...USAGE_INERT_ENV }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });

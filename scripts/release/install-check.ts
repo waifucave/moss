@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { check as askProgram } from "../craft/program-check";
 import { engineFile } from "./lib";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { installersOf, type AppKey } from "./artifacts";
@@ -109,7 +110,11 @@ export function checkMac(dist: string, version: string): void {
         must(`${app.product}.app carries this Mac's voice, and it starts`, voice.status === 0 && /"languages":\["/.test(voice.out), voice.out.slice(0, 200));
         // The fuses in the packaged binary (the Electron Framework inside the app, and in the host helper the app carries): not started from here.
         fuses(`mac-fuses`, [copy, join(copy, "Contents", "Frameworks", HOST_HELPER)]);
-        if (key === "moss") officeOpens("dmg", join(copy, "Contents", "Resources", "daemon", engineFile("mac")));
+        // An unsigned build's engine runs no plugin (it asks for MOSS's team on the plugin Bun), so the installed program is asked itself, for what bots ask of it.
+        if (key === "moss") {
+          askProgram("wordcraft", join(copy, "Contents", "Resources", "plugins", "office", "editors", "wordcraft-cli", "wordcraft-cli"), (l) => console.log(`install-check: dmg: ${l}`));
+          must("dmg: the installed program opens, edits and prints a document", true);
+        }
         rmSync(installed, { recursive: true, force: true });
         must(`${app.product}.app is removed`, !existsSync(copy));
       } finally {
