@@ -713,7 +713,10 @@ async function main(): Promise<void> {
       const connected = held.get(mine!)!;
       await proxied.configure({ proxy: explicit, lanBots: ["delta"] });
       await sleep(200);
-      const at = { ...connected }, page = await got(gamma.id, mine!), others = await got(delta.id, other!);
+      const page = await got(gamma.id, mine!), others = await got(delta.id, other!);
+      // The page is told at once. The server is another end, which a busy computer lets know a moment later: its own word is waited for, and nothing comes after it.
+      await until(() => !connected.open || undefined);
+      const at = { ...connected };
       await sleep(1_000);
       const later = { ...connected }, pageLater = await got(gamma.id, mine!), othersLater = await got(delta.id, other!);
       const again = held.get(mine!) !== connected;
@@ -772,6 +775,7 @@ async function main(): Promise<void> {
       const name = `ws_other_${over}`;
       await evalIn(proxied, other.id, HOLDS["a WebSocket"](`other.test:${port}`, name));
       await until(async () => (await got(other.id, name)).got > 2 || undefined);
+      const connected = held.get(name)!;
       const evaluate = (code: string) => evalIn(proxied, gamma!.id, code);
       await evaluate(`fetch("/page?warm", { cache: "no-store" }).then((r) => r.text()).then(() => 0)`);
       posts.length = 0;
@@ -780,9 +784,13 @@ async function main(): Promise<void> {
       await until(() => posts.length > 0 || undefined);
       const t0 = Date.now(), [before, askedBefore] = [direct.length, asked.length];
       await proxied.configure({ proxy: { mode: "off" }, lanBots: ["gamma"] });
+      const serverTold = until(() => !connected.open || undefined);
       await sleep(300);
-      const others = { page: (await got(other.id, name)).over, server: !held.get(name)!.open }, otherEnded = others.page && others.server, stillOnItsWay = (await evaluate("window.__hung")) === undefined;
+      const others = { page: (await got(other.id, name)).over, server: false }, stillOnItsWay = (await evaluate("window.__hung")) === undefined;
       const said = await until(() => evaluate("window.__hung"), 12_000), took = Date.now() - t0;
+      // The server's own word of the end, which a busy computer brings a moment after the page's.
+      others.server = (await serverTold) === true;
+      const otherEnded = others.page && others.server && held.get(name) === connected;
       await sleep(1_500);
       const next = String(await evaluate(`fetch("/page?next", { cache: "no-store" }).then((r) => "answered " + r.status, () => "failed")`));
       // Nothing has been asked of the proxy since the change, and what came after it went directly.

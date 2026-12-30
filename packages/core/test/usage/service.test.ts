@@ -72,6 +72,18 @@ describe("turnModelUsageOf (the projector's per-model turn figures)", () => {
   });
 });
 
+test("a cost the provider reported is a part of the row's own, turn by turn; a word nobody knows is a price from the list", () => {
+  const frame = (costUSD: number, over: object) => ({ type: "result", modelUsage: { "openrouter/x": { inputTokens: costUSD * 1000, outputTokens: 1, costUSD, ...over } } }) as never;
+  const said = (f: never, before: Parameters<typeof turnModelUsageOf>[1] = new Map()) => { const t = turnModelUsageOf(f, before); return [t, t.rows.map((r) => [r.costUsd, r.costBasis, r.reportedUsd])] as const; };
+  const [a, one] = said(frame(1, { costBasis: "reported" }));
+  expect(one).toEqual([[1, "reported", 1]]);
+  const [b, two] = said(frame(3, { costBasis: "mixed", reportedCostUSD: 1.5 }), a.snapshot);
+  expect(two).toEqual([[2, "list", 0.5]]);
+  expect(said(frame(4, { costBasis: "mixed", reportedCostUSD: 2.5 }), b.snapshot)[1]).toEqual([[1, "reported", 1]]);
+  expect(said(frame(1, { costBasis: "another" }))[1]).toEqual([[1, "list", undefined]]);
+  expect(said(frame(1, {}))[1]).toEqual([[undefined, undefined, undefined]]);
+});
+
 describe("the projector hands each projected turn's per-model usage to onTurnUsage, once", () => {
   test("called inside the terminal's claim: a replayed result calls nothing; a throwing handler is swallowed", () => {
     const seen: Array<{ sourceId: string; rows: unknown[] }> = [];

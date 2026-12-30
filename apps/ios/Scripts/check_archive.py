@@ -44,7 +44,7 @@ def uses(imported, selectors):
     return {name for name, (symbols, names) in REASONED.items() if symbols & imported or names & selectors}
 
 
-def privacy_problems(manifest, used, report_address):
+def privacy_problems(manifest, used, report_address, notifies=False):
     problems = []
     if manifest is None:
         return ["no PrivacyInfo.xcprivacy"]
@@ -55,6 +55,9 @@ def privacy_problems(manifest, used, report_address):
     kinds = {t.get("NSPrivacyCollectedDataType") for t in manifest.get("NSPrivacyCollectedDataTypes", [])}
     if report_address and "NSPrivacyCollectedDataTypeOtherUserContent" not in kinds:
         problems.append("phone-release.json has an address for reports: the privacy manifest needs NSPrivacyCollectedDataTypeOtherUserContent (and the shop's privacy label its row)")
+    if notifies and "NSPrivacyCollectedDataTypeDeviceID" not in kinds:
+        problems.append("it can get notifications, and the push service then holds the phone's push address: the privacy manifest needs NSPrivacyCollectedDataTypeDeviceID "
+                        "(and the shop's privacy label its row)")
     return problems
 
 
@@ -97,7 +100,7 @@ def look(archive, version, report_address, signed):
     manifest = app / "PrivacyInfo.xcprivacy"
     used = uses(imported, selectors)
     problems = info_problems(info, APPS.get(app.stem, "?"), version, classes)
-    problems += privacy_problems(plistlib.loads(manifest.read_bytes()) if manifest.exists() else None, used, report_address)
+    problems += privacy_problems(plistlib.loads(manifest.read_bytes()) if manifest.exists() else None, used, report_address, "remote-notification" in info.get("UIBackgroundModes", []))
     arches = run("xcrun", "lipo", "-archs", str(binary)).split()
     if arches != ["arm64"]:
         problems.append(f"built for {' '.join(arches)}")

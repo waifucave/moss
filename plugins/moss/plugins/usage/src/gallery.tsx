@@ -27,6 +27,18 @@ const CLOUD_ROWS: UsageRow[] = [6, 5, 3, 2, 1, 0].map((days) => ({
   id: `cloud-${days}`, computer: "Studio", source: "moss", provider: "moss-cloud", model: "moss-cloud/claude-haiku-5-5", bot: "alpha",
   at: NOW - days * 86_400_000 - 3_600_000, inputTokens: 24_000 + days * 3_000, outputTokens: 2_600 + days * 300, costUsd: 0,
 }));
+/** A provider that says itself what a turn cost, one whose turns are reckoned, a model that gave both, and MOSS Cloud. */
+const PARTLY_ROWS: UsageRow[] = [
+  ...CLOUD_ROWS,
+  ...[5, 3, 2, 0].flatMap((days): UsageRow[] => {
+    const row = { computer: "Studio", source: "moss" as const, bot: "alpha", at: NOW - days * 86_400_000 - 7_200_000, inputTokens: 90_000 + days * 9_000, outputTokens: 7_000 };
+    return [
+      { ...row, id: `reported-${days}`, provider: "openrouter", model: "openrouter/sample-large", costUsd: 0.42, reportedUsd: 0.42 },
+      { ...row, id: `reckoned-${days}`, provider: "openai", model: "openai/sample", at: row.at - 86_400_000, costUsd: 0.31 },
+      { ...row, id: `both-${days}`, provider: "openrouter", model: "openrouter/sample-small", costUsd: 0.12, reportedUsd: 0.05 },
+    ];
+  }),
+];
 const ROWS = sampleRows();
 const now = () => NOW;
 /** The reads are promises: a few frames for them to answer and the view to draw. */
@@ -100,6 +112,16 @@ export const USAGE_STORIES: UsageStory[] = [
             { ...CLOUD_ROWS[0]!, source: "moss", model: "Voice", provider: "plugin:example", at: NOW - 60_000, session: "b_alpha", bot: "alpha", inputTokens: 0, outputTokens: 0, costUsd: 0.12 },
             { id: "voice2", source: "moss", computer: "Studio", model: "Voice", provider: "plugin:example", at: NOW - 120_000, session: "b_beta", bot: "beta", inputTokens: 0, outputTokens: 0 },
           ])} now={now} by={look === "light" ? "bot" : "session"} />
+        </SettingsPage>
+      ),
+    },
+    {
+      id: `usage/settings-partly-estimated-${look}`,
+      title: `Settings → Usage, ${look}: an amount the provider reported beside ones reckoned from a price list`,
+      width: 720, height: 700, theme: "base-" + look, ready: loaded,
+      render: () => (
+        <SettingsPage>
+          <UsageView api={memoryUsage(PARTLY_ROWS)} now={now} by="model" hoveredDay={5} />
         </SettingsPage>
       ),
     },

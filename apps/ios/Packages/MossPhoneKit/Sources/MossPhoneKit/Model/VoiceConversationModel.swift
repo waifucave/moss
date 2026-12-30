@@ -38,10 +38,13 @@ private final class VoiceInput: @unchecked Sendable {
 @MainActor
 protocol TalkDevice: AnyObject {
     var audio: AsyncStream<Data> { get }
+    /// How many seconds of sound wait before what is played next, once it was handed over.
+    var ahead: Double { get }
     func play(_ part: VoiceAudio) throws
     func mute(_ on: Bool)
     func close()
 }
+extension TalkDevice { var ahead: Double { 0 } }
 
 /// One engine for echo cancellation in both directions. No file, draft, or transcription on the phone.
 @MainActor
@@ -55,6 +58,8 @@ private final class TalkHardware: TalkDevice {
     private var closed = false
     private var scheduled = 0
     private var generation = 0
+
+    var ahead: Double { Double(scheduled) / Double(VoiceAudio.rate) + AVAudioSession.sharedInstance().outputLatency }
 
     init() throws {
         let (stream, input) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(6))
@@ -184,10 +189,19 @@ final class VoiceConversationModel {
                         guard !Task.isCancelled, let self, turn == now else { return }
                         if part.ended == true { stop(); return }
                         try hardware?.play(part)
+                        heard(part)
                     }
                 } catch { if self?.turn == now { self?.stop(failed: true) } }
             }
         } catch { if turn == now { stop(failed: true) } }
+    }
+
+    /// How loud what plays now is, for who moves a mouth to it (`VoiceLevels`).
+    private func heard(_ part: VoiceAudio) {
+        guard let hardware else { return }
+        let pcm = part.pcm ?? Data(), rate = Double(VoiceAudio.rate)
+        let begins = max(0, hardware.ahead - Double(pcm.count / 2) / rate)
+        VoiceLevels.shared.say(session, VoiceLevels.measure(pcm, rate: rate, ahead: begins), cut: part.cut == true)
     }
 
     func toggleMute() {
@@ -197,6 +211,7 @@ final class VoiceConversationModel {
 
     func stop(failed: Bool = false) {
         turn += 1
+        if hardware != nil { VoiceLevels.shared.say(session, [], cut: true) }
         hardware?.close(); hardware = nil
         writer?.cancel(); writer = nil
         reader?.cancel(); reader = nil

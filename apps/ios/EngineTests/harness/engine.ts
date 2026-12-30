@@ -46,6 +46,10 @@ const { PhoneFolderHarness } = await import(join(import.meta.dir, "phone-folder"
 const { ConnectorPageHarness } = await import(join(import.meta.dir, "connector-page"));
 const connectorPage = new ConnectorPageHarness();
 const phoneFolder = new PhoneFolderHarness();
+const { CharacterHarness } = await import(join(import.meta.dir, "character"));
+const character = new CharacterHarness();
+const { LongChatHarness, programs } = await import(join(import.meta.dir, "long-chat"));
+const longChat = new LongChatHarness();
 const { BotScreenHarness } = await import(join(import.meta.dir, "bot-screen"));
 const botScreen = new BotScreenHarness();
 const { PhoneBrowserHarness } = await import(join(import.meta.dir, "phone-browser"));
@@ -92,6 +96,7 @@ class ReplyDriver {
   async turn(input: { from?: string; text?: string }, ctl: { record(e: { type: string; [k: string]: unknown }): void; signal: AbortSignal }) {
     await Bun.sleep(150);
     if (ctl.signal.aborted) return { reason: "interrupted" as const };
+    if (await longChat.turn(input, { session: this.sessionId, say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m) })) return { reason: "end_turn" as const, text: "" };
     if (await connectorPage.turn(input, { session: this.sessionId, pages: daemon.mossParts.pages(), say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m), record: (e) => ctl.record(e) })) return { reason: "end_turn" as const };
     if (await botScreen.turn(input, { session: this.sessionId, screens: daemon.mossParts.botScreens(), signal: ctl.signal, record: (e: { type: string; text: string }) => ctl.record(e) })) return { reason: "end_turn" as const, text: "" };
     if (String(input.text ?? "").trim() === "ask me") {
@@ -145,7 +150,7 @@ async function boot(): Promise<void> {
       ...(await screen.part()),
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side, node, phones, attachments }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown; attachments: unknown }) => (phoneFolder.use({ node, phones }), browser.use({ phones, attachments }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: character.plugins }), pillTargets: character.host, drivers: ({ side, node, phones, attachments }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown; attachments: unknown }) => (phoneFolder.use({ node, phones }), browser.use({ phones, attachments }),
           (ctx: { sessionId: string }) => new ReplyDriver(ctx.sessionId, () => side()?.questions.canUseTool.bind(side()!.questions))), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's model list (a test daemon's bots carry none by default, and without it the engine serves no
         // `session.composerOffers`): none listed, so the composer offers what the doors give (pictures, files).
@@ -345,6 +350,18 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     case "screenActs":
       // How often it acted there, how often it was refused, and when its first picture was there (ms).
       return botScreen.acts();
+    // The simulator's own light or dark, from this Mac: what the test sets from inside it doesn't reach the app.
+    case "appearance": {
+      const set = Bun.spawn(["xcrun", "simctl", "ui", process.env.SIM || "booted", "appearance", cmd.dark === true ? "dark" : "light"], { stdout: "ignore", stderr: "ignore" });
+      if (await set.exited !== 0) throw new Error("the simulator didn't change its appearance");
+      return true;
+    }
+    case "longChat":
+      return longChat.make(ok, String(cmd.name), Number(cmd.messages));
+    case "programs":
+      return programs();
+    case "giveCharacter":
+      return character.give(String(cmd.bot), cmd.figure as string | undefined);
     case "pageTold":
       // How often a connector's page told a bot something (`connector-page.ts`).
       return connectorPage.told();
@@ -458,6 +475,8 @@ if (args.includes("--plugins")) {
   const { buildDevBundledPlugins } = await import(join(core, "src/registry/bundled-stage"));
   await buildDevBundledPlugins({ sources: join(repo, "plugins"), ids: ["moss"], mossHome: home });
 }
+// (`--character`: a bot can be given the repository's figure, as in an installed MOSS.)
+if (args.includes("--character")) await character.build(join(root, "character"));
 await boot();
 
 // The control port: loopback only.

@@ -48,6 +48,8 @@ public struct UsageTotals: Decodable, Sendable {
         let costUsd: Double?
         /// Of a model, how fast it usually answers the bots.
         var speed: Speed? = nil
+        /// The part of the cost that the provider reported; the rest was reckoned.
+        var reportedUsd: Double? = nil
     }
     /// The medians of the last four weeks, whatever the period, and how many answers they rest on.
     struct Speed: Decodable, Sendable {
@@ -63,6 +65,7 @@ public struct CodeUsageRows: Decodable, Sendable {
         let at, inputTokens, outputTokens: Int64
         let model: String?
         let costUsd: Double?
+        var reportedUsd: Double? = nil
     }
     let rows: [Row]
     let next: String?

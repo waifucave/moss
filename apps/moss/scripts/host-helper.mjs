@@ -9,6 +9,7 @@
 // names (`MOSS_HOST_HELPER_STASH`), which also refuses a MOSS without it (scripts/release/build.ts). A plain `bun run dist`
 // names none: MOSS is packaged without a host, and says so.
 import { verifyAppleIcon } from "../../../scripts/verify-apple-icon.mjs";
+import { oneTime } from "../../../packaging/linux/one-time.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -164,7 +165,11 @@ export default async function afterPack(context) {
     const exe = carryHostTree({ resourcesDir: join(context.appOutDir, "resources"), from, platform: context.electronPlatformName });
     if (exe === undefined) throw new Error(`MOSS's build was given ${HOST_TREE_FROM_ENV} (${from}) but it holds no MOSS Code to carry as the host`);
     console.log(`  • host (MOSS Code's app)  ${exe}`);
-    if (context.electronPlatformName === "linux") laidOut.set(context.appOutDir, context.packager.executableName);
+    if (context.electronPlatformName === "linux") {
+      // After the host is carried in: one time on every file, the same as MOSS Code's (packaging/linux/one-time.mjs).
+      oneTime(context.appOutDir);
+      laidOut.set(context.appOutDir, context.packager.executableName);
+    }
     return;
   }
   if (context.electronPlatformName !== "darwin" && context.electronPlatformName !== "mas") return;

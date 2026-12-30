@@ -56,7 +56,7 @@ object Typed {
     fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
         n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said)
 
-    fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
+    fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession, portrait = b.portrait)
 
     fun order(o: com.waifucave.moss.phonecore.BotOrder) = com.waifucave.moss.phone.model.BotOrder(o.pinned, o.others)
     fun summary(s: CSummary) = BotSummary(

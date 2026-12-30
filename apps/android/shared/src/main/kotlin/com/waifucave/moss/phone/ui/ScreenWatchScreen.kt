@@ -222,18 +222,14 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
     val opening = !shown && model.framesShown == 0
     val c = MossTheme.colors
     val app = LocalContext.current.applicationContext
-    val window = LocalContext.current
     DisposableEffect(model) {
         if (model.makeSpeaker == null) model.makeSpeaker = { ScreenSpeaker(app, it) }
         if (model.putOnClipboard == null) model.putOnClipboard = { ScreenClipboard.put(app, it) }
         model.start()
         // Leaving the screen lets go of every button and key held, then stops the watch.
         onDispose {
-            if (window.startsAgain()) model.stopForAnother()
-            else {
-                model.stop()
-                model.video.release()
-            }
+            model.stop()
+            model.video.release()
         }
     }
     // The sound goes with the app, and comes back with it.

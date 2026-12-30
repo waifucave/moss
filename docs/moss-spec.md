@@ -424,6 +424,7 @@ Why not inside the daemon: a buggy plugin would freeze or crash the always-on da
 | `relays` | list | Carries encrypted traffic when two devices cannot connect directly (§8.3), or holds encrypted sync mail for devices that are never on together (§6.5) | code | **n0's public relays** [D], on by default; the **cloud computer relay** [D], off until a cloud computer exists |
 | `notifiers` | list | Told when a bot needs the user or has answered (which bot and session, and whether a message, a card or a question waits; never the words), to notify the user or wake companions (§10); its OK card says so | code | **waifucave push** [D], content-free; desktop notifications |
 | `companions` | list | Serves a remote client within the fixed list of remote calls (§10) | code | **the phone apps** [D] (iPhone and Android, §10), `clover.waifucave.com` |
+| `figures` | list | Says which character a bot has, for the person's phones: the engine gives a paired phone the entry's one page and that character's own files, by their hashes, and nothing else (§10) | code | the avatar plugin |
 
 **[D] There is no `bot` point** (revision 19, item 101): bots are engine data (§6.1), and no plugin ships one.
 

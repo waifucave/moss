@@ -82,6 +82,8 @@ data class Bot(
     val state: BotState? = null,
     val computer: String? = null,
     val mainSession: String,
+    /** The still picture of its character (`data:image/…;base64,…`), where it has one. */
+    val portrait: String? = null,
 )
 
 /** One line of the bots list (`BotSummary`): the bot's last line, its time and whether the user has read it. */
@@ -697,6 +699,8 @@ sealed class EngineEvent {
     data class SessionLink(val from: String, val to: String) : EngineEvent()
     data class Activity(val row: BotActivity, val kind: String = "bots") : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()
+    /** A bot's record was told again: what stands for it may be another, a character that was removed too. */
+    data class BotRecordChanged(val bot: String) : EngineEvent()
     data class BotSummaryChanged(val summary: BotSummary) : EngineEvent()
     /** The person moved, pinned or unpinned a bot, here or elsewhere. */
     data class BotOrderChanged(val order: BotOrder) : EngineEvent()

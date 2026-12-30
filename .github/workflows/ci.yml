@@ -1327,6 +1327,10 @@ jobs:
             for root in /opt/moss-code /opt/moss; do d=$(dirname "$(readlink -f $root/resources/daemon/moss-mount)"); while :; do s=$(stat -c "%U %a" "$d"); echo "mount path: $d $s"; { [ "${s%% *}" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo "$d is not root alone: $s"; exit 1; }; [ "$d" = / ] && break; d=$(dirname "$d"); done; done
             for root in /opt/moss-code /opt/moss; do $root/resources/daemon/moss-mount --bwrap-paths | grep -qx /usr/bin/bwrap; done
             bash /rel/host-identity-check.sh rpm-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
+            # One copy of what both carry (after-install.sh), and the packages own check still reads true of every linked file.
+            linked=$(find /opt/moss -type f -links +1 | wc -l); echo "one copy: $linked files of MOSS have a second name"; test "$linked" -gt 1000
+            rpm -V moss moss-code > /tmp/verify || true; cat /tmp/verify
+            while read -r line; do f="${line##* }"; if [ -f "$f" ] && [ "$(stat -c %h "$f")" -gt 1 ]; then echo "a linked file reads as changed: $line"; exit 1; fi; done < /tmp/verify
             MOSS_HOME="$(mktemp -d)" moss --version
             rpm -e moss
             # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.

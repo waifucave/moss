@@ -55,6 +55,8 @@ struct BotTopBar: View {
     let working: Bool
     let edge: TranscriptEdges
     let mood: BotFaceView.Mood
+    /// The bot's character, where it has one.
+    var figure: BotFigureModel? = nil
     /// Where the message box begins, on the screen.
     var messageBox: () -> CGFloat = { 0 }
     let onBrowser: (() -> Void)?
@@ -108,8 +110,7 @@ struct BotTopBar: View {
         ZStack(alignment: .top) {
             if let bot {
                 VStack(spacing: -10) {
-                    BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
-                        .prepared(portrait)
+                    BotHead(bot: bot, mood: mood, size: Self.faceSize, pose: portrait, figure: figure)
                     // The chevron says that a press opens something: the bot's look and its name.
                     HStack(spacing: 2) {
                         Text(bot.name)
@@ -127,7 +128,7 @@ struct BotTopBar: View {
                 // One element named for the bot: the face and the capsule are its picture.
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(bot.name)
-                .accessibilityValue([bot.face?.color, bot.face?.shape, bot.face?.material].compactMap { $0 }.joined(separator: ", "))
+                .accessibilityValue(figure?.standing ?? [bot.face?.color, bot.face?.shape, bot.face?.material].compactMap { $0 }.joined(separator: ", "))
                 .contentShape(Rectangle())
                 .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in
                     switch action {

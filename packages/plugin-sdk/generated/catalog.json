@@ -488,6 +488,15 @@
       "shipsWith": "the iOS app; clover.waifucave.com"
     },
     {
+      "name": "figures",
+      "side": "daemon",
+      "shape": "list",
+      "kind": "code",
+      "runsOn": "every computer a phone is linked to",
+      "doc": "A bot's character on the person's phones: the engine asks its `handler` which character a bot has, and gives a paired phone the entry's one `page` and that character's own files by their hashes, nothing else. Only a plugin that comes with MOSS is drawn there today.",
+      "shipsWith": "the avatar plugin"
+    },
+    {
       "name": "themes",
       "side": "app",
       "shape": "list",
