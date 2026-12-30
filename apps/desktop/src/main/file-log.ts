@@ -110,7 +110,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF}'s layer couldn't connect \([\w .,:'/()-]{1,120}\)`),
   kp(String.raw`files: ${REF}: the core keeps no grants yet; the page's token works for the media URL only`),
   // A surface put away, summoned or shown again, and how (the tray, or the four-finger tap).
-  kp(String.raw`surface: ${REF} (?:put away|summoned(?: over the main window)?|shown|back to its usual place(?: \(not shown: the main window is in front\))?) (?:from the tray|by the four-finger tap)`),
+  kp(String.raw`surface: ${REF} (?:put away|summoned(?: over the main window)?|shown|back to its usual place(?: \(not shown: the main window is in front\))?) (?:from the tray|by the four-finger tap|by the person, (?:on it|in its settings))`),
   kp(String.raw`files: ${REF}: (?:a drop gave ${N} grant\(s\)(?:, some refused)?|files\.pick(?:Open|Folder|Save) refused \(no key press or click of the user's just before\))`),
   kp(String.raw`layers: ${REF} \(${REF}\): refused a load of an address it replaced \(its frame has the newer one\)`),
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)

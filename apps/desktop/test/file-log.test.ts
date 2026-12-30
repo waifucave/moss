@@ -173,6 +173,8 @@ const KEPT: string[] = [
   "surface: moss/island summoned over the main window by the four-finger tap",
   "surface: moss/pill back to its usual place (not shown: the main window is in front) from the tray",
   "surface: moss/pill shown by the four-finger tap",
+  "surface: on-screen put away by the person, on it",
+  "surface: on-screen shown by the person, in its settings",
   "browser: view browser has a place in the window",
   "browser: view browser has no place in the window now",
   "browser: the panel drew the host's tab (800x600)",
