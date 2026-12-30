@@ -372,7 +372,7 @@ describe("the skills teach the plug rule as built", () => {
       manifest: 1, id: "luna", name: "Luna", engines: { moss: "^1.0.0" }, client: { entry: "client/index.ts" }, host: { entry: "host/index.ts" },
       contributes: {
         bot: { name: "Luna", instructions: "bot/instructions.md" },
-        ui: [{ spot: "composer", id: "side", component: "Side" }, { spot: "sidebar.app", id: "day", title: "Luna's day", component: "Day", app: true }],
+        ui: [{ spot: "composer", id: "side", component: "Side" }, { spot: "sidebar.app", id: "day", title: "Luna's day", component: "Day", icon: "art/day.svg", opens: "view", app: true }],
         mcpServers: { stage: { type: "host", scope: "own-bot" } },
         skills: [{ path: "skills/*/SKILL.md", scope: "own-bot" }],
         agents: [{ id: "helper", name: "Helper", backend: "moss-code", instructions: "agents/helper.md", scope: "own-bot" }],

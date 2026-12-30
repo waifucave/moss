@@ -289,7 +289,8 @@ describe("points and spots", () => {
     for (const name of WELL_KNOWN_POINT_NAMES) {
       const decl = catalogPointDecl(name);
       // A platform point's declaration also says `platform: true` (no plugin declares it); that mark is the catalog's, not a manifest field.
-      const { platform: _platform, ...declared } = decl as typeof decl & { platform?: boolean };
+      // So is `unshown` (a point nothing shows any more).
+      const { platform: _platform, unshown: _unshown, ...declared } = decl as typeof decl & { platform?: boolean; unshown?: boolean };
       expect(PointDeclSchema.safeParse(declared).success).toBe(true);
       expect(decl!.props !== undefined).toBe(SPOTS.some((s) => s.name === name));
     }

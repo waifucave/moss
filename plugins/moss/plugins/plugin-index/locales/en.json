@@ -473,7 +473,7 @@
     "moss.plugin-index.known.theFilesPanelOfACoding": "The Files panel of a coding session: its folder, and the file that's open.",
     "moss.plugin-index.known.theTerminalPanelOfACoding": "The Terminal panel of a coding session, in the session's folder on its environment.",
     "moss.plugin-index.known.theColumnBesideAConversationAgents": "The column beside a conversation: agents, background tasks, connectors, outputs and changes, and a project's sessions. And the Library page, with what all your coding sessions made.",
-    "moss.plugin-index.known.aPillAtTheBottomOf": "A pill at the bottom of the screen for messaging a bot from anywhere: it grows as you type, shows the bot at work, and turns into its questions and approvals. Plugins add other targets to it.",
+    "moss.plugin-index.known.aPillAtTheBottomOf": "A pill at the bottom of the screen for messaging a bot from anywhere. It comes when you call it and grows as you type. Plugins add other targets to it.",
     "moss.plugin-index.known.teachesYourBotsToBuildMoss": "Teaches your bots to build MOSS plugins: what a plugin can add, worked examples, and PluginNew, which makes a plugin's first files from a template.",
     "moss.plugin-index.known.findPluginsInTheIndexesYou": "Find plugins in the indexes you added, and install one with its OK.",
     "moss.plugin-index.known.makesResizesAndDeletesCloudEnvironments": "Makes, resizes and deletes cloud environments in your own Google Cloud project. Each change asks you first. They run MOSS's official image, and none of your cloud sign-in is on them.",

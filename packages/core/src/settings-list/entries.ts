@@ -223,7 +223,7 @@ function pluginPlace(pluginId: string, key: string): { section: string; apps: Se
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
   if (pluginId === "moss/composer") return { section: "models", apps: CODE };
-  if (pluginId === "moss/pill") return { section: "appearance", apps: BOTH };
+  if (pluginId.startsWith("moss/") && key === "keepOnScreen") return { section: "appearance", apps: BOTH };
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: pluginId === "moss/character" ? CODE : BOTH };
 }

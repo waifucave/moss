@@ -361,19 +361,19 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
 
   test("the default shell from F's plugins renders in the moss layer; the app starts the daemon and Quit stops both", () => {
     // The mounts it asserts are the ones it waits for: a placed part's mounts land a beat after its document draws.
-    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:4,frame:4" });
+    const r = smoke(electron(), [root], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:3,frame:3" });
     const shell = expectShell(r);
     expect(shell.composer).toBe(true);
     // It opens on the newest code session's tab (the fake's one), not a bot's.
     expect(shell.text).toContain(FAKE_CODE_SESSION.title);
     // MOSS Voice's player, a background part, is a root and a frame of its own.
-    expect(r.facts!.mounts).toMatchObject({ root: 4, frame: 4 });
+    expect(r.facts!.mounts).toMatchObject({ root: 3, frame: 3 });
     expectBothStopped(r);
     expectQuiet(r);
   }, 120_000);
 
   test("drawn without graphics, the window's bar is opaque: a blur would let the sharp page through there", () => {
-    const r = smoke(electron(), [root, "--disable-gpu"], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:4,frame:4" });
+    const r = smoke(electron(), [root, "--disable-gpu"], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:3,frame:3" });
     const shell = expectShell(r);
     console.log(`bar without graphics (${process.platform}): Chromium says ${String(r.facts!.drawing)}; ${JSON.stringify(shell.bar)}`);
     expect(String(r.facts!.drawing)).not.toStartWith("enabled");
@@ -383,7 +383,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
 
   test("a third-party part renders in a layer of its own, in its own process, themed by its tab; surfaces and menus go through the core", () => {
     // Both menus answered: the composer's (in the main window) and the surface's (in its own window).
-    const r = smoke(electron(), [root], "fixture", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: "Picked: second|Menu: second", MOSS_SMOKE_WAIT_MOUNTS: "root:5,frame:6", MOSS_TEST_MENU_PICK: "second", MOSS_SMOKE_INPUT: "1" });
+    const r = smoke(electron(), [root], "fixture", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: "Picked: second|Menu: second", MOSS_SMOKE_WAIT_MOUNTS: "root:4,frame:5", MOSS_TEST_MENU_PICK: "second", MOSS_SMOKE_INPUT: "1" });
     const shell = expectShell(r);
     const part = r.facts!.frames.find((x) => x.origin === "moss-plugin://fixture-composer");
     expect(part, r.output).toMatchObject({ bridge: "object", node: false });

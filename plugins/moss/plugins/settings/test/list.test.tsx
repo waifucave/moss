@@ -32,6 +32,7 @@ const ENTRIES: ListedSetting[] = [
   entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
   entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
   entry("ui.newSessionKeyTaken", { title: "Another program has this key", kind: "state", value: "Pick another letter" }),
+  entry("plugin:moss/pill.keepOnScreen", { title: "Keep the message pill on the screen", kind: "toggle", value: false, belongs: "person" }),
   entry("ui.codeTheme", { title: "Colours of code", kind: "choice", choices: [{ value: "theme", title: "The theme's" }, { value: "warm", title: "Warm" }], value: "theme" }),
   entry("ui.codeFont", { title: "Font of code", kind: "text", value: "" }),
   entry("coding.memory", { title: "Memory", kind: "toggle", value: true }),

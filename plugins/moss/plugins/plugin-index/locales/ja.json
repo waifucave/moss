@@ -470,7 +470,7 @@
     "moss.plugin-index.known.theFilesPanelOfACoding": "コーディングセッションの「ファイル」パネルです。フォルダと開いているファイルを表示します。",
     "moss.plugin-index.known.theTerminalPanelOfACoding": "コーディングセッションの「ターミナル」パネルです。セッションの環境のフォルダで開きます。",
     "moss.plugin-index.known.theColumnBesideAConversationAgents": "会話の横に表示する欄です。エージェント、バックグラウンドタスク、コネクタ、成果物、変更内容、プロジェクトのセッションを表示します。すべてのコーディングセッションの成果物をまとめた「ライブラリ」ページも含みます。",
-    "moss.plugin-index.known.aPillAtTheBottomOf": "画面の下部に表示されるメッセージバーです。どこからでもボットにメッセージを送れます。入力に合わせて広がり、ボットの作業状況、質問、承認も表示します。送信先はプラグインで追加できます。",
+    "moss.plugin-index.known.aPillAtTheBottomOf": "画面の下部に表示されるメッセージバーです。どこからでもボットにメッセージを送れます。呼び出すと表示され、入力に合わせて広がります。送信先はプラグインで追加できます。",
     "moss.plugin-index.known.teachesYourBotsToBuildMoss": "ボットがMOSSのプラグインを作れるようにします。プラグインでできること、実例、テンプレートから最初のファイルを作成するPluginNewを提供します。",
     "moss.plugin-index.known.findPluginsInTheIndexesYou": "追加した索引からプラグインを探し、承認してインストールします。",
     "moss.plugin-index.known.makesResizesAndDeletesCloudEnvironments": "自分のGoogle Cloudプロジェクトでクラウド環境を作成、サイズ変更、削除します。変更のたびに確認します。環境ではMOSSの公式イメージを使います。クラウドのログイン情報は環境に保存されません。",
