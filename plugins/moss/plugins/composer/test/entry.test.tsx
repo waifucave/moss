@@ -1884,6 +1884,28 @@ describe("what stood in the box when the window closed", () => {
     expect(told.at(-1)).toEqual({ box: "s_code", words: "", files: [] });
   });
 
+  test("a replacement file in another window comes back with the unchanged words", async () => {
+    const boxes = { s_code: { words: "Read this", files: 1, fileIds: ["a"] } };
+    const file = (id: string) => ({ id, file: { name: id + ".csv", data: new Uint8Array([97]) } });
+    const files = { s_code: [file("a")] };
+    const { stands, told } = store(boxes, files);
+    await mount(CODE, { stands });
+    await later();
+    expect(told.at(-1)?.files).toEqual(["a"]);
+    cleanup();
+    files.s_code = [file("b")];
+    boxes.s_code.fileIds = ["b"];
+    told.length = 0;
+    const { sends } = await mount(CODE, { stands });
+    await later();
+    expect(screen.queryByText("a.csv")).toBeNull();
+    expect(screen.getByText("b.csv")).toBeTruthy();
+    expect(told.map((k) => k.files)).toEqual([["b"]]);
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await later();
+    expect(sends).toMatchObject([{ message: { text: "Read this", files: [{ name: "b.csv" }] } }]);
+  });
+
   test("written on or sent in another window, this window shows that, not the words it had", async () => {
     const boxes: Record<string, { words: string; files: number }> = {};
     const { stands } = store(boxes);

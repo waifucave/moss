@@ -63,16 +63,17 @@ export function takeUnsent(came: CarriedUnsent): void {
 
 /** Each session's box as the app keeps it, as this window last wrote it or took it from there. (The app keeps 200 000 letters of one.) */
 const written = new Map<string, string>();
-const asKept = (words = "", files = 0): string => JSON.stringify([words.slice(0, 200_000), files]);
-export const wroteBox = (session: string, words: string, files: number): void => { written.set(session, asKept(words, files)); };
+// The app's opaque file IDs distinguish a replacement from the same number of files.
+const asKept = (words = "", files: readonly string[] = []): string => JSON.stringify([words.slice(0, 200_000), files]);
+export const wroteBox = (session: string, words: string, files: readonly string[]): void => { written.set(session, asKept(words, files)); };
 
 /** What stood in a session's box when its window closed or the app went; words that are there already stay. A box that isn't as this
  *  window left it was written on or sent from another window since (a session's own window): what stands there now is what's shown.
  *  `keeps`: the app keeps boxes at all, so an empty one says something. */
-export function bringBack(session: string, box: { words: string; files: number } | undefined, keeps: boolean): void {
-  const now = asKept(box?.words, box?.files);
+export function bringBack(session: string, box: { words: string; files: number; fileIds?: readonly string[] } | undefined, keeps: boolean): void {
+  const now = asKept(box?.words, box?.fileIds);
   // (A pasted picture lies nowhere, so no other window has it: it stays.)
-  if (keeps && written.has(session) && written.get(session) !== now) {
+  if (keeps && written.has(session) && (written.get(session) !== now || (box && box.files > 0 && !box.fileIds))) {
     written.set(session, now);
     keepUnsent(session, { draft: box?.words ?? "", files: unsentOf(session).files.filter((f) => f.at === undefined) });
   } else if (box !== undefined && box.words !== "" && !all.has(session)) keepUnsent(session, { draft: box.words });

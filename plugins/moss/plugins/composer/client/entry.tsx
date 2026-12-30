@@ -419,7 +419,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       if (!on) return;
       const at = heldFiles.flatMap((f) => f.at ?? []);
       stands.box(id, draft, at);
-      wroteBox(id, draft, at.length);
+      wroteBox(id, draft, at);
     };
     say();
     const later = heldFiles.filter((f) => f.lies !== undefined && f.at === undefined);
@@ -1076,10 +1076,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           if (!leavesNothing && (shown.current !== id || gone.current)) {
             const left = unsentOf(id);
             const saved = stands.read().boxes[id];
-            if (saved?.words === message.text && saved.files === going.filter((f) => f.at !== undefined).length) {
+            const sent = going.flatMap((f) => f.at ?? []);
+            if (saved?.words === message.text && saved.files === sent.length && sent.every((token, i) => saved.fileIds?.[i] === token)) {
               const at = left.files.flatMap((f) => f.at ?? []);
               stands.box(id, left.draft, at);
-              wroteBox(id, left.draft, at.length);
+              wroteBox(id, left.draft, at);
             }
           }
           if (gone.current) tellTaken(id);
