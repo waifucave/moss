@@ -5,6 +5,8 @@ import * as fs from "node:fs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { addLocalDir } from "../../settings";
+import { acpRecordEvent } from "../../sessions/wire";
+import { cutSaveNotes, finishCutSavesLater } from "../../sessions/atomic-file";
 import { waitFor, World } from "./world";
 
 let world: World | undefined;
@@ -28,9 +30,12 @@ test("the session names the file whose rules may be missing", async () => {
   try { expect(() => addLocalDir(w.project, "/more", w.mossHome)).toThrow("the power went"); } finally { spy.mockRestore(); }
   // What is left is then changed, and is no JSON either way: nothing can be finished, and no rule can be read.
   writeFileSync(path, "{ half a file");
+  await finishCutSavesLater(cutSaveNotes(w.mossHome), { again: [] });
 
   const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt: "Go.", root: "home/Studio/project1" });
   const notices = () => w.host.history(sessionId).flatMap((r) => (r.type === "driver" && r.event.type === "agent_notice" ? [String((r.event as { text?: string }).text)] : []));
   await waitFor(() => w.host.history(sessionId).some((r) => r.type === "turn_ended"), "the first turn");
   expect(notices().filter((t) => t.includes(path) && t.includes("may not apply"))).toHaveLength(1);
+  const shown = w.host.history(sessionId).flatMap((r) => r.type === "driver" && r.event.type === "agent_notice" ? [acpRecordEvent(r.event)] : []);
+  expect(shown).toContainEqual(expect.objectContaining({ type: "continuity_warning", warning: "project_rules_unfinished", text: expect.stringContaining(path) }));
 }, 30_000);

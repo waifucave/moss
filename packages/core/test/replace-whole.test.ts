@@ -333,7 +333,17 @@ test("a file edited by hand since a cut save stays as it is, JSON or not, and th
   } finally {
     said.mockRestore();
   }
-  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([theirs, []]);
+  expect(readFileSync(p.path, "utf8")).toBe(theirs);
+  expect(notes(at)).toHaveLength(1);
+  const told: string[] = [];
+  const runHome = { inputFor: (f: { cwd: string }) => ({ cwd: f.cwd, trustedProjectRoot: f.cwd, gitRoot: null }), build: async () => ({}) } as unknown as Parameters<typeof coldResumeRunHomeFor>[0]["runHome"];
+  const resume = coldResumeRunHomeFor({ home: at, store: { meta: () => ({}), dirs: () => [] } as never, records: undefined, runHome, log: () => {}, say: (_, text) => told.push(text) });
+  await resume({ sessionId: "s_hand", leg: "winter", cwd: p.at, mode: "code" });
+  expect(told).toEqual([expect.stringContaining(p.path)]);
+  expect(readFileSync(p.path, "utf8")).toBe(theirs);
+  writeFileSync(p.path, p.before);
+  await started(at);
+  expect([readFileSync(p.path, "utf8"), notes(at)]).toEqual([p.before, []]);
 });
 
 test("a settings save made after a cut one finishes it before it reads, so nothing of it is lost", () => {
@@ -540,6 +550,21 @@ function statOf(folder: string, how: (real: () => Promise<unknown>) => Promise<u
   const real = fsp.stat;
   return spyOn(fsp, "stat").mockImplementation(((path: string) => (path === folder ? how(() => real(path)) : real(path))) as typeof fsp.stat);
 }
+
+test("a responsive folder never makes the engine thread read its project file", async () => {
+  const at = home(), p = project();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const read = fs.readFileSync;
+  const spy = spyOn(fs, "readFileSync").mockImplementation(((path: string, ...args: unknown[]) => {
+    if (path === p.path) throw new Error("project read on the engine thread");
+    return Reflect.apply(read, fs, [path, ...args]);
+  }) as typeof fs.readFileSync);
+  try {
+    expect(await finishCutRulesFirst(cutSaveNotes(at), p.at)).toBeUndefined();
+    expect(spy.mock.calls.some(([path]) => path === p.path)).toBe(false);
+  } finally { spy.mockRestore(); }
+  expect(folders(p.path)).toEqual(["/kept", "/more"]);
+});
 
 test("a drive that answers late still has its cut save finished at the start", async () => {
   const at = home(), p = project();

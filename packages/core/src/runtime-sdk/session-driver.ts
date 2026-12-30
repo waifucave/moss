@@ -724,8 +724,8 @@ async function rulesFirst(home: string, sessionId: string, input: Pick<RunHomeIn
   if (!input.trustedProjectRoot) return;
   const file = await finishCutRulesFirst(cutSaveNotes(home), input.cwd);
   if (file === undefined || toldOfRules.has(`${sessionId}\n${file}`)) return;
-  toldOfRules.add(`${sessionId}\n${file}`);
   say(cutRulesText(file));
+  toldOfRules.add(`${sessionId}\n${file}`);
 }
 
 /**

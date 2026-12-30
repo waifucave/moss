@@ -60,6 +60,7 @@ describe("project", () => {
     const notes = (warning: string) => project([ev("user_message", { text: "go" }), ev("turn_started"), ev("continuity_warning", { warning, text: "No connection: answered by Small." })]).items.filter((i) => i.kind === "note");
     expect(notes("local_model")).toMatchObject([{ text: "No connection: answered by Small.", tone: "info" }]);
     expect(notes("waiting_for_internet")).toMatchObject([{ tone: "info" }]);
+    expect(notes("project_rules_unfinished")).toMatchObject([{ tone: "info", notice: "project_rules_unfinished" }]);
     expect(notes("compacted")).toEqual([]);
   });
 
