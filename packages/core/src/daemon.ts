@@ -5865,6 +5865,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         emitToApp: (event) => void mossServer?.coreEvent(event, { to: (conn) => conn.role === "app" }),
         whole: async (session) => daemonParts?.there?.whole(session),
         grants: () => pickedFiles,
+        notices: engineNotices,
         // `usage.*`: lane D's ledger (with the bot side) and this computer's plan readings.
         usage: () => ({
           ...(daemonParts?.usage ? { ledger: daemonParts.usage } : {}),

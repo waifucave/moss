@@ -335,13 +335,16 @@ export class UsageLedger {
       for (const d of days.values()) if (d.c === 0 && d.u > 0) d.c = null;
       return out([...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)));
     }
+    // Split unpriced service use from paid use so that a single paid call never prices a whole group.
+    const service = (otherwise: string) => `CASE WHEN provider LIKE 'plugin:%' THEN
+      (CASE WHEN cost_usd IS NULL THEN 'unpriced:' ELSE 'service:' END) || model ELSE ${otherwise} END`;
     const key = {
       source: `CASE WHEN session = '${PRIVATE_CHATS_USAGE}' THEN session ELSE source END`,
-      model: "COALESCE(model, 'unknown')",
+      model: service("COALESCE(model, 'unknown')"),
       bot: "COALESCE(bot, '-')",
       computer: "computer",
       session: "COALESCE(session, '-')",
-      kind: "COALESCE(kind, '-')",
+      kind: service("COALESCE(kind, '-')"),
     }[q.groupBy];
     return out(this.#db.query(`SELECT ${key} AS k, ${READ_ANEW} AS i, SUM(output) AS o, ${cost} AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
   }
