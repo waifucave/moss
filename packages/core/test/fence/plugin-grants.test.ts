@@ -5,10 +5,12 @@
 // or a folder holding one. Kept until the user removes it or the plugin goes.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { linkSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { hostname, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
+import { saveIO } from "../../src/fence/folder-saves";
 import { MossFence } from "../../src/fence/fence";
 import { grantFiles, grantRefusal, pluginGrantMethods, PluginGrants } from "../../src/fence/plugin-grants";
 import { pluginFenceProfile } from "../../src/registry/plugin-fence";
@@ -124,8 +126,155 @@ describe("a plugin's host half on what it was given", () => {
     const call = async (name: string, args: unknown[], pluginId = "cutter") => {
       try { return { ok: await routes[name]!(args, { pluginId } as never) }; } catch (e) { return { err: (e as { code?: string; message?: string }).code ?? (e as Error).message }; }
     };
-    return { ...w, call };
+    return { ...w, call, files };
   }
+
+  test("a folder save locks only the writable pick and releases it on host shutdown", async () => {
+    const { call, home, grants, files } = given();
+    const folder = join(home, "Movies/export"), lock = join(folder, ".drawing-save.lock");
+    grants.add({ pluginId: "cutter", token: T4, path: join(home, "Movies/project"), kind: "folder", access: "read" });
+    const begin = { action: "begin", name: "drawing" };
+    for (const token of [T1, T2, T4, T3 + "/other"]) expect(await call("files.folderSave", [token, begin])).toHaveProperty("err");
+    expect(await call("files.folderSave", [T3, begin], "other")).toHaveProperty("err");
+    const { handle } = await files.saves.run("cutter", T3, begin);
+    expect(handle).toBeString();
+    expect(JSON.parse(readFileSync(lock, "utf8"))).toMatchObject({ pid: process.pid, hostname: hostname() });
+    expect(await call("files.folderSave", [T3, begin])).toEqual({ ok: { busy: true } });
+    expect(await call("files.folderSave", [T3, { action: "release", handle }], "other")).toHaveProperty("err");
+    expect(await call("files.folderSave", [T3, { action: "status", name: "drawing" }])).toEqual({ ok: { busy: true } });
+    await files.saves.stop("cutter");
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  test("only the recorded removal at the recorded revision goes, with no links out", async () => {
+    const { call, home, files } = given();
+    const folder = join(home, "Movies/export"), journal = join(folder, ".drawing-save.json");
+    const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+    const { handle } = await files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    writeFileSync(join(folder, "old"), "old");
+    writeFileSync(join(folder, "note"), "old");
+    symlinkSync(join(home, "Movies/project"), join(folder, "outside"), process.platform === "win32" ? "junction" : "dir");
+    const record = JSON.stringify({ version: 1, files: ["old", "outside/clip.mp4"].map(path => ({
+      path, text: null, oldHash: hash(path === "old" ? "old" : "VIDEO"), newHash: null,
+    })) });
+    writeFileSync(journal, record);
+    const remove = (member: string, journalHash = hash(record)) => call("files.folderSave", [T3, { action: "remove", member, journalHash, handle }]);
+    for (const name of ["note", "outside/clip.mp4", "../other.mp4", ".drawing-save.lock", ".drawing-save.json"]) {
+      expect(await remove(name)).toHaveProperty("err");
+    }
+    expect(await remove("old", hash("other"))).toHaveProperty("err");
+    writeFileSync(join(folder, "old"), "new");
+    expect(await remove("old")).toEqual({ err: "conflict" });
+    expect(readFileSync(join(folder, "old"), "utf8")).toBe("new");
+    expect(readFileSync(join(folder, "note"), "utf8")).toBe("old");
+    expect(readFileSync(join(home, "Movies/project/clip.mp4"), "utf8")).toBe("VIDEO");
+    writeFileSync(join(folder, "old"), "old");
+    expect(await remove("old")).toEqual({ ok: {} });
+    expect(existsSync(join(folder, "old"))).toBe(false);
+    writeFileSync(journal, "{}");
+    expect(await call("files.folderSave", [T3, { action: "finish", handle, journalHash: hash(record) }])).toHaveProperty("err");
+    expect(readFileSync(journal, "utf8")).toBe("{}");
+    await files.saves.stop("cutter");
+  });
+
+  test("the last rename requires the same active folder save as the first piece", async () => {
+    const { home, call, files } = given();
+    const name = T3 + "/drawing", disk = join(home, "Movies/export/drawing");
+    writeFileSync(disk, "original");
+    const { handle } = await files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    const opened = await call("files.writeBegin", [name, { saveHandle: handle, expectedHash: createHash("sha256").update("original").digest("hex") }]);
+    if (!("ok" in opened)) throw new Error("could not begin");
+    const part = (opened.ok as { handle: string }).handle;
+    expect(await call("files.writePiece", [part, "new", 0])).toEqual({ ok: { written: 3 } });
+    expect(readFileSync(disk, "utf8")).toBe("original");
+    expect(await call("files.folderSave", [T3, { action: "release", handle }])).toEqual({ ok: {} });
+    expect(await call("files.writeEnd", [part, { commit: true }])).toHaveProperty("err");
+    expect(readFileSync(disk, "utf8")).toBe("original");
+  });
+
+  test("each published name is flushed before the next stage and a stale replacement stops at begin", async () => {
+    const { call, home, files } = given();
+    const folder = join(home, "Movies/export");
+    const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+    const seen: string[] = [];
+    const flush = saveIO.flushMember;
+    saveIO.flushMember = async (...args) => { await flush(...args); seen.push(basename(args[1])); };
+    try {
+      const { handle } = await files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+      const publish = async (name: string, text: string, expectedHash: string | null) => {
+        const start = await call("files.writeBegin", [T3 + "/" + name, { saveHandle: handle, expectedHash, createDirs: true }]);
+        if (!("ok" in start)) return start;
+        const part = (start.ok as { handle: string }).handle;
+        await call("files.writePiece", [part, text, 0]);
+        return call("files.writeEnd", [part, { commit: true }]);
+      };
+      writeFileSync(join(folder, "member"), "changed");
+      expect(await publish("member", "mine", sha("old"))).toEqual({ err: "conflict" });
+      expect(await publish("member", "mine", null)).toEqual({ err: "conflict" });
+      expect(readFileSync(join(folder, "member"), "utf8")).toBe("changed");
+      const record = JSON.stringify({ version: 1, files: [{ path: "member", oldHash: sha("changed"), newHash: sha("mine"), text: "mine" }] });
+      expect(await publish("assets/image", "art", null)).toHaveProperty("ok");
+      expect(await publish(".drawing-save.json", record, null)).toHaveProperty("ok");
+      expect(await publish("member", "mine", sha("changed"))).toHaveProperty("ok");
+      await files.saves.run("cutter", T3, { action: "finish", handle, journalHash: sha(record) });
+      expect(seen).toEqual([".drawing-save.lock", "image", ".drawing-save.json", "member", ".drawing-save.json"]);
+      expect(existsSync(join(folder, ".drawing-save.json"))).toBe(false);
+      expect(readFileSync(join(folder, "member"), "utf8")).toBe("mine");
+    } finally { saveIO.flushMember = flush; await files.saves.stop("cutter"); }
+  });
+
+  test("a clock jump leaves a living writer on the same boot in charge", async () => {
+    const { home, files } = given();
+    const lock = join(home, "Movies/export/.drawing-save.lock");
+    const begin = () => files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    await begin();
+    const record = JSON.parse(readFileSync(lock, "utf8"));
+    await files.saves.stop("cutter");
+    const live = { ...record, pid: process.ppid, startTicks: undefined, boot: 1, started: process.platform === "win32" ? record.started : 2 };
+    writeFileSync(lock, JSON.stringify(live));
+    expect(await begin()).toEqual({ busy: true });
+    expect(readFileSync(lock, "utf8")).toBe(JSON.stringify(live));
+  });
+
+  test("a prior boot can be reclaimed, and a different lock moved in its place is restored", async () => {
+    const { home, files } = given();
+    const lock = join(home, "Movies/export/.drawing-save.lock");
+    const begin = () => files.saves.run("cutter", T3, { action: "begin", name: "drawing" });
+    await begin();
+    const record = JSON.parse(readFileSync(lock, "utf8"));
+    await files.saves.stop("cutter");
+    // Wall time and file age alone cannot invalidate a live lock.
+    writeFileSync(lock, JSON.stringify({ ...record, boot: 1 }));
+    expect(await begin()).toEqual({ busy: true });
+    const before = { ...record, pid: record.bootId ? process.ppid : 0x7ffffffe,
+      bootId: "00000000-0000-0000-0000-000000000001", boot: record.boot - 120000, started: record.boot - 60000 };
+    writeFileSync(lock, JSON.stringify(before));
+    expect((await begin()).handle).toBeString();
+    await files.saves.stop("cutter");
+    writeFileSync(lock, JSON.stringify(before));
+    const move = saveIO.rename;
+    saveIO.rename = async (from, to) => {
+      await move(from, lock + ".previous");
+      writeFileSync(lock, JSON.stringify(record));
+      await move(from, to);
+    };
+    try {
+      expect(await begin()).toEqual({ busy: true });
+      expect(JSON.parse(readFileSync(lock, "utf8"))).toEqual(record);
+    } finally { saveIO.rename = move; await files.saves.stop("cutter"); }
+  });
+
+  test("a case-only spelling in a folded folder and a hard link are identified before publication", async () => {
+    const { home, files, call } = given(), dir = join(home, "Movies/export");
+    mkdirSync(join(dir, "Images"));
+    writeFileSync(join(dir, "Images/One.json"), "content");
+    linkSync(join(dir, "Images/One.json"), join(dir, "copy"));
+    expect(await call("files.folderSave", [T3, { action: "inspect", members: ["Images/One.json"] }])).toEqual({ ok: { linked: "Images/One.json" } });
+    if (existsSync(join(dir, "images/one.json"))) {
+      expect(await call("files.folderSave", [T3, { action: "inspect", members: ["images/one.json"] }])).toEqual({ ok: { linked: "images/one.json" } });
+    }
+    await files.saves.stop("cutter");
+  });
 
   test("reads the file it was given to open, writes the one it was given to save, and fills the export folder", async () => {
     const { home, call } = given();

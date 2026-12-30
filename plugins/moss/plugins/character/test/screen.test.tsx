@@ -27,8 +27,8 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const general = new Map(Object.entries(o.settings ?? {}));
   const packs: PointEntry[] = (o.settings?.packs !== undefined ? [] : ["fox", "owl"]).map((id) => ({ pluginId: "acme", entryId: id, value: { id, name: id, file: `/_t/${id}.vrm`, format: "vrm", ...(id === "owl" ? { stands: "anywhere" } : {}) } }));
   const formats: PointEntry[] = o.settings?.formats !== undefined ? [] : [{ pluginId: "moss/vrm", entryId: "vrm", value: { id: "vrm", format: "vrm", name: "vrm", capabilities: ["expressions", "outfits"] } }];
-  const hostListeners: ((data: unknown, call?: unknown) => void)[] = [];
-  const api = fakeApi({ pluginId: "moss/character", host: { call: async () => true, on: (_e: string, l: (data: unknown, call?: unknown) => void) => { hostListeners.push(l); return () => undefined; } }, points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => o.activity.filter((a) => a.subject.kind === k), watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
+  const hostListeners: ((data: unknown, call?: unknown) => void)[] = [], kinds: string[] = [];
+  const api = fakeApi({ pluginId: "moss/character", host: { call: async () => true, on: (_e: string, l: (data: unknown, call?: unknown) => void) => { hostListeners.push(l); return () => undefined; } }, points: { "moss.character.packs": packs, "moss.character.formats": formats }, activity: { list: async (k: string) => { kinds.push(k); return o.activity.filter((a) => a.subject.kind === k); }, watch: (_k: string, l: (a: ActivityView) => void) => { watchers.push(l); return () => undefined; } } } as never);
   const defaults: Record<string, unknown> = { onScreen: false, followBots: true, botFigure: "none", botOnScreen: false, botStays: false, botPortrait: "", botPortraitSeen: "", botFigureHas: "", botFigureFailed: "", botScreenFailed: "", overFullScreen: false, inPictures: false, parts: "", figure: "", ownModels: "" };
   (api as unknown as { settings: unknown }).settings = {
     get: async (key: string | null, at?: { bot?: string }) => {
@@ -52,7 +52,7 @@ async function mount(o: { bots?: Record<string, Record<string, unknown>>; settin
   const last = (key: string) => asked().filter((r) => key in r).at(-1)?.[key];
   const say = (value: Record<string, unknown>) => act(async () => { api.deliver(RENDERER, "moss/vrm", { mount: drawn()!.mount, ...value }); await settle(6); });
   const hear = (a: ActivityView) => act(async () => { for (const l of watchers) l(a); await settle(6); });
-  return { api, own, general, hear, drawn, asked, last, say, tool: (data: unknown, call?: unknown) => { for (const l of hostListeners) l(data, call); }, set: (key: string, value: unknown, bot_?: string) => act(async () => { await (api.settings as unknown as { set(k: string, v: unknown, at?: object): Promise<void> }).set(key, value, bot_ === undefined ? undefined : { bot: bot_ }); await settle(8); }), activity: (a: ActivityView) => act(async () => { for (const w of watchers) w(a); await settle(6); }) };
+  return { api, own, general, kinds, hear, drawn, asked, last, say, tool: (data: unknown, call?: unknown) => { for (const l of hostListeners) l(data, call); }, set: (key: string, value: unknown, bot_?: string) => act(async () => { await (api.settings as unknown as { set(k: string, v: unknown, at?: object): Promise<void> }).set(key, value, bot_ === undefined ? undefined : { bot: bot_ }); await settle(8); }), activity: (a: ActivityView) => act(async () => { for (const w of watchers) w(a); await settle(6); }) };
 }
 
 describe("whose character stands on the screen", () => {
@@ -206,7 +206,8 @@ describe("at the top of its bot's chat", () => {
     const said: boolean[] = [];
     const m = await mount({ bots: { juniper: { botFigure: OWL } }, activity: [bot("juniper", "idle", 1), bot("kite", "working", 9)], part: <BotFigure bot="juniper" stands={(now) => said.push(now)} /> });
     expect(m.drawn()).toMatchObject({ src: "/_t/owl.vrm", bot: "juniper", maxFps: { calm: 15 } });
-    expect(said).toEqual([]);
+    // Only what moves it is asked for: the coding sessions' activity is no matter of a bot's own.
+    expect([said, m.kinds]).toEqual([[], ["bots"]]);
     await m.say({ names: { expressions: ["thinking", "focused"], motions: [], outfits: [] } });
     expect(said).toEqual([true]);
     await m.activity(bot("juniper", "thinking", 10));

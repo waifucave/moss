@@ -297,14 +297,14 @@ export function App() {
   const dialogAside = dialogOpen && (looking || shownView.cards.some((c) => !cardsAtOpen.current!.has(c.id) && !inDialog.includes(c)));
   const waitsLine = waits.length === 0 ? undefined : <OverWaitsLine who={waits[0]!.name} more={waits.length - 1} go={() => { setPage({ bot: waits[0]!.id }); setLooked(waits[0]!.id); }} />;
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
-  const dialogCards = inDialog.length === 0 ? undefined : <div className="dialog-cards" data-dialog-cards><Strip cards={inDialog} botName={(id) => names.get(id)} onOpen={(id) => { setSettings(undefined); setBotPanel(undefined); setPage({ bot: id }); }} /></div>;
+  const dialogCards = inDialog.length === 0 ? undefined : <div className="dialog-cards" data-dialog-cards><Strip newest cards={inDialog} botName={(id) => names.get(id)} onOpen={(id) => { setSettings(undefined); setBotPanel(undefined); setPage({ bot: id }); }} /></div>;
   useEffect(() => {
     if (!laysAside) return;
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); layAside(); } };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   });
-  const windowCards = overWindow.length === 0 ? null : <div className="dialog-cards dialog-cards--window" data-dialog-cards="window" onPointerDown={(e) => { if (laysAside && e.target === e.currentTarget && performance.now() - overSince.current >= CARD_SEEN_MS) layAside(); }}><Strip cards={overWindow} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} /></div>;
+  const windowCards = overWindow.length === 0 ? null : <div className="dialog-cards dialog-cards--window" data-dialog-cards="window" onPointerDown={(e) => { if (laysAside && e.target === e.currentTarget && performance.now() - overSince.current >= CARD_SEEN_MS) layAside(); }}><Strip newest cards={overWindow} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} /></div>;
   const banner = CONNECTION_WORDS[shownView.connection.kind];
   // Watch in Settings with no bot open (the Plugins page, or no bot yet): the screen has the panel for itself.
   const screenAlone = environment.open && environment.front && bot === undefined && panel;

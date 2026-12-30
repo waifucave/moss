@@ -139,6 +139,7 @@ export const API_CALLS = {
   "files.list": both("files"), "files.remove": both("files"), "files.move": both("files"), "files.glob": both("files"), "files.grep": both("files"),
   "files.watch": both("files"),
   "files.path": { capability: "files", where: "host" },
+  "files.folderSave": { capability: "files", where: "host" },
   /** The pickers and the media URL: a component's (the page asks the app's own dialog, gesture-bound). Lane A adds the host
    *  half's `files.path` (a grant's real path, never a page's) beside them. */
   "files.pickOpen": { capability: "files", where: "ui" }, "files.pickFolder": { capability: "files", where: "ui" }, "files.pickSave": { capability: "files", where: "ui" },

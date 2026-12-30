@@ -376,6 +376,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
   #rotationItems: FileDeviceRegistryOptions["rotationItems"];
   #oldNames: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined;
   #state: FileShape;
+  /** A confirmed move being sent to the service. Until it answers, keep the
+   *  live group unchanged but make every save restartable as a pending join. */
+  #moving: GroupRecord | undefined;
   /** When the record a new one replaces was made, by device. */
   readonly #removedAt = new Map<string, number>();
   readonly #seal: DeviceListSeal | undefined;
@@ -1267,6 +1270,34 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return this.#state.group ? { ...this.#state.group, members: { ...this.#state.group.members } } : undefined;
   }
 
+  /** Save a confirmed move before the service can retire the old membership.
+   *  The usual pendingJoin is enough to finish the same request after restart.
+   *  No active member of the new group is published ahead of the service. */
+  async prepareGroupMove(next: GroupRecord): Promise<(accepted: boolean) => Promise<void>> {
+    const from = next.pendingJoin?.from;
+    if (!from || from !== this.#state.group?.id || this.#moving) throw new ContractError("conflict", "the pairing could not be completed");
+    this.#moving = next;
+    try {
+      await this.#save();
+    } catch (error) {
+      this.#moving = undefined;
+      // Supersede the failed write in the retry queue as well.
+      await this.#save().catch(() => undefined);
+      throw error;
+    }
+    return async (accepted) => {
+      this.#moving = undefined;
+      if (this.#state.group?.id !== from) throw new ContractError("conflict", "the pairing could not be completed");
+      if (accepted) {
+        const { pendingJoin: _done, ...active } = next;
+        this.#state.groupsLeft[from] = { at: this.#clock.now(), how: "moved" };
+        this.setGroup(active);
+      } else {
+        await this.#save();
+      }
+    };
+  }
+
   setGroup(group: GroupRecord): void {
     this.#state.group = { ...group, members: { ...group.members } };
     // (A copy read before a removal is written back without the removed one.)
@@ -1479,7 +1510,12 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const seal = this.#seal, st = this.#state;
     const unsure = this.#unsure;
     if (seal !== undefined && unsure?.asked !== false) st.seals = Object.fromEntries(st.devices.filter((d) => d.id !== st.self && d.revokedAt === undefined && unsure?.ids.has(d.id) !== true).map((d) => [d.id, seal.of(d)]));
-    const saved = this.#unread.length === 0 ? st : { ...st, seals: { ...this.#unreadSeals, ...st.seals } };
+    const move = this.#moving, from = move?.pendingJoin?.from, via = move?.pendingJoin?.via;
+    const peer = via === undefined ? undefined : this.#find(via);
+    const checkpoint = move && from && from === st.group?.id && peer && peer.revokedAt === undefined
+      ? { ...st, group: move, groupsLeft: { ...st.groupsLeft, [from]: { at: this.#clock.now(), how: "moved" as const } } }
+      : st;
+    const saved = this.#unread.length === 0 ? checkpoint : { ...checkpoint, seals: { ...this.#unreadSeals, ...st.seals } };
     return writeJsonFile(this.#path, this.#apart.length + this.#unread.length === 0 ? saved : { ...saved, devices: [...st.devices, ...this.#apart, ...this.#unread] });
   }
 

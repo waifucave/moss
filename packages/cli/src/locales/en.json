@@ -2,6 +2,10 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "cli.core.pairRefused": "the other device refused the pairing",
+    "cli.core.pairSaveFailed": "This change couldn't be saved on this environment. Check its disk: until it is saved, a restart brings back what was there before.",
+    "cli.core.pairListedThere": "This environment is already paired there. In Settings → Devices there, remove “{name}”, then show a new code and pair again.",
+    "cli.core.pairListedHere": "The other environment is already paired here. In Settings → Devices here, remove “{name}”, then get a new code and pair again.",
     "cli.core.pairPeerCancelled": "the other device cancelled",
     "cli.core.pairPeerDeclined": "the other device did not approve the pairing",
     "cli.core.pairWordsDiffer": "the words don't match",

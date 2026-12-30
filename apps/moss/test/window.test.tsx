@@ -1229,6 +1229,26 @@ describe("MOSS's window", () => {
     }
   });
 
+  test("over the window the newest question is the whole one; the person opens the one before it, and the next that comes is whole again", async () => {
+    const realHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 820 });
+    heightTo = [];
+    try {
+      const { Strip } = await import("../src/window/cards/CardFrame");
+      (await draw(view(), { bot: "maple", hasMore: false, messages: [] })).unmount();
+      const strip = (...ids: string[]) => <Strip newest cards={ids.map((id) => ({ id, kind: "plugin-ok", mine: true as const, place: "strip" as const }))} botName={() => undefined} onOpen={() => {}} />;
+      const r = render(strip("card_n1", "card_n2"));
+      const whole = () => [...r.container.querySelectorAll(".strip__item:not([data-folded])")].map((e) => e.querySelector("[data-card]")?.getAttribute("data-card"));
+      await act(async () => { for (const f of heightTo) for (const id of ["card_n1", "card_n2", "card_n3"]) f(id, 450); });
+      expect(whole()).toEqual(["card_n2"]);
+      await act(async () => { r.container.querySelector<HTMLButtonElement>("[data-open-card]")!.click(); });
+      expect(whole()).toEqual(["card_n1"]);
+      await act(async () => { r.rerender(strip("card_n1", "card_n2", "card_n3")); });
+      expect(whole()).toEqual(["card_n3"]);
+      r.unmount();
+    } finally { Object.defineProperty(window, "innerHeight", { configurable: true, value: realHeight }); }
+  });
+
   test("a plugin added in a terminal stands alone over the dimmed window, with no band and no heading; with Settings open it is asked there, and Settings stays", async () => {
     const card = { id: "card_plug", kind: "plugin-ok", mine: true as const, place: "strip" as const, title: "Add this plugin?" };
     const r = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
