@@ -23,8 +23,7 @@ export function cardTitle(c: CardRow): string {
 export function placeWords(p: Placed | undefined): string {
   if (p === undefined || p.kind === undefined) return "not placed yet";
   if (p.kind === "conversation" || p.kind === "strip") return `${p.kind === "strip" ? "the window's strip" : "the conversation"} (${p.program ?? "?"} window ${p.window ?? "?"})`;
-  if (p.kind === "island") return "no window yet";
-  if (p.kind === "elsewhere") return "nowhere on this computer";
+  if (p.kind === "elsewhere") return "no window yet";
   return p.kind;
 }
 
