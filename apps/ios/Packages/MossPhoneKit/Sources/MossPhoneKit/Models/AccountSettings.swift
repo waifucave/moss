@@ -96,6 +96,7 @@ private enum Wire {
     }
     struct Account: Decodable { struct User: Decodable { let name: String?; let email: String? }; let signedIn: Bool; let user: User? }
     struct Done: Decodable { let ok: Bool? }
+    struct Gone: Decodable { let removed: Bool }
     struct Opened: Decodable { let opened: Bool? }
     struct File: Decodable { let text: String; let size: Int; let modified: Double; let hidden: Int }
     struct Saved: Decodable { let saved: Bool; let size: Int?; let modified: Double?; let why: String?; let say: String? }
@@ -184,8 +185,7 @@ public extension HostRequest where Answer == [PickedFile] {
 public extension HostRequest where Answer == HostOutcome {
     static func takeBack(_ file: PickedFile, from plugin: String) -> Self {
         make("plugin.grant.remove", ["pluginId": plugin, "token": file.id]) { data, _ in
-            struct Gone: Decodable { let removed: Bool }
-            guard try JSONDecoder().decode(Gone.self, from: data).removed else { throw NotSaved() }
+            guard try JSONDecoder().decode(Wire.Gone.self, from: data).removed else { throw NotSaved() }
             return .applied
         }
     }

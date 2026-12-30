@@ -101,7 +101,7 @@ internal fun PluginAccess(model: SettingsModel, plugin: HostPlugin, close: () ->
                 val scopes = listOf("default", "bots", "agents", "both")
                 AdvancedChoice(phoneText("Available to"), scopes, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
             }
-            if (detail.tools.isNotEmpty()) SheetSection(phoneText("Capabilities")) { detail.tools.forEach { CodeNote(it) } }
+            if (detail.tools.isNotEmpty()) SheetSection(phoneText("Access")) { detail.tools.forEach { CodeNote(it) } }
             var files by remember { mutableStateOf(emptyList<PickedFile>()) }
             LaunchedEffect(id, revision) { files = workReply { model.client.host(AccountCalls.pickedFiles(id)) }.orEmpty() }
             if (files.isNotEmpty()) SheetSection(phoneText("Files it may open")) {
