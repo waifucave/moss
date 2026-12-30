@@ -26,8 +26,9 @@ function world() {
   const desk = new DeskNotices({
     host, clock, desktop: { notify: (n) => { shown.push(n); return true; }, close: (id) => closed.push(id) }, level: () => now.level, silent: async () => now.silent,
     inSight: (id) => now.sight === id, watchSight: (fn) => { looks = fn; return () => {}; }, atDesk: async () => now.here, open: () => now.open, elsewhere: () => now.elsewhere,
+    bots: { told: async () => now.here && now.open, stands: (u) => notices.stands(u) },
   });
-  const notices = new CoreNotices({ host, sink: { core: () => {}, answered: () => {} }, phone: (u) => void desk.phone(u, () => pushed.push(`${u.kind} ${u.session}`)) });
+  const notices: CoreNotices = new CoreNotices({ host, sink: { core: () => {}, answered: () => {} }, phone: (u, _text, how) => void desk.phone(u, () => pushed.push(`${u.kind} ${u.session}`), how) });
   cleanups.push(() => { notices.close(); desk.close(); rmSync(home, { recursive: true, force: true }); });
   const settle = async () => { await flush(); await new Promise((r) => setTimeout(r, 5)); };
   const pass = async (ms: number) => { clock.advance(ms); await settle(); };
@@ -37,7 +38,7 @@ function world() {
   const due = async () => { await settle(); await pass(SETTLE_MS); await pass(GATHER_MS); };
   const card = (session: string) => approvals.request({ kind: "tool", session, origin: "user", computers: ["Studio"], effect: "delete", fields: {} });
   const look = async (id: string | undefined) => { now.sight = id; looks(); await settle(); };
-  return { desk, host, clock, approvals, now, shown, closed, pushed, settle, pass, open, say, due, card, look };
+  return { desk, notices, host, clock, approvals, now, shown, closed, pushed, settle, pass, open, say, due, card, look };
 }
 
 test("done, failed, a question and a permission: which session and what, with a press that leads to it, and nothing of what was said", async () => {
@@ -312,4 +313,41 @@ test("where nobody is while the person is at another environment that tells them
   b.end({ text: "x" });
   await w.due();
   expect(w.shown).toHaveLength(1);
+});
+
+test("a bot's message and question at the desktop the person is at: the phone hears the newest of each once they left without looking, not what they read; an answer to their own message goes at once", async () => {
+  const w = world(), luna = w.open("b_luna", { kind: "bot", bot: "luna" });
+  const writes = async () => { await w.host.deliver("b_luna", { from: "plugin", pluginId: "somebody", text: "walnut" }); await w.settle(); w.notices.summary("luna", true); luna.end({ text: "Rain at five." }); await w.settle(); };
+  await writes();
+  await writes();
+  expect(w.pushed).toEqual([]);
+  // Read there.
+  w.notices.summary("luna", false);
+  w.now.here = false;
+  await w.pass(HOLD_MS);
+  expect(w.pushed).toEqual([]);
+  w.now.here = true;
+  await writes();
+  await writes();
+  await w.pass(HOLD_MS);
+  expect(w.pushed).toEqual([]);
+  w.now.here = false;
+  await w.pass(HOLD_MS);
+  expect(w.pushed).toEqual(["message b_luna"]);
+  // Nobody there: at once.
+  await writes();
+  expect(w.pushed).toHaveLength(2);
+  // The desktop says nothing of an answer to the person's own message, so their phone does.
+  w.now.here = true;
+  await w.say("b_luna");
+  luna.end({ text: "Yes." });
+  await w.settle();
+  expect(w.pushed).toHaveLength(3);
+  await w.say("b_luna");
+  luna.emit(QUESTION);
+  await w.settle();
+  expect(w.pushed).toHaveLength(3);
+  w.now.open = false;
+  await w.pass(HOLD_MS);
+  expect(w.pushed.at(-1)).toBe("question b_luna");
 });

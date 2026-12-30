@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import CryptoKit
+import UserNotifications
 
 struct AlertKey: Codable {
     let host: String
@@ -30,6 +31,16 @@ enum AlertEnvelope {
     /// The notifications shown that are over: this environment's, about nothing that still waits.
     static func over(_ shown: [(id: String, host: String, text: AlertText)], host: String, waits: [String]) -> [String] {
         shown.filter { one in one.host == host && !waits.contains { $0 == one.text.bot ?? one.text.session } }.map(\.id)
+    }
+
+    /// The notifications shown about the same bot or session: the one that comes now takes their place, and hides nothing of another's.
+    static func earlier(_ shown: [(id: String, host: String, text: AlertText)], host: String, than text: AlertText) -> [String] {
+        guard let about = text.bot ?? text.session else { return [] }
+        return shown.filter { one in one.host == host && about == one.text.bot ?? one.text.session }.map(\.id)
+    }
+
+    static func shown(_ all: [UNNotification]) -> [(id: String, host: String, text: AlertText)] {
+        all.compactMap { one in decode(one.request.content.userInfo).map { (id: one.request.identifier, host: $0.0, text: $0.1) } }
     }
 
     private static func opened<Said: Decodable>(_ info: [AnyHashable: Any]) -> (String, Said)? {

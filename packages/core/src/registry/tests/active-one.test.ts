@@ -163,7 +163,8 @@ for (const language of ["en", "ja"]) test("a change and the last desktop notifie
     manifest: m({ name: id, host: { entry: "host.js" }, contributes: { notifiers: [{ id: "desktop", name: id, handler: "show" }] } as Manifest["contributes"] }),
   })));
   const told: string[] = [];
-  const notices = new ActiveNotices({ registry: reg, language: () => language, tell: (_p, title, text) => told.push(title + " " + text) });
+  let filled = 0;
+  const notices = new ActiveNotices({ registry: reg, language: () => language, tell: (_p, title, text) => told.push(title + " " + text), filled: (p) => { if (p.name === "desktop.notifier") filled++; } });
   reg.choose("desktop.notifier", { pluginId: "banner", entryId: "desktop" });
   await reg.setEnabled("banner", false);
   expect(told).toHaveLength(1);
@@ -172,5 +173,9 @@ for (const language of ["en", "ja"]) test("a change and the last desktop notifie
   expect(told).toHaveLength(2);
   expect(told[1]).toContain(language === "ja" ? "デスクトップ通知" : "Desktop notifications");
   expect(told[1]).toContain(language === "ja" ? "使えません" : "unavailable");
+  // One that comes back ends what was said of its lack, as one that is there at a start does.
+  expect(filled).toBe(1);
+  await reg.setEnabled("banner", true);
+  expect([filled, told.length]).toEqual([2, 2]);
   notices.close();
 });
