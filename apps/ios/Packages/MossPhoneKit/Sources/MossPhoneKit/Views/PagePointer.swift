@@ -136,24 +136,29 @@ struct PageSizeSheet: View {
     let model: TabWatchModel
     @State private var width: String
     @State private var height: String
-    @FocusState private var typed: Bool
+    /// The first field, or the other.
+    @FocusState private var typed: Bool?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
     init(model: TabWatchModel) {
         self.model = model
         _width = State(initialValue: model.device.map { "\($0.width)" } ?? ""); _height = State(initialValue: model.device.map { "\($0.height)" } ?? "")
     }
     private var size: PageDevice? { model.device?.sized(width, height) }
+    /// Its name and its number, under each other at the largest letters.
+    private func side(_ name: LocalizedStringKey, _ number: Binding<String>, first: Bool) -> some View {
+        (letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())) {
+            Text(name).accessibilityHidden(true)
+            TextField(name, text: number).focused($typed, equals: first).keyboardType(.numberPad).multilineTextAlignment(letters.isAccessibilitySize ? .leading : .trailing).accessibilityLabel(name)
+        }
+    }
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Width") {
-                        TextField("Width", text: $width).focused($typed).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Width")
-                    }
-                    LabeledContent("Height") {
-                        TextField("Height", text: $height).keyboardType(.numberPad).multilineTextAlignment(.trailing).accessibilityLabel("Height")
-                    }
-                } footer: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)) }
+                    side("Width", $width, first: true)
+                    side("Height", $height, first: false)
+                } footer: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)).foregroundStyle(Theme.subtle) }
             }
             .navigationTitle("Size").navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -59,6 +59,11 @@ struct CodePanels {
         XCTAssertTrue(phone.wait(for: \.isHittable, toEqual: true, timeout: 10)); phone.tap()
         XCTAssertTrue(device.wait(for: \.spokenValue, toEqual: "390 × 844", timeout: 10))
     }
+    /// The page back at its beginning, where a press on something further down had scrolled it.
+    func toTheTop() {
+        let corner = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX, y = app.frame.height * 0.35
+        corner.withOffset(CGVector(dx: x, dy: y)).press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: y + 90)), withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
     /// A new routine's form, from the list of sessions.
     func newRoutine() {
         let search = app.searchFields.firstMatch
@@ -121,7 +126,7 @@ final class CodePanelsAudits: XCTestCase {
     func testDark_pageAsAPhones() throws { try pageAsAPhones("dark") }
     func testLargestAccessibilitySize_pageAsAPhones() throws { try pageAsAPhones("largest") }
     private func pageAsAPhones(_ look: String) throws {
-        try audit("pageAsAPhones", CodePanels.session, look) { $0.pageAsAPhones() }
+        try audit("pageAsAPhones", CodePanels.session, look) { $0.pageAsAPhones(); $0.toTheTop() }
     }
 
     func testDefaultSize_pageSize() throws { try pageSize("light") }

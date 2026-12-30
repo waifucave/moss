@@ -274,7 +274,7 @@ enum AuditRunner {
         // (The clock's zone over a page's bar is under the same bar, as in `underChrome`.)
         guard bars.contains(where: { bar in
             let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: min(0, bar.frame.minY), width: bar.frame.width, height: bar.frame.maxY - min(0, bar.frame.minY) + topBarSoftEdge) : bar.frame
-            return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar || bar.elementType == .searchField) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
+            return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar || bar.elementType == .keyboard || bar.elementType == .searchField) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
         }),
               let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
@@ -289,7 +289,7 @@ enum AuditRunner {
         return high > low ? CGRect(x: box.minX, y: low, width: box.width, height: high - low) : box
     }
     static func bars(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
-        descendants(root).filter { $0.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains($0.identifier) } + searchAtFoot(root, half: root.frame.midY)
+        descendants(root).filter { $0.elementType == .navigationBar || $0.elementType == .keyboard || ["chrome-composer", "phone-tabs"].contains($0.identifier) } + searchAtFoot(root, half: root.frame.midY)
     }
     /// The search fields in the lower half of the screen; one that scrolls with a list lies over nothing.
     static func searchAtFoot(_ node: XCUIElementSnapshot, half: CGFloat) -> [XCUIElementSnapshot] {
@@ -596,7 +596,9 @@ enum AuditRunner {
                     // The file that is open is called by its name.
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.range(of: #"^[\w-]+(\.[\w-]+)+$"#, options: .regularExpression) != nil { return true }
                     if issue.auditType == .dynamicType || issue.auditType == .textClipped {
-                        // Resolve and fail each finding in defer, after the audit releases the accessibility server.
+                        // Resolve and fail each finding in defer, after the audit releases the accessibility server. One that is made anew at another
+                        // text size is gone by then: its words are read here.
+                        print("IW AUDIT TEXT SAID \(name) \(size ?? "default"): \(firstLine(issue.element?.label))")
                         textIssues.append(issue)
                         return true
                     }

@@ -237,7 +237,7 @@ private struct ScheduleEditor: View {
                     }
                 } label: {
                     // It fills its row: pressed anywhere on it, and read as one button.
-                    Text("Used before").padding(.horizontal, 20).padding(.vertical, 15).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    Text("Used before").padding(.horizontal, 20).padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.listRowInsets(EdgeInsets()).accessibilityIdentifier("code-routine-used")
             }
             Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }

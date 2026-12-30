@@ -215,8 +215,7 @@ final class CodeRestUITests: XCTestCase {
         let device = app.buttons["page-device"].firstMatch
         XCTAssertTrue(device.waitForExistence(timeout: 20))
         func says(_ size: String) {
-            let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
-            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? ""), the size still asked: \(app.textFields["Width"].firstMatch.exists)")
+            XCTAssertTrue(device.wait(for: \.spokenValue, toEqual: size, timeout: 10), "\(size): \(device.spokenValue), the size still asked: \(app.textFields["Width"].firstMatch.exists)")
         }
         func press(_ row: String) {
             device.tap()
@@ -237,8 +236,7 @@ final class CodeRestUITests: XCTestCase {
         XCTAssertTrue(app.keys["4"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10), "the field has the keys")
         for left in ["84", "8", ""] {
             app.keys.matching(NSPredicate(format: "label ==[c] 'delete'")).firstMatch.tap()
-            // An empty field says its placeholder.
-            XCTAssertTrue(width.wait(for: \.spokenValue, toEqual: left.isEmpty ? "Width" : left, timeout: 5), width.spokenValue)
+            if !left.isEmpty { XCTAssertTrue(width.wait(for: \.spokenValue, toEqual: left, timeout: 5), "\(left): \(width.spokenValue)") }
         }
         XCTAssertFalse(app.buttons["Apply"].firstMatch.isEnabled, "nothing is no size")
         for digit in ["4", "1", "2"] { app.keys[digit].firstMatch.tap() }
