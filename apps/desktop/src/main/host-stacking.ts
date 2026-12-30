@@ -8,13 +8,13 @@
 // Pure: no Electron import (test/host-stacking.test.ts).
 import type { MossWindow } from "@waifucave/moss-protocol";
 
-/** The bundled tree: its plugins' surfaces (the pill, which the person calls also while a card waits, the voice player) are the product's own. */
+/** The bundled tree's plugin: its surfaces (the pill, the voice player) are the sealed windows' own. */
 export const TREE_PLUGIN = "moss";
 
 /** Whether a surface stands down: any plugin's on-screen part but the tree's, while any card is pending on this computer. What
  *  this defends against is a second WINDOW over the buttons, which the sealed page's own reading cannot see. */
 export function overlayStandsDown(surface: { pluginId: string }, cardPending: boolean): boolean {
-  return cardPending && surface.pluginId !== TREE_PLUGIN && !surface.pluginId.startsWith(`${TREE_PLUGIN}/`);
+  return cardPending && surface.pluginId !== TREE_PLUGIN;
 }
 
 /** The surfaces on the screen now as the engine keeps them: visible ones only, at most the protocol's 64. */

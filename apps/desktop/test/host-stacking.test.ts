@@ -7,9 +7,6 @@ test("R12: while any card is pending every third-party on-screen part stands dow
   expect(overlayStandsDown({ pluginId: "acceptance-tab" }, true)).toBe(true);
   expect(overlayStandsDown({ pluginId: "acceptance-hold" }, false)).toBe(false);
   expect(overlayStandsDown({ pluginId: "moss" }, true)).toBe(false);
-  // The pill comes when it is called, also while a card waits somewhere; a plugin whose name only begins alike is no part of the tree.
-  expect(overlayStandsDown({ pluginId: "moss/pill" }, true)).toBe(false);
-  expect(overlayStandsDown({ pluginId: "moss-like" }, true)).toBe(true);
 });
 
 test("the surfaces report lists the visible ones only, bounded", () => {

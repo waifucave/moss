@@ -487,7 +487,13 @@ async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "pill"
       // (Under this run the pill's window is never shown, and a hidden window's page keeps the size it opened with: it is given the size the pill asks for.)
       const asks = surface === "pill" ? await docWith(cdp, ".clp-surface") : undefined;
       const [width, height] = asks === undefined ? [0, 0] : (await cdp.evaluate(asks.session, "(() => { const e = document.querySelector('.clp-surface'); return [e.offsetWidth, e.offsetHeight]; })()").catch(() => [0, 0])) as [number, number];
-      if (width > 0 && height > 0) await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false }, page.session);
+      if (surface === "pill") {
+        // The app gave the pill's window that very size (its last line about it): a window left smaller would cut the pill off.
+        const given = () => [...readFileSync(join(logsFolder, "app.log"), "utf8").matchAll(/surface: pill bounds (\d+x\d+)/g)].at(-1)?.[1];
+        if (width === 0) throw new Error("the pill's own part wasn't found");
+        await until(`the pill's window as large as the pill (${width}x${height}; given ${given() ?? "nothing"})`, 10_000, () => (given() === `${width}x${height}` ? true : undefined));
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false }, page.session);
+      }
       await sleep(1_200);
       const size = await cdp.evaluate(page.session, "[innerWidth, innerHeight]").catch(() => undefined);
       const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, page.session);
@@ -520,6 +526,8 @@ async function dumpState(cdp: Cdp, nn: string, scene: string): Promise<void> {
 }
 
 const started = Date.now();
+/** Where the app writes its log in this run. */
+let logsFolder = "";
 /** The scenes that were not taken, with why: the run fails and names them (a scene that skips itself proves nothing). */
 const missed: string[] = [];
 /** The window made ready for the next scene (`cleanWindow`), once there are sessions to stand in. */
@@ -666,6 +674,7 @@ function project(userHome: string, name: string, files: Record<string, string>):
 
 export async function run(ctx: Ctx): Promise<void> {
   const { cdp, rpc } = ctx;
+  logsFolder = ctx.logs;
   mkdirSync(OUT, { recursive: true });
   if (FRONT !== undefined) writeFileSync(FRONT, "front");
   if (APPEARANCE === undefined || FRONT === undefined) say("PROBE_APP_ENV names no appearance or front seam: dark/light follow the emulated media only, and the window may not count as in front");
