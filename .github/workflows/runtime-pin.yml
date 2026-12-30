@@ -1,0 +1,45 @@
+name: runtime-pin
+
+# Writes what a new agent runtime pin changes and a machine without package access can't: both lockfiles and the bundled model
+# plugins' generated catalogs. Its artifact is the patch; nothing is pushed.
+on:
+  push:
+    branches: ["lane/moss-pictures-2"]
+    paths: [".github/workflows/runtime-pin.yml"]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  pin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --ignore-scripts
+      - run: npx --yes pnpm@10.33.0 install --lockfile-only --no-frozen-lockfile
+      - run: bun packages/core/src/runtime-sdk/model-plugins/generate.ts --write
+      - name: What the pin says of itself
+        run: |
+          grep '"version"' packages/core/node_modules/@waifucave/clover-agent-sdk/package.json
+          bun -e 'import * as r from "@waifucave/clover-provider-runtime"; import * as c from "@waifucave/clover-provider-catalog"; console.log(typeof r.imagePluginHandlers, typeof c.pricingAt)' || true
+          cd packages/core && bun -e 'import * as r from "@waifucave/clover-provider-runtime"; import * as c from "@waifucave/clover-provider-catalog"; console.log("core:", typeof r.imagePluginHandlers, typeof c.pricingAt)'
+          cd "$RUNNER_TEMP" && git clone -q --filter=blob:none --no-checkout https://github.com/waifucave/clover-sdk sdk && cd sdk && echo "keychain-store changed lines: $(git diff v0.0.132 v0.0.167 -- packages/runtime/src/provider/keychain-store.ts | wc -l)"
+      - name: The image handlers, as published
+        run: |
+          D=packages/core/node_modules/@waifucave/clover-provider-runtime
+          grep -rl imagePluginHandlers "$D/" --include=*.js --include=*.d.ts | head
+          mkdir -p out && for f in $(grep -rl "imagePluginHandlers\|image/" "$D/dist" --include=*.d.ts | head -12); do cp "$f" "out/$(basename "$(dirname "$f")")-$(basename "$f")"; done
+      - run: git add -A -- ':!out' && git diff --cached --binary > out/pin.patch && git diff --cached --stat | tail -40
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-pin
+          path: out
