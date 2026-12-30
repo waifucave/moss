@@ -491,6 +491,7 @@ public actor CoreEngineClient: EngineClient {
             emit(.botChanged(b))
         case .botOrderChanged(let o): emit(.botOrderChanged(o))
         case .botScreenChanged(let bot): emit(.botScreenChanged(bot: bot))
+        case .screenWorkChanged(let worker, let computer, let now): emit(.screenWorkChanged(worker, computer: computer, now))
         case .botSummaryChanged(let s):
             emit(.botSummaryChanged(s))
         case .sessionChanged(let r):
@@ -2530,7 +2531,11 @@ public actor CoreEngineClient: EngineClient {
     public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
         try await screenMapped { try await link().botScreen(bot: bot, after: after, on: on) }
     }
-    public func giveBackScreen(bot: String, on: String?) async throws { try await screenMapped { try await link().giveBackScreen(bot: bot, on: on) } }
+    public func giveBackScreen(_ worker: ScreenWorker, on: String?) async throws { try await screenMapped { try await link().giveBackScreen(worker, on: on) } }
+    public func screenWorks() async throws -> [ScreenWork] { try await screenMapped { try await link().screenWorks() } }
+    public func screenWork(_ worker: ScreenWorker, after: UInt64?, on: String?) async throws -> (now: ScreenWork, picture: ScreenPicture?)? {
+        try await screenMapped { try await link().screenWork(worker, after: after, on: on) }
+    }
     public func computerDisplays(on: String?) async throws -> ComputerDisplays {
         try await screenMapped { try await link().screenDisplays(on: on) }
     }

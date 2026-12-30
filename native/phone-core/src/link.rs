@@ -148,6 +148,8 @@ pub enum ConnEvent {
     BotOrderChanged { order: crate::engine::BotOrder },
     /// What a bot does on the screen of the environment this phone is linked to changed (`screen_bot_changed`); None: nothing any more.
     BotScreenChanged { bot: String, now: Option<crate::engine::BotScreen> },
+    /// A computer in use changed (`screen_work_changed`), on any of the person's environments.
+    ScreenWorkChanged { change: crate::engine::ScreenWorkChange },
     /// A bot was removed (`bot_removed`).
     BotRemoved { id: String },
     /// A session changed (`session_changed`).
@@ -191,6 +193,7 @@ impl ConnEvent {
             ConnEvent::BotSummaryChanged { summary } => summary.size(),
             ConnEvent::BotOrderChanged { order } => order.size(),
             ConnEvent::BotScreenChanged { bot, now } => bot.len() + now.as_ref().map_or(0, |n| n.size()),
+            ConnEvent::ScreenWorkChanged { change } => change.worker.size() + change.computer.len() + change.now.as_ref().map_or(0, |n| n.size()),
             ConnEvent::BotRemoved { id } | ConnEvent::SessionRemoved { id } => id.len(),
             ConnEvent::SessionChanged { session } => session.size(),
             ConnEvent::SessionEvent { item } => item.size(),
@@ -1280,6 +1283,7 @@ impl Inner {
             Some("bot_summary_changed") => params.get("summary").and_then(crate::engine::summary).map(|summary| ConnEvent::BotSummaryChanged { summary }),
             Some("bot_order_changed") => params.get("order").and_then(crate::engine::bot_order).map(|order| ConnEvent::BotOrderChanged { order }),
             Some("screen_bot_changed") => crate::engine::bot_screen_change(&params).map(|(bot, now)| ConnEvent::BotScreenChanged { bot, now }),
+            Some("screen_work_changed") => crate::engine::screen_work_change(&params).map(|change| ConnEvent::ScreenWorkChanged { change }),
             Some("bot_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_bot_id(i)).map(|id| ConnEvent::BotRemoved { id: id.to_string() }),
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
             Some("session_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_session_id(i)).map(|id| ConnEvent::SessionRemoved { id: id.to_string() }),
@@ -2129,9 +2133,17 @@ impl Connection {
     pub async fn bot_screen(&self, bot: String, after: Option<u64>, on: Option<String>) -> Result<crate::engine::BotScreenNow, CoreError> {
         typed!(self, |i| crate::engine::bot_screen_now(&*i, &bot, after, on.as_deref()))
     }
-    /// `screen.giveBack`: the bot goes on with the screen this phone took over (`ScreenWatch::take_from`). Works after the watch was stopped, too.
-    pub async fn give_back_screen(&self, bot: String, on: Option<String>) -> Result<(), CoreError> {
-        typed!(self, |i| crate::engine::give_back_screen(&*i, &bot, on.as_deref()))
+    /// `screen.giveBack`: the bot or the session goes on with the screen this phone took over (`ScreenWatch::take_from`). Works after the watch was stopped, too.
+    pub async fn give_back_screen(&self, worker: crate::engine::ScreenWorker, on: Option<String>) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::give_back_screen(&*i, &worker, on.as_deref()))
+    }
+    /// `screen.works`: every bot and coding session at a computer now, on any of the person's environments, without the pictures.
+    pub async fn screen_works(&self) -> Result<Vec<crate::engine::ScreenWork>, CoreError> {
+        typed!(self, |i| crate::engine::screen_works(&*i))
+    }
+    /// `screen.work`: what one of them does on an environment now, with the newest picture it took itself unless that is the one numbered `after`.
+    pub async fn screen_work(&self, worker: crate::engine::ScreenWorker, after: Option<u64>, on: Option<String>) -> Result<crate::engine::ScreenWorkNow, CoreError> {
+        typed!(self, |i| crate::engine::screen_work_now(&*i, &worker, after, on.as_deref()))
     }
     /// Starts watching a display (`screen.watch`) and waits for the computer's stream, then opens the control stream.
     /// Take its frames with `ScreenWatch::next_frame` and acknowledge each; drive it with `send_input`; `stop` it when done.

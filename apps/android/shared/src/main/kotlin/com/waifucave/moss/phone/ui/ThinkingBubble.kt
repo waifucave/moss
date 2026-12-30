@@ -4,21 +4,26 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.vm.Uptime
-import kotlin.math.max
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 
 /** The least time between two steps told to TalkBack, in ms. */
 private const val SPOKEN = 4_000L
@@ -26,57 +31,43 @@ private const val SPOKEN = 4_000L
 private const val LIGHT_EVERY = 20L
 
 /**
- * A bot's bubble while its turn runs: the step it is at, on one line. The words of a new step are written once in place of the ones
- * before, and the bubble goes with them, never narrower than it is high; then they stand, with a soft light running through them while the
- * bot is still at it. Out of sight, and without motion, they simply stand. TalkBack hears whole steps, one every few seconds.
+ * A bot's bubble while its turn runs: the step it is at, on one line. A new step takes the place of the one before in a blur, and the
+ * bubble goes with it, never narrower than it is high (`WrittenStep`); then it stands, with a soft light running through it while the
+ * bot is still at it. Out of sight, and without motion, the words simply change. TalkBack hears whole steps, one every few seconds.
  */
 @Composable
 internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
-    val sides = with(LocalDensity.current) { 2 * BubbleSize.horizontal.toPx() }
     val words = remember { StepWords() }
     var size by remember { mutableStateOf(Size.Zero) }
     var seen by remember { mutableStateOf(true) }
     val runs = seen && inFront() && !LocalStill.current && !animationsOff()
     // How it is drawn now: on its way to its size, or there.
-    val drawn = { size.copy(width = words.now.value?.let { max(it.width, size.height) } ?: size.width) }
-    // A new step, in the very frame it comes: what is there of the words before goes on from where it is.
+    val drawn = { size.copy(width = words.start + (size.width - words.start) * words.change.floatValue) }
+    // A new step, in the very frame it comes. The first one is there at once.
     if (words.step != step) {
-        val w = words.now.value
-        if (runs) {
-            words.start = if (words.step == null) 0f else (w?.width ?: size.width) - sides
-            if (w?.old != true) { words.old = words.layout; words.oldEnds = words.step?.let(WrittenStep::ends) ?: IntArray(0) }
-            val letters = if (words.there.isEmpty()) 0 else words.oldEnds.indexOfFirst { it >= words.there.length } + 1
-            val widths = words.old?.takeIf { letters > 0 }?.let { WrittenStep.widths(it, words.oldEnds) } ?: floatArrayOf(0f)
-            words.oldWidths = widths.copyOf(minOf(widths.size, letters + 1))
-            words.now.value = Written(true, if (letters == 0) 0 else words.oldEnds[words.oldWidths.size - 2], words.start + sides)
-        } else { words.now.value = null; words.there = step }
+        if (runs && words.step != null) {
+            words.start = Snapshot.withoutReadObservation { drawn().width }
+            words.before = words.step
+            words.change.floatValue = 0f
+        } else { words.before = null; words.change.floatValue = 1f }
         words.light.floatValue = Float.NaN
         words.step = step
     }
     LaunchedEffect(step, runs) {
         words.light.floatValue = Float.NaN
-        if (!runs) { words.now.value = null; words.there = step; return@LaunchedEffect }
-        if (words.now.value != null) {
-            val layout = snapshotFlow { words.layout }.first { it?.layoutInput?.text?.text == step }!!
-            val ends = WrittenStep.ends(step)
-            val widths = WrittenStep.widths(layout, ends)
-            val before = words.old?.layoutInput?.text?.text.orEmpty()
-            val from = words.oldWidths.size - 1
-            val over = WrittenStep.takes(from, widths.size - 1)
+        if (runs && words.change.floatValue < 1f) {
             val began = Uptime.now()
             while (true) {
-                val t = (Uptime.now() - began).toDouble()
-                if (t >= over) break
-                val look = WrittenStep.at(t, from, widths.size - 1)
-                val end = if (look.letters == 0) 0 else if (look.old) words.oldEnds[look.letters - 1] else ends[look.letters - 1]
-                words.there = (if (look.old) before else step).take(end)
-                words.now.value = Written(look.old, end, WrittenStep.width(t, words.oldWidths, widths, words.start) + sides)
+                val t = Uptime.now() - began
+                if (t >= WrittenStep.CHANGE) break
+                words.change.floatValue = WrittenStep.at(t)
                 withFrameNanos { }
             }
-            words.now.value = null
-            words.there = step
         }
+        words.change.floatValue = 1f
+        words.before = null
+        if (!runs) return@LaunchedEffect
         while (true) {
             delay(WrittenStep.REST)
             val began = Uptime.now()
@@ -91,7 +82,7 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
         }
     }
     if (room != null) DisposableEffect(room) {
-        val mine: () -> Becoming? = { Becoming(drawn(), words.there) }
+        val mine: () -> Becoming? = { Becoming(drawn(), words.step.orEmpty()) }
         room.thinking = mine
         onDispose { if (room.thinking === mine) room.thinking = null }
     }
@@ -107,11 +98,32 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
         contentDescription = told
         liveRegion = LiveRegionMode.Polite
     }) {
-        Box(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
-            .drawBehind { drawRoundRect(c.botBubble, size = drawn().let { if (it.height > 0) it else this.size }, cornerRadius = CornerRadius(BUBBLE_RADIUS.toPx())) }
+        val most = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)
+        val ground = remember { Path() }
+        Box(Modifier.widthIn(min = 48.dp, max = most).onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
+            .drawWithContent {
+                val now = drawn().let { if (it.height > 0) it else this.size }
+                ground.rewind()
+                ground.addRoundRect(RoundRect(Rect(Offset.Zero, now), CornerRadius(BUBBLE_RADIUS.toPx())))
+                drawPath(ground, c.botBubble)
+                clipPath(ground) { this@drawWithContent.drawContent() }
+            }
             .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).clearAndSetSemantics {}) {
-            Text(step, Modifier.lit(words, if (c.dark) Color.White else Color.White.copy(alpha = .62f)).fadeEnd(words.layout?.hasVisualOverflow == true).written(words, c.quiet),
-                style = MossType.chat, color = c.quiet, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, onTextLayout = { words.layout = it })
+            // The words that go take no room: the bubble has the new ones' already.
+            words.before?.let { old ->
+                StepText(old, Modifier.layout { m, _ ->
+                    val p = m.measure(Constraints(maxWidth = (most - BubbleSize.horizontal * 2).roundToPx()))
+                    layout(0, 0) { p.place(0, 0) }
+                }.focused { 1 - words.change.floatValue })
+            }
+            StepText(step, Modifier.focused { words.change.floatValue }.lit(words, if (c.dark) Color.White else Color.White.copy(alpha = .62f)))
         }
     }
+}
+
+/** A step's words on their one line; what is cut fades at its end. */
+@Composable
+private fun StepText(words: String, modifier: Modifier) {
+    var cut by remember(words) { mutableStateOf(false) }
+    Text(words, modifier.fadeEnd(cut), style = MossType.chat, color = MossTheme.colors.quiet, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, onTextLayout = { cut = it.hasVisualOverflow })
 }
