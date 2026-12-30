@@ -908,6 +908,23 @@
     "moss.card.p.partsThatRunWithNoWindow": "parts that run with no window",
     "moss.card.p.translations": "translations",
     "moss.card.p.partsOfTheWindow": "parts of the window",
-    "moss.card.p.aLineInTheIsland": "a line in the island"
+    "moss.card.p.aLineInTheIsland": "a line in the island",
+    "moss.card.w.price": "Price",
+    "moss.card.w.leavesYourEnvironment": "Leaves your environment",
+    "moss.card.w.priceUnknown": "The price isn't known.",
+    "moss.card.s.priceAbout": "About ${amount}",
+    "moss.card.s.pluginSays": "{plugin} says",
+    "moss.card.s.spendWithFrom": "spend money with {a} from {b}",
+    "moss.card.s.spendWithFromOn": "spend money with {a} from {b} on {place}",
+    "moss.card.s.spendMoney": "spend money",
+    "moss.card.s.spendMoneyOn": "spend money on {place}",
+    "moss.card.s.onePictureGoes": "One of your pictures goes to {to}.",
+    "moss.card.s.picturesGo": "{count} of your pictures go to {to}.",
+    "moss.card.q.from": "{model} from {maker}",
+    "moss.card.q.onePicture": "1 picture",
+    "moss.card.q.pictures": "{n} pictures",
+    "moss.card.q.about": "about ${amount}",
+    "moss.card.q.byTokens": "billed by tokens",
+    "moss.card.s.fillsImageModels": "Fills {by}'s ({id}) \"Image models\": when a bot or a session makes a picture with it, it is sent the words asked for and any picture given to change, on your own account there."
   }
 }

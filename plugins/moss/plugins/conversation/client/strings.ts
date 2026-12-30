@@ -138,6 +138,7 @@ export const S = {
   /** In the row of a call whose agent works on in the background. */
   get agentAtWork() { return t("moss.conversation.agentAtWork"); },
   get toolReviewing() { return t("moss.conversation.toolReviewing"); },
+  get toolPricing() { return t("moss.conversation.toolPricing"); },
   get larger() { return t("moss.conversation.larger"); },
   pageLarger: (name: string) => t("moss.conversation.pageLarger", { name }),
   get pageBack() { return t("moss.conversation.pageBack"); },

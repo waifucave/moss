@@ -1,4 +1,4 @@
-import { cardAsk, cardField, cardRow, cardSentence, cardWord } from "../../../../packages/app-release/src/card-language";
+import { cardAsk, cardField, cardLeaves, cardRow, cardSentence, cardWord } from "../../../../packages/app-release/src/card-language";
 // MOSS's own copy of MOSS Code's sealed-pages.ts (apps/desktop/src/main/sealed-pages.ts), unchanged but for its own name in WINDOW_OVER_TEXTS.this: the sealed pages MOSS's window places
 // are the same core pages (spec §5.5); the spine's lane map gives MOSS its own copy so the two apps' lanes never meet.
 /** What a sealed frame's own page says. Each card's field and each button is a frame of its own from the app's sealed
@@ -502,9 +502,9 @@ export function ownCardPage(input: {
     const body = value.type === "text"
       ? `<p class="text">${esc(sealedNow(cardField(name, value.text, input.kind, input.language)))}</p>`
       : value.type === "code"
-        ? `<pre class="code"><code>${esc(sealedNow(value.code))}</code></pre>`
+        ? `<pre class="code"><code>${esc(sealedNow(name === "host" ? cardLeaves(value.code, input.language) : value.code))}</code></pre>`
         : value.type === "list"
-          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
+          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(input.kind === "plugin-ok" ? cardSentence(i, input.language) : i))}</li>`).join("")}</ul>`
           : `<dl class="rows">${value.rows.map((r, _, all) => `<dt>${esc(sealedNow(cardRow(r, all, input.language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, input.language).value, r.name === true))}</dd>`).join("")}</dl>`;
     return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, value), input.language)))}</h3>${body}</section>`;
   };

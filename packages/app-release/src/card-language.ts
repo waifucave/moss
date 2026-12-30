@@ -30,6 +30,20 @@ export function cardWord(english: string, language?: string): string {
 
 const find = sentencesOf(en.strings, "moss.card.s.");
 const findAsker = sentencesOf(en.strings, "moss.card.a.");
+const findQuote = sentencesOf(en.strings, "moss.card.q.");
+/** What a call of MOSS Pictures would do ("Lite from Google · 1 picture · about $0.03"), piece by piece; with one that isn't known, as it came. */
+const quoted = (line: string): string => {
+  const said = line.split(" · ").map((t) => { const f = findQuote(t); return f === undefined ? /^[\w×x:.-]+$/.test(t) ? t : undefined : formatString(ja.strings[f.key], "ja", f.names); });
+  return said.includes(undefined) ? line : said.join(" · ");
+};
+const COUNTED = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
+/** The line that says which of the person's pictures leave, and to whom. Anything else in that place is an address, and stays. */
+export function cardLeaves(text: string, language?: string): string {
+  const m = isJapanese(language) ? /^(\S+) of your pictures (?:goes|go) to .+\.$/.exec(text) : null;
+  if (m === null) return text;
+  const n = COUNTED.indexOf(m[1]!) + 1;
+  return cardSentence(n < 2 ? text : text.replace(m[1]!, String(n)), language);
+}
 /** Who asks, where the engine has words for it ("A session of yours", "The routine Morning"). Anything else is a name and stays, whatever it is. */
 const asker = (who: string): string => {
   const found = findAsker(who);
@@ -95,6 +109,9 @@ const ON_OFF: ReadonlySet<string> = new Set(["On", "Off", "None"]), LEVEL = "com
  *  None of a switch, the approval level, and when a tool can be used are the engine's own words, and only those are said in Japanese. */
 export function cardRow(row: { label: string; value: string }, rows: readonly { label: string; value: string }[], language?: string): { label: string; value: string } {
   if (!isJapanese(language)) return { label: row.label, value: row.value };
+  // What it costs is the engine's sentence; what the plugin says of it is said where the words are MOSS Pictures' own.
+  if (row.label === "Price") return { label: cardWord(row.label, language), value: cardSentence(cardWord(row.value, language), language) };
+  if (row.label.endsWith(" says")) return { label: cardSentence(row.label, language), value: row.label === "MOSS Pictures says" ? quoted(row.value) : row.value };
   // Who wanted it is said by the engine ("The routine Morning"), with the name as it is.
   if (row.label === "Wanted by") return { label: cardWord(row.label, language), value: asker(row.value) };
   const of = (label: string): string | undefined => rows.find((r) => r.label === label)?.value;

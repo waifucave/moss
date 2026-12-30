@@ -141,6 +141,7 @@
     "moss.conversation.toolInterrupted": "Interrupted",
     "moss.conversation.agentAtWork": "Working",
     "moss.conversation.toolReviewing": "Safety check",
+    "moss.conversation.toolPricing": "Asking what it costs",
     "moss.conversation.larger": "Larger",
     "moss.conversation.pageLarger": "Show {name} larger",
     "moss.conversation.pageBack": "Back to the conversation",
@@ -740,6 +741,14 @@
     "moss.conversation.action.mcp__moss__Browser.doing": {
       "one": "using the browser",
       "other": "using the browser {count} times"
+    },
+    "moss.conversation.action.mcp__moss__GenerateImage.done": {
+      "one": "made a picture",
+      "other": "made pictures {count} times"
+    },
+    "moss.conversation.action.mcp__moss__GenerateImage.doing": {
+      "one": "making a picture",
+      "other": "making pictures {count} times"
     },
     "moss.conversation.action.does.browser.done": {
       "one": "used your browser",

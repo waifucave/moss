@@ -141,6 +141,7 @@ const JOINED: ReadonlySet<string> = new Set([
   "Always: {} may use {} from {} on {}, whatever it is given",
   "edit {} on {}", "turn on {}, which adds {}", "start {} with {}, with your {} key", "start {} with {} of {}, with a key of yours", "start {} with {}, with your {} key, on {}", "start {} with {} of {}, with a key of yours, on {}", "It runs with {}.", "It runs with {}, with your {} key.", "It runs with {} of {}, with a key of yours.",
   "delete this and everything in it{}",
+  "Fills {}'s ({}) \"Image models\": when a bot or a session makes a picture with it, it is sent the words asked for and any picture given to change, on your own account there",
   "request permission{}",
   "(asked as {})",
 ].map(plain));

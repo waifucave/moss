@@ -133,6 +133,7 @@
     "moss.conversation.toolInterrupted": "中断しました",
     "moss.conversation.agentAtWork": "作業中",
     "moss.conversation.toolReviewing": "安全性の確認",
+    "moss.conversation.toolPricing": "料金を確認中",
     "moss.conversation.larger": "拡大",
     "moss.conversation.pageLarger": "{name}を拡大表示",
     "moss.conversation.pageBack": "会話に戻る",
@@ -639,6 +640,12 @@
     },
     "moss.conversation.action.mcp__moss__Browser.doing": {
       "other": "ブラウザを{count}回使用中"
+    },
+    "moss.conversation.action.mcp__moss__GenerateImage.done": {
+      "other": "画像を{count}回作成"
+    },
+    "moss.conversation.action.mcp__moss__GenerateImage.doing": {
+      "other": "画像を{count}回作成中"
     },
     "moss.conversation.action.does.browser.done": {
       "other": "お使いのブラウザを{count}回使用"
