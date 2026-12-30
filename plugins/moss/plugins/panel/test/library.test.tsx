@@ -501,6 +501,8 @@ describe("the library", () => {
     await press(/^notes\.md/);
     await press("Delete");
     expect(screen.getByRole("alertdialog").textContent).toContain("Delete notes.md from the library on Studio? Its messages can't open it any more.");
+    // The question stands under the buttons, which don't move: its own Delete never comes under the press that asked.
+    expect(document.querySelector(".cl-library__acts")!.compareDocumentPosition(screen.getByRole("alertdialog")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await press("Keep it");
     expect([screen.queryByRole("alertdialog"), w.of("library.remove")]).toEqual([null, []]);
     await press("Delete");

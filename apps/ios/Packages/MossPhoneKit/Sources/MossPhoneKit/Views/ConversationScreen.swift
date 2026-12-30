@@ -63,6 +63,8 @@ public struct ConversationScreen: View {
     @State private var atTarget = false
     /// The permission card under a finger stays in the message box.
     @State private var hold = CardHold()
+    /// The bot's or the session's screen is open over the conversation.
+    @State private var showsScreen = false
     private var followsEnd: Bool {
         atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil))
     }
@@ -94,6 +96,7 @@ public struct ConversationScreen: View {
             place.after = 1
             below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.stands, before: .bot)
         }
+        if model.computer.uses { below += (room.heights["computer"] ?? 0) + ChatRhythm.sameSpeaker }
         for i in messages.indices.reversed() where below < sight {
             let m = messages[i]
             place.below = below
@@ -143,7 +146,7 @@ public struct ConversationScreen: View {
 
     /// The permission card in the message box: one at a time, the oldest first. One that is over (answered on another device, or out of time)
     /// leaves by itself and the next one comes, but not under a finger.
-    private var asking: Card? { hold.card ?? oldest }
+    private var asking: Card? { hold.card ?? (hold.speaking ? nil : oldest) }
     private var oldest: Card? {
         waitingCards.filter { ![.expired, .answeredElsewhere].contains(cards.note(for: $0)) }.min { $0.issuedAt < $1.issuedAt }
     }
@@ -278,6 +281,16 @@ public struct ConversationScreen: View {
                         .transition(.identity)
                         .padding(.top, ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
                         .id("status")
+                    }
+                    // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
+                    if model.computer.uses {
+                        ComputerCard(name: speaker, face: topBot?.face, computer: model.computer) {
+                            if topBot != nil, docked, let show = botControls?.showScreen { show(model.computer.now) } else { showsScreen = true }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
+                        .padding(.top, writing ? 0 : ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
+                        .transition(.opacity)
+                        .id("computer")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker).id("end")
@@ -484,6 +497,9 @@ public struct ConversationScreen: View {
             .onChange(of: chatQuestion?.callId) { _, asked in
                 if asked != nil, followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
             }
+            .modifier(FollowsComputer(computer: model.computer) {
+                if followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
+            })
             .onChange(of: busy) { _, _ in
                 if followsEnd {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
@@ -542,7 +558,7 @@ public struct ConversationScreen: View {
                             if model.gone {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
-                            } else if model.kind != .bot, asking == nil, let q = model.question {
+                            } else if model.kind != .bot, asking == nil, !hold.speaking, let q = model.question {
                                 KeptDraftLine(model: model)
                                 // An agent's question can be skipped where its environment takes a skip.
                                 Group {
@@ -560,7 +576,7 @@ public struct ConversationScreen: View {
                                     .id(q.callId)
                             } else {
                                 ComposerView(model: model, placeholder: model.openThread != nil ? phoneText("Reply") : topBot.map { phoneText("Message {0}", $0.name) } ?? phoneText(model.placeholder),
-                                             accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards, onCardTouch: { [hold] in hold.touched($0) })
+                                             accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards, onCardTouch: { [hold] in hold.touched($0) }, onSpeaking: { [hold] in hold.speaking = $0 })
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }
                             }
                         }
@@ -601,6 +617,7 @@ public struct ConversationScreen: View {
         .modifier(ShowsWork(model: model))
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
+        .modifier(ShowsComputer(shown: $showsScreen, source: topBot.map { .bot($0) } ?? model.source, computer: model.computer, client: model.client))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .modifier(ShowsLinked(linked: $linked, cards: cards, open: cardSession))
         .modifier(MadeFilePreview(file: $openFile, enabled: model.kind == .codingSession))
@@ -1137,7 +1154,7 @@ struct MessageRow: View, Equatable {
                 if let id = message.answersQuestion, (message.answers?.count ?? 1) == 1 {
                     // The person's answer to (or skip of) a question asked above: the question small above it.
                     Text(answered[id] ?? message.answersQuestionText ?? phoneText("Answer to a question"))
-                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption2).foregroundStyle(.secondary).fadesWhenLong(alwaysFade: true)
                 }
                 if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true) }
                 if !parts.body.isEmpty { userWords(parts.body)
@@ -1490,7 +1507,7 @@ struct AskedQuestionRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(s.title, moss: s.symbol).font(.footnote.weight(.semibold))
                         // The plugin's id, small and as plain text.
-                        if let d = s.detail { Text(verbatim: d).font(.caption2).lineLimit(1).truncationMode(.middle) }
+                        if let d = s.detail { Text(verbatim: d).font(.caption2).fadesWhenLong(alwaysFade: true) }
                     }
                 } else { Label(phoneText("Waiting for your answer below"), moss: .question).font(.footnote) }
             }

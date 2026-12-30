@@ -36,8 +36,8 @@ function swatch(a: string, b: string): string {
 const PART_PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="154" height="66"><rect width="154" height="66" fill="#fff"/><rect x="12" y="12" width="130" height="42" rx="6" fill="#111"/><text x="48" y="38" font-size="15" font-family="sans-serif" fill="#fff">Sign up</text></svg>')}`;
 
 export const ATTACHMENTS: ComposerAttachment[] = [
-  { id: "a1", kind: "image", name: "island-a.png", path: "home/Studio/Desktop/island-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
-  { id: "a2", kind: "image", name: "island-b.png", path: "home/Studio/Desktop/island-b.png", previewUrl: swatch("#f3c4d8", "#7d2b55") },
+  { id: "a1", kind: "image", name: "sketch-a.png", path: "home/Studio/Desktop/sketch-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
+  { id: "a2", kind: "image", name: "sketch-b.png", path: "home/Studio/Desktop/sketch-b.png", previewUrl: swatch("#f3c4d8", "#7d2b55") },
   { id: "a3", kind: "file", name: "notes-from-the-design-review.md", path: "home/Studio/Desktop/notes-from-the-design-review.md" },
 ];
 
@@ -177,7 +177,7 @@ export const stories: Story[] = [
   {
     id: "composer/draft",
     title: "A draft over several lines",
-    render: () => <Demo initial={"Can you look at the island tab?\nThe badge overlaps the notch on the 14-inch screen,\nand the Usage tab still shows yesterday."} />,
+    render: () => <Demo initial={"Can you look at the pill?\nThe badge overlaps the notch on the 14-inch screen,\nand the Usage tab still shows yesterday."} />,
   },
   {
     id: "composer/focused",
@@ -185,7 +185,7 @@ export const stories: Story[] = [
     notes: "A text field shows its caret and no rectangle; the box around it makes its own 1 px edge a little stronger.",
     render: () => (
       <div style={{ display: "contents" }} data-act={JSON.stringify({ kind: "focus", target: ".cl-composer__field" })}>
-        <Demo initial="Can you look at the island tab?" />
+        <Demo initial="Can you look at the pill?" />
       </div>
     ),
   },
@@ -486,6 +486,14 @@ export const stories: Story[] = [
       { key: "p4", label: "Now the same for the side panel", about: "Now the same for the side panel", value: "16:52", pick: noop }, { key: "p3", label: "Before you went back", value: "16:40", pick: noop },
       { key: "p2", label: "Rename the panel's tabs", value: "16:21", pick: noop }, { key: "p1", label: "Look at how the tabs are named", value: "Dec 22", pick: noop },
     ] }] })) })} /></Bottom>,
+  },
+  {
+    id: "composer/fade-result",
+    title: "A long command result and a short refusal",
+    render: () => <Bottom>
+      <Demo slash={slashOf({ name: "notes", text: "The following pages have updated examples. ".repeat(9), refused: false })} />
+      <Demo slash={slashOf({ name: "notes", text: "No folder selected.", refused: true })} />
+    </Bottom>,
   },
   {
     id: "composer/slash-result",

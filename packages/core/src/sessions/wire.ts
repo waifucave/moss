@@ -42,6 +42,7 @@ import { ThinkingBlocks } from "../projector/thinking";
 import { savedRequestFailure } from "../projector/failure-words";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
+import { saidOfAnyWait } from "../local-model/load-status";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
 import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
@@ -209,7 +210,7 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
 /** The label of what the person answered on a card about an app, as whoever asked is told of it. */
 export const APP_ACCESS_LABEL = "App access";
 /** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
-const TO_THE_BOT = new Set(["Routine paused", "Browser", "Background command"]);
+const TO_THE_BOT = new Set(["Routine paused", "Browser", "Screen", "Background command"]);
 
 /** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
@@ -310,6 +311,7 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "status":
       return undefined;
     case "driver": {
+      if (saidOfAnyWait(record.event)) return undefined;
       // A setting the agent could not take belongs in the conversation even when the turn succeeds.
       if ((opts.kind === "coding" || opts.kind === "agent") && record.event.type === "agent_started" && record.event.noEffort === true) {
         return { type: "note", ...envelope, from: { kind: "core" }, label: "", text: "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." };

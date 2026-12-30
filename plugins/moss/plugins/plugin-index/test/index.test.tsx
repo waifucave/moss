@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { iconUrl, PluginIndexEntry, toDetail, toInstalled, toResults } from "../client/entry";
 import { arrange, Detail, Installed, kindsOf, PluginIcon, stateText } from "../client/Installed";
+import { S } from "../client/strings";
 import type { InstalledPlugin } from "../client/types";
 import { ENTRIES, INDEXES, INSTALLED, INSTALLED_ICONS, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "../gallery/fixtures";
 
@@ -76,7 +77,7 @@ const view = () => document.querySelector("[data-plugins-view]")?.getAttribute("
 /** A pick from one of the page's menus. */
 const go = async (menu: string, item: string) => {
   fireEvent.click(screen.getByRole("button", { name: menu }));
-  fireEvent.click(within(screen.getByRole("menu")).getByRole(/^(Yours|By|Its|Agent|Island|App|Settings|Avatar)/.test(item) ? "menuitemradio" : "menuitem", { name: item }));
+  fireEvent.click(within(screen.getByRole("menu")).getByRole(/^(Yours|By|Its|Agent|Pill|App|Settings|Avatar)/.test(item) ? "menuitemradio" : "menuitem", { name: item }));
   await act(() => settle());
 };
 
@@ -195,9 +196,9 @@ describe("the Plugins page: what is installed", () => {
   test("a row shows what the plugin brings as small labels, and its parts keep their own; none names a kind of plugin", async () => {
     await mount({});
     const row = screen.getByRole("button", { name: "Open Tarot panel" }).closest("li")!;
-    expect([...row.querySelectorAll(".cl-plugin-index__label")].map((e) => e.textContent)).toEqual(["Tools", "Island tab", "App page"]);
+    expect([...row.querySelectorAll(".cl-plugin-index__label")].map((e) => e.textContent)).toEqual(["Tools", "Pill target", "App page"]);
     const listed = toInstalled(INSTALLED, "en", INSTALLED_ICONS);
-    expect(listed.find((p) => p.id === "moss")?.labels).toEqual(["Tools", "Skills", "Island tab", "Settings section", "Theme", "Avatar renderer"]);
+    expect(listed.find((p) => p.id === "moss")?.labels).toEqual(["Tools", "Skills", "Settings section", "Theme", "Avatar renderer"]);
     expect(listed.find((p) => p.id === "moss")?.parts).toEqual([{ name: "Shell", labels: [] }, { name: "Settings", labels: [] }]);
     expect(listed.find((p) => p.id === "weather-routine")?.labels).toBeUndefined();
   });
@@ -220,7 +221,7 @@ describe("the Plugins page: what is installed", () => {
     const sw = screen.getByRole("switch", { name: "Its parts beyond Tarot's tab" });
     // In a person's words, the row's chip words, never a point's name; a switch, not a button saying On.
     const said = sw.closest(".cl-plugin-index__app-parts")!.textContent;
-    expect(said).toBe("Its parts beyond Tarot's tab: Island tab, Tools");
+    expect(said).toBe("Its parts beyond Tarot's tab: Pill target, Tools");
     fireEvent.click(sw);
     await act(() => settle());
     expect(page.core.calls.find((c) => c.method === "plugin.setEnabled")?.params).toEqual({ id: "tarot-panel", enabled: false, part: "app" });
@@ -389,7 +390,7 @@ describe("the Plugins page: what is installed", () => {
     expect(row("linear").querySelector("img")).toBeNull();
     expect(row("linear").querySelector(".cl-plugin-index__mark")).toBeNull();
     expect(row("linear").querySelector("svg")).toBeTruthy();
-    expect(row("Tarot panel").querySelector(".cl-plugin-index__line")?.textContent).toBe("ToolsIsland tabApp page");
+    expect(row("Tarot panel").querySelector(".cl-plugin-index__line")?.textContent).toBe("ToolsPill targetApp page");
     expect(row("Tarot panel").querySelector("button")?.title).toBe("Draws a card each morning and keeps a reading journal beside the conversation.");
     expect(row("linear").querySelector(".cl-plugin-index__line")?.textContent).toBe("Wrapped by MOSS");
     expect(toInstalled(INSTALLED).find((p) => p.id === "mcp-linear")).not.toHaveProperty("version");
@@ -653,6 +654,22 @@ describe("the Plugins page: what is installed", () => {
     };
     expect(pane("Laptop")).toBe("OK'd on Laptop");
     expect(pane()).toBeNull();
+  });
+
+  test("turned off, a plugin's buttons stay where they were: Restart keeps its place and does nothing, so a press on its way to Remove reaches Remove", () => {
+    const d = installedDetail("tarot-panel") as unknown as object;
+    let restarts = 0;
+    const pane = (state: string, enabled: boolean) => <Detail plugin={toDetail({ ...d, state, enabled } as never, {})} onBack={() => undefined} onSwitch={() => undefined} onRestart={() => void restarts++} onRemove={() => undefined} onRemoveWithData={() => undefined} onKey={() => undefined} onSignIn={() => undefined} onSignOut={() => undefined} />;
+    const r = render(pane("running", true));
+    const row = () => [...r.container.querySelectorAll<HTMLButtonElement>(".cl-plugin-index__actions button")];
+    const on = row();
+    expect(on.map((b) => [b.textContent, b.disabled])).toEqual([[S.turnOff, false], [S.restart, false], [S.remove, false], [S.removeWithData, false]]);
+    r.rerender(pane("off", false));
+    const off = row();
+    expect(off.map((b) => [b.textContent, b.disabled])).toEqual([[S.turnOn, false], [S.restart, true], [S.remove, false], [S.removeWithData, false]]);
+    expect(off.every((b, i) => b === on[i])).toBe(true);
+    off[1]!.click();
+    expect(restarts).toBe(0);
   });
 
   test("a hidden setting (the plugin's own state) is not listed in the plugin's settings", () => {

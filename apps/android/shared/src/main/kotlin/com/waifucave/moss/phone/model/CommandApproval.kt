@@ -55,14 +55,14 @@ data class CommandApproval(
         }
     }
 
-    /** The command's first line with control characters turned into spaces, trimmed, shortened to 120 characters with "…"; `null` when nothing is left. */
+    /** The command's first line with control characters turned into spaces, trimmed; `null` when nothing is left. */
     val commandLine: String?
         get() {
             val first = command.substringBefore('\n')
             // A run of control characters is one space, as on the desktop (`/[\u0000-\u001f\u007f]+/g`).
             val flat = first.replace(Regex("[\\u0000-\\u001f\\u007f]+"), " ").trim()
             if (flat.isEmpty()) return null
-            return if (flat.length > 120) flat.take(119) + "…" else flat
+            return flat
         }
 
     /** The same eleven templates as the desktop. The slot holds the name or exit code. */

@@ -19,7 +19,7 @@
 // Their `host/` folders are hand-written; the generator writes and checks only `moss.json` and `catalog.json`.
 //
 // WHAT A PLUGIN ADDS ITSELF (`moss.own.json`): a folder may hold a hand-written file with more than the catalog knows: its `description`, `engines`, a `host`,
-// more `capabilities`, and entries for other points beside its `models` (OpenAI's, Google's, xAI's and OpenRouter's fill another plugin's point with the key
+// more `capabilities`, and entries for other points beside its `models` (OpenAI's, Google's, xAI's, OpenRouter's, StepFun's, Zhipu's, Alibaba Cloud's, Azure OpenAI's and Google Vertex AI's fill another plugin's point with the key
 // their models use). The generator merges it into `moss.json` and knows nothing of what it says. The models of an endpoint provider go on running on the
 // core's generic adapter whatever it adds, and stay when the other point isn't there (an entry whose point is missing waits alone).
 //

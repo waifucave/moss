@@ -7,11 +7,14 @@
 // disagree. Only `moss.json` and `catalog.json` are generated; a code plugin's `host/`, `package.json`, what a
 // folder adds to its manifest itself (`moss.own.json`) and the rest are hand-written and left alone. A provider that leaves the catalog leaves a folder the check reports as
 // stale; `--write` removes its two generated files.
+//
+// With them it checks and writes `services/shared/telemetry-models.ts`, the models a report of how fast they answer may name (`services/telemetry`).
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
-import { tenantSettings } from "./tenant";
+import { tenantKeyHelp, tenantSettings } from "./tenant";
 import { bedrockSettings } from "./bedrock";
+import { azureWebsocketHelp, takesWebSocket, websocketSettings } from "./websocket-switch";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleManifest } from "./google-cloud";
 import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
@@ -38,7 +41,7 @@ const json = (value: unknown): string => `${escapeHidden(JSON.stringify(value, n
 function declarativeAuth(provider: string, authKinds: readonly string[], protocol: keyof typeof GENERIC_ENDPOINT_ADAPTERS, name: string): AuthEntry[] {
   if (!authKinds.includes("api-key")) return [];
   const placement = keyPlacementFor(provider, protocol);
-  return [{ method: "api-key", secret: API_KEY_SECRET, help: `Your ${name} API key. MOSS keeps it in your credential store and adds it to ${name}'s requests itself.`, ...(placement !== undefined ? { placement } : {}) }];
+  return [{ method: "api-key", secret: API_KEY_SECRET, help: tenantKeyHelp[provider] ?? `Your ${name} API key. MOSS keeps it in your credential store and adds it to ${name}'s requests itself.`, ...(placement !== undefined ? { placement } : {}) }];
 }
 
 /** A URL's authority when it takes labels from settings (`${setting:resource}.services.ai.azure.com`). */
@@ -53,9 +56,11 @@ interface OwnPart {
   engines?: Record<string, string>;
   host?: Record<string, unknown>;
   capabilities?: string[];
+  /** Beside the generated ones, for what only its host half needs. */
+  settings?: Record<string, unknown>;
   contributes?: Record<string, unknown>;
 }
-const OWN_KEYS = ["description", "engines", "host", "capabilities", "contributes"];
+const OWN_KEYS = ["description", "engines", "host", "capabilities", "settings", "contributes"];
 
 function ownPart(providerId: string): OwnPart {
   const path = join(BUNDLED_CHILDREN_DIR, modelPluginFolder(providerId), "moss.own.json");
@@ -101,20 +106,22 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       description: own.description ?? `${name}'s models, on its ${entry.endpoint.protocol} endpoint. Generated from the SDK's catalog.`,
       ...(own.engines !== undefined ? { engines: own.engines } : {}),
       ...(own.host !== undefined ? { host: own.host } : {}),
-      ...(providerId === "azure-anthropic" || providerId === "alibaba-us" ? { settings: tenantSettings[providerId] } : keys.length > 0
-        ? { settings: Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])) }
+      ...(providerId === "azure-anthropic" || providerId === "alibaba-us" || providerId === "cloudflare-workers-ai" || providerId === "snowflake-cortex" ? { settings: tenantSettings[providerId] } : keys.length > 0 || takesWebSocket(provider) || own.settings !== undefined
+        ? { settings: { ...Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])), ...(takesWebSocket(provider) ? websocketSettings : {}), ...own.settings } }
         : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
       contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.id, provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
     };
   } else {
     if (code === undefined) throw new Error(`${providerId} runs on ${provider.adapterId}, a code plugin's adapter, and bundled.ts has no template for it`);
+    const azure = { ...tenantSettings["azure-openai"], websocket: { ...websocketSettings.websocket, description: azureWebsocketHelp } };
     manifest = {
       manifest: 1,
       name,
       description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
-      ...(providerId === "azure-openai" ? { settings: tenantSettings["azure-openai"] } : {}),
+      ...(providerId === "azure-openai" ? { settings: azure } : takesWebSocket(provider) ? { settings: websocketSettings } : {}),
+      ...(own.settings !== undefined ? { settings: { ...(providerId === "azure-openai" ? azure : {}), ...own.settings } } : {}),
       ...(providerId === "bedrock" ? { settings: bedrockSettings } : {}),
       ...(providerId === CLAUDE_ON_GOOGLE ? claudeOnGoogleManifest : {}),
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },
@@ -160,6 +167,26 @@ export function checkModelPlugins(dir: string = BUNDLED_CHILDREN_DIR, catalog: W
   return drift;
 }
 
+/** Where the reporting's list of models is. */
+export const TELEMETRY_MODELS_FILE = join(BUNDLED_CHILDREN_DIR, "..", "..", "..", "services", "shared", "telemetry-models.ts");
+const mossCloud = (): string[] => (JSON.parse(readFileSync(join(BUNDLED_CHILDREN_DIR, "model-moss-cloud", "catalog.json"), "utf8")) as { rows: { key: string }[] }).rows.map((r) => r.key);
+
+/** The models of MOSS's own catalog by provider. A server on the person's own computer has none: what runs there is theirs. */
+export function telemetryModels(catalog: WinterCatalog = loadCatalog(), others: readonly string[] = mossCloud()): string {
+  const own = new Set(catalog.providers.filter((p) => p.authKinds.includes("local-none") || p.id === LOCAL_PROVIDER_ID).map((p) => p.id));
+  const by = new Map<string, string[]>();
+  for (const key of [...catalog.models.map((m) => m.key), ...others].sort()) {
+    const slash = key.indexOf("/"), provider = key.slice(0, slash);
+    if (!own.has(provider)) by.set(provider, [...by.get(provider) ?? [], key.slice(slash + 1)]);
+  }
+  return `// Generated by packages/core/src/runtime-sdk/model-plugins/generate.ts from MOSS's own model catalog. Don't edit it by hand.
+// A report of how fast models answer names only these; both ends turn any other into "other" (telemetry.ts).
+export const catalogModels: Readonly<Record<string, string>> = {
+${[...by].map(([provider, ids]) => `  ${JSON.stringify(provider)}: ${JSON.stringify(ids.join(" "))},`).join("\n")}
+};
+`;
+}
+
 /** Rewrites the generated files under `dir`; returns what changed. */
 export function writeModelPlugins(dir: string = BUNDLED_CHILDREN_DIR, catalog: WinterCatalog = loadCatalog()): ModelPluginDrift[] {
   const drift = checkModelPlugins(dir, catalog);
@@ -179,6 +206,11 @@ export function writeModelPlugins(dir: string = BUNDLED_CHILDREN_DIR, catalog: W
 if (import.meta.main) {
   const write = process.argv.includes("--write");
   const drift = write ? writeModelPlugins() : checkModelPlugins();
+  const models = telemetryModels();
+  if (!existsSync(TELEMETRY_MODELS_FILE) || readFileSync(TELEMETRY_MODELS_FILE, "utf8") !== models) {
+    drift.push({ folder: "services/shared", file: "telemetry-models.ts", problem: "differs" });
+    if (write) writeFileSync(TELEMETRY_MODELS_FILE, models);
+  }
   for (const d of drift) console.log(`${write ? "wrote" : d.problem}: ${d.folder}/${d.file}${write ? ` (${d.problem})` : ""}`);
   if (!write && drift.length > 0) {
     console.error(`${drift.length} generated file(s) differ from the SDK's catalog: run with --write`);

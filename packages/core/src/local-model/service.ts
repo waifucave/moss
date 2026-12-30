@@ -9,6 +9,7 @@
 //     listening socket and does nothing by itself.
 //   * A computer with too little memory never tries: the state says why, in words for the person.
 //   * What is written to it stays here: the engine listens on this computer alone and is told to stay offline.
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -18,10 +19,12 @@ import type { PlatformFetch } from "../plugin-host/pinned-fetch";
 import { LOCAL_PROVIDER_ID, setLocalModel, setLocalModelNotHere, type LocalModelPresence } from "./address";
 import type { ModelFilesChoice } from "./files-choice";
 import { ModelFiles, type ModelFilesOptions, type ModelFilesState, type WholeModel } from "./files";
+import { loads } from "./loading";
 import { MOSS_LOCAL_MODEL, type LocalModelFacts } from "./model";
 import { whyNotNow } from "./moment";
 import { attachedPicture } from "./pictures";
 import { clearReading, readingDir, setForgetting } from "./reading";
+import { EngineStarts } from "./starts";
 import { localModelFolders, modelFilesOf } from "./where";
 import { computerMemory, createLocalEngine, LOCAL_ENGINE, LOCAL_ENGINE_IDLE_MS, LocalEngineError, localModelCatalog, memoryRefusal, openLocalEngineDoor, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "@waifucave/clover-provider-runtime";
 
@@ -78,8 +81,6 @@ const ANSWERED_MS = 200;
 const FIND_AGAIN_MS = [2_000, 5_000, 15_000, 60_000];
 /** How often an engine that ended while it answered is started again for what asks on: a start reads the whole model. */
 const STARTS_MOST = 3;
-/** Said in place of a further start (the agent SDK's door says the same of the one before). */
-export const STOPPED_TEXT = "The local model stopped while it was answering.";
 export const NOT_STARTED_TEXT = "The local model couldn't start on this computer.";
 
 export class LocalModelService {
@@ -90,6 +91,7 @@ export class LocalModelService {
   #server: string | undefined;
   #running: WholeModel | undefined;
   #engine: LocalEngine | undefined;
+  #starts: EngineStarts | undefined;
   #door: LocalEngineDoor | undefined;
   #catalog: Pick<LocalModelPresence, "catalog" | "file"> | undefined;
   #applying: Promise<void> = Promise.resolve();
@@ -130,14 +132,20 @@ export class LocalModelService {
     return (this.#looking ??= this.#find().catch(() => undefined).finally(() => { this.#looked = true; this.#looking = undefined; }));
   }
 
-  async #find(): Promise<void> {
-    const o = this.#o;
-    this.#server = undefined;
+  async #program(): Promise<string | undefined> {
     for (const dir of this.#folders()) {
       const server = join(dir, "engine", SERVER);
-      if (await stat(server).then((s) => s.isFile(), () => false)) { this.#server = server; break; }
+      if (await stat(server).then((s) => s.isFile(), () => false)) return server;
     }
-    if (this.#server === undefined) return;
+    return undefined;
+  }
+
+  async #find(): Promise<void> {
+    const o = this.#o;
+    // What was found before stands until this look has ended: meanwhile Settings has its rows, and a download goes on.
+    const server = await this.#program();
+    this.#server = server;
+    if (server === undefined) return;
     this.#had = true;
     const m = await this.#files.whole();
     if (m === undefined) return;
@@ -145,9 +153,13 @@ export class LocalModelService {
     try { mkdirSync(stateDir, { recursive: true }); } catch { /* without it a crash's leftover lets the model go by itself */ }
     setForgetting((chat) => this.#engine?.forget(chat));
     this.#running = m;
+    const starts = new EngineStarts(STARTS_MOST, o.engine?.idleMs ?? LOCAL_ENGINE_IDLE_MS);
+    const launch = o.engine?.launch ?? ((args: string[], env: Record<string, string>) => spawn(server, args, { cwd: dirname(server), env, stdio: ["ignore", "ignore", "pipe"], windowsHide: true }));
+    this.#starts = starts;
     this.#engine = createLocalEngine({
-      files: { server: this.#server, model: m.model, weights: m.weights, ...(m.vision === undefined ? {} : { vision: m.vision }) },
+      files: { server, model: m.model, weights: m.weights, ...(m.vision === undefined ? {} : { vision: m.vision }) },
       stateDir, reading: { dir: readingDir(o.home) }, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine,
+      launch: (args, env) => starts.start(() => launch(args, env)),
     });
   }
 
@@ -184,29 +196,24 @@ export class LocalModelService {
    *  what won't change is said as such at once: files that are gone (and are looked for, with no restart), a program that this system doesn't start, and an
    *  engine that keeps ending while it answers. */
   #startable(engine: LocalEngine): LocalEngine {
-    const idleMs = this.#o.engine?.idleMs ?? LOCAL_ENGINE_IDLE_MS;
-    let answered: number | undefined, ended = 0;
+    const starts = this.#starts!;
     return {
       ...engine,
       acquire: async (signal, chat) => {
-        // Off sooner after an answer than it is ever let go: it ended by itself. Counted once, whichever chat finds it so first.
-        const now = engine.state();
-        if (answered !== undefined && now !== "starting") {
-          ended = now === "off" && Date.now() - answered < idleMs ? ended + 1 : 0;
-          answered = undefined;
-        }
-        if (ended >= STARTS_MOST) {
-          ended = 0;
-          throw new LocalEngineError("stopped", STOPPED_TEXT);
-        }
+        try { starts.asks(chat); } catch (err) { starts.told(chat); throw err; }
         if (engine.state() !== "off" || await this.#stands()) {
+          const over = chat === undefined ? undefined : loads(chat, () => engine.state() === "ready");
           try {
             const lease = await engine.acquire(signal, chat);
-            return { ...lease, release: (tokens) => { answered = Date.now(); lease.release(tokens); } };
+            starts.has();
+            return { ...lease, release: (tokens) => { if (signal?.aborted !== true) starts.over(chat, tokens !== undefined); lease.release(tokens); } };
           } catch (err) {
+            if (err instanceof LocalEngineError && err.code === "stopped") starts.told(chat);
             if (err instanceof LocalEngineError || signal?.aborted === true) throw err;
             this.#o.log?.(`the local model's engine wasn't started: ${err instanceof Error ? err.message : String(err)}`);
             throw new LocalEngineError("start-failed", NOT_STARTED_TEXT);
+          } finally {
+            over?.();
           }
         }
         setTimeout(() => { if (this.#engine === engine) void this.apply().then(() => this.#o.changed?.()); }, ANSWERED_MS).unref?.();

@@ -17,22 +17,30 @@ struct OutsideDoors: ViewModifier {
     /// What may be asked for; empty when no environment is paired, `nil` until that is known.
     let listed: Listed?
     let keep: Bool
+    /// The demo hears nothing from outside the app and tells the system nothing.
+    let off: Bool
     let places: [FilePlace]
     /// False: not yet, it is asked again.
     let open: @MainActor (PhoneDoor) async -> Bool
     let choose: @MainActor (String) -> Void
+    /// Of several windows, one asks and answers.
+    var leads = true
     @Bindable private var doors = PhoneDoors.shared
 
     enum Listed: Equatable { case unpaired, items([DoorItem]) }
     private struct Key: Equatable { var asked: UUID?, ready: Bool }
 
-    init(app: PhoneApp, client: any EngineClient, ready: Bool, listed: Listed?, keep: Bool, places: [FilePlace],
+    init(app: PhoneApp, client: any EngineClient, ready: Bool, listed: Listed?, keep: Bool, off: Bool = false, places: [FilePlace], leads: Bool = true,
          open: @escaping @MainActor (PhoneDoor) async -> Bool, choose: @escaping @MainActor (String) -> Void) {
-        self.app = app; self.client = client; self.ready = ready; self.listed = listed; self.keep = keep; self.places = places
+        self.app = app; self.client = client; self.ready = ready && leads; self.leads = leads; self.listed = listed; self.keep = keep; self.off = off; self.places = places
         self.open = open; self.choose = choose
     }
 
     func body(content: Content) -> some View {
+        if off { content } else { hearing(content) }
+    }
+
+    private func hearing(_ content: Content) -> some View {
         content
             .task { doors.client = client }
             .task(id: Key(asked: doors.asked?.id, ready: ready)) {
@@ -46,14 +54,14 @@ struct OutsideDoors: ViewModifier {
                 case .items(let items): doors.tell(items, app: app, keep: keep)
                 }
             }
-            .sheet(item: $doors.moving) { moving in
+            .sheet(item: Binding(get: { leads ? doors.moving : nil }, set: { doors.moving = $0 })) { moving in
                 FilePlaces(title: moving.bots ? phoneText("Choose a bot") : phoneText("Choose a session"), places: places, current: moving.from) { id in
                     let same = id == moving.from
                     doors.moved(to: id)
                     if !same { choose(id) }
                 }
             }
-            .alert(doors.note ?? "", isPresented: Binding(get: { doors.note != nil }, set: { if !$0 { doors.note = nil } })) {
+            .alert(doors.note ?? "", isPresented: Binding(get: { leads && doors.note != nil }, set: { if !$0 { doors.note = nil } })) {
                 Button("OK", role: .cancel) {}
             }
     }

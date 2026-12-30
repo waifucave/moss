@@ -166,7 +166,7 @@
   grid-column: 2;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
   font-size: 13px;
   color: var(--moss-color-text-muted);
@@ -369,7 +369,7 @@
 .cl-composer__pill-label {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 .cl-composer__pill[data-level] .cl-composer__pill-label {
   overflow: visible;

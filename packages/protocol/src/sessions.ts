@@ -1015,6 +1015,19 @@ export const SESSIONS_METHODS = {
     result: z.object({ tab: TabView }),
     doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
   }),
+  sessionPluginPanels: defineMethod({
+    name: "session.pluginPanels", owner: "L", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId }),
+    /** `id`: `<plugin id>#<key>`, as the window's own row of panels names it. */
+    result: z.object({ panels: z.array(z.object({ id: utf16(256, 3), title: Text, plugin: utf16(200, 1) })).max(64) }),
+    doc: "The panels plugins add beside a coding session, for a phone to open one (`session.openPluginPanel`). Those with a view of their own on a phone (a device's preview) aren't among them.",
+  }),
+  sessionOpenPluginPanel: defineMethod({
+    name: "session.openPluginPanel", owner: "L", roles: ["remote"], userOnly: true, chat: NOT_A_SETTING.looking,
+    params: z.strictObject({ id: SessionId, panel: utf16(256, 3), /** The panel's size, in points. */ width: z.number().int().min(280).max(2048), height: z.number().int().min(280).max(2048) }),
+    result: z.object({ tab: TabView }),
+    doc: "Draws one of those panels on the environment that runs the session, out of sight, for the phone to watch and use as it does a browser tab (`browser.picture`, `browser.stream`, `browser.take`). Opened again, it is the same one. No agent sees it.",
+  }),
   sessionUnlinkPr: defineMethod({
     name: "session.unlinkPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -2097,7 +2110,8 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
  *  the answer comes. `null`: the bot has answered, and there is no line until the next step. Live only: never in a log or a
  *  page of one, sent to the person's own app and devices that follow a bot's conversation, with the current step when they
  *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
- *  client that hears none (an older engine) shows its own words. */
+ *  client that hears none (an older engine) shows its own words. For a code session only that the model MOSS runs itself is
+ *  being loaded, and `null` when it is there. */
 export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
 /** The next whole bubbles of the answer a bot is writing: it comes like messages from a person, each when it is whole. `text` is
  *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
@@ -2274,9 +2288,9 @@ export const SESSIONS_EVENTS = {
     doc: "In a page of a bot's conversation, where a message stood that the bot took back.",
   }),
   turnStep: defineEvent({
-    type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
+    type: "turn_step", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
     fixture: { type: "turn_step", seq: 22, sessionId: "s_alpha", ts: 1781270010000, text: "Listing OpenCode's models" },
-    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
+    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered. For a code session, only that the local model is being loaded.",
   }),
   replyBubble: defineEvent({
     type: "reply_bubble", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,

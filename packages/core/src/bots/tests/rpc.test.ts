@@ -390,6 +390,31 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("that the local model is being loaded is told live to whoever follows the session, a code session's window too, and never kept", async () => {
+    const { b, call } = await setup();
+    b.host.open({ id: "s_code", kind: "coding", computer: "Studio" }, new FakeSessionDriver({ canFold: false }));
+    const got = new Map<string, WireEvent[]>();
+    for (const [name, id, caller] of [["window", "s_code", theUser], ["page", "s_code", aPlugin], ["phone", "s_code", thePhone], ["bot", "b_alpha", theUser], ["bot's phone", "b_alpha", thePhone]] as const) {
+      const events: WireEvent[] = [];
+      got.set(name, events);
+      await call(M.sessionAttach, { id }, caller, { stream: { send: (e: WireEvent) => events.push(e), follows: new Map() } });
+    }
+    const loads = (on: boolean) => { for (const id of ["s_code", "b_alpha"]) b.host.modelLoads((s) => s === id, on); };
+    loads(true);
+    for (const id of ["s_code", "b_alpha"]) await call(M.sessionSend, { id, message: { text: "hi", clientMessageId: id } });
+    await flush();
+    loads(true);
+    loads(false);
+    await flush();
+    const steps = (name: string) => got.get(name)!.filter((e) => e.type === "turn_step").map((e) => e.text);
+    for (const name of ["window", "page"]) expect(steps(name)).toEqual(["Loading the local model", null]);
+    for (const name of ["bot", "bot's phone"]) expect(steps(name)).toEqual(["Thinking", "Loading the local model", "Thinking"]);
+    expect(steps("phone")).toEqual([]);
+    for (const events of got.values()) expect(events.some((e) => e.type === "model_loads")).toBe(false);
+    for (const id of ["s_code", "b_alpha"]) expect((await call(M.sessionHistory, { id, limit: 500 })).events.map((e) => e.type).slice(-2)).toEqual(["user_message", "turn_started"]);
+    await b.shutdown();
+  });
+
   test("a code session opened while it writes: the answer from its first word, then what comes next; nothing once it is written", async () => {
     const { b, call } = await setup();
     const d = new FakeSessionDriver({ canFold: false });

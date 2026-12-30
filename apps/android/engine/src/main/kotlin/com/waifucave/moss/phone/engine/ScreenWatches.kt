@@ -6,6 +6,9 @@ import com.waifucave.moss.phonecore.ScreenControlEvent as CCursorEvent
 import com.waifucave.moss.phonecore.ScreenDisplay as CDisplay
 import com.waifucave.moss.phonecore.ScreenDisplays as CDisplays
 import com.waifucave.moss.phonecore.ScreenWatch as CScreen
+import com.waifucave.moss.phonecore.ScreenWork as CWork
+import com.waifucave.moss.phonecore.ScreenWorkOn as CWorkOn
+import com.waifucave.moss.phonecore.ScreenWorker as CWorker
 import com.waifucave.moss.phonecore.TabFrame as CFrame
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +33,17 @@ object ScreenTyped {
     }
 }
 
+/** Whose work on a computer it is, for the core and from it; and the work. */
+internal val ScreenWorker.core: CWorker get() = when (this) { is ScreenWorker.OfBot -> CWorker.Bot(id); is ScreenWorker.OfSession -> CWorker.Session(id) }
+internal val CWorker.phone: ScreenWorker get() = when (this) { is CWorker.Bot -> ScreenWorker.OfBot(id); is CWorker.Session -> ScreenWorker.OfSession(id) }
+internal val CWork.phone: ScreenWork
+    get() {
+        val x = pointerX
+        val y = pointerY
+        return ScreenWork(worker.phone, computer, when (on) { CWorkOn.APP -> ScreenWork.On.app; CWorkOn.SCREEN -> ScreenWork.On.screen; CWorkOn.BROWSER -> ScreenWork.On.browser },
+            app, doing, picture?.toLong(), if (x != null && y != null) Pt(x, y) else null, tab, taken?.let { ScreenWork.Taken(it.mine, it.by) })
+    }
+
 /**
  * The core's `ScreenWatch` in the screens' terms: its frames (the tab watch's own, config, frames and the end), acknowledged
  * one to one; the person's input as the protocol's JSON lines; the computer's pointer.
@@ -49,8 +63,8 @@ class ScreenWatchImpl(private val w: CScreen) : ScreenWatching {
     override val relayed: Boolean get() = w.relayed()
     override fun ack(timestamp: Long) { try { w.ack(timestamp) } catch (e: Exception) {} }
     override fun requestKeyframe() { w.requestKeyframe() }
-    override suspend fun takeFrom(bot: String) = withContext(Dispatchers.IO) {
-        try { w.takeFrom(bot) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    override suspend fun takeFrom(worker: ScreenWorker) = withContext(Dispatchers.IO) {
+        try { w.takeFrom(worker.core) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
     override val canControl: Boolean get() = w.canControl()
     override fun sendInput(input: ScreenInput) { w.sendInput(input.json) }

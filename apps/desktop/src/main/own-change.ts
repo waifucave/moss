@@ -16,7 +16,7 @@ export interface ClickableWindow {
 }
 
 /** Whether a card is about what the person started themselves (a plugin, a setting, a device: `personsCard`). It shows in a window of the app that is
- *  open, or waits: never on the island, never in a window of its own over other apps. */
+ *  open, or waits: never in a window of its own over other apps. */
 export function isOwnChangeCard(card: { kind: string; origin?: string; change?: string; session?: string; bot?: string } | undefined): boolean {
   return card !== undefined && personsCard(card);
 }
@@ -35,6 +35,19 @@ export function ownChangeMayDock(program: "code" | "host", card: { kind: string;
 /** The app a press opens: the one meant, or the other where that one isn't on this environment. An older engine doesn't say which are there. */
 export function appThere(meant: "moss" | "code", there: readonly ("moss" | "code")[] | undefined): "moss" | "code" {
   return there === undefined || there.length === 0 || there.includes(meant) ? meant : there[0]!;
+}
+
+/** The card asked now, of those that wait: the newest. */
+export function newestWaiting<C extends { id: string; issuedAt: number }>(cards: readonly (C | undefined)[]): C | undefined {
+  return cards.reduce<C | undefined>((top, c) => (c !== undefined && (top === undefined || c.issuedAt >= top.issuedAt) ? c : top), undefined);
+}
+
+/** Which app shows a card that waits, and at which session: the one whose window it is in; with no window, a coding session's in MOSS Code and any other
+ *  in MOSS. A bot's session is MOSS's to open, any other MOSS Code's. */
+export function whereCardShows(card: { session?: string; bot?: string }, place: { kind: string; program?: string } | undefined): { app: "moss" | "code"; session?: string; bot?: string } {
+  const own = card.session !== undefined && card.bot === undefined ? "code" as const : "moss" as const;
+  const app = (place?.kind === "strip" || place?.kind === "conversation") && (place.program === "moss" || place.program === "code") ? place.program : own;
+  return { app, ...(app === own && card.session !== undefined ? { session: card.session } : {}), ...(app === "moss" && card.bot !== undefined ? { bot: card.bot } : {}) };
 }
 
 /** Where the person's own card stands in the window it is docked in: in the middle, as over Settings; one more at the same time a little lower. In a window
@@ -68,6 +81,15 @@ export function ownCardsIn(window: string | undefined, cards: readonly { id: str
  *  plugin that brings others) is the app's to draw, when the person presses for it. */
 export function leftToTheWindow(o: { own: boolean; shellDraws: boolean; pressedFor: boolean }): boolean {
   return o.own && o.shellDraws && !o.pressedFor;
+}
+
+/** How long the person's own card waits for a window that starts to draw it. */
+export const SHELL_COMES_MS = 15_000;
+
+/** Whether the person's own card waits: its window has just started, and what draws the card in it isn't there yet. It would stand in a small window of its
+ *  own for those seconds. In safe mode nothing of the kind comes. */
+export function waitsForTheWindow(o: { own: boolean; shellDraws: boolean; pressedFor: boolean; safeMode: boolean; waited: number }): boolean {
+  return o.own && !o.shellDraws && !o.pressedFor && !o.safeMode && o.waited < SHELL_COMES_MS;
 }
 
 /** Whether a session's card stands behind what MOSS's own shell has over the window it is in (Settings, the search, the person's own card): it is in its place, a
@@ -173,7 +195,7 @@ export class OwnChangeNotifier {
       : undefined;
 
     if (reason !== undefined) {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (${reason})`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (${reason})`);
       return false;
     }
     if (this.deps.isFront() || this.deps.tells?.(card.id) === false) {
@@ -188,10 +210,10 @@ export class OwnChangeNotifier {
 
     try {
       this.deps.showNotification(payload, () => this.deps.bringForward(card.id, card.app), card.id);
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
+      this.log(`card: ${card.id} left the window as it was; notification shown`);
       return true;
     } catch {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (no notifications)`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (no notifications)`);
       return false;
     }
   }

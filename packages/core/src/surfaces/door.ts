@@ -9,7 +9,7 @@
 // * Two live copies of one window program on different releases: the older stops. An older newcomer is refused
 //   (`older-copy`); a newer one is admitted and the older connections are named in `stop` (the server tells them to go).
 // * Mounts: `SURFACE_MOUNTS`, except that until the background host is built (`legacy`, lane HS) a `code` window mounts
-//   the screen's points too (`LEGACY_CODE_MOUNTS`), since today's app runs the island itself.
+//   the screen's points too (`LEGACY_CODE_MOUNTS`).
 // The surface grants no method: all three are the `app` role for the allow lists, the caller check and an answer key.
 import { compareReleases, DEFAULT_SURFACE, LEGACY_CODE_MOUNTS, SURFACE_MOUNTS, type MountList, type Surface } from "@waifucave/moss-protocol";
 import { Listeners, type Unsubscribe } from "../contracts/common";
@@ -23,25 +23,23 @@ export class EngineSurfaceDoor implements SurfaceDoor {
   readonly #live = new Map<number, Held>();
   readonly #listeners = new Listeners<LiveSurface[]>();
   readonly #legacy: boolean | (() => boolean);
-  // lane HS: a host the engine gave up on leaves no island: a legacy window then mounts all but the screen's surfaces.
-  readonly #noIsland: () => boolean;
-  #noIslandCode: MountList | undefined;
-  readonly #hostIsland: () => boolean;
+  // lane HS: a host the engine gave up on: a legacy window then mounts all but the screen's surfaces.
+  readonly #noSurfaces: () => boolean;
+  #bareCode: MountList | undefined;
 
   /** `legacy` (default true): today's engine, before the background host, where a `code` window mounts the screen too.
    *  Lane HS: it may be asked at each hello (`() => boolean`): legacy while no background host owns the screen. */
-  constructor(opts: { legacy?: boolean | (() => boolean); noIsland?: () => boolean; /** Whether the host draws its island (the dev copy's doesn't beside the installed one's). */ hostIsland?: () => boolean } = {}) {
+  constructor(opts: { legacy?: boolean | (() => boolean); noSurfaces?: () => boolean } = {}) {
     this.#legacy = opts.legacy ?? true;
-    this.#noIsland = opts.noIsland ?? (() => false);
-    this.#hostIsland = opts.hostIsland ?? (() => true);
+    this.#noSurfaces = opts.noSurfaces ?? (() => false);
   }
 
   #mount(surface: Surface): MountList {
     // lane HS: start
     const legacy = typeof this.#legacy === "function" ? this.#legacy() : this.#legacy;
-    if (surface === "code" && legacy && this.#noIsland()) {
-      this.#noIslandCode ??= { ...LEGACY_CODE_MOUNTS, points: LEGACY_CODE_MOUNTS.points.filter((p) => p !== "app.surface") };
-      return this.#noIslandCode;
+    if (surface === "code" && legacy && this.#noSurfaces()) {
+      this.#bareCode ??= { ...LEGACY_CODE_MOUNTS, points: LEGACY_CODE_MOUNTS.points.filter((p) => p !== "app.surface") };
+      return this.#bareCode;
     }
     // lane HS: end
     return surface === "code" && legacy ? LEGACY_CODE_MOUNTS : SURFACE_MOUNTS[surface];
@@ -89,31 +87,15 @@ export class EngineSurfaceDoor implements SurfaceDoor {
     return this.#live.get(connId)?.surface;
   }
 
-  /** Whether some live connection draws the island: it mounts the screen's surfaces (`app.surface`) and draws the cards
-   *  the router places there. The host does; until it is built, today's `code` window does (`LEGACY_CODE_MOUNTS`). */
-  islandLive(): boolean {
-    for (const l of this.#live.values()) if (this.#draws(l)) return true;
+  /** Whether the background host is connected. */
+  hostLive(): boolean {
+    for (const l of this.#live.values()) if (l.surface === "host") return true;
     return false;
-  }
-
-  /** Whether this connection is one that draws the island (`islandLive`'s rule, for one connection). */
-  islandDrawer(connId: number): boolean {
-    const l = this.#live.get(connId);
-    return l !== undefined && this.#draws(l);
-  }
-
-  #draws(l: Held): boolean {
-    return l.mount.drawsCards && l.mount.points.includes("app.surface") && (l.surface !== "host" || this.#hostIsland());
-  }
-
-  /** The host's island came or went (`hostIsland`): heard as a change of who draws it. */
-  hostIslandChanged(): void {
-    this.#listeners.emit(this.live());
   }
 
   // lane HS: start
   /** The background host's state changed (lane HS): each live `code` window's mount follows it, as the window itself
-   *  re-mounts on `host_changed`, so `islandLive` and `islandDrawer` say who draws the island now. Heard only on a change. */
+   *  re-mounts on `host_changed`. Heard only on a change. */
   remount(): void {
     let changed = false;
     for (const l of this.#live.values()) {

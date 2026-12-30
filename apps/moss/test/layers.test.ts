@@ -28,6 +28,11 @@ describe("the strip of cards", () => {
     expect(code).toContain("export function measureRoom");
     expect(code).not.toMatch(/\b88\b[^;\n]*composer|composer[^;\n]*\b88\b/);
   });
+  test("a long name fades in the space left by the buttons, and the refusal wraps", () => {
+    expect(rule(".strip__who strong")).toContain("animation: moss-fade-end");
+    expect(rule(".strip__who strong")).toContain("animation-timeline: scroll(self inline)");
+    expect(rule(".card__said")).toContain("overflow-wrap: anywhere");
+  });
   test("a folded card's press follows Open on the who line (no auto margin sending it to the strip's far edge)", () => {
     const r = rule(".strip__who .strip__open");
     expect(r).not.toContain("margin-left: auto");

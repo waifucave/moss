@@ -7,7 +7,7 @@ The desktop app's native helpers (plan §4, lane E owns this folder).
 What Electron's `screen` doesn't say about a Mac's displays: the safe area's top inset and the two auxiliary areas
 either side of the camera housing (NSScreen, macOS 12 and later). The app's main process turns them into the housing's
 place in each display's own coordinates (`apps/desktop/src/main/housing.ts`), which a surface's environment carries
-(`SurfaceEnvironment.display.notch`, for the island beside it). It reads the displays and nothing else: no input, no
+(`SurfaceEnvironment.display.notch`, for a surface beside it). It reads the displays and nothing else: no input, no
 events, no state, no window.
 
 - **Built:** by `apps/desktop/scripts/build.ts` on macOS, with `xcrun clang++` alone (arm64, Objective-C++): the few

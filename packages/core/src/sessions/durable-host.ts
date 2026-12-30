@@ -101,13 +101,14 @@ import { TurnTimes } from "../bots/turn-times";
 import { goesBackToABot, unaskedTurn } from "../bots/unasked";
 import { sentOffNow } from "../approvals/sent-off";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
-import { endsAnswer, type LiveEvent } from "../sync/live-turns";
+import { endsAnswer, MODEL_LOADS_EVENT, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { afterFailedTurn } from "./failed-turn";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
 import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
+import { RUNTIME_NOTICE, RuntimeWarnings } from "../agents/runtime-warnings";
 import { deletedUnread, type DeletedUnread } from "../deletion/journal";
 import { wasDeleted } from "../deletion/tombstones";
 import { missing } from "./missing";
@@ -216,7 +217,7 @@ const FORK_NOT_RESUMED = "It isn't resumed: start it again with Fork if it is st
 /** The longest agent's report a bot is handed (`task-notification`); the rest is in the agent's transcript. */
 export const AGENT_REPORT_MAX = 20_000;
 export function agentReportText(text: string): string {
-  return text.length <= AGENT_REPORT_MAX ? text : `${text.slice(0, AGENT_REPORT_MAX)}\n… (${text.length - AGENT_REPORT_MAX} more characters are in the agent's transcript)`;
+  return text.length <= AGENT_REPORT_MAX ? text : `${text.slice(0, AGENT_REPORT_MAX)}\n(${text.length - AGENT_REPORT_MAX} more characters are in the agent's transcript)`;
 }
 
 export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "session", "task-notification", "task", "routine", "plugin", "note", "notice"]);
@@ -622,6 +623,7 @@ interface Hosted {
   projectReports?: Map<string, { reason: string; text: string }>;
   /** A copy's task (`isForkedTask`): its end is owed to its conversation. */
   forkTold?: true;
+  warnings?: RuntimeWarnings;
   meta: SessionMeta;
   view: SessionView;
   /** Undefined for an ended session restored without reading its log: `#logOf` reads it when asked. */
@@ -2062,6 +2064,18 @@ export class DurableSessionHost implements SessionHost {
     this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
   }
 
+  /** The model MOSS runs itself is being loaded for a session's turn (`local-model/loading.ts`), or it is there: live only, nothing is recorded. */
+  modelLoads(is: (id: string) => boolean, on: boolean): void {
+    for (const [id, s] of this.#sessions) if (s.running !== undefined && is(id)) this.#emitLive(s, { type: MODEL_LOADS_EVENT, threadId: "main", on });
+  }
+
+  /** The runtime's own warning, in a coding session's conversation. */
+  warned(id: string, text: string): void {
+    const s = this.#sessions.get(id);
+    if (s?.meta.kind !== "coding" || !(s.warnings ??= new RuntimeWarnings()).says(text)) return;
+    this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", warning: RUNTIME_NOTICE, text } }, true);
+  }
+
   taskEnded(id: string, task: string, failed = false, killed = false): void {
     // Both a final update and a notification can arrive. Only a task that was running in the background gets a line.
     const s = this.#sessions.get(id);
@@ -2108,6 +2122,7 @@ export class DurableSessionHost implements SessionHost {
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
     const s = this.#sessions.get(id);
+    s?.warnings?.over();
     // (An ordinary engine stop closes the agents before the host, so theirs are said right then; what only the host's own closing lets go
     // is left to the next start, which says it.)
     if (s !== undefined && !this.#closed) this.#cutCommands(s, false);

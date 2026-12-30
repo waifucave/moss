@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.PanelTab
 import com.waifucave.moss.phone.vm.SessionsListModel
 import kotlinx.coroutines.*
 import java.io.File
@@ -57,7 +58,7 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
                 if (action == CodeAction.Archive || action == CodeAction.Unread) archived()
             } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
         }
-        action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Rename session")) },
+        action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(if (row.sideOf != null) phoneText("Rename") else phoneText("Rename session")) },
             text = {
                 if (!row.isPrivate) KeptField("rename/${row.id}", title, { title = it }, base = row.title.orEmpty(), label = phoneText("Title"))
                 OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(phoneText("Title")) }, modifier = Modifier.testTag("session-rename"))
@@ -72,8 +73,12 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
 
 @Composable
 private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeAction, initialPath: String?, toSession: () -> Unit, close: () -> Unit) {
-    var path by remember { mutableStateOf(initialPath.orEmpty()) }
-    var file by remember { mutableStateOf(initialPath != null) }
+    // The files are where they were left, while their tab is open.
+    val kept = LocalPanels.current?.model?.panels?.takeIf { action == CodeAction.Files }
+    val left = kept?.folder?.takeIf { initialPath == null }
+    var path by remember { mutableStateOf(initialPath ?: left?.first.orEmpty()) }
+    var file by remember { mutableStateOf(initialPath != null || left?.second == true) }
+    SideEffect { kept?.folder = path to file }
     var search by remember(id) { mutableStateOf(false) }
     var hit by remember(id) { mutableStateOf<FolderHit?>(null) }
     val searchState = remember(id) { FolderSearch() }
@@ -122,6 +127,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                 }
                 TextButton(onClick = { shut() }) { Text(phoneText("Done")) }
             }
+            PanelTabs(PanelTab.Own(when (action) { CodeAction.Changes -> CodePage.Changes; CodeAction.Options -> CodePage.Options; else -> CodePage.Files }), before = ::leave)
             val shown = patch
             when {
                 search && hit == null -> if (canSearch) FolderResults(id, code, searchState) { picked ->
@@ -171,8 +177,9 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                         item {
                             if (result.bases.isNotEmpty()) AdvancedChoice(phoneText("Compare with"), result.bases, result.bases.indexOf(result.base)) { base = result.bases[it] }
                             if (result.targets.isNotEmpty()) AdvancedChoice(phoneText("Compare"), result.targets, result.targets.indexOf(result.target)) { target = result.targets[it] }
-                            Text(phoneText("{0} files   +{1}   −{2}", result.files.size, result.files.sumOf { it.added }, result.files.sumOf { it.removed }), style = MossType.name)
-                            PullRequests(id, code)
+                            val count = if (result.files.size == 1) phoneText("1 file") else phoneText("{0} files", result.files.size)
+                            Text(count + "   +" + result.files.sumOf { it.added } + "   −" + result.files.sumOf { it.removed }, style = MossType.name)
+                            if (LocalDemoExamples.current == null) PullRequests(id, code)
                         }
                         result.notice?.let { item { Text(it, color = c.secondary) } }
                         if (result.files.isEmpty() && result.notice == null) item { Text(phoneText("No changes")) }

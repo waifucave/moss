@@ -10,6 +10,7 @@
 // * **Newest first** within each provider (`model-order.ts`).
 // * **Only models a session can run:** `llm` providers, and never a row a real turn would refuse tools on
 //   (`toolsRefusedFor`), since every MOSS session offers tools.
+// * **None of a provider nobody can have here** (`canBeHad`): no place for its key or sign-in, so no model of it could ever answer.
 // * **`plugin`** is the plugin that contributes the provider (the installed one's id from its install record, else the
 //   bundled `moss/model-<provider>`), and **`providerName`** the name its manifest gives (a `Text`, in the user's
 //   locale), else the catalog's.
@@ -28,6 +29,7 @@ import { ContractError } from "../contracts/common";
 import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
 import { handler, type MethodHandler } from "../rpc/handler";
 import { activeCatalog } from "./model-plugins/catalog-source";
+import { canBeHad } from "./keychain";
 import { newestFirst, newestOf } from "./model-order";
 import { modelPluginId } from "./model-plugins/bundled";
 import { bedrockModelName } from "./model-plugins/bedrock";
@@ -143,7 +145,7 @@ export function catalogModelListings(
 ): ModelListing[] {
   const out: ModelListing[] = [];
   for (const p of catalog.providers) {
-    if (p.risk.class === "blocked" || p.scope !== "llm") continue;
+    if (p.risk.class === "blocked" || p.scope !== "llm" || !canBeHad(p)) continue;
     // The model MOSS runs itself: the one this build carries, while it is on and this computer can run it.
     const own = p.id === LOCAL_PROVIDER_ID ? localModel() : undefined;
     if (p.id === LOCAL_PROVIDER_ID && own === undefined) continue;

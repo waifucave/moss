@@ -8,7 +8,7 @@ import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { isOpenskyRow } from "../../src/approvals/opensky-rows";
 import { settingsTools } from "../../src/settings-list/bot-tools";
-import { APP_ROWS_MAX, PROXY_ADDRESS, PROXY_SIGN_IN, type BrowserProxyRow, type SettingsSources } from "../../src/settings-list/entries";
+import { APP_ROWS_MAX, PROXY_ADDRESS, PROXY_SIGN_IN, RELAY_ADDRESS, type BrowserProxyRow, type SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList } from "../../src/settings-list/service";
 import { Settings, attachedPointerFrom, DEVICE_LOCAL_SETTINGS_KEYS, SYNCED_SETTINGS_KEYS } from "../../src/settings";
 
@@ -205,6 +205,39 @@ test("MOSS asked in a chat to turn seeing apps behind the lock on again asks the
   expect((await set.run({ id: "opensky:locked", value: false })).isError).toBe(false);
   expect((await set.run({ id: "opensky:locked", value: true })).isError).toBe(true);
   expect([on, asked.map((r) => (r.fields.title as { text: string }).text)]).toEqual([false, ["Let apps be seen while this Mac is locked?"]]);
+});
+
+describe("the relay server's address", () => {
+  const start = (relay: { mode: string; url?: string }) => {
+    let row = relay;
+    const call = async (method: string, params: unknown) => {
+      if (method === "device.relay.set") return (row = params as typeof row);
+      return method === "device.relay.get" ? row : {};
+    };
+    const w = world([], { more: { call: call as SettingsSources["call"] } });
+    const phone = { kind: "phone", device: BETA } as const;
+    return {
+      row: () => row,
+      set: (id: string, value: string) => w.list.set(phone, { computer: "Studio", id, value }).then(() => undefined, (e: Error) => e.message),
+      shown: async () => (await w.list.list(phone, "Studio"))[0]!.entries.filter((e) => e.id.startsWith("links.")).map((e) => [e.id, e.kind, e.value, e.change, e.choices?.map((c) => c.value)]),
+    };
+  };
+  test("a phone types one where there was none: it is used at once and is a choice from then on; emptied, the public relays are", async () => {
+    const w = start({ mode: "n0" });
+    expect(await w.shown()).toEqual([["links.relay", "choice", "n0", "yes", ["n0", "off"]], ["links.relayAddress", "text", "", "yes", undefined]]);
+    expect(await w.set("links.relayAddress", " https://relay.test ")).toBeUndefined();
+    expect(w.row()).toEqual({ mode: "custom", url: "https://relay.test/" });
+    expect(await w.shown()).toEqual([["links.relay", "choice", "custom", "yes", ["n0", "off", "custom"]], ["links.relayAddress", "text", "https://relay.test/", "yes", undefined]]);
+    await w.set("links.relayAddress", "");
+    expect(w.row()).toEqual({ mode: "n0" });
+  });
+  test("what is no https address, or has a sign-in in it, is not taken and the sentence is one Settings knows; emptied while there is no relay, none it stays", async () => {
+    const w = start({ mode: "off" });
+    for (const typed of ["relay.test", "http://relay.test", "https://me:hunter2@relay.test"]) expect(await w.set("links.relayAddress", typed)).toBe(RELAY_ADDRESS);
+    await w.set("links.relayAddress", "");
+    expect(w.row()).toEqual({ mode: "off" });
+    expect(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins/settings/locales/en.json"), "utf8")).toContain(RELAY_ADDRESS);
+  });
 });
 
 describe("the built-in browser's proxy", () => {

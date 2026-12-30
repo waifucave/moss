@@ -18,11 +18,11 @@ export function BotTip(props: { id: string; bot: BotRow; waiting: boolean; botsR
   return (
     <div className="bot-tip" role="tooltip" id={props.id} data-bot-tip={b.id} ref={box} style={{ top }}>
       <span className="row__head">
-        <span className="row__name">{b.name}</span>
+        <span className="row__name" dir="auto">{b.name}</span>
         {b.last !== undefined ? <span className="row__time">{shortTime(b.last.at)}</span> : null}
       </span>
       {props.botsRun?.state === "paused" ? <span className="mood">{pausedWords(props.botsRun)}</span> : <Doing bot={b} waiting={props.waiting} />}
-      {line !== undefined ? <span className="row__last">{line}</span> : null}
+      {line !== undefined ? <span className="row__last" dir="auto">{line}</span> : null}
     </div>
   );
 }

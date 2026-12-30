@@ -62,12 +62,19 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
   if (!("key" in pair) || !pair.key) throw new Error("no key");
   const old = pair.key;
   expect(open(old)).toMatchObject({ title: "MOSS", body: "private preview", bot: "alpha" });
-  await alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "its own words", "Agent · Panels");
+  await alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "its own words", { title: "Agent · Panels" });
   expect(open(old)).toMatchObject({ title: "Agent · Panels", body: "its own words" });
+  // Without words of its own: who, and what, as the desktop says it.
+  const said = [];
+  for (const n of [{ kind: "message" }, { kind: "message", failed: true }, { kind: "card" }, { kind: "question" }, { kind: "agent-finished" }, { kind: "agent-finished", failed: true }] as const) {
+    await alerts.notify({ ...n, bot: "alpha", session: "b_alpha" }, "", { title: "Alpha" });
+    said.push(open(old));
+  }
+  expect(said.map((s) => `${s.title}: ${s.body}`)).toEqual(["Alpha: Sent you a message", "Alpha: Couldn't answer", "Alpha: Needs your OK", "Alpha: Has a question for you", "Alpha: Is done", "Alpha: Failed"]);
   phone.revokedAt = now;
   await alerts.remove(id);
   await send();
-  expect(requests).toEqual(["PUT /v1/targets/phone/" + id, "POST /v1/notify", "POST /v1/notify", "DELETE /v1/targets/phone/" + id]);
+  expect(requests).toEqual(["PUT /v1/targets/phone/" + id, ...Array(8).fill("POST /v1/notify"), "DELETE /v1/targets/phone/" + id]);
   expect(await store.list()).toHaveLength(0);
   delete phone.revokedAt;
   await alerts.state(id, input);
@@ -157,5 +164,109 @@ test("while the person is at another environment that tells them of their sessio
     await report();
     time += 21_000;
     expect(first.deskElsewhere()).toBeUndefined();
+  } finally { stop(); end(); }
+});
+
+test("a phone hears the true number of what waits; when something is over the number falls and it learns what still waits, with nothing shown", async () => {
+  const store = new MemorySecretStore(), id = "c".repeat(32), other = "d".repeat(32);
+  const phones: DeviceRecord[] = [id, other].map((x) => ({ id: x, kind: "phone", app: "moss", os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false }));
+  const prefs: Record<string, boolean> = {};
+  type Waits = Parameters<PhoneAlerts["notify"]>[0];
+  const luna: Waits = { kind: "message", bot: "luna", session: "b_luna", sessionKind: "bot" }, alpha: Waits = { kind: "card", bot: "alpha", session: "b_alpha", sessionKind: "bot" };
+  const code: Waits = { kind: "agent-finished", session: "s_1", sessionKind: "coding" };
+  let waiting: Waits[] = [luna, alpha, alpha, code], desktop = false;
+  const sent: { path: string; badge: number; sealed: Record<string, { nonce: string; ciphertext: string }> }[] = [];
+  const alerts = new PhoneAlerts({
+    store, preferences: () => prefs, registry: () => ({ get: (x) => phones.find((p) => p.id === x), list: () => phones }), device: () => "studio", front: () => desktop, now: () => 100,
+    account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }), waiting: () => waiting, settleMs: 1,
+    fetch: async (req) => { if (req.method === "POST") sent.push({ path: new URL(req.url).pathname, ...await req.json() as object } as never); return new Response(null, { status: 204 }); },
+  });
+  const keys = new Map<string, string>();
+  for (const x of [id, other]) keys.set(x, ((await alerts.state(x, { v: 1, registration: { app: "moss", env: "sandbox", at: 1, publicKey: "", token: "", signature: "" } })) as { key: string }).key);
+  const open = (x: string, blob: { nonce: string; ciphertext: string }) => {
+    const bytes = Buffer.from(blob.ciphertext, "base64url"), d = createDecipheriv("aes-256-gcm", Buffer.from(keys.get(x)!, "base64url"), Buffer.from(blob.nonce, "base64url"));
+    d.setAuthTag(bytes.subarray(-16));
+    return JSON.parse(Buffer.concat([d.update(bytes.subarray(0, -16)), d.final()]).toString()) as object;
+  };
+  const settle = async () => { sent.length = 0; alerts.settle(); alerts.settle(); await Bun.sleep(15); };
+
+  // Two cards at Alpha's and something to read at Luna's; the coding session is the other app's.
+  await alerts.notify(alpha);
+  expect([sent[0]!.path, sent[0]!.badge]).toEqual(["/v1/notify", 3]);
+  // One card answered at the desktop: one quiet push to each phone, though the desktop is in front, with ids alone in it.
+  desktop = true; waiting = [luna, alpha, code];
+  await settle();
+  expect(sent.map((s) => [s.path, s.badge, Object.keys(s.sealed).sort()])).toEqual([["/v1/quiet", 2, [id, other]]]);
+  expect(open(id, sent[0]!.sealed[id]!)).toEqual({ waits: ["luna", "alpha"] });
+  // Nothing changed: nothing is sent. The phone in front hears it in the answer to its presence instead, and only the other one is told.
+  await settle();
+  expect(sent).toEqual([]);
+  waiting = [luna, code];
+  expect(await alerts.state(id, { v: 1, front: true })).toMatchObject({ badge: 1, waits: ["luna"] });
+  await settle();
+  expect(sent.map((s) => [s.badge, Object.keys(s.sealed)])).toEqual([[1, [other]]]);
+  // A bot whose notifications are off doesn't count; read everywhere, the number goes.
+  prefs["bot.luna"] = false;
+  expect(await alerts.state(id, { v: 1, front: true })).toMatchObject({ badge: 0, waits: [] });
+  delete prefs["bot.luna"]; waiting = [];
+  expect(await alerts.state(id, { v: 1, front: false })).toMatchObject({ badge: 0, waits: [] });
+  // Withdrawn, a phone hears no more of it.
+  expect(await alerts.state(id, { v: 1, front: false, off: true })).toEqual({ v: 1, status: "off" });
+});
+
+test("an engine's start: a phone hears once what still waits, never before the sessions are known", async () => {
+  const id = "c".repeat(32), store = new MemorySecretStore(), sent: { path: string; badge: number }[] = [];
+  const phone: DeviceRecord = { id, kind: "phone", app: "moss", os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false };
+  let waiting: { kind: "card"; bot: string; session: string }[] | undefined;
+  const engine = () => new PhoneAlerts({
+    store, registry: () => ({ get: () => phone, list: () => [phone] }), device: () => "studio", front: () => false, now: () => 100, waiting: () => waiting, settleMs: 1,
+    account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }),
+    fetch: async (req) => { const path = new URL(req.url).pathname; if (req.method === "POST") sent.push({ path, badge: ((await req.json()) as { badge: number }).badge }); return new Response(null, { status: 204 }); },
+  });
+  await engine().state(id, { v: 1, registration: { app: "moss", env: "sandbox", at: 100, publicKey: "", token: "", signature: "" } });
+  const next = engine();
+  await next.sweep();
+  await Bun.sleep(20);
+  expect([sent, await next.state(id, { v: 1, front: false })]).toEqual([[], expect.not.objectContaining({ badge: expect.anything() })]);
+  waiting = [];
+  next.settle();
+  await Bun.sleep(20);
+  next.settle();
+  await Bun.sleep(20);
+  expect(sent).toEqual([{ path: "/v1/quiet", badge: 0 }]);
+});
+
+test("what another environment ran is pushed by that one: here only to a phone it doesn't reach, and to every one while it is away", async () => {
+  const net = new FakeLinkNetwork(), ids = ["c".repeat(32), "d".repeat(32)] as const;
+  const a = net.endpoint("a"), b = net.endpoint("b");
+  await a.connect("b");
+  const phones: DeviceRecord[] = ids.map((id) => ({ id, kind: "phone", app: "moss", os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false }));
+  const registry = { get: (id: string): DeviceRecord => phones.find((p) => p.id === id) ?? { id, kind: "desktop", runsCore: true, name: id, publicKey: "", addedAt: 1, addedBy: "code" }, list: () => phones };
+  let time = 100, bots = true;
+  const sent: string[][] = [];
+  const make = (name: string, more: object = {}) => new PhoneAlerts({
+    store: new MemorySecretStore(), device: () => name, now: () => time, registry: () => registry, front: () => false, ...more,
+    account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }),
+    fetch: async (req) => { if (req.method === "POST") sent.push(Object.keys((await req.json() as { sealed: object }).sealed)); return new Response(null, { status: 204 }); },
+  });
+  const here = make("a"), runs = make("b", { bots: async () => bots }), stop = here.share(a), end = runs.share(b);
+  try {
+    const join = (at: PhoneAlerts, id: string) => at.state(id, { v: 1, registration: { app: "moss", env: "sandbox", at: 1, publicKey: "", token: "", signature: "" } });
+    for (const id of ids) await join(here, id);
+    await join(runs, ids[0]);
+    const report = async () => { for (let i = 0; i < 2; i++) { runs.presenceChanged(); await Bun.sleep(1); } };
+    await report();
+    const update = { kind: "message", bot: "alpha", session: "b_alpha", sessionKind: "bot" } as const;
+    await here.notify(update, "hello", { copied: true });
+    await here.notify(update, "hello");
+    expect(sent).toEqual([[ids[1]], [...ids]]);
+    // It says too that it tells the person of their bots while they are at it.
+    expect([here.botsElsewhere(), runs.botsElsewhere()]).toEqual([true, false]);
+    bots = false;
+    await report();
+    expect(here.botsElsewhere()).toBe(false);
+    time += 21_000;
+    await here.notify(update, "hello", { copied: true });
+    expect(sent.at(-1)).toEqual([...ids]);
   } finally { stop(); end(); }
 });

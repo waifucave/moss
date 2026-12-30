@@ -31,7 +31,7 @@ export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands 
       if (id === props.card.id && at === place) { setHeight(h); setMeasured(true); }
     });
     // Why a press on it was refused (MOSS's main process says; the words are MOSS's or the engine's, shown as text).
-    const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words.slice(0, 300)); });
+    const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words); });
     return () => { live = false; off(); offPaint?.(); offSaid(); };
   }, [props.card.id]);
   // Reserve the entire device footer inside this window even when the strip
@@ -157,7 +157,7 @@ export function Strip(props: { cards: CardRow[]; newest?: true; botName: (id: st
           <div key={c.id} className="strip__item" style={props.newest === true && c.id === keeper ? { order: -1 } : undefined} data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? startHeight(c)}>
             {c.own === true && !folded ? null : (
               <p className="strip__who">
-                {c.own === true ? null : name !== undefined ? <><strong>{name}</strong> {windowText("moss.bots.needsYouOther")}</> : windowText("moss.bots.mOSSNeedsYou")}
+                {c.own === true ? null : folded && props.newest === true && c.title !== undefined ? <span dir="auto" title={c.title}>{c.title}</span> : name !== undefined ? <><strong dir="auto" title={name}>{name}</strong> {windowText("moss.bots.needsYouOther")}</> : windowText("moss.bots.mOSSNeedsYou")}
                 {c.bot !== undefined && c.own !== true ? <button type="button" className="text-button" onClick={() => props.onOpen(c.bot!)}>{windowText("moss.bots.open")}</button> : null}
                 {folded ? <button type="button" className="text-button strip__open" data-open-card onClick={() => setOpened(c.id)}>{windowText("moss.bots.showWhatItAsks")}</button> : null}
               </p>

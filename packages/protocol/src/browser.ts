@@ -438,6 +438,12 @@ export const BROWSER_METHODS = {
     result: z.object({ tab: TabView }),
     doc: "Opens a `WebContentsView` in the owner's partition.",
   }),
+  appPanelOpen: defineMethod({
+    name: "app.panel.open", owner: "L", roles: ["app"], direction: "from-daemon",
+    params: z.strictObject({ id: utf16(128, 1), session: SessionId, panel: utf16(256, 3), title: utf16(200, 1), viewport: Viewport }),
+    result: z.object({ tab: TabView }),
+    doc: "Draws a plugin's panel of a session out of sight, as a tab another of the person's devices watches (`session.openPluginPanel`).",
+  }),
   appTabCommand: defineMethod({
     name: "app.tab.command", owner: "L", roles: ["app"], direction: "from-daemon",
     params: z.object({

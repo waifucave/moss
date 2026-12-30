@@ -1219,6 +1219,17 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     if (tabsAt && !geometry.tabs.has) throw new Error(`${theme}/${id}: the selected tab left the picture`);
     tabsAt = geometry.tabs ?? undefined;
     const boxes = () => frame.evaluate(subjectBoxes, { selectors, clip: frameBox });
+    if (id === "conversation/fade-task") {
+      const names = await frame.locator(".cl-conv-event-line__name").evaluateAll((nodes) => nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return { direction: style.direction, mask: style.maskImage, cut: node.scrollWidth > node.clientWidth };
+      }));
+      console.log(`  ${theme}/${id}: ${JSON.stringify(names)}`);
+      if (names.length !== 2 || names.some(({ cut, mask }) => !cut || !mask.includes("gradient")) ||
+          names[0].direction !== "ltr" || names[1].direction !== "rtl" || names[0].mask === names[1].mask) {
+        problems.push(`${theme}/${id}: each long task name must fade at its own trailing edge`);
+      }
+    }
     const before = selectors.length ? await boxes() : [];
     const path = join(out, theme, `${id.replaceAll("/", "--")}.png`);
     const shot = await captureAt(`${theme}/${id}: window`, readFrame, () => frameBox

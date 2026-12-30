@@ -104,7 +104,7 @@ export function guideOpens(state: Pick<SetupState, "ready" | "dismissed">): bool
 }
 
 /** Whether the core's page (the setup guide) steps aside: a pending card the engine's router placed in this program's main
- *  window (its conversation or its strip), or the old home's copy card waiting. A card placed elsewhere (the island,
+ *  window (its conversation or its strip), or the old home's copy card waiting. A card placed elsewhere (nowhere yet,
  *  another app) leaves it where it is. */
 export function guideStepsAside(o: {
   places: Iterable<readonly [string, { kind: string; program?: string; window?: string } | undefined]>;
@@ -180,6 +180,8 @@ export interface PageDeps {
   unverified?(): boolean;
   /** The engine failed to start or could not be verified. */
   daemonDown?(): boolean;
+  /** How much the home's disk is short of what the engine needs to start: said as why it is down. */
+  noRoom?(): string | undefined;
   /** The engine went while the app was open, and none answers yet. */
   engineAway?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
@@ -227,7 +229,8 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();
     const environment = deps.environment?.();
-    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.engineAway?.() === true ? { away: true } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
+    const down = deps.daemonDown?.() === true, full = down ? deps.noRoom?.() : undefined;
+    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.engineAway?.() === true ? { away: true } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(down ? { down: true } : {}), ...(full !== undefined ? { full } : {}), ...(release !== undefined ? { release } : {}) };
   }
   if (name === "release.switchNow") {
     deps.switchNow?.();

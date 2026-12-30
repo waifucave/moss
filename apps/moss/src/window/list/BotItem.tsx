@@ -22,7 +22,7 @@ export function BotItem(props: { bot: BotRow; selected: boolean; waiting: boolea
       }}>
       <RailFace bot={b} waiting={props.waiting} />
       <span className="visually-hidden">
-        <span className="row__name">{b.name}</span>{", "}
+        <span className="row__name" dir="auto">{b.name}</span>{", "}
         <Doing bot={b} waiting={props.waiting} />
         {b.unread ? windowText("moss.bots.unread") : null}
         {b.pinned === true ? windowText("moss.bots.pinned") : null}

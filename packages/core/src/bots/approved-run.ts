@@ -274,7 +274,7 @@ const CUT_HALF = Math.floor((OUTPUT_MAX - CUT_LINE_ROOM) / 2);
 /** The start and the end of a long output, with a line between: at most `OUTPUT_MAX` characters in all. */
 function cutOutput(head: string, tail: string, total: number): string {
   if (total <= OUTPUT_MAX) return head;
-  return `${head.slice(0, CUT_HALF)}\n… (${total - 2 * CUT_HALF} characters left out here) …\n${tail.slice(-CUT_HALF)}`;
+  return `${head.slice(0, CUT_HALF)}\n(${total - 2 * CUT_HALF} characters left out here)\n${tail.slice(-CUT_HALF)}`;
 }
 
 export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
@@ -391,7 +391,9 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
         const head = first.toString("utf8");
         const tail = last.toString("utf8");
         const file = copyOut(job, log);
-        return { output: `${head.slice(0, CUT_HALF)}\n… (the middle is left out here) …\n${tail.slice(-CUT_HALF)}`, ...(file === undefined ? {} : { file }) };
+        const start = head.slice(0, CUT_HALF), end = tail.slice(-CUT_HALF);
+        const omitted = size - Buffer.byteLength(start) - Buffer.byteLength(end);
+        return { output: `${start}\n(${omitted} bytes left out here)\n${end}`, ...(file === undefined ? {} : { file }) };
       } catch {
         return { output: "" };
       } finally {

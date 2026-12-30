@@ -208,6 +208,11 @@ export const WindowSetting = z.object({
 });
 export type WindowSetting = z.infer<typeof WindowSetting>;
 
+/** The most of a settings file that is read or changed on a phone. */
+export const SETTINGS_FILE_MAX = 262_144;
+/** What stands in a settings file on a phone for a value that stays on its environment. Left as it is, the value is kept. */
+export const SETTINGS_FILE_HIDDEN = "••••••";
+
 export const SETTINGS_LIST_METHODS = {
   secretPending: defineMethod({
     name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
@@ -316,6 +321,28 @@ export const SETTINGS_LIST_METHODS = {
     name: "settings.openFile", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.opens,
     params: z.strictObject({}), result: z.object({ ok: z.literal(true) }),
     doc: "Opens this environment's settings file in the person's usual editor. A change they save there counts at once.",
+  }),
+  settingsFile: defineMethod({
+    name: "settings.file", owner: "J", roles: ["remote"], userOnly: true, chat: "reads",
+    params: z.strictObject({ computer: ComputerName }),
+    /** `hidden`: how many values stay out of it (a key somebody typed into the file); each stands in `text` as `SETTINGS_FILE_HIDDEN`. */
+    result: z.object({ text: utf16(SETTINGS_FILE_MAX), size: z.number().int().nonnegative(), modified: z.number().int().nonnegative(), hidden: z.number().int().nonnegative() }),
+    doc: "An environment's settings file, for the person to read and change on a paired phone. What reads as a key is never sent.",
+  }),
+  settingsSaveFile: defineMethod({
+    name: "settings.saveFile", owner: "J", roles: ["remote"], userOnly: true,
+    chat: { not: "The person's own edit of the file; each setting in it has its own row." },
+    params: z.strictObject({
+      computer: ComputerName, text: utf16(SETTINGS_FILE_MAX),
+      /** The file as `settings.file` gave it when it was opened. Left out: what is there now is replaced (the person was told that it changed, and chose so). */
+      was: z.strictObject({ size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }).optional(),
+    }),
+    /** `changed`: it isn't as it was opened any more; `invalid`: MOSS can't read it as settings (`say`: where). Nothing was written then. */
+    result: z.union([
+      z.object({ saved: z.literal(true), size: z.number().int().nonnegative(), modified: z.number().int().nonnegative() }),
+      z.object({ saved: z.literal(false), why: z.enum(["changed", "invalid"]), say: utf16(300).optional() }),
+    ]),
+    doc: "Writes an environment's settings file as the person changed it on a paired phone, whole. It counts at once. A file MOSS couldn't read, or one that changed since it was opened, is not written.",
   }),
   settingsSet: defineMethod({
     name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

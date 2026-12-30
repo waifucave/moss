@@ -260,5 +260,8 @@ export interface PluginHost {
   openMcp(pluginId: string, server: string): Promise<McpChannel>;
   status(pluginId: string): HostedStatus;
   serveApi(router: ApiRouter): void;
+  /** The person replaced or removed the key this plugin's models are reached with, or signed out: the connections open
+   *  with it close, the idle ones now and a busy one after its answer. Says how many of each. */
+  keyReplaced?(pluginId: string): { closed: number; after: number };
   watch(fn: (status: HostedStatus) => void): Unsubscribe;
 }

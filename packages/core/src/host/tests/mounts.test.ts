@@ -17,50 +17,32 @@ test("a window gets today's whole list with no host, its own once a host runs; t
 });
 
 // The reviewer's S1: a window's mount at the door follows the host's state after its hello, as the window re-mounts.
-test("the surface door re-mounts each code window when the host's state changes, and the island's drawer with it", async () => {
+test("the surface door re-mounts each code window when the host's state changes, and says it once", async () => {
   const { EngineSurfaceDoor } = await import("../../surfaces/door");
   let owns = false;
   const door = new EngineSurfaceDoor({ legacy: () => !owns });
-  const heard: boolean[] = [];
-  door.watch(() => heard.push(door.islandLive()));
+  let heard = 0;
+  door.watch(() => heard++);
   door.admit({ connId: 1, role: "app", surface: "code" });
-  expect(door.islandDrawer(1)).toBe(true);
-  // A host starts: the window that connected before it no longer draws the island.
+  const before = heard;
   owns = true;
   door.remount();
-  expect([door.islandDrawer(1), door.islandLive()]).toEqual([false, false]);
+  expect(heard).toBe(before + 1);
   // Nothing changed: nobody hears it again.
-  const n = heard.length;
   door.remount();
-  expect(heard.length).toBe(n);
-  // The host is gone for good: the window draws the island again, and the door knows it.
+  expect(heard).toBe(before + 1);
   owns = false;
   door.remount();
-  expect([door.islandDrawer(1), door.islandLive()]).toEqual([true, true]);
+  expect(heard).toBe(before + 2);
 });
 
-test("a host given up on: the door mounts a code window with no island, so the router has none", async () => {
+test("a host given up on: the door mounts a code window with none of the screen's surfaces", async () => {
   const { EngineSurfaceDoor } = await import("../../surfaces/door");
-  let gaveUp = true;
-  const door = new EngineSurfaceDoor({ legacy: () => true, noIsland: () => gaveUp });
-  door.admit({ connId: 7, role: "app", surface: "code" });
-  expect([door.islandDrawer(7), door.islandLive()]).toEqual([false, false]);
+  let gaveUp = true, id = 1;
+  const door = new EngineSurfaceDoor({ legacy: () => true, noSurfaces: () => gaveUp });
+  const surfaces = () => { const r = door.admit({ connId: id++, role: "app", surface: "code" }); return "mount" in r && r.mount.points.includes("app.surface"); };
+  expect(surfaces()).toBe(false);
   gaveUp = false;
-  door.remount();
-  expect(door.islandLive()).toBe(true);
+  expect(surfaces()).toBe(true);
 });
 
-test("a host beside the installed MOSS's draws no island, so the router has none; it does again once that one is gone", async () => {
-  const { EngineSurfaceDoor } = await import("../../surfaces/door");
-  let installed = true;
-  const door = new EngineSurfaceDoor({ legacy: () => false, hostIsland: () => !installed });
-  const heard: boolean[] = [];
-  door.watch(() => heard.push(door.islandLive()));
-  const host = door.admit({ connId: 3, role: "app", surface: "host" });
-  // Its other windows on the screen stay its own.
-  expect("mount" in host && host.mount?.points.includes("app.surface")).toBe(true);
-  expect([door.islandDrawer(3), door.islandLive()]).toEqual([false, false]);
-  installed = false;
-  door.hostIslandChanged();
-  expect([door.islandDrawer(3), heard]).toEqual([true, [false, true]]);
-});

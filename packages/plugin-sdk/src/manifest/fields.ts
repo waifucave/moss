@@ -46,7 +46,7 @@ export const LinkUrl = utf16(4096, 1).regex(/^https?:\/\/\S+$/).meta({ format: "
 export const ENTRY_ID_RE = /^[a-z0-9]([a-z0-9._-]{0,126}[a-z0-9])?$/;
 export const EntryId = utf16(128, 1).regex(ENTRY_ID_RE);
 
-/** An extension point's name: lowercase segments joined by dots (`island.tab`, `luna.cards`). A UI spot inside the
+/** An extension point's name: lowercase segments joined by dots (`pill.target`, `luna.cards`). A UI spot inside the
  *  shell can be a single segment (`composer`); a point filled with a top-level `contributes` key always has a dot. */
 export const POINT_NAME_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*$/;
 export const DOTTED_POINT_NAME_RE = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;

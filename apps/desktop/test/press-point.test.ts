@@ -63,12 +63,12 @@ describe("the press's point goes with the press", () => {
 });
 
 describe("the placement is read when the answer arrives, never at the press", () => {
-  test("a card moved to the window (or the island) between a press and its late answer refuses the answer", () => {
-    // At the press the card was on the island: an island press was taken. The answer arrives seconds later (allowed up to the press's bound)
-    // and is judged against the placement then: the router has since put the card in the window.
-    expect(pressMayBeTaken({ from: "island", placed: { kind: "island" }, front: false })).toBe(true);
-    expect(pressMayBeTaken({ from: "island", placed: { kind: "strip", program: "code", window: "main" }, front: false })).toBe(false);
-    expect(pressMayBeTaken({ from: "window", placed: { kind: "island" }, front: false })).toBe(false);
+  test("a card moved out of the window between a press and its late answer refuses the answer", () => {
+    // At the press the card was in the window: its press was taken. The answer arrives seconds later (allowed up to the press's bound)
+    // and is judged against the placement then: the router has since put the card in MOSS's window, or nowhere.
+    expect(pressMayBeTaken({ from: "window", placed: { kind: "strip", program: "code", window: "main" } })).toBe(true);
+    expect(pressMayBeTaken({ from: "window", placed: { kind: "strip", program: "moss", window: "main" } })).toBe(false);
+    expect(pressMayBeTaken({ from: "window", placed: { kind: "elsewhere" } })).toBe(false);
   });
 });
 

@@ -10,12 +10,13 @@ MOSS shows tokens and cost for its own turns, and for the person's own Codex, Cl
 |---|---|
 | MOSS's own turns, one row for each model and turn, with the bot and the session | `packages/core/src/usage/counter.ts`, `ledger.ts` (`<home>/usage/moss.db`) |
 | What the other programs used, and turns of the older kinds of session | `usage/db.ts` (`<home>/usage/usage.db`), `usage/service.ts` |
+| How fast the bots' models answer | `usage/answer-speed.ts` (the measuring), `usage/ledger.ts` (the table `answers`) |
 | Prices | `usage/pricing.ts`; what costs the person nothing, `usage/free.ts` |
 | Plan readings: how old, how stale | `usage/plan.ts` |
 | Calling the sources, and checking what they answer | `usage/sources.ts`, `usage/wiring.ts` |
 | The four readers | `plugins/usage-codex`, `plugins/usage-claude-code`, `plugins/usage-antigravity`, `plugins/usage-opencode` |
 | What a reader builds against | `packages/plugin-sdk/src/usage-source` |
-| The page and the island's tab | `plugins/moss/plugins/usage` |
+| The page | `plugins/moss/plugins/usage` |
 | The calls | `packages/protocol/src/usage.ts` (`usage.rows`, `usage.plans`, `usage.summary`); the older ones in `methods.ts` |
 
 ## A source is a plugin
@@ -24,11 +25,11 @@ The engine knows no program by name. A source is an entry of the point `usage.so
 
 - The engine checks everything a source answers, prices the records and stores them in one transaction, together with the source's own progress.
 - It keeps each plan's last good reading, so a program that fails or is slow doesn't empty the page. The reading keeps its own time, and says when it is stale.
-- `usage.plans` keeps apart what runs now (`readings`) from the last known windows that are over (`last`) and the programs never read (`unread`). Whatever decides by a plan (a bot's own work, the side bar's ring, the composer's note) reads `readings` alone; the page and the island show the other two as words, with the time and without a bar.
+- `usage.plans` keeps apart what runs now (`readings`) from the last known windows that are over (`last`) and the programs never read (`unread`). Whatever decides by a plan (a bot's own work, the side bar's ring, the composer's note) reads `readings` alone; the page shows the other two as words, with the time and without a bar.
 - A source's log lines are written once while they stay the same, again when they change, and once more when the plan is read again. Codex's refusals name the method, its error code and, for the known cases, what it was about; never its own text.
 - Sources are called only by an engine on the person's own home. A test has none unless it names them; both test preloads switch them off.
 - A program that ran out of time may ask for a pause (`retryAfterMs`; Antigravity: an hour). The pause ends early when the links' network watch sees a wake or a new address (`networkBack`): then it is asked once at the next read.
-- Reading happens when someone looks, not all the time. The page and the island's tab read again once a minute while they are open; a read that fails takes nothing away. Plans are also read every half hour, and more often while an alarm is set.
+- Reading happens when someone looks, not all the time. The page reads again once a minute while it is open; a read that fails takes nothing away. Plans are also read every half hour, and more often while an alarm is set.
 
 How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone. How this was first built, in much more detail and partly overtaken: [the older page](../archive/old-app/usage.md).
 
@@ -48,6 +49,15 @@ Usage shows charges under each bot or session. A service can have both priced an
 - **Open:** AI Horde, NVIDIA and uncloseai are marked free in the catalog, and nobody has checked what they really charge. Until then they have no price.
 - A row read twice counts once: each has a unique `dedupe` key. Only two kinds of row are ever replaced: estimates made from Claude Code's statistics, and OpenCode's days.
 - In `usage.db` MOSS's own rows carry the source `winter`. That is stored data; leave it.
+
+### How fast a model answers
+
+- **Each request of a bot's model is timed alone**, from the frames its driver reads anyway (`AnswerMeter`): from the first token to the last for the speed, from the sending to the first word for the wait. Tools, cards, a pause and a failed try lie outside. Side threads, routines and forks run on the same driver, so they count. A MOSS coding agent that a bot sent off counts too (`agents/moss-code/backend.ts` reads the same frames); a person's coding session doesn't. Not counted, because their frames don't say enough: the in-process agents (`subagent-backend.ts` asks its runtime for no stream, so no frame says when a word came; it would take `includePartialMessages`, a frame for every piece of text), and a helper inside the bot's own run (its stream is dropped before the bot's driver, and what does arrive has the provider's name for the model, not the catalog's; it would take `forwardSubagentText` and the helper's catalog model on its frames).
+- **The tokens are the provider's count, thinking included.** What that means for each family is at the top of `answer-speed.ts`. Hidden thinking that is counted apart is taken off. Without a count, or where the two can't be told apart, there is no speed, only the wait.
+- An answer under 50 tokens isn't kept. One that came within a quarter of a second has no speed.
+- One small row for each answer, written after the turn's end with the tool counts: day, model, speed, wait. No bot, session or time. Rows older than 28 days go, and of one model all but the latest 1,000.
+- `usage.summary` by model carries the medians as `speed`, of the last 28 days whatever the period. No tool of a bot reads usage today.
+- The switch **How fast models answer** (Settings, Telemetry) reports ranges, and names only models of `services/shared/telemetry-models.ts`. After an SDK update, `model-plugins/generate.ts --write` brings that list up to date with the model plugins.
 
 ### Amazon Bedrock
 

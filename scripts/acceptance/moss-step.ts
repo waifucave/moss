@@ -31,7 +31,7 @@ export const MOSS_LIST_STEP = "MOSS (the bots app) on a fresh home where only MO
 export const MOSS_MESSAGE_STEP = "MOSS: a message typed and sent in MOSS's conversation reaches her one conversation (the record's main session), and her reply is drawn there as text; markup in a message stays text";
 export const MOSS_UNDER_SETTINGS_STEP = "MOSS: a bot's question that comes while Settings is open with words in its search is said by one line over it; a press leads to the bot's conversation, the question is answered there, and Settings is back with the words";
 export const MOSS_CARD_STEP = "MOSS: an approval card from MOSS's turn is drawn in her conversation in MOSS's window by the router; an answer with no press of the person's is refused by MOSS, one signed as MOSS Code with MOSS's key is refused by the engine, and a real press on its sealed Approve is taken, signed with MOSS's own registered key (program moss) on a computer with no other answer key";
-export const MOSS_AWAY_STEP = "MOSS not in front: the router places MOSS's next card off MOSS's window (the engine's card.placement) and MOSS draws none; in front again, the card comes back into her conversation and a press there answers it";
+export const MOSS_AWAY_STEP = "MOSS not in front: MOSS's next card stays in her conversation in the window behind (the engine's card.placement) and is drawn there; in front again, a press there answers it";
 export const MOSS_PANEL_STEP = "MOSS's side panel: MOSS's live picture from her tool, watch only (a click on it reaches nothing), with the publisher's name, and her routines; the plugin that publishes it added behind its OK card, pressed in MOSS's strip";
 export const MOSS_TOOLS_STEP = "MOSS's Plugins page: a plugin's tool set off there is off in the engine's tool.permissions, and MOSS's next turn isn't offered it (it was before)";
 export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions shown as they are now, edited in place and saved by the person with no card (instructionsEditRule: the person's own edit is free); her next turn is given them";
@@ -63,7 +63,7 @@ export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP,
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
 
 interface CardSeen { id: string; hash: string; kind: string; bot?: string; session?: string; options: { id: string; kind: string; remember?: string }[]; fields?: unknown }
-type Placement = { kind: "conversation" | "strip"; program: string; window: string } | { kind: "island" } | { kind: "elsewhere" };
+type Placement = { kind: "conversation" | "strip"; program: string; window: string } | { kind: "elsewhere" };
 interface RecordView { id: string; name: string | { en: string }; mainSession: string; model?: string; face?: { shape?: string; color?: string; eyes?: string; temper?: string }; madeBy: { kind: string; id?: string } }
 
 /** What run.ts gives the unit. */
@@ -840,21 +840,18 @@ async function awayRowBehind(s: UnitState, a: RecordView, from: number): Promise
     const seen = (s.x.fake.requests.slice(asked) as { lastUserText: string }[]).filter((r) => r.lastUserText.includes("moss away")).length;
     s.x.fail(`${err instanceof Error ? err.message : String(err)} (her session: ${v?.session.status ?? "unread"}; requests to the model carrying the message: ${seen} of ${s.x.fake.requests.length - asked})`);
   });
-  const away = await s.x.until("the card placed off MOSS's window", 20_000, async () => {
-    const p = await placementOf(s.c, card.id);
-    return p !== undefined && !((p.kind === "conversation" || p.kind === "strip") && p.program === "moss") ? p : undefined;
-  }, 300).catch(async () => s.x.fail(`with MOSS behind, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
-  await sleep(1_000);
-  const drawn = await s.w.eval<boolean>(`!!document.querySelector('[data-card=${JSON.stringify(card.id)}]')`);
-  if (drawn) s.x.fail(`MOSS drew the card while it was placed ${placeWords(away)}`);
-  writeFileSync(s.front, "front");
-  const back = await s.x.until("the card placed in her conversation again", 20_000, async () => {
+  const inHer = async () => {
     const p = await placementOf(s.c, card.id);
     return p?.kind === "conversation" && p.program === "moss" ? p : undefined;
-  }, 300).catch(async () => s.x.fail(`MOSS in front again, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
+  };
+  const away = await s.x.until("the card placed in her conversation, with MOSS behind", 20_000, inHer, 300).catch(async () => s.x.fail(`with MOSS behind, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
+  await s.x.until("the card drawn in MOSS's window, behind the other app's", 15_000, async () => ((await s.w.eval<boolean>(`!!document.querySelector('[data-card=${JSON.stringify(card.id)}]')`)) ? true : undefined), 300);
+  writeFileSync(s.front, "front");
+  await sleep(1_000);
+  const back = await s.x.until("the card still placed in her conversation", 20_000, inHer, 300).catch(async () => s.x.fail(`MOSS in front again, the card is placed ${placeWords(await placementOf(s.c, card.id))}`));
   await s.w.pressApprove(card.id);
   await s.x.until("the card answered", 15_000, async () => ((await cardIds(s.c)).has(card.id) ? undefined : true), 300);
-  return `MOSS behind: the card placed ${placeWords(away)} and not drawn in MOSS; MOSS in front: placed ${placeWords(back)}, drawn and pressed there, accepted`;
+  return `MOSS behind: the card placed ${placeWords(away)} and drawn there; MOSS in front: placed ${placeWords(back)}, pressed there, accepted`;
 }
 
 async function panelRow(s: UnitState): Promise<string> {
@@ -956,7 +953,7 @@ async function ticksRow(s: UnitState): Promise<string> {
   const page = (await s.w.cdp.evaluate((await s.w.cardFrame(ok.id)).session, "({ from: Math.round(performance.timeOrigin), drawn: Math.round(performance.timeOrigin + (performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? NaN)) })").catch(() => undefined)) as { from: number; drawn: number } | undefined;
   if (page !== undefined) console.error(`acceptance: MOSS card with boxes: its page first drawn ${page.drawn - page.from} ms after it began; its frame's heights ${times.filter(([, h]) => h !== "").map(([at, h]) => `${h} at ${at - page.from} ms`).join(", ")}`);
   if (stillTicked) s.x.fail("a click on the second box reached it and left it ticked");
-  // The person looks at another app and comes back: a plugin they added stays in MOSS's window meanwhile (never on the island), its boxes as they left them.
+  // The person looks at another app and comes back: a plugin they added stays in MOSS's window meanwhile, its boxes as they left them.
   const left = Object.fromEntries(ids.map((id) => [id, id !== `${installed.id}/beta`]));
   writeFileSync(s.front, "back");
   try {
@@ -1772,14 +1769,20 @@ async function scrollMaterials(w: MossWindow): Promise<void> {
 /** A bot's character: picked on its look page, drawn at the top of its chat, alive in the list too, and taken away again. */
 async function characterRow(s: UnitState): Promise<string> {
   // The person's setting is part of what is looked at, so the row says it: GitHub's Macs have Reduce Motion on, and then the list shows the still portrait.
-  const motion = async (value?: "no-preference" | "reduce"): Promise<unknown> => s.w.cdp.send("Emulation.setEmulatedMedia", { features: value === undefined ? [] : [{ name: "prefers-reduced-motion", value }] }, await s.w.main());
+  // (Each document has its own word for it, and one that opens later starts with the computer's.)
+  const motion: Motion = async (value, where = "everywhere") => {
+    const figures = (await s.w.cdp.documents()).filter((d) => d.url.startsWith("moss-figure:")).map((d) => d.session);
+    for (const at of where === "figure" ? figures : [await s.w.main(), ...figures]) await s.w.cdp.send("Emulation.setEmulatedMedia", { features: value === undefined ? [] : [{ name: "prefers-reduced-motion", value }] }, at);
+  };
   await motion("no-preference");
   try { return await characterParts(s, motion); } finally { await motion().catch(() => undefined); }
 }
 
+type Motion = (value?: "no-preference" | "reduce", where?: "everywhere" | "figure") => Promise<void>;
+
 /** She lives in the list: with the window hidden she stands where she is and goes on when it is back; with less motion asked for the still portrait is there;
- *  while another bot's chat is open she is drawn there by herself, and back in her own it is the drawing at the top again. */
-async function aliveInList({ w }: UnitState, motion: (value: "no-preference" | "reduce") => Promise<unknown>): Promise<void> {
+ *  while another bot's chat is open she is drawn there by herself, and back in her own it is the drawing at the top again. With less motion asked for the drawing at the top stands still too, but for a blink: what it says of that. */
+async function aliveInList({ w }: UnitState, motion: Motion): Promise<string> {
   const row = "[data-bot-row=alpha]", canvas = `document.querySelector('${row} .live-portrait[data-alive] canvas')`;
   const mirrored = (when: string) => w.waitFor(`the drawing at the top of the chat, shown in the list too (${when})`, `!!${canvas} && !document.querySelector('${row} iframe')`, 60_000);
   const picture = `(() => { const from = ${canvas}; if (!from) return ""; const c = document.createElement("canvas"); c.width = from.width; c.height = from.height; c.getContext("2d").drawImage(from, 0, 0); return c.toDataURL(); })()`;
@@ -1787,8 +1790,19 @@ async function aliveInList({ w }: UnitState, motion: (value: "no-preference" | "
     const was = await w.eval<string>(picture);
     await w.waitFor(`the character moving in the list (${when})`, `(() => { const now = ${picture}; return now !== "" && now !== ${JSON.stringify(was)}; })()`, 30_000);
   };
+  /** Of forty looks in ten seconds, how many saw the picture the look before it saw. */
+  const same = (): Promise<number> => w.eval<number>(`(async () => { let was = "", n = 0; for (let i = 0; i <= 40; i++) { const now = ${picture}; if (i > 0 && now !== "" && now === was) n++; was = now; await new Promise((r) => setTimeout(r, 250)); } return n; })()`);
   await mirrored("picked");
+  await motion("no-preference");
   await moves("picked");
+  // Asked of the character alone, so the list goes on showing what is drawn at the top. What swings settles first.
+  const lively = await same();
+  await motion("reduce", "figure");
+  await sleep(4_000);
+  const calm = await same();
+  if (calm < 24 || calm <= lively) throw new Error(`with less motion asked for, ${calm} of 40 looks at the character at the top saw it as the look before (${lively} while it moves)`);
+  await motion("no-preference", "figure");
+  await moves("less motion no longer asked for at the top");
   // What the window's own page is told when it is hidden and shown (main/preload.ts), in the character's document.
   const hidden = async (on: boolean) => {
     const docs = (await w.cdp.documents()).filter((d) => d.url.startsWith("moss-figure:"));
@@ -1820,10 +1834,12 @@ async function aliveInList({ w }: UnitState, motion: (value: "no-preference" | "
   await w.waitFor("the character alive in the list while another bot's chat is open", `!!document.querySelector('${row} .live-portrait[data-alive] iframe')`, 90_000);
   await open("alpha");
   await mirrored("back in her chat");
+  await motion("no-preference");
   await moves("back in her chat");
+  return `standing still at the top with less motion asked for (${calm} of 40 looks saw no change, ${lively} while it moves)`;
 }
 
-async function characterParts(s: UnitState, motion: (value: "no-preference" | "reduce") => Promise<unknown>): Promise<string> {
+async function characterParts(s: UnitState, motion: Motion): Promise<string> {
   const { w, c, x } = s;
   await openBot(s, "alpha", "MOSS");
   const top = (): Promise<number> => w.eval<number>("Math.round(document.querySelector('.conversation__capsule').getBoundingClientRect().top)");
@@ -1842,12 +1858,13 @@ async function characterParts(s: UnitState, motion: (value: "no-preference" | "r
   const value = await kept(), after = await top();
   const inList = `document.querySelector("[data-bot-row=alpha] img.bot-portrait")?.getAttribute("src")?.startsWith("data:image/webp;base64,")`;
   await w.waitFor("its portrait in the list of bots, in the place of its face", `${inList} === true && !document.querySelector("[data-bot-row=alpha] .face")`, 60_000);
-  await aliveInList(s, motion);
+  const still = await aliveInList(s, motion);
+  const refused = x.readLog(s.appLog).split("calls this second").length - 1;
   if (value !== "pack:moss/alpha-figure#alpha") x.fail(`the engine keeps ${JSON.stringify(value)} as the bot's character`);
   if (after !== before) x.fail(`the bot's name moved from ${before} to ${after}`);
   await pick("None");
   await w.waitFor("the face back at the top of the chat", "!!document.querySelector('.bot-head .face') && !document.querySelector('.bot-head iframe') && !document.querySelector('[data-bot-row=alpha] .bot-portrait')", 30_000);
-  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing, moving there, also after the window was hidden, with less motion no longer asked for, and after another bot's chat; None, and the face is back`;
+  return `MOSS's character picked on its look page (kept as ${String(value)}), drawn in the face's place with the name at ${after} as before, its portrait in the list and then the same drawing, moving there, also after the window was hidden, with less motion no longer asked for, and after another bot's chat; ${still}; ${refused} of its calls turned away for the calls a second; None, and the face is back`;
 }
 
 async function glassRow(s: UnitState): Promise<string> {

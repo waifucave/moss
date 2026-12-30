@@ -106,3 +106,35 @@ test("the wave stands beside the microphone, and alone while a talk has it", () 
   expect(screen.queryByText("Wave")).toBeNull();
   expect(screen.getByText("Dictate")).toBeDefined();
 });
+
+// Stop comes with a turn and goes with it, at the microphone's left: the microphone, last in the row, stays where it is.
+test("an answer that ends under a touched microphone keeps Stop's room empty until it is left, so the microphone stays put", () => {
+  const box = (running: boolean) => <Composer botName="Fix the tabs" value="" onChange={() => undefined} onSend={() => undefined} onStop={() => undefined} running={running} mic={<button type="button">Dictate</button>} />;
+  const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent).filter((n) => n === "Stop" || n === "Dictate");
+  const room = () => document.querySelector(".cl-composer__stop-room") !== null && document.querySelector(".cl-composer__stop") === null;
+  const mic = () => screen.getByRole("button", { name: "Dictate" });
+  const shown = render(box(true));
+  // Untouched: Stop's place is given up at once.
+  expect(names()).toEqual(["Dictate", "Stop"]);
+  shown.rerender(box(false));
+  expect([names(), room()]).toEqual([["Dictate"], false]);
+  // Under the pointer: the room stays, with nothing in it to press or to hear, until the pointer leaves.
+  shown.rerender(box(true));
+  fireEvent.pointerEnter(mic());
+  shown.rerender(box(false));
+  expect([names(), room()]).toEqual([["Dictate"], true]);
+  fireEvent.pointerLeave(mic());
+  expect(room()).toBe(false);
+  // Held by a key, or a finger: for as long as it is pressed.
+  for (const [press, release] of [[() => fireEvent.keyDown(mic(), { key: " " }), () => fireEvent.keyUp(mic(), { key: " " })], [() => fireEvent.pointerDown(mic()), () => fireEvent.pointerUp(window)]] as const) {
+    shown.rerender(box(true));
+    press();
+    shown.rerender(box(false));
+    expect(room()).toBe(true);
+    release();
+    expect(room()).toBe(false);
+  }
+  // A pointer that arrives when nothing runs finds no room.
+  fireEvent.pointerEnter(mic());
+  expect(room()).toBe(false);
+});

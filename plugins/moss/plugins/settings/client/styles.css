@@ -291,7 +291,7 @@
   }
 }
 
-/* The row a place opened Settings at (lane E's useOpen; the island's Devices tab opens it at a device): tinted with
+/* The row a place opened Settings at (lane E's useOpen, at a device): tinted with
    the accent while it stays the item, with a ring that fades as it comes into view. */
 .cl-settings__row[data-marked] {
   margin-inline: calc(-1 * var(--moss-space-m));
@@ -829,6 +829,16 @@
 .cl-settings__row--stacked:has(.cl-settings__segmented--list) .cl-settings__control {
   align-items: flex-start;
   gap: var(--moss-space-m);
+}
+
+.cl-settings__level-label {
+  display: block;
+  overflow: hidden;
+}
+
+[data-item="secrets"] .cl-settings__text,
+.cl-settings__row:has([data-level], .cl-settings__level-label) .cl-settings__text {
+  overflow-wrap: anywhere;
 }
 
 .cl-settings__level {

@@ -1,9 +1,9 @@
 // The usage plugin in every state, for lane G's gallery (rendered to PNGs in CI, never on a desk): the Usage section of
-// Settings in light and dark (its Usage tab inside the open island is the look gallery's, which draws parts together). Sample data at a fixed "now".
+// Settings in light and dark. Sample data at a fixed "now".
 
 import type { ReactElement, ReactNode } from "react";
 import { memoryUsage } from "./fake";
-import { LAST_KNOWN, NOW, SAMPLE_PLANS, sampleRows } from "./fixtures";
+import { LAST_KNOWN, NOW, SAMPLE_PLANS, SAMPLE_SPEEDS, sampleRows } from "./fixtures";
 import type { PlanReading, UsageRow } from "./model/usage";
 import { UsageView } from "./ui/UsageView";
 
@@ -42,6 +42,14 @@ function SettingsPage({ children }: { children: ReactNode }): ReactElement {
 }
 
 export const USAGE_STORIES: UsageStory[] = [
+  ...["light", "dark"].map((look) => ({
+    id: "usage/fade-model-" + look,
+    title: "Long model names stay inside the first column",
+    width: 720, height: 760, theme: "base-" + look, ready: loaded,
+    render: () => <SettingsPage>
+      <UsageView api={memoryUsage(CLOUD_ROWS.map((r) => ({ ...r, model: "Sample model with a long description of its context window and capabilities" })), [])} now={now} by="model" />
+    </SettingsPage>,
+  })),
   {
     id: "usage/settings-week-light",
     title: "Settings → Usage: 7 days by source, cost, light; a day under the pointer",
@@ -64,7 +72,7 @@ export const USAGE_STORIES: UsageStory[] = [
     ready: loaded,
     render: () => (
       <SettingsPage>
-        <UsageView api={memoryUsage(ROWS, SAMPLE_PLANS)} now={now} range="month" metric="tokens" by="model" />
+        <UsageView api={memoryUsage(ROWS, SAMPLE_PLANS, {}, SAMPLE_SPEEDS)} now={now} range="month" metric="tokens" by="model" />
       </SettingsPage>
     ),
   },

@@ -6,9 +6,10 @@ import type { DeviceRegistry } from "../contracts/device-registry";
 import { WAIFUCAVE_DEVICE_SERVICES } from "../devices/account-devices";
 import { mintedTokenSource, type KeyedTokenSource, type SecretStore } from "../contracts/secret-store";
 import type { AccountClient } from "../identity/account";
-import type { CoreNoticeSink } from "./core-updates";
+import type { CoreNoticeSink, PhoneHow } from "./core-updates";
 import type { DeskLevel } from "./desk-notices";
 import type { PhoneStanding } from "./note";
+import { notifyLine } from "./service";
 
 type Notice = Parameters<CoreNoticeSink["core"]>[0];
 type Pair = { account: string; app: PhoneApp; kid: string; key: string };
@@ -17,16 +18,30 @@ const prefix = "phone-push:";
 const ref = (id: string) => ({ owner: { kind: "device" as const }, name: prefix + id });
 const path = (id: string) => "/v1/targets/phone/" + id;
 
-function seal(pair: Pair, notice: Notice, preview: string, by?: string) {
+/** The most things a quiet push or an answer names: past it the phone hears the number alone and leaves its notifications as they are. */
+const WAITS_MAX = 40;
+const about = (n: Notice): string => n.bot ?? n.session ?? "";
+
+/** What waits for the person in one app: how many things, and what they are about (a bot's id, else a session's). */
+interface Stand { badge: number; waits?: string[] }
+
+function sealed(pair: Pair, content: object) {
+  const data = JSON.stringify(content);
+  if (Buffer.byteLength(data) > 2200) return undefined;
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", Buffer.from(pair.key, "base64url"), nonce);
-  const title = by ?? (pair.app === "moss" ? "MOSS" : "MOSS Code");
-  const fallback = notice.kind === "message" ? "New reply" : notice.kind === "agent-finished" ? "Agent finished" : "Your answer is needed";
-  const body = Array.from(preview.trim()).slice(0, 240).join("") || fallback;
-  const data = JSON.stringify({ title, body, bot: notice.bot, session: notice.session });
-  if (Buffer.byteLength(data) > 2200) return undefined;
   const ciphertext = Buffer.concat([cipher.update(data), cipher.final(), cipher.getAuthTag()]).toString("base64url");
   return { kid: pair.kid, nonce: nonce.toString("base64url"), ciphertext };
+}
+
+/** The desktop's words for the same thing (`desk-notices.ts`, the notifications plugin). */
+const WORDS: Partial<Record<Notice["kind"], string>> = { message: "Sent you a message", card: "Needs your OK", question: "Has a question for you", "agent-finished": "Is done" };
+
+function alertOf(pair: Pair, notice: Notice, preview: string, by = "") {
+  const title = notifyLine(by, 120) || (pair.app === "moss" ? "MOSS" : "MOSS Code");
+  const fallback = notice.failed === true ? (notice.kind === "message" ? "Couldn't answer" : "Failed") : WORDS[notice.kind] ?? "Has something for you";
+  const body = Array.from(preview.trim()).slice(0, 240).join("") || fallback;
+  return { title, body, bot: notice.bot, session: notice.session };
 }
 
 interface Options {
@@ -41,6 +56,12 @@ interface Options {
   changed?: () => void;
   /** What this computer's desktop tells the person of while they are at it (`DeskNotices.telling`), for the other environments. */
   desk?: () => Promise<DeskLevel | undefined>;
+  /** Whether it tells them of their bots too, while they are at it. */
+  bots?: () => Promise<boolean>;
+  /** Everything that waits for the person now, one entry for each thing (`CoreNotices.waiting`); undefined until the sessions are known. */
+  waiting?: () => readonly Notice[] | undefined;
+  /** How long several things that end together are taken as one. */
+  settleMs?: number;
 }
 
 export class PhoneAlerts {
@@ -49,8 +70,12 @@ export class PhoneAlerts {
   private readonly active = new Set<PhoneApp>();
   private readonly leftAt = new Map<PhoneApp, number>();
   private readonly registered = new Set<string>();
-  private readonly peers = new Map<string, { moss: boolean; code: boolean; until: number; desk?: DeskLevel }>();
+  private readonly peers = new Map<string, { moss: boolean; code: boolean; until: number; desk?: DeskLevel; bots?: boolean; phones?: readonly string[] }>();
+  /** What each phone last heard of what waits, so it hears it again only when it changed. */
+  private readonly told = new Map<string, string>();
+  private settling: ReturnType<typeof setTimeout> | undefined;
   private desk: DeskLevel | undefined;
+  private bots = false;
   private publish?: () => void;
   ready() { return this.registered.size > 0; }
 
@@ -61,16 +86,20 @@ export class PhoneAlerts {
     const environment = (id: string) => isSyncComputer(this.o.registry()?.get(id));
     const off = transport.onNotify(method, (raw, from) => {
       if (!environment(from) || !raw || typeof raw !== "object") return;
-      const { moss, code, desk } = raw as Record<string, unknown>;
+      const { moss, code, desk, bots, phones } = raw as Record<string, unknown>;
       if (typeof moss === "boolean" && typeof code === "boolean") {
-        this.peers.set(from, { moss, code, until: this.now() + 20_000, ...(desk === "all" || desk === "needs" ? { desk } : {}) });
+        this.peers.set(from, { moss, code, until: this.now() + 20_000, ...(desk === "all" || desk === "needs" ? { desk } : {}), ...(bots === true ? { bots } : {}),
+          ...(Array.isArray(phones) ? { phones: phones.filter((p): p is string => typeof p === "string").slice(0, 100) } : {}) });
         this.trackFront();
       }
     });
     const publish = () => {
       // (As it was known a moment ago: the next report has what is asked for now.)
-      const state = { moss: this.local("moss"), code: this.local("code"), ...(this.desk === undefined ? {} : { desk: this.desk }) };
-      if (this.o.desk && transport.links().some(({ peer, up }) => up && environment(peer))) void this.o.desk().then(desk => { this.desk = desk; }, () => { this.desk = undefined; });
+      const state = { moss: this.local("moss"), code: this.local("code"), ...(this.desk === undefined ? {} : { desk: this.desk }), ...(this.bots ? { bots: true } : {}), phones: [...this.registered] };
+      if (transport.links().some(({ peer, up }) => up && environment(peer))) {
+        void this.o.desk?.().then(desk => { this.desk = desk; }, () => { this.desk = undefined; });
+        void this.o.bots?.().then(bots => { this.bots = bots; }, () => { this.bots = false; });
+      }
       for (const { peer, up } of transport.links()) if (up && environment(peer)) {
         void transport.connect(peer).then(link => {
           if (this.publish === publish && environment(peer)) link.notify(method, state);
@@ -141,7 +170,17 @@ export class PhoneAlerts {
     return stored ? JSON.parse(stored.value.reveal()) as Pair : undefined;
   }
 
+  /** The app says whether it is in front. It clears its number as it opens; the answer says what still waits, for its number and its notifications. */
   async state(id: string, input: PhonePush) {
+    const answer = await this.#state(id, input);
+    const app = this.paired(id)?.app;
+    if (input.front === undefined || input.off === true || app === undefined || answer.status === "off" || this.o.waiting?.() === undefined) return answer;
+    const stand = this.stand(app);
+    this.told.set(id, JSON.stringify(stand));
+    return { ...answer, ...stand };
+  }
+
+  async #state(id: string, input: PhonePush): Promise<{ v: 1; status: "off" | "setup" | "ready" | "registered"; account?: string; device?: string; phone?: string; kid?: string; key?: string }> {
     if (!this.paired(id) || input.v !== 1) return { v: 1, status: "off" };
     if (input.front !== undefined) {
       this.fronts.set(id, this.now() + (input.front ? 20_000 : 0));
@@ -176,6 +215,7 @@ export class PhoneAlerts {
   }
 
   async remove(id: string, retry = false) {
+    this.told.delete(id);
     if (!retry) {
       this.fronts.delete(id);
       this.presenceChanged();
@@ -206,6 +246,8 @@ export class PhoneAlerts {
       else if (pair.account === account) this.registered.add(id);
     }
     this.o.changed?.();
+    // (What waited when the engine ended may be over: the phones hear it once at a start.)
+    this.settle();
   }
 
   inFront(app: PhoneApp) {
@@ -216,9 +258,17 @@ export class PhoneAlerts {
     return this.local(app);
   }
 
+  /** What the person's other environments said a moment ago. */
+  private live() {
+    return [...this.peers].filter(([peer, report]) => report.until > this.now() && isSyncComputer(this.o.registry()?.get(peer))).map(([, report]) => report);
+  }
+
+  /** Whether another of the person's environments tells them of their bots, while they are at it. */
+  botsElsewhere(): boolean { return this.live().some((report) => report.bots === true); }
+
   /** What another of the person's environments tells them of, while they are at it. */
   deskElsewhere(): DeskLevel | undefined {
-    const live = [...this.peers].filter(([peer, report]) => report.until > this.now() && isSyncComputer(this.o.registry()?.get(peer))).map(([, report]) => report.desk);
+    const live = this.live().map((report) => report.desk);
     return live.includes("all") ? "all" : live.includes("needs") ? "needs" : undefined;
   }
 
@@ -243,8 +293,51 @@ export class PhoneAlerts {
     return [...this.registered].some((id) => this.paired(id)?.app === app) ? "ready" : "none";
   }
 
-  /** `title`: whose words the preview is, for an agent's own (`CoreNotices.say`); the app's name without it. */
-  async notify(notice: Notice, preview = "", title?: string): Promise<void> {
+  /** What waits in `app` now, less what the person's switches keep quiet; `also`: what is being told of just now. */
+  private stand(app: PhoneApp, also?: Notice): Stand {
+    const items = (this.o.waiting?.() ?? []).filter((n) => appForPush(n) === app && this.wanted(n));
+    if (also !== undefined && !items.some((n) => about(n) === about(also))) items.push(also);
+    const waits = [...new Set(items.map(about))].filter((x) => x !== "");
+    return { badge: items.length, ...(waits.length > WAITS_MAX ? {} : { waits }) };
+  }
+
+  /** Something is over: it was answered or read, here or on another device, or it was deleted. The phones that aren't in front hear the new number, and
+   *  take away the notifications of what doesn't wait any more: a quiet push, with no words in it. */
+  settle(): void {
+    if (this.registered.size === 0 || this.settling !== undefined) return;
+    this.settling = setTimeout(() => { this.settling = undefined; void this.quiet().catch(() => {}); }, this.o.settleMs ?? 1_500);
+    this.settling.unref?.();
+  }
+
+  private async quiet(): Promise<void> {
+    const account = await this.o.account()?.accountId();
+    if (!account || this.o.waiting?.() === undefined) return;
+    for (const app of ["moss", "code"] as const) {
+      const stand = this.stand(app), said = JSON.stringify(stand);
+      const blobs = await this.sealedFor(account, app, (pair) => ({ waits: stand.waits }), (id) => this.told.get(id) !== said && !((this.fronts.get(id) ?? 0) > this.now()));
+      const ids = Object.keys(blobs);
+      // (An address of its own: a push service that doesn't know it refuses it, where the one for alerts would show it.)
+      if (ids.length > 0 && await this.request(account, "POST", "/v1/quiet", { badge: stand.badge, sealed: blobs })) for (const id of ids) this.told.set(id, said);
+    }
+  }
+
+  /** One sealed content for each phone of `app` that is registered with this account. */
+  private async sealedFor(account: string, app: PhoneApp, content: (pair: Pair) => object, take: (id: string) => boolean = () => true): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    for (const { id } of this.o.registry()?.list().filter((d) => d.kind === "phone" && d.app === app) ?? []) {
+      if (!this.registered.has(id) || !take(id)) continue;
+      const pair = await this.read(id);
+      if (!pair?.key || pair.account !== account || pair.app !== app || !this.paired(id)) continue;
+      const value = sealed(pair, content(pair));
+      if (value) out[id] = value;
+    }
+    for (const id of Object.keys(out)) if (!this.paired(id) || !this.registered.has(id)) delete out[id];
+    return out;
+  }
+
+  /** `title`: whose it is (a bot's name, a session's); the app's name without it. `copied`: another environment ran it and tells the phones it
+   *  reaches, so it goes only to one that none of the others does. */
+  async notify(notice: Notice, preview = "", { title, copied }: Pick<PhoneHow, "title" | "copied"> = {}): Promise<void> {
     if (!this.wanted(notice)) return;
     const app = appForPush(notice);
     if (!app || this.inFront(app)) return;
@@ -256,22 +349,14 @@ export class PhoneAlerts {
       if (ms > 0) {
         await new Promise(resolve => setTimeout(resolve, ms));
         this.leftAt.delete(app);
-        return this.notify(notice, preview, title);
+        return this.notify(notice, preview, { ...(title === undefined ? {} : { title }), ...(copied === true ? { copied } : {}) });
       }
     }
-    const phones = this.o.registry()?.list().filter(d => d.kind === "phone" && d.app === app) ?? [];
-    if (!phones.length) return;
     const account = await this.o.account()?.accountId();
     if (!account) return;
-    const sealed: Record<string, unknown> = {};
-    for (const { id } of phones) {
-      if (!this.registered.has(id)) continue;
-      const pair = await this.read(id);
-      if (!pair?.key || pair.account !== account || pair.app !== app || !this.paired(id)) continue;
-      const value = seal(pair, notice, preview, title);
-      if (value) sealed[id] = value;
-    }
-    for (const id of Object.keys(sealed)) if (!this.paired(id) || !this.registered.has(id)) delete sealed[id];
-    if (Object.keys(sealed).length && !this.inFront(app)) await this.request(account, "POST", "/v1/notify", { badge: 1, sealed });
+    const blobs = await this.sealedFor(account, app, (pair) => alertOf(pair, notice, preview, title), (id) => copied !== true || !this.live().some((report) => report.phones?.includes(id))), ids = Object.keys(blobs);
+    if (ids.length === 0 || this.inFront(app)) return;
+    const stand = this.stand(app, notice);
+    if (await this.request(account, "POST", "/v1/notify", { badge: stand.badge, sealed: blobs })) for (const id of ids) this.told.set(id, JSON.stringify(stand));
   }
 }

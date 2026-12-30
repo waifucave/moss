@@ -1,5 +1,5 @@
 // Lane HC: a window in which nothing takes the keyboard's focus never ends a Tab (Chromium walks the page, hands the focus to the
-// window, and the window walks the page again at once: the background host's island spun about 55% of a core for 37 minutes).
+// window, and the window walks the page again at once: a surface of the background host spun about 55% of a core for 37 minutes).
 // The core root's focus stop ends every walk (src/core/root.ts syncFocusStop); the host idle acceptance row presses that Tab on
 // the real host. This test keeps the stop where a Tab can land on it.
 import { describe, expect, test } from "bun:test";

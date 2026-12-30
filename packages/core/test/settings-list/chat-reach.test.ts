@@ -175,7 +175,7 @@ describe("what the chat could not do before", () => {
     const { act, calls, cards, changed } = chat();
     for (const [action, params] of [
       ["device.relay.set", { mode: "custom", url: "https://relay.example.com" }], ["cli.path.set", { on: true }],
-      ["point.active.set", { point: "island.line", entry: { pluginId: "moss/island", entryId: "line" } }],
+      ["point.active.set", { point: "desktop.notifier", entry: { pluginId: "moss/notifications", entryId: "desktop" } }],
       ["plugin.index.add", { url: "https://plugins.example.com/index.json" }], ["plugin.pin", { id: "weather", pinned: true }], ["plugin.restart", { id: "weather" }],
       ["plugin.grant.remove", { pluginId: "weather", token: "grant:1" }], ["routine.runNow", { id: "r_1" }], ["signins.renewHere", { id: "plugin:x" }],
     ] as const) expect([action, (await act(action, params)).isError]).toEqual([action, false]);

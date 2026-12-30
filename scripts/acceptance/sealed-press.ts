@@ -4,7 +4,7 @@
 // (apps/desktop/src/main/sealed-pages.ts), and the app and the core still judge the answer.
 import { FRAME_GONE, type Cdp } from "./cdp";
 
-/** When the island's buttons appear, the app closes its fallback. A detach during this read and a
+/** When the window's buttons appear, the app closes its own card page. A detach during this read and a
  *  missing session before it mean the same thing: find this card again, before sending any input. */
 export async function readFallback(cdp: Pick<Cdp, "evaluate">, session: string): Promise<{ w: number; h: number; text: string } | "gone" | "slow"> {
   let seen: unknown;
@@ -67,6 +67,6 @@ export function pressTurnedDownAsEarly(logSinceClick: string): boolean {
 
 /** A closing button frame alone proves nothing. Require this card's own
  * acknowledgement after the click, even when CDP loses the frame first. */
-export function islandAnswerAccepted(logSinceClick: string, id: string): boolean {
+export function cardAnswerAccepted(logSinceClick: string, id: string): boolean {
   return logSinceClick.split(/\r?\n/).some(line => line.endsWith(`sealed: answer accepted for ${id}`));
 }

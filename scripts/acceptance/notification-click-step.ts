@@ -11,7 +11,7 @@ import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
 import { Doc, type SetupUnitCtx } from "./setup-step";
 
-export const NOTIFICATION_CLICK_STEP = "a click on a system notification: one the background host shows of a bot's question starts MOSS and opens that bot, where the question is answered; with MOSS running at another bot it goes to this one; one about a coding session starts MOSS Code at it, and goes to it from another; a coding session that asks something while another one is shown is told of by its own name, and the click goes to its question; one about a bot that MOSS Code shows goes to MOSS and leaves MOSS Code where it was; one whose session is deleted opens the app where it was; and each is shown by one program";
+export const NOTIFICATION_CLICK_STEP = "a click on a system notification: one the background host shows of a bot's question starts MOSS and opens that bot, where the question is answered; with MOSS running at another bot it goes to this one; one about a coding session starts MOSS Code at it, and goes to it from another; a coding session that asks something while another one is shown is told of by its own name, and the click goes to its question; one about a bot that MOSS Code shows goes to MOSS and leaves MOSS Code where it was; one whose session is deleted opens the app where it was; and each is shown by one program. A four-finger tap while a card waits brings the window with that card to the front, at the bot that asks; with none it calls the pill";
 
 export interface NotificationClickCtx extends Pick<SetupUnitCtx, "fail" | "freePort" | "alive" | "readLog"> {
   until<T>(what: string, ms: number, probe: () => Promise<T | undefined> | T | undefined, every?: number, why?: () => string): Promise<T>;
@@ -28,6 +28,8 @@ export interface NotificationClickCtx extends Pick<SetupUnitCtx, "fail" | "freeP
   startMossApp(port: number): { proc: ChildProcess; log: string };
   endChild(proc: ChildProcess): Promise<unknown>;
   approve(card: string): Promise<void>;
+  /** Installs the cards fixture (its tool `ask_card` always asks) and says its OK card's id. */
+  installAsker(): Promise<string>;
 }
 
 export async function notificationClickStep(x: NotificationClickCtx): Promise<string> {
@@ -53,7 +55,7 @@ export async function notificationClickStep(x: NotificationClickCtx): Promise<st
     await x.until(`the press on ${id}`, 20_000, () => (log().includes(`test: notification ${id} pressed`) ? true : undefined), 100);
   };
   /** What a click that did nothing says of itself. */
-  const why = (log: string): string => log.split("\n").filter((l) => /notify|host: open|test: /.test(l)).slice(-6).join(" | ").slice(0, 900);
+  const why = (log: string): string => log.split("\n").filter((l) => /notify|host: open|test: |touches: |surface: pill|router: /.test(l)).slice(-8).join(" | ").slice(0, 900);
   const { bot: { id: bramble } } = await c.request<{ bot: { id: string } }>("bot.create", { name: "Bramble", model: x.model });
   const talks = async () => (await c.request<{ bots: { id: string; mainSession: string }[] }>("bot.list", {})).bots;
   const main = await x.until("the bot's conversation", 30_000, async () => (await talks()).find((b) => b.id === bramble)?.mainSession, 300);
@@ -64,6 +66,25 @@ export async function notificationClickStep(x: NotificationClickCtx): Promise<st
     const started = async (program: "moss" | "code"): Promise<void> => {
       await x.until(`the engine asked to start ${program === "moss" ? "MOSS" : "MOSS Code"} after the click`, 30_000, () => (existsSync(marker(program)) ? true : undefined), 150, () => why(x.host.log()));
     };
+    // 0. A four-finger tap with a card waiting and no app open. The pill, which the tap calls otherwise, stands down for a card.
+    const tap = async (says: RegExp, what: string): Promise<void> => {
+      const from = x.host.log().length;
+      seam(x.host.screen, "tap");
+      await x.until(what, 20_000, () => (says.test(x.host.log().slice(from)) ? true : undefined), 100, () => why(x.host.log()));
+    };
+    await part(async () => {
+      await x.until("the host placing its pill", 60_000, () => (/surface: pill bounds/.test(x.host.log()) ? true : undefined), 300);
+      // (The idle row before this one keeps the pill on the screen; here it rests, as for everybody.)
+      await c.request("plugin.settings.set", { id: "moss/pill", key: "keepOnScreen", value: false });
+      const card = await x.installAsker();
+      await x.until("the host hearing of the fixture's card", 30_000, () => (x.host.log().includes(`router: ${card} placed`) ? true : undefined), 200);
+      await tap(/a tap of four fingers: the window of the card that waits comes to the front \(MOSS\)/, "the tap going to the card that waits");
+      await x.approve(card);
+      await x.until("the card answered", 20_000, async () => ((await c.request<{ cards: { id: string }[] }>("card.list")).cards.some((k) => k.id === card) ? undefined : true), 300);
+      await tap(/surface: pill summoned[^\n]* by the four-finger tap/, "the pill, called by the tap once no card waits");
+      return "a four-finger tap went to the card that waited, and called the pill once it was answered";
+    });
+
     for (const p of ["moss", "code"] as const) rmSync(marker(p), { force: true });
     await ask(main, "bramble");
     const asked = await x.until("the notification of the bot's question", 90_000, () => /notify: [^\n]*\(([^)\n]*question[^)\n]*)\)/.exec(x.host.log())?.[1], 300);
@@ -85,6 +106,18 @@ export async function notificationClickStep(x: NotificationClickCtx): Promise<st
       await click(x.host.screen, x.host.log, "acc-bot-2", main);
       await moss.waitFor(`MOSS from alpha to ${bramble}`, showsBot(bramble), 30_000);
       return "with MOSS at another bot, the click went to this one";
+    });
+
+    await part(async () => {
+      await c.request("session.interrupt", { id: main });
+      await away();
+      await c.request("session.send", { id: main, message: { text: "ACCEPTANCE-CALL ask_card {}", clientMessageId: crypto.randomUUID() } }, 30_000);
+      const card = await x.until("the bot's card", 90_000, async () => (await c.request<{ cards: { id: string; bot?: string }[] }>("card.list")).cards.find((k) => k.bot === bramble)?.id, 300);
+      await x.until("the host hearing of the bot's card", 30_000, () => (x.host.log().includes(`router: ${card} placed`) ? true : undefined), 200);
+      await tap(/a tap of four fingers: the window of the card that waits comes to the front \(MOSS\)/, "the tap going to the bot's card");
+      await moss.waitFor(`MOSS from alpha to ${bramble}, by the tap`, showsBot(bramble), 30_000);
+      await x.approve(card);
+      return "with MOSS at another bot, a four-finger tap went to the one whose card waited";
     });
 
     // 3. A coding session, MOSS Code not running; it opens at the newest by itself, so the click is for the older.

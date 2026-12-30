@@ -238,8 +238,12 @@ interface EngineClient {
 
     /** What a bot does on an environment's screen ([on] as above), its picture only where it isn't the one numbered [after]; `null`: it uses nothing there. */
     suspend fun botScreen(bot: String, after: Long? = null, on: String? = null): BotScreenNow? = null
-    /** The bot has the screen again that this phone took over ([ScreenWatching.takeFrom]), and goes on. */
-    suspend fun giveBackScreen(bot: String, on: String? = null) {}
+    /** Every bot and coding session at a computer now, on any of the person's environments, the newest use first; an older environment tells of none. */
+    suspend fun screenWorks(): List<ScreenWork> = emptyList()
+    /** What one of them does on an environment, its picture only where it isn't the one numbered [after]; `null`: it uses nothing there. */
+    suspend fun screenWork(worker: ScreenWorker, after: Long? = null, on: String? = null): ScreenWorkNow? = null
+    /** It has the screen again that this phone took over ([ScreenWatching.takeFrom]), and goes on. */
+    suspend fun giveBackScreen(worker: ScreenWorker, on: String? = null) {}
 
     /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
     suspend fun notices(): List<EngineNotice> = emptyList()
@@ -265,6 +269,9 @@ interface EngineClient {
     suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean { throw NotSaved() }
     /** The same with no key: the environment takes over the one it already has for another provider. */
     suspend fun useSavedKey(plugin: String, index: Int) { throw NotSaved() }
+
+    /** The MOSS version of the environment this phone is linked to; `null` while it isn't known. */
+    suspend fun environmentVersion(): String? = null
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState

@@ -35,7 +35,7 @@ enum class CodePage(val title: String) {
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
     Rewind("Restore files"), Browser("Browser"), Simulator("Device preview"), Help("Commands"), Copy("Copy last answer"),
     Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
-    Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Options("Options")
+    Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Changes("Changes"), Options("Options")
 }
 
 data class TurnInfo(val mode: String = "standard", val tokens: Long? = null, val running: Long? = null, val finished: Long? = null,
@@ -73,7 +73,10 @@ data class HistoryHits(val hits: List<HistoryHit>, val reading: Boolean, val cut
 data class OlderRow(val id: String, val title: String, val detail: String)
 data class OlderPage(val items: List<OlderRow>, val cursor: String?)
 data class OutsideChoices(val rows: List<OlderRow>, val failed: List<String>)
-data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null)
+/** [speed]: of a model, how fast it usually answers the bots. */
+data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null, val speed: AnswerSpeed? = null)
+/** The medians of the last four weeks, whatever the period, and how many answers they rest on. */
+data class AnswerSpeed(val tokensPerSecond: Double?, val firstWordMs: Long?, val answers: Long)
 data class UsagePage(val rows: List<TokenAmount>, val next: String?)
 
 data class TerminalTab(val id: String, val title: String, val running: Boolean, val away: Boolean)

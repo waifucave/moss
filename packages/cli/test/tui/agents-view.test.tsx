@@ -91,12 +91,13 @@ describe("<AgentsView>", () => {
     expect(frame).toContain("—");
   });
 
-  test("a long title is truncated with an ellipsis rather than wrapping the row", () => {
+  test("a long title is faded without wrapping the row", () => {
     const s = applySessionList(emptyAgentsState(), [
       { sessionId: "s_long", activity: "background", title: "x".repeat(80) },
     ], T0);
     const frame = render(<AgentsView state={s} nowMs={T0} />).lastFrame() ?? "";
-    expect(frame).toContain("…");
+    expect(frame).not.toContain("…");
+    expect(frame).toContain("x".repeat(36));
     expect(frame).not.toContain("x".repeat(41));
   });
 });

@@ -94,6 +94,7 @@ Each setting is a key, with:
 | `hidden` | The plugin's own state, never listed in Settings. Not for a secret. |
 | `about` | For a bot's setting: `look` shows it on the bot's look page. `portrait` makes a hidden one the bot's picture, which lists show in a circle in place of its face. |
 | `dependsOn` | Another of the bot's settings, by key: this one is shown, and counts, only while that one differs from its default. |
+| `page` | Only for the plugins that come with MOSS: the page of Settings it stands on (`appearance`, `models` or `notifications`). Yours are on your plugin's own page. |
 | `userOnly` | `true` on a `boolean` of one environment: only you can switch it on, in MOSS or in the plugin's own page. No bot, no tool and no other device can. |
 
 `about`, `dependsOn`, `userOnly` and `bot-device` need `"engines": { "moss": "^1.1.0" }`; an older MOSS refuses a plugin that uses them.

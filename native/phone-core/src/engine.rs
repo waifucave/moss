@@ -2889,10 +2889,159 @@ pub async fn bot_screen_now(c: &impl Caller, bot: &str, after: Option<u64>, on: 
     Ok(BotScreenNow { now, picture })
 }
 
-/// `screen.giveBack`: the bot has its screen again and goes on. Nothing happens where this phone hasn't taken it.
-pub async fn give_back_screen(c: &impl Caller, bot: &str, on: Option<&str>) -> Result<(), CoreError> {
-    let r = c.call_json("screen.giveBack", whose(json!({ "bot": bot }), on)).await?;
+/// `screen.giveBack`: the bot or the session has its screen again and goes on. Nothing happens where this phone hasn't taken it.
+pub async fn give_back_screen(c: &impl Caller, worker: &ScreenWorker, on: Option<&str>) -> Result<(), CoreError> {
+    let r = c.call_json("screen.giveBack", whose(worker.named(), on)).await?;
     answer_of(&r, "screen.giveBack")
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Computers in use, by bots and by coding sessions (`screen.works`, `screen.work`, `screen_work_changed`): the card in a conversation
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The most `screen.works` answers with.
+const WORKS_MAX: usize = 256;
+
+/// Whose work it is.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum ScreenWorker {
+    Bot { id: String },
+    Session { id: String },
+}
+
+impl ScreenWorker {
+    /// As a call names it: `{ "bot": .. }` or `{ "session": .. }`.
+    pub fn named(&self) -> Value {
+        match self {
+            ScreenWorker::Bot { id } => json!({ "bot": id }),
+            ScreenWorker::Session { id } => json!({ "session": id }),
+        }
+    }
+    /// The one of the two that is named; none where both are, or neither.
+    fn read(v: &Value) -> Option<ScreenWorker> {
+        match (raw_str(v, "bot"), raw_str(v, "session")) {
+            (Some(b), None) if crate::cards::is_bot_id(b) => Some(ScreenWorker::Bot { id: b.to_string() }),
+            (None, Some(s)) if crate::cards::is_session_id(s) => Some(ScreenWorker::Session { id: s.to_string() }),
+            _ => None,
+        }
+    }
+    pub fn size(&self) -> usize {
+        match self {
+            ScreenWorker::Bot { id } | ScreenWorker::Session { id } => id.len(),
+        }
+    }
+}
+
+/// What the work is on: one app's window, the whole screen, or MOSS's built-in browser.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+pub enum ScreenWorkOn {
+    App,
+    Screen,
+    Browser,
+}
+
+/// One of the person's devices has the screen: this one, or another by its name where that is known.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenTaken {
+    pub mine: bool,
+    pub by: Option<String>,
+}
+
+/// A computer in use: what a bot or a coding session does there now.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWork {
+    pub worker: ScreenWorker,
+    /// The environment it is on, by its name.
+    pub computer: String,
+    pub on: ScreenWorkOn,
+    pub app: Option<String>,
+    /// What it does, in the words the agent gave its step.
+    pub doing: Option<String>,
+    /// The newest picture's number, which only grows; none: there is no picture yet.
+    pub picture: Option<u64>,
+    /// Where the agent's pointer is in that picture, as parts of its width and height.
+    pub pointer_x: Option<f64>,
+    pub pointer_y: Option<f64>,
+    /// The browser's tab, for `watch_tab` on `computer`.
+    pub tab: Option<String>,
+    pub taken: Option<ScreenTaken>,
+}
+
+impl ScreenWork {
+    pub fn size(&self) -> usize {
+        let len = |t: &Option<String>| t.as_ref().map_or(0, String::len);
+        self.worker.size() + self.computer.len() + len(&self.app) + len(&self.doing) + len(&self.tab) + self.taken.as_ref().map_or(0, |t| len(&t.by)) + 64
+    }
+}
+
+/// `now` None: it uses nothing there. `picture` None: there is none, or none newer than the one asked with.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWorkNow {
+    pub now: Option<ScreenWork>,
+    pub picture: Option<BotScreenPicture>,
+}
+
+/// A change: whose work, on which environment, and what it is now; None: it is over there.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenWorkChange {
+    pub worker: ScreenWorker,
+    pub computer: String,
+    pub now: Option<ScreenWork>,
+}
+
+fn computer_of(v: &Value) -> Option<String> {
+    value(v, "computer", 63)
+}
+
+pub fn screen_work(v: &Value) -> Option<ScreenWork> {
+    let part = |k: &str| get(v, "pointer").and_then(|p| get(p, k)).and_then(Value::as_f64).filter(|n| (0.0..=1.0).contains(n));
+    let (x, y) = (part("x"), part("y"));
+    let words = |v: &Value, k: &str, max: usize| text(v, k, max).filter(|t| !t.trim().is_empty());
+    let on = match raw_str(v, "on")? {
+        "app" => ScreenWorkOn::App,
+        "screen" => ScreenWorkOn::Screen,
+        "browser" => ScreenWorkOn::Browser,
+        _ => return None,
+    };
+    Some(ScreenWork {
+        worker: ScreenWorker::read(v)?,
+        computer: computer_of(v)?,
+        on,
+        app: words(v, "app", 80),
+        doing: words(v, "doing", 80),
+        picture: int(v, "picture").filter(|n| *n > 0).map(|n| n as u64),
+        pointer_x: x.filter(|_| y.is_some()),
+        pointer_y: y.filter(|_| x.is_some()),
+        tab: value(v, "tab", 128).filter(|_| on == ScreenWorkOn::Browser),
+        taken: get(v, "taken").filter(|t| t.is_object()).map(|t| ScreenTaken { mine: boolean(t, "mine") == Some(true), by: words(t, "by", 200) }),
+    })
+}
+
+/// A `screen_work_changed` event.
+pub fn screen_work_change(v: &Value) -> Option<ScreenWorkChange> {
+    let (worker, computer) = (ScreenWorker::read(v)?, computer_of(v)?);
+    let now = get(v, "now").and_then(screen_work).filter(|n| n.worker == worker && n.computer == computer);
+    Some(ScreenWorkChange { worker, computer, now })
+}
+
+/// `screen.works`: every bot and coding session at a computer now, on any of the person's environments, the newest use first and without pictures.
+pub async fn screen_works(c: &impl Caller) -> Result<Vec<ScreenWork>, CoreError> {
+    let r = c.call_json("screen.works", json!({})).await?;
+    answer_of(&r, "screen.works")?;
+    Ok(get(&r, "list").and_then(Value::as_array).map(|l| l.iter().take(WORKS_MAX).filter_map(screen_work).collect()).unwrap_or_default())
+}
+
+/// `screen.work`: what one does on an environment, with the newest picture it took itself unless that is the one numbered `after`.
+pub async fn screen_work_now(c: &impl Caller, worker: &ScreenWorker, after: Option<u64>, on: Option<&str>) -> Result<ScreenWorkNow, CoreError> {
+    let mut p = worker.named();
+    if let Some(n) = after {
+        p["after"] = json!(n);
+    }
+    let r = c.call_json("screen.work", whose(p, on)).await?;
+    answer_of(&r, "screen.work")?;
+    let now = get(&r, "now").and_then(screen_work).filter(|n| n.worker == *worker);
+    let picture = if now.is_some() { get(&r, "image").and_then(bot_picture) } else { None };
+    Ok(ScreenWorkNow { now, picture })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3056,6 +3205,13 @@ impl Notice {
 /// Features named in `protocol.hello`'s result (`features`).
 pub fn hello_features(v: &Value) -> Vec<String> {
     strings(v, "features", 64).into_iter().take(64).collect()
+}
+
+/// The version in `protocol.hello`'s result (`serverVersion`): three numbers, or none.
+pub fn hello_version(v: &Value) -> Option<String> {
+    let said = get(v, "serverVersion")?.as_str()?;
+    let parts: Vec<&str> = said.split('.').collect();
+    (parts.len() == 3 && parts.iter().all(|p| (1..=6).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))).then(|| said.to_string())
 }
 
 /// A setting's value: a toggle's boolean, a finite number, text, or null for none. Never a secret in a read.

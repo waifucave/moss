@@ -86,6 +86,9 @@ test("over: a reason stays until it is closed, a cost shows, and one with neithe
   expect(away).toBe(1);
   await w.tell({ talk: "talk_1", session: "s_1", phase: "over", costUsd: 0.12 });
   expect(screen.getByText("It cost about $0.12")).toBeDefined();
+  await w.tell({ talk: "talk_1", session: "s_1", phase: "over", unpriced: true });
+  expect(screen.getByText("No price is known for it")).toBeDefined();
+  expect(screen.queryByText(/\$/)).toBeNull();
   await w.tell({ talk: "talk_1", session: "s_1", phase: "over" });
   expect(document.querySelector(".cl-talk")).toBeNull();
   await w.tell({ talk: "talk_1", session: "s_2", phase: "over", why: "Not here." });

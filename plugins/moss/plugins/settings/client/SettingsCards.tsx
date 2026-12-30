@@ -2,7 +2,7 @@
 // over the page's body: a person confirms what they started where they started it, and Settings stays open while the card waits.
 // What the card says is the core's: this page places its sealed frames (the title, the words, the buttons) and reads none of it.
 // It places only what the person started (`personsCard`), also from a terminal or a phone while this page is open; an agent's or a bot's request is
-// the window's or the island's, never this page's.
+// the window's, never this page's.
 import { useState } from "react";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { Card as CardRoot, CardApprove, CardDeny, CardField, CardPage, useApprovals } from "@waifucave/moss-plugin-sdk/ui";
@@ -38,15 +38,15 @@ function OneCard({ c }: { c: CardMeta }) {
     <Card id={c.id} onReview={() => setWhole(true)}>
       {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
       <div className="cl-settings__card" data-subject={c.subject ?? c.kind}>
-        {/* The question is never cut: it takes the lines it needs (no `lines`). */}
+        {/* Let every field take its full height. The body scrolls between the question and the answers. */}
         <div className="cl-settings__card-head"><Card.Field name="title" /></div>
         <div className="cl-settings__card-body">
           {/* A device's add card draws its rows with its words (one frame). Every other card's rows say which one it is about (the title never
               carries a name): a plugin's stand first in `source`, a device's in `detail`. */}
           {c.subject === "device-add" ? <Card.Field name="what" />
-            : c.subject === "device-revoke" ? <><Card.Field name="detail" lines={8} /><Card.Field name="what" /></>
-            : <><Card.Field name="source" lines={6} /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" lines={8} />}</>}
-          {c.subject === "device-add" ? null : <Card.Field name="reason" lines={2} />}
+            : c.subject === "device-revoke" ? <><Card.Field name="detail" /><Card.Field name="what" /></>
+            : <><Card.Field name="source" /><Card.Field name="what" />{c.kind === "plugin-ok" ? null : <Card.Field name="detail" />}</>}
+          {c.subject === "device-add" ? null : <Card.Field name="reason" />}
           {c.kind === "plugin-ok" ? <MoreWords /> : null}
         </div>
         {/* No key presses an answer here: the app gives a key to an agent's request alone, and most of these can't be taken back. */}

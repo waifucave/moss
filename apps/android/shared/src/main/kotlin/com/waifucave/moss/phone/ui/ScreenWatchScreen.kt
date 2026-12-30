@@ -145,12 +145,15 @@ fun ScreenFlow(client: EngineClient, computerName: String, on: String? = null, o
 /** [leave]: what leaving it says, where it isn't a cross. */
 @Composable
 internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, leave: String? = null, onDone: () -> Unit) {
+    if (LocalDemoExamples.current != null) return DemoConnection(onDone)
     var watching by remember(displays) { mutableStateOf<ScreenWatchModel?>(null) }
     var attempt by remember(displays) { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val kept = LocalOpenScreens.current
+    Stands(kept, displays, put = {}, gone = { display = null })
     LaunchedEffect(displays, attempt) {
         displays.load()
-        displays.displays.firstOrNull()?.let { main -> watching = displays.watchModel(main).also { it.useDirectTouch(ScreenTouch.chosen(context) ?: it.directTouch) } }
+        (displays.displays.firstOrNull { it.id == kept?.display } ?: displays.displays.firstOrNull())?.let { shown -> watching = displays.watchModel(shown).also { it.useDirectTouch(ScreenTouch.chosen(context) ?: it.directTouch) } }
     }
     // The displays may be others by now: it begins again from the start.
     val again = { watching = null; attempt += 1 }
@@ -158,6 +161,7 @@ internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, lea
     val open = watching
     if (open == null) ScreenOpening(computerName, displays.words, leave, again, onDone)
     else ScreenWatchScreen(open, computerName, displays.displays, displays.away, onShow = { next ->
+        kept?.display = next.id
         watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch); it.wantsSound = open.hears }
     }, onAgain = again, leave = leave, onDone = onDone)
 }
@@ -193,7 +197,7 @@ internal fun ScreenHeader(title: String, onDone: () -> Unit, leave: String? = nu
         Box(Modifier.align(Alignment.Center).padding(horizontal = if (leave == null) 56.dp else 112.dp).semantics { heading() }) { NameText(title, MossType.title, c.text) }
         Box(Modifier.align(Alignment.CenterEnd)) {
             if (leave == null) RoundButton(MossIcon.Close.vector, phoneText("Done"), onClick = onDone)
-            else TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("screen-done")) { Text(leave, style = MossType.body, color = c.text, maxLines = 1) }
+            else TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp).testTag("screen-done")) { FadingText(leave, style = MossType.body, color = c.text, maxLines = 1) }
         }
     }
 }
@@ -218,14 +222,18 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
     val opening = !shown && model.framesShown == 0
     val c = MossTheme.colors
     val app = LocalContext.current.applicationContext
+    val window = LocalContext.current
     DisposableEffect(model) {
         if (model.makeSpeaker == null) model.makeSpeaker = { ScreenSpeaker(app, it) }
         if (model.putOnClipboard == null) model.putOnClipboard = { ScreenClipboard.put(app, it) }
         model.start()
         // Leaving the screen lets go of every button and key held, then stops the watch.
         onDispose {
-            model.stop()
-            model.video.release()
+            if (window.startsAgain()) model.stopForAnother()
+            else {
+                model.stop()
+                model.video.release()
+            }
         }
     }
     // The sound goes with the app, and comes back with it.
@@ -374,7 +382,7 @@ private fun LeaveWords(words: String, onDone: () -> Unit) {
     val d = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides androidx.compose.ui.unit.Density(d.density, min(d.fontScale, 1.15f))) {
         Box(Modifier.width(56.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp)).background(c.softButton).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onDone).testTag("screen-done").padding(horizontal = 2.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-            Text(words, style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center, maxLines = 3)
+            FadingText(words, style = MossType.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.text, textAlign = TextAlign.Center, maxLines = 3)
         }
     }
 }
@@ -398,6 +406,9 @@ private fun EdgeTap(modifier: Modifier, onTap: () -> Unit) {
 }
 
 // The phone on its side
+
+/** The window goes only to come again, as Android has it after a change of the phone the app doesn't take by itself. */
+internal fun Context.startsAgain(): Boolean = activity()?.isChangingConfigurations == true
 
 private tailrec fun Context.activity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.activity()
 
@@ -738,7 +749,7 @@ private fun ScreenKeyRow(model: ScreenWatchModel) {
             onClick = { model.press(k) }, contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = k.accessibilityName },
         ) {
-            if (symbol == null) Text(k.label, color = c.text, maxLines = 1)
+            if (symbol == null) NameText(k.label, androidx.compose.material3.LocalTextStyle.current, c.text)
             else Icon(symbol.vector, null, modifier = Modifier.size(18.dp), tint = c.text)
         }
     }
@@ -752,7 +763,7 @@ private fun ScreenKeyRow(model: ScreenWatchModel) {
                 colors = IconButtonDefaults.outlinedIconToggleButtonColors(contentColor = c.text, checkedContainerColor = c.inverse, checkedContentColor = c.onInverse),
                 border = ButtonDefaults.outlinedButtonBorder(),
                 modifier = Modifier.width(56.dp).height(48.dp).testTag("screen-key-${m.modifier.name}").semantics { contentDescription = m.name },
-            ) { Text(m.label, maxLines = 1) }
+            ) { NameText(m.label, androidx.compose.material3.LocalTextStyle.current, androidx.compose.material3.LocalContentColor.current) }
             ScreenKeys.Soft.entries.drop(2).forEach { key(it) }
         }
     }

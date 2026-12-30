@@ -182,7 +182,7 @@ private fun Foot(run: CodeQuestionRun, skip: (() -> Unit)?, goOn: () -> Unit) {
         }
         if (run.part.multiSelect) {
             val count = (run.draft.picked[run.at]?.size ?: 0) + if (run.own.isNotBlank()) 1 else 0
-            Text(phoneText("{0} selected", count), style = MossType.line, color = c.quiet, maxLines = 1, modifier = Modifier.padding(start = if (run.all > 1) 4.dp else 12.dp).weight(1f))
+            FadingText(phoneText("{0} selected", count), style = MossType.line, color = c.quiet, maxLines = 1, modifier = Modifier.padding(start = if (run.all > 1) 4.dp else 12.dp).weight(1f))
         } else Spacer(Modifier.weight(1f))
         if (skip != null) Box(Modifier.clip(CircleShape).clickable(enabled = !run.sending, role = Role.Button, onClick = skip).heightIn(min = 48.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
             Text(phoneText("Skip"), style = MossType.body, color = c.text)

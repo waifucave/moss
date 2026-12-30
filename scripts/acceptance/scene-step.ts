@@ -42,7 +42,7 @@ export interface SceneRowCtx {
   /** MOSS Code's own log so far. */
   appLog?(): string;
   /** Presses a card's Approve as every row does with her tab open (run.ts's `pressInHerTab`: her conversation's buttons, else the
-   *  island's or the app's fallback card button); says which answered. */
+   *  window's own button or the app's card page); says which answered. */
   pressCard(cardId: string): Promise<string>;
   /** MOSS Code's window in front (its test seam: a headless window never is), so the engine places a card in the window. */
   setMainFront?(on: boolean): void;

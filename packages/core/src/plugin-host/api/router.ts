@@ -56,6 +56,9 @@ export interface ApiRouterOptions {
    *  user-endpoint.ts), read at each call: the plugin's `net.fetch` reaches that origin as if its OK listed it, beside
    *  the hosts its OK does list. */
   userEndpoint?: (pluginId: string) => string | undefined;
+  /** A plugin's record with the hosts its settings name in its `network:` entries (runtime-sdk/model-plugins/
+   *  setting-hosts.ts), read at each `net.fetch` and `net.socket`, and the setting one of them still waits for. */
+  settingHosts?: (record: PluginRecord) => { record: PluginRecord; missing?: string };
   /** The kind (`sessions` or `bots`) of a live picture by its id: `pictures.open` is gated by the kind of the picture it
    *  opens (`picture.read.<kind>`), never by anything the call says. A picture that isn't there has none. */
   pictureKind?: (id: string) => DataKind | undefined;
@@ -109,7 +112,7 @@ function routeOnce(o: ApiRouterOptions): ApiRouter {
     // Listed in the catalog, served by no side yet (`ApiCallInfo.notYet`): the SDK types it as absent, and here it says why.
     const notYet = (API_CALLS[path] as ApiCallInfo).notYet;
     if (notYet !== undefined) throw new ContractError("refused", `${path} isn't available yet: ${notYet}`, { call: path });
-    const record = o.registry.get(call.pluginId);
+    let record = o.registry.get(call.pluginId);
     if (record === undefined) throw new ContractError("not_installed", `${call.pluginId} isn't installed`);
     if (!record.enabled || !LIVE.has(record.state)) {
       throw new ContractError("plugin_stopped", `${call.pluginId} is ${record.enabled ? record.state : "off"}${record.reason ? `: ${record.reason}` : ""}`);
@@ -117,12 +120,17 @@ function routeOnce(o: ApiRouterOptions): ApiRouter {
     const target = targetOf(path, call.args, o.commandOwner, o.pictureKind);
     // A plugin runs its own tree's commands with no `call:` (§5.4: `call:<plugin-id>` is for another plugin's).
     const ownCommand = path === "commands.run" && target?.plugin !== undefined && target.plugin.split("/")[0] === call.pluginId.split("/")[0];
+    let missing: string | undefined;
+    if ((path === "net.fetch" || path === "net.socket") && o.settingHosts !== undefined) ({ record, missing } = o.settingHosts(record));
     // The user's own endpoint for this plugin's provider counts as a granted host, for that origin's host and port.
-    const userOrigin = path === "net.fetch" && target?.host !== undefined ? o.userEndpoint?.(call.pluginId) : undefined;
-    let granted = userOrigin !== undefined && userOrigin === originOf(call.args[0]) ? [...record.granted, `network:${hostEntryOf(target!.host!, target!.port)}`] : record.granted;
+    // A socket goes to the same origin at its `wss:` form.
+    const userOrigin = (path === "net.fetch" || path === "net.socket") && target?.host !== undefined ? o.userEndpoint?.(call.pluginId) : undefined;
+    const asked = originOf(path === "net.socket" ? String(call.args[0]).replace(/^wss:/i, "https:") : call.args[0]);
+    let granted = userOrigin !== undefined && userOrigin === asked ? [...record.granted, `network:${hostEntryOf(target!.host!, target!.port)}`] : record.granted;
     // A capability that is another's for more things (`plugins.manage` reads too) carries that other with it.
     granted = withImplied(granted);
     if (!ownCommand && !apiCallAllowed(path, call.process, granted, target, o.allowNetwork)) {
+      if (missing !== undefined) throw new ContractError("refused", `Enter “${missing}” in this provider's settings first: it is empty, or can't stand in an address.`, { call: path });
       throw new ContractError("refused", refusal(path, call.process, target), { call: path });
     }
     const fn = handlerOf(o.handlers, path);

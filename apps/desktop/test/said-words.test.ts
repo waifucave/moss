@@ -69,7 +69,7 @@ interface Refusal { text: string; code: string; at: string }
 /** Every sentence of the sources, and every refusal among them with its place. */
 function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   const all = new Set<string>(), refusals: Refusal[] = [], onCards: Refusal[] = [];
-  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
+  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{model-alibaba,model-azure-openai,model-vertex,voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
   for (const g of globs) for (const found of new Glob(g).scanSync(root)) {
     // Use the same source folders and card checks on Windows and POSIX.
     const path = found.replaceAll("\\", "/");
@@ -224,8 +224,11 @@ test("pairing refusals and a failed save say what happened in Japanese", () => {
   expect(saidWords("This environment is already paired there. In Settings → Devices there, remove “Studio”, then show a new code and pair again.")).toContain("「Studio」を削除");
 });
 
+/** What the agent runtime says by itself (`runtime-warnings.ts`): its sources aren't here. */
+const RUNTIME_SAYS = new Set(["moss.kit.said.conversationNotSaved"]);
+
 test("every sentence the kit says in Japanese is still written that way in the engine or a plugin", () => {
-  expect(written(said.strings, "moss.kit.said.").filter(([, v]) => !there(v)).map(([, v]) => v)).toEqual([]);
+  expect(written(said.strings, "moss.kit.said.").filter(([k, v]) => !RUNTIME_SAYS.has(k) && !there(v)).map(([, v]) => v)).toEqual([]);
 });
 
 test("a sentence with one word changed is no longer found: a reworded one is reported", () => {

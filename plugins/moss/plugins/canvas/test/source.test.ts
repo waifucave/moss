@@ -41,11 +41,11 @@ describe("the source", () => {
 });
 
 describe("an opened block's last line", () => {
-  test("one line, cut at its most with an ellipsis", () => {
+  test("one line, bounded without adding dots", () => {
     const long = "x".repeat(500);
     const l = lastLineOf([{ type: "assistant_message", text: `first\n  ${long}  ` }])!;
     expect(l.length).toBe(LAST_LINE_MAX);
-    expect(l.endsWith("…")).toBe(true);
+    expect(l).toBe(long.slice(0, LAST_LINE_MAX));
     expect(lastLineOf([{ type: "assistant_message", text: "a\tb   c" }])).toBe("a b c");
   });
 

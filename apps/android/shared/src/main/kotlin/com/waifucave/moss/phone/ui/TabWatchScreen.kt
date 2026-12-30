@@ -43,7 +43,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.waifucave.moss.phone.model.KeyedText
@@ -66,39 +65,52 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
         }
         Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-                Text(model.tab.name, style = MossType.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                model.tab.host?.let { Text(it, style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                FadingText(model.tab.name, style = MossType.title, color = c.text, maxLines = 2)
+                model.tab.host?.let { FadingText(it, style = MossType.footnote, color = c.secondary, maxLines = 1) }
             }
-            if (model.state != TabWatchModel.State.Live) {
-                // (What is said of a stream is said of one.)
-            } else if (model.relayed) {
-                Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
-            } else if (model.pictures) {
-                Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
-            }
-            val size = model.size
-            val aspect = if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.aspectRatio(aspect).clip(RoundedCornerShape(10.dp))
-                        .background(if (model.videoSeen) Color.Transparent else c.softButton)
-                        .testTag("tab-picture"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TabPictureArea(model)
-                    // Touches and typing reach the tab only while the person holds it.
-                    TabTouchSurface(model.held && model.pointing == null, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
-                    TabKeyboard(model.held && model.pointing == null, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
-                    model.pointing?.let { PagePointer(model, it) }
-                }
-            }
-            if (model.pointing == null) TabStatus(model)
-            // Back at the message, for the person's own words about it.
-            TabControl(model, added = onDone)
-            if (model.tab.heldByUser) {
-                Text(phoneText("You are using this tab on your environment."), style = MossType.footnote, color = c.secondary)
-            }
+            TabWatchParts(model, onDone)
         }
+    }
+}
+
+/** A tab on a page with a head of its own: watched while it is shown. [again]: asks its environment for it once more, where the watch ended. */
+@Composable
+internal fun TabWatchBody(model: TabWatchModel, again: () -> Unit) {
+    WhileShown(model)
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { TabWatchParts(model, {}, again) }
+}
+
+@Composable
+private fun ColumnScope.TabWatchParts(model: TabWatchModel, onDone: () -> Unit, again: (() -> Unit)? = null) {
+    val c = MossTheme.colors
+    if (model.state != TabWatchModel.State.Live) {
+        // (What is said of a stream is said of one.)
+    } else if (model.relayed) {
+        Text(phoneText(TabWatchModel.relayWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
+    } else if (model.pictures) {
+        Text(phoneText(TabWatchModel.picturesWords), style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
+    }
+    val size = model.size
+    val aspect = if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f
+    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.aspectRatio(aspect).clip(RoundedCornerShape(10.dp))
+                .background(if (model.videoSeen) Color.Transparent else c.softButton)
+                .testTag("tab-picture"),
+            contentAlignment = Alignment.Center,
+        ) {
+            TabPictureArea(model)
+            // Touches and typing reach the tab only while the person holds it.
+            TabTouchSurface(model.held && model.pointing == null, Modifier.fillMaxSize()) { g, surface -> model.handle(g, surface) }
+            TabKeyboard(model.held && model.pointing == null, onText = { model.type(it) }, onReturn = { model.pressReturn() }, onBackspace = { model.pressBackspace() })
+            model.pointing?.let { PagePointer(model, it) }
+        }
+    }
+    if (model.pointing == null) TabStatus(model, again)
+    // Back at the message, for the person's own words about it.
+    TabControl(model, added = onDone)
+    if (model.tab.heldByUser) {
+        Text(phoneText("You are using this tab on your environment."), style = MossType.footnote, color = c.secondary)
     }
 }
 
@@ -199,7 +211,7 @@ private fun TabSurface(model: TabWatchModel) {
 }
 
 @Composable
-private fun TabStatus(model: TabWatchModel) {
+private fun TabStatus(model: TabWatchModel, again: (() -> Unit)? = null) {
     val c = MossTheme.colors
     when (val s = model.state) {
         TabWatchModel.State.Starting -> Text(phoneText("Connecting to your environment…"), style = MossType.footnote, color = c.secondary)
@@ -209,17 +221,17 @@ private fun TabStatus(model: TabWatchModel) {
             Spacer(Modifier.width(6.dp))
             Text(phoneText("Live"), style = MossType.footnote, color = c.secondary)
         }
-        is TabWatchModel.State.Ended -> EndedRow(model, s.words)
-        is TabWatchModel.State.Failed -> EndedRow(model, s.words)
+        is TabWatchModel.State.Ended -> EndedRow(model, s.words, again)
+        is TabWatchModel.State.Failed -> EndedRow(model, s.words, again)
     }
 }
 
 @Composable
-private fun EndedRow(model: TabWatchModel, words: String) {
+private fun EndedRow(model: TabWatchModel, words: String, again: (() -> Unit)? = null) {
     val c = MossTheme.colors
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (model.seen) Text(phoneText(words), style = MossType.footnote, color = c.secondary)
-        OutlinedButton(onClick = { model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(phoneText("Watch again"), color = c.text) }
+        OutlinedButton(onClick = { again?.invoke() ?: model.retry() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(phoneText("Watch again"), color = c.text) }
     }
 }
 

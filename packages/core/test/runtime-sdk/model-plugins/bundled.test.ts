@@ -2,12 +2,12 @@
 // generated and committed; this is the check that they match (CI fails while they don't), and that each one is a
 // valid child of `moss` that the plugin SDK classifies as it should: data for an endpoint, code for an adapter.
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GENERIC_ADAPTER_IDS, loadCatalog } from "@waifucave/clover-provider-catalog";
 import { pluginFromFolder } from "../../../src/bots/tests/fixtures";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginFolder } from "../../../src/runtime-sdk/model-plugins/bundled";
-import { checkModelPlugins, generateModelPlugins, oncePerModel } from "../../../src/runtime-sdk/model-plugins/generate";
+import { checkModelPlugins, generateModelPlugins, oncePerModel, TELEMETRY_MODELS_FILE, telemetryModels } from "../../../src/runtime-sdk/model-plugins/generate";
 
 const whole = loadCatalog();
 // The model MOSS runs itself (`local-model/`, in the catalog of a runtime that has the engine) is the core's own, no plugin.
@@ -16,6 +16,13 @@ const sdk = { ...whole, providers: whole.providers.filter((p) => p.id !== "local
 describe("the bundled model plugins", () => {
   test("the committed folders match what the SDK's catalog generates (run generate.ts --write if not)", () => {
     expect(checkModelPlugins()).toEqual([]);
+  });
+
+  test("the models a report may name are the catalog's, and none of a server on the person's own computer", () => {
+    expect(readFileSync(TELEMETRY_MODELS_FILE, "utf8") === telemetryModels()).toBe(true);
+    const list = telemetryModels();
+    for (const id of ['"anthropic"', '"openai"', '"moss-cloud"']) expect(list).toContain(id);
+    for (const p of whole.providers) if (p.authKinds.includes("local-none")) expect(list).not.toContain(`  ${JSON.stringify(p.id)}:`);
   });
 
   test("Claude on Bedrock stands once for each model, whatever places it can run in", () => {
@@ -59,8 +66,8 @@ describe("the bundled model plugins", () => {
         expect(entry.adapter).toBe("adapter");
         continue;
       }
-      // One that adds a host half of its own (a listener of MOSS Voice's) has it for that alone: its models stay on the core's generic adapter.
-      expect(c.report.class).toBe(["openai", "openrouter", "xai"].includes(id) ? "code" : "data");
+      // One that adds a host half of its own (a listener or a talk of MOSS Voice's) has it for that alone: its models stay on the core's generic adapter.
+      expect(c.report.class).toBe(["alibaba", "openai", "openrouter", "stepfun-intl", "xai", "zhipu"].includes(id) ? "code" : "data");
       expect(entry.endpoint).toBeDefined();
       if (provider.defaultEndpoints["api"] !== undefined) expect(entry.endpoint!.baseUrl).toBe(provider.defaultEndpoints["api"]);
       else expect(entry.endpoint!.baseUrl).toContain("${setting:");

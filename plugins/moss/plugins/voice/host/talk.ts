@@ -24,7 +24,7 @@ const OPEN_MS = 10 * 60_000, CALL_MS = 20_000;
 const ENDED_MS = 8_000;
 const HISTORY = 12, LINE_MAX = 1_000;
 
-interface Model { id: string; title: string; detail?: string; help?: string; words: "agent" | "itself" }
+interface Model { id: string; title: string; detail?: string; help?: string; words: "agent" | "itself"; onlyAsked?: boolean }
 type Entry = PointEntry<{ name?: unknown; talk?: unknown; ready?: unknown; models?: unknown }>;
 interface Holder { entry: Entry; name: string; model: Model; id: string }
 type Whom = { bot: string } | { code: true };
@@ -123,7 +123,7 @@ export class TalkHost {
       return {
         words: h.model.words, row: {
           id: h.id, name: `${h.name} ${h.model.title}`, ready: not === undefined, ...(not !== undefined ? { why: not.why } : {}), ...(not?.needs !== undefined ? { needs: not.needs } : {}),
-          ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), ...(h.model.detail !== undefined ? { price: h.model.detail } : {}),
+          ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), price: h.model.detail ?? "No price is known.",
           ...(used?.id === h.id ? { used: true as const } : {}),
         },
       };
@@ -195,7 +195,8 @@ export class TalkHost {
     const { api, log } = this.d;
     let holder: Promise<{ h: Holder; args: Record<string, unknown> }> | undefined;
     // The same one for as long as the talk lasts, whatever is picked meanwhile.
-    const held = () => (holder ??= (async () => { const h = await this.#holder(await this.#holders(), await this.#chosen()); return { h, args: await this.#args(h, talk) }; })());
+    let onlyAsked = false;
+    const held = () => (holder ??= (async () => { const h = await this.#holder(await this.#holders(), await this.#chosen()); onlyAsked = h.model.onlyAsked === true; return { h, args: await this.#args(h, talk) }; })());
     const call = async (method: string, args: Record<string, unknown>): Promise<unknown> => api().points.call(CONVERSATIONS, (await held()).h.entry, "talk", args, { method, timeoutMs: CALL_MS });
     let queue: Uint8Array[] | undefined = [];
     const talking: Talking = new Talking({
@@ -207,6 +208,7 @@ export class TalkHost {
         },
         hear: (name, audio) => call("hear", { talk: name, audio }),
         answer: (name, piece) => call("answer", { talk: name, ...piece }),
+        onlyAsked: () => onlyAsked,
         hush: (name) => call("tell", { talk: name, hush: true }),
         stop: (name) => (holder === undefined ? Promise.resolve() : call("tell", { talk: name, stop: true })),
       },

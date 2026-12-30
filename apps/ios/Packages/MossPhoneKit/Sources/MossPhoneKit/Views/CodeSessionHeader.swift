@@ -6,6 +6,7 @@ struct CodeSessionHeader: View {
     @Environment(\.codePages) private var pages
     @Environment(\.openSessionTabs) private var openTabs
     @Environment(\.openEnvironmentScreen) private var openScreen
+    @Environment(\.demoExamples) private var examples
     @State private var panel: CodePanel?
     @State private var renaming = false
     @State private var title = ""
@@ -24,6 +25,9 @@ struct CodeSessionHeader: View {
     @State private var chosen: (() -> Void)?
     @State private var menuTop: CGFloat = 0
     let session: SessionControls
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var windows
+    @Environment(\.ownWindows) private var ownWindows
 
     private func change(_ edit: SessionEdit) {
         let id = session.row.id
@@ -49,17 +53,18 @@ struct CodeSessionHeader: View {
                 renaming = true
             },
         ]
-        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: phoneText("Move"), icon: .monitor) { moving = true }) }
+        if examples == nil, session.client != nil, MoveModel.can(row) { own.append(Entry(title: phoneText("Move"), icon: .monitor) { moving = true }) }
         if board?.features.isEmpty == false, row.kind == "coding", !row.isProjectLead, !row.chat, row.sideOf == nil, row.parent == nil {
             own.append(Entry(title: phoneText("Move to project"), icon: .folder) { choosingProject = true })
         }
-        if let branchOff, row.archived != true { own.append(Entry(title: phoneText(Branches.menu), icon: .branch, act: branchOff)) }
+        if examples == nil, let branchOff, row.archived != true { own.append(Entry(title: phoneText(Branches.menu), icon: .branch, act: branchOff)) }
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: phoneText("Move to top level"), icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: phoneText("Nest under"), icon: .indent) { nesting = true }) }
         own.append(Entry(title: phoneText("Copy session ID"), icon: .copy) { UIPasteboard.general.string = row.id })
         if let branch = row.branch, !branch.isEmpty {
             own.append(Entry(title: phoneText("Copy branch"), icon: .copy) { UIPasteboard.general.string = branch })
         }
+        if windows, ownWindows { own.append(Entry(title: phoneText("Open in its own window"), icon: .window) { openWindow(id: CodeWindows.session, value: row.id) }) }
         if let board, board.offersPanels { own.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export }) }
         if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
         // What moves a session about stands together, one press further: all of it in the one menu went on under the message box.
@@ -95,7 +100,7 @@ struct CodeSessionHeader: View {
         // A chat has files of its own, and no changes to a project.
         if !row.chat { panels.append(Entry(title: phoneText("Changes"), icon: .fileDiff) { panel = .changes }) }
         panels.append(Entry(title: phoneText("Files"), icon: .folder) { panel = .files })
-        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
+        if examples == nil, session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: phoneText("Folders"), icon: .folder) { foldering = true }) }
         panels.append(Entry(title: phoneText("Options"), icon: .gear) { panel = .options })
         panels += further
         let navigation = [Entry(title: row.chat ? phoneText("New chat") : phoneText("New session"), icon: .edit, act: session.create)]

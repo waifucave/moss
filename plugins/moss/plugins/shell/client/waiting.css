@@ -35,11 +35,16 @@
 }
 
 .cl-waiting__what {
+  display: flex;
+  gap: 0.25em;
   flex: 1 1 0;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: clip;
   white-space: nowrap;
+}
+
+.cl-waiting__title {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .cl-waiting__word {

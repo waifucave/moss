@@ -3,8 +3,8 @@
 // verifies with; the broker is the real one. What it pins (the reviewer's cross-contract case):
 // * an answer whose proof names program P, sent on a connection of program Q, is refused; one signed with another
 //   program's key is refused as that program's;
-// * a right-key answer for a card placed in another program's window, or on the island, is refused;
-// * the island's drawer takes a press only for a card placed there; computer use acting refuses every app answer.
+// * a right-key answer for a card placed in another program's window, or in none, is refused;
+// * computer use acting refuses every app answer.
 import { describe, expect, test } from "bun:test";
 import { programAnswerKeyStatement, programCardAnswerSigningInput, cardAnswerSigningInput, type Card, type Caller, type Program } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../approvals/broker";
@@ -44,12 +44,12 @@ async function world(o: { singleKey?: boolean } = {}) {
   const broker = new MossApprovalBroker({ clock, levels: () => "ask", verify: deviceProofVerifier(registry, table), localComputer: "Studio" });
   const door = new EngineSurfaceDoor();
   const router = new EngineCardRouter({ clock, hostLive: false });
-  door.watch(() => router.hostLive(door.islandLive()));
+  door.watch(() => router.hostLive(door.hostLive()));
   routeBrokerCards(broker, router);
   let acting = false;
   const logs: string[] = [];
   const methods = cardMethods(() => broker, () => undefined, { log: (line) => logs.push(line), press: (c, id) => cardPressGate({ door, router }, c.connId, id), acting: () => acting });
-  // Today's app (MOSS Code's window, which draws the island until the host is built) and MOSS's window.
+  // Today's app (MOSS Code's window) and MOSS's window.
   const code = conn(1, "code");
   const moss = conn(2, "moss");
   const host = conn(3, "host");
@@ -88,14 +88,17 @@ describe("card.answer across the door, the router and the program keys", () => {
     expect(await w.answer(w.moss, card, w.keys.mossKey, "moss")).toEqual({ accepted: true });
   });
 
-  test("no window focused: the island draws it and takes the press; a window's right key does not", async () => {
+  test("no window focused: the open one has it and takes the press; with none open it waits, and no window's right key is taken", async () => {
     const w = await world();
-    w.router.report({ connId: 2, program: "moss" }, { windows: [{ window: "moss", focused: false, visible: true, showing: { kind: "bot", id: "bot-a" } }] });
+    const moss = (visible: boolean) => w.router.report({ connId: 2, program: "moss" }, { windows: [{ window: "moss", focused: false, visible, showing: { kind: "bot", id: "bot-a" } }] });
+    moss(false);
     const card = await w.raise("bot-a");
-    // Visible but not focused: the island, whose drawer today is MOSS Code's window program.
-    expect(w.router.placementOf(card.id)).toEqual({ kind: "island" });
-    expect(await w.answer(w.moss, card, w.keys.mossKey, "moss")).toEqual({ accepted: false, reason: "this card is on the island now" });
-    expect(await w.answer(w.code, card, w.keys.codeKey, undefined)).toEqual({ accepted: true });
+    expect(w.router.placementOf(card.id)).toEqual({ kind: "elsewhere", tells: "host" });
+    for (const [from, key, as] of [[w.moss, w.keys.mossKey, "moss"], [w.code, w.keys.codeKey, undefined]] as const) expect(await w.answer(from, card, key, as)).toEqual({ accepted: false, reason: "this card isn't drawn on this environment now" });
+    moss(true);
+    expect(w.router.placementOf(card.id)).toEqual({ kind: "conversation", program: "moss", window: "moss" });
+    expect(await w.answer(w.code, card, w.keys.codeKey, undefined)).toEqual({ accepted: false, reason: "this card is drawn in another program's window now" });
+    expect(await w.answer(w.moss, card, w.keys.mossKey, "moss")).toEqual({ accepted: true });
   });
 
   test("a card in one window of a program: only that window's connection takes it; computer use acting refuses all", async () => {
@@ -129,9 +132,9 @@ describe("computer use and MOSS Code's key in the program table", () => {
 
   test("a desktop with no single key: MOSS Code's key in the program table verifies only when the proof names program code", async () => {
     const w = await world({ singleKey: false });
+    w.router.report({ connId: 1, program: "code" }, { windows: [{ window: "main", focused: false, visible: true, showing: null }] });
     const card = await w.raise("bot-a");
-    // No window reports: the island, drawn by MOSS Code's window program today.
-    expect(w.router.placementOf(card.id)).toEqual({ kind: "island" });
+    expect(w.router.placementOf(card.id)).toEqual({ kind: "strip", program: "code", window: "main" });
     expect(await w.answer(w.code, card, w.keys.codeKey, undefined)).toMatchObject({ accepted: false });
     expect(await w.answer(w.code, card, w.keys.codeKey, "code")).toEqual({ accepted: true });
   });

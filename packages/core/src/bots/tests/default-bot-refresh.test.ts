@@ -67,6 +67,23 @@ describe("MOSS, the default bot", () => {
     await b.shutdown();
   });
 
+  test("new words reach a home the step already ran in, where hers are still an earlier default's; her name and look stay as they are", async () => {
+    const home = await olderHome();
+    await (await start(home)).shutdown();
+    writeFileSync(instructionsFile(home, "alpha"), OLD_INSTRUCTIONS);
+    const file = recordFile(home, "alpha"), record = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    writeFileSync(file, JSON.stringify({ ...record, name: "Alpha" }, null, 2));
+    let b = await start(home);
+    expect(b.bots.records!.instructions("alpha")).toBe(DEFAULT_BOT_INSTRUCTIONS);
+    expect(b.bots.records!.get("alpha")!.name).toBe("Alpha");
+    await b.shutdown();
+    // Theirs stay theirs.
+    writeFileSync(instructionsFile(home, "alpha"), "You are Alpha, my way.");
+    b = await start(home);
+    expect(b.bots.records!.instructions("alpha")).toBe("You are Alpha, my way.");
+    await b.shutdown();
+  });
+
   test("a name, instructions, greeting, colour or model the person changed is kept; the rest is refreshed", async () => {
     // A bot they renamed keeps its name.
     let home = await olderHome((r) => { r.name = "Juno"; });

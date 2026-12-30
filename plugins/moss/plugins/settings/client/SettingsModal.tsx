@@ -5,12 +5,12 @@ import { windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 // account and devices, appearance and notifications, plugins with their states, OKs and logs, and each
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
-import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
+import { FadingText, HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
 import { hasToolGroups, PermissionChoice, TOOL_WORDS, ToolGroups } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconCheck, IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
-import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PluginRows, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
@@ -42,7 +42,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   get models() { return ["Default model"]; },
   get devices() { return [S.devices, S.relayTitle, S.rename, S.pairTitle, S.screen, "attach", "environments"]; },
   get appearance() { return [S.shard, S.theme, S.themePlugin, S.textSize, S.language]; },
-  get telemetry() { return ["reporting", "startup", "failures"]; },
+  get telemetry() { return ["reporting", "startup", "failures", "speed"]; },
   get privacy() { return [S.privacyPlace, "read", "block"]; },
   get notifications() { return [S.notifyNeedsYou, S.notifyAgentDone, S.notifySounds]; },
   get coding() { return [S.codingProjects, S.codingNotes, S.takeOver, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"]; },
@@ -875,6 +875,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <PluginRows door={props.door} app={props.app ?? "code"} page="appearance" item={props.item} />
         </>
       );
     case "notifications":
@@ -891,6 +892,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             <Toggle label={S.notifySounds} on={values.notifications.sounds} onChange={(v) => onChange("notifications.sounds", v)} path="notifications.sounds" />
           </Row>
           {/* These arrive with settings.list. They come after, so a switch already under the pointer stays there. */}
+          <PluginRows door={props.door} app={props.app ?? "code"} page="notifications" item={props.item} />
           <PhoneAlerts rows={values.phoneAlerts ?? []} setUp={ownEntry(props.door, "push.setup")} onChange={onChange} />
         </>
       );
@@ -933,7 +935,7 @@ function Page({ props }: { props: SettingsModalProps }) {
                 {/* A pick only asks: the level that holds stays marked until the engine has it (in MOSS, once its card is answered).
                     Where a level can't be changed (an environment that is off), it is said, not drawn as a choice. */}
                 {props.onRequestLevel && !l.fixed ? (
-                  <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, o.label]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
+                  <Choice list label={S.levelFor(l.computer)} value={l.level} options={values.levelOptions.map((o) => o.id)} labels={Object.fromEntries(values.levelOptions.map((o) => [o.id, <FadingText key={o.id} className="cl-settings__level-label" text={o.label} />]))} requested={asked} onChange={(v) => props.onRequestLevel?.(l.computer, v)} />
                 ) : (
                   <span className="cl-settings__level" data-level={l.level}>{l.oldTitle ?? name(l.level)}</span>
                 )}
@@ -1027,7 +1029,7 @@ export function SettingsModal(input: SettingsModalProps) {
   if (!props.hideRows?.includes("appIcon")) listed.set("appearance", [S.appIcon, ...Object.values(S.appIcons)]);
   listed.set("plugins", props.values.plugins.map(p => p.name));
   for (const e of ownEnvironment(props.door)?.entries ?? []) {
-    const p = placeOf(e.id, props.app ?? "code");
+    const p = placeOf(e.id, props.app ?? "code", e.section);
     if (p !== undefined && "page" in p) listed.set(p.page, [...(listed.get(p.page) ?? []), e.title, ...(e.choices ?? []).map((c) => c.title)]);
   }
   const all: SettingsTab[] = [];

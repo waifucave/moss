@@ -15,6 +15,8 @@ import UIKit
         // The person answered it: nothing is under a finger any more.
         didSet { if !down, let card, asking?.id != card.id { drop() } }
     }
+    /// The person speaks into the message box: a card or a question takes its place when they are done.
+    var speaking = false
     @ObservationIgnored private var down = false
     @ObservationIgnored private var leaving: Task<Void, Never>?
 

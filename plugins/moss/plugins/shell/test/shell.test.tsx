@@ -72,6 +72,8 @@ const SidebarStub: EntryComponent = ({ props }) => (
 );
 
 let browserHost: PageHost | undefined;
+/** Called as the second stand-in editor is about to let go of its changes, the last of the two to do so. */
+let docsLetGo: (() => void) | undefined;
 const COMPONENTS: Record<string, EntryComponent> = {
   Shell: Shell as EntryComponent,
   AgentTab: AgentTab as EntryComponent,
@@ -133,7 +135,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
   },
   // A second one beside it.
   KeptDocs: ({ props }) => {
-    useEffect(() => { if (props.closing === true) setTimeout(() => emitLayerMessage({ type: "child-hold", child: "m-docs", held: false }), 60); }, [props.closing]);
+    useEffect(() => { if (props.closing === true) setTimeout(() => { docsLetGo?.(); emitLayerMessage({ type: "child-hold", child: "m-docs", held: false }); }, 60); }, [props.closing]);
     return <iframe data-moss-mount="m-docs" title="another editor" data-closing={props.closing === true || undefined} />;
   },
   // An editor whose changes have a copy: told that the person closes it, it lets the copy go and holds nothing any more.
@@ -1273,12 +1275,15 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     for (const child of ["m-kept", "m-docs"]) await act(async () => emitLayerMessage({ type: "child-hold", child, held: true, kept: true }));
     fireEvent.click(screen.getByRole("button", { name: "Close The panels" }));
     expect(screen.getByRole("alertdialog").textContent).toContain("Sheets, Documents");
-    act(() => screen.getByRole("button", { name: "Close anyway" }).click());
-    expect(editors().map((e) => e?.dataset.closing)).toEqual(["true", "true"]);
-    await act(() => Bun.sleep(40));
-    expect(editors().map((e) => e !== null)).toEqual([true, true]);
-    await act(() => Bun.sleep(120));
-    expect(editors()).toEqual([null, null]);
+    // Both stand until the last has let go, however long that takes here.
+    let stood: boolean[] | undefined;
+    docsLetGo = () => { stood = editors().map((e) => e !== null); };
+    try {
+      act(() => screen.getByRole("button", { name: "Close anyway" }).click());
+      expect(editors().map((e) => e?.dataset.closing)).toEqual(["true", "true"]);
+      await waitFor(() => expect(editors()).toEqual([null, null]), { timeout: 3_000 });
+      expect(stood).toEqual([true, true]);
+    } finally { docsLetGo = undefined; }
   });
 
   test("a panel hidden with the panel button comes back with its tabs; a hidden panel whose tab holds unsaved work asks before it goes", async () => {

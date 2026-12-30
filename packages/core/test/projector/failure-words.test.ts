@@ -69,6 +69,13 @@ describe("the usual failures", () => {
     const hostile = { type: "result", subtype: "success", result: body("example", "private_prompt"), api_error_status: 400 } as const;
     expect(failureDiagnostic("bad_request", hostile)).toBe("turn failed kind=bad_request provider_code=400 status=400");
   });
+  test("a request that got no answer is logged with a name for why, never the runtime's words", () => {
+    const logged = (raw: string) => failureDiagnostic("network", { type: "result", subtype: "success", result: raw, api_error_status: null } as never);
+    expect(logged("provider request failed (network): Unable to connect. Is the computer able to access the url?")).toBe("turn failed kind=network provider_code=unknown status=unknown cause=refused");
+    expect(logged("provider request failed (network): read EPIPE, private words")).toBe("turn failed kind=network provider_code=unknown status=unknown cause=EPIPE");
+    expect(logged("provider request failed (network): private words")).toBe("turn failed kind=network provider_code=unknown status=unknown cause=other");
+  });
+
   test("each says what happened and what to do", () => {
     expect(words("network", null, "fetch failed")).toBe("Anthropic can't be reached. Check your internet connection, then try again.");
     expect(words("stall", null, "no bytes for 90s")).toBe("Anthropic stopped answering. Try again.");
@@ -129,7 +136,8 @@ describe("the provider's own message", () => {
   test("a long one ends with a sentence", () => {
     const said = providerSaid(`HTTP 400 — ${body(`The first sentence says what is wrong with it. ${"And then it goes on ".repeat(30)}.`)}`)!;
     expect(said).toBe("The first sentence says what is wrong with it.");
-    expect(providerSaid(`HTTP 400 — ${body("word ".repeat(200))}`)!.length).toBeLessThanOrEqual(PROVIDER_SAID_MAX + 1);
+    expect(providerSaid(`HTTP 400 — ${body("word ".repeat(200))}`)).toBeUndefined();
+    expect(said.length).toBeLessThanOrEqual(PROVIDER_SAID_MAX);
   });
 });
 

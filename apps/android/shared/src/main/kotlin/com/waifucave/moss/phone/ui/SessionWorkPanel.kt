@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.PanelTab
 import com.waifucave.moss.phone.vm.SessionsListModel
 import kotlinx.coroutines.*
 
@@ -27,6 +29,9 @@ internal suspend fun <T> workReply(read: suspend () -> T): T? =
 /** Shared only by the open session's conversation and its sheet. Output never goes in the index. */
 internal class WorkBoard(val id: String, val client: EngineClient, private val scope: CoroutineScope) {
     var list by mutableStateOf<SessionWork?>(null)
+    /** The tasks were asked for once, whatever came of it. */
+    var asked by mutableStateOf(false)
+        private set
     var jump by mutableStateOf<Long?>(null)
     var pins by mutableStateOf<List<AnswerPin>?>(null)
     var pages by mutableStateOf(emptyList<WorkPage>())
@@ -44,7 +49,8 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     suspend fun refresh() {
         val n = ++reading
         val got = workReply { client.work(id) }
-        if (reading == n) list = got
+        // A reading that fails keeps what was read before: a moment without the link says nothing about the tasks.
+        if (reading == n) { asked = true; if (got != null) list = got }
     }
     fun change(action: suspend () -> Unit) {
         if (busy) return
@@ -72,7 +78,7 @@ internal val LocalWork = compositionLocalOf<WorkBoard?> { null }
 
 @Composable
 internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions: List<ChatMessage>, reconnecting: Boolean,
-                         openSession: (SessionRow) -> Unit): WorkBoard? {
+                         model: ConversationModel, openSession: (SessionRow) -> Unit): WorkBoard? {
     if (row == null || sessions == null || row.chat || row.sideOf != null) return null
     val scope = rememberCoroutineScope()
     val board = remember(row.id, sessions) { WorkBoard(row.id, sessions.client, scope) }
@@ -86,7 +92,9 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
     }
     LaunchedEffect(board, front, row.pinsAt) { if (front) board.readPins() }
     val page = board.pages.lastOrNull()
-    if (page != null) WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
+    if (page != null) CompositionLocalProvider(LocalPanels provides remember(model, board) { PanelRow(model, board) }) {
+        WorkSheet(row, board, page, sessions) { board.pages = emptyList(); openSession(it) }
+    }
     val refused = page?.board?.takeIf { it.failed } ?: board.takeIf { it.failed }
     if (refused != null) AlertDialog(onDismissRequest = { refused.failed = false },
         title = { Text(phoneText("Couldn’t update the session")) },
@@ -192,6 +200,7 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
                 NameText(title, MossType.title, MossTheme.colors.text, Modifier.weight(1f))
                 TextButton(onClick = ::close) { Text(phoneText("Done")) }
             }
+            if (root.pages.size == 1 && page.row == null) PanelTabs(PanelTab.Own(if (page.overview) CodePage.Overview else CodePage.Tasks))
             key(page) {
                 LaunchedEffect(front) {
                     if (front) do {
@@ -283,7 +292,7 @@ internal fun WorkHeading(text: String) {
 @Composable
 private fun WorkList(root: WorkBoard, board: WorkBoard) {
     val list = board.list
-    if (list == null) { Text(phoneText("Couldn’t load tasks")); return }
+    if (list == null) { if (board.asked) Text(phoneText("Couldn’t load tasks")) else LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     val (active, ended) = list.top.partition { it.running }
     LazyColumn {
         if (list.tasks.isEmpty()) item { WorkHeading(phoneText("No background tasks")) }

@@ -159,13 +159,13 @@ describe("a card is heard by its own bot's plugin and any plugin with approvals.
     const luna = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "luna" } });
     const lunaPart = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "luna/extra" } });
     const sol = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "sol" } });
-    // Any plugin with `approvals.all` hears every card, the bundled island or a copy of it under another id; the tree's name alone is no key.
-    const tree = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "moss/island" } });
-    const copy = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "mirror-island" } });
+    // Any plugin with `approvals.all` hears every card, the bundled pill or a copy of it under another id; the tree's name alone is no key.
+    const tree = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "moss/pill" } });
+    const copy = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "mirror-pill" } });
     const treeWithout = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "moss/other" } });
     const allAlone = conn("layer", ["approvals"], { caller: { kind: "plugin", pluginId: "all-alone" } });
     const app = conn("app", ["approvals"]);
-    const holds: Record<string, string[]> = { "all-alone": ["approvals.all"], "moss/island": ["approvals", "approvals.all"], "mirror-island": ["approvals", "approvals.all"] };
+    const holds: Record<string, string[]> = { "all-alone": ["approvals.all"], "moss/pill": ["approvals", "approvals.all"], "mirror-pill": ["approvals", "approvals.all"] };
     const r = { connections: () => [luna.c, lunaPart.c, sol.c, tree.c, copy.c, treeWithout.c, allAlone.c, app.c], pluginCapabilities: (id: string) => holds[id] ?? ["approvals"] };
     const off = approvalCoreEvents(broker, (e, o) => sendCoreEvent(r, e, o), () => clock.now());
     return { broker, luna, lunaPart, sol, tree, copy, treeWithout, allAlone, app, off };

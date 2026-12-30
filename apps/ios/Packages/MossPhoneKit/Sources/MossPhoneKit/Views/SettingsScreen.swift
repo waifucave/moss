@@ -20,6 +20,7 @@ public struct SettingsScreen: View {
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
+    @Environment(\.demoExamples) private var examples
     @State private var addHostModel: PairingModel?
     @Environment(\.codePages) private var historyPages
     @State private var path: [SettingsPage] = []
@@ -29,6 +30,9 @@ public struct SettingsScreen: View {
     @State private var setAside: String?
     @Environment(\.settingsOpensAt) private var opensAt
     @Environment(\.codeSetting) private var codeSetting
+    @Environment(\.openURL) private var openURL
+    @Environment(SessionsListModel.self) private var sessions: SessionsListModel?
+    @Environment(\.startsSession) private var startsSession
 
     public init(
         model: SettingsModel,
@@ -54,12 +58,16 @@ public struct SettingsScreen: View {
         self.onDone = onDone
     }
 
+    /// The guide is through: a new session, where the app starts one.
+    private func onStart() { onDone(); startsSession?() }
     private var nowMs: Int64 { nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000) }
 
     public var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if let bot {
+                if let bot, let engine = model.client as? DemoEngineClient {
+                    DemoBotTask(bot: bot, engine: engine, close: onDone)
+                } else if let bot {
                     BotLookEditor(bot: bot, only: botLook, model: model, onChange: onLookSaved,
                                   onHelp: { helpEntry = $0 }, onDone: onDone)
                 } else { firstPage }
@@ -80,6 +88,10 @@ public struct SettingsScreen: View {
                     case .provider(let id?): ProviderKeyPage(model: model, id: id, onSaved: { path.removeLast(min(2, path.count)) })
                     case .secret(let name): SecretPage(model: model, name: name, onDone: { if !path.isEmpty { path.removeLast() } })
                     case .device(let id): DevicePage(model: model, id: id, now: nowMs)
+                    case .setup: SetupPage(model: model) { onStart() }
+                    case .settingsFile: if let list = model.selectedList { SettingsFilePage(client: model.client, environment: list.computer) }
+                    case .usage: if let sessions { UsageList(client: model.client, sessions: sessions).navigationTitle(phoneText("Usage")).navigationBarTitleDisplayMode(.inline) }
+                    case .otherAgents: OtherAgentsPage(model: model)
                     case .choices(let id): if let entry = model.entry(id: id) { SettingsChoicePickerScreen(model: model, entry: entry) }
                     }
                 }
@@ -226,6 +238,8 @@ public struct SettingsScreen: View {
         case "keys" where part[1] == "models": return [first, .choices("model.default")]
         case "keys": return [first] + (part[1] == "provider" ? [.provider(nil)] + part.dropFirst(2).map { .provider($0) } : [.secret(part[1] == "new" ? nil : part[1])])
         case "devices": return [first, .device(part[1])]
+        case "account": return [first] + [["setup": SettingsPage.setup, "file": .settingsFile, "usage": .usage][part[1]]].compactMap { $0 }
+        case "coding" where part[1] == "others": return [first, .otherAgents]
         default: return [first]
         }
     }
@@ -250,7 +264,7 @@ public struct SettingsScreen: View {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.phoneLine, id: "settings-tab-phone")
-                    if model.app == .code { shardRow }
+                    if examples == nil, model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
                 if model.app == .moss, !model.host.archivedBots.isEmpty {
@@ -289,7 +303,9 @@ public struct SettingsScreen: View {
                     }
                 }
             } else {
-                let hits = model.search(query)
+                let hits = model.search(query).filter { hit in
+                    examples == nil || ["Environment", "This phone", "Status", "Screen", "About", "Version", "Built"].contains(hit.title) || hit.entryID == "computer.level"
+                }
                 if hits.isEmpty {
                     ContentUnavailableView.search(text: query)
                 } else {
@@ -393,8 +409,7 @@ public struct SettingsScreen: View {
     /// This phone's tab: the hosts, this phone's pairing, Screen, Unpair and About.
     private var phonePage: some View {
         CardList {
-            Section { languagePicker }
-            hostsSection
+            if examples == nil { Section { languagePicker }; hostsSection }
 
             Section {
                 if let c = model.computer {
@@ -418,6 +433,7 @@ public struct SettingsScreen: View {
                 } footer: { Text(phoneText("Watch and control {0}'s screen from this phone.", c.name)).foregroundStyle(Theme.subtle).cardNote() }
             }
 
+            if examples == nil {
             if model.app == .moss { MossFolderSection() }
 
             Section {
@@ -427,6 +443,7 @@ public struct SettingsScreen: View {
                         .disabled(model.computer == nil)
                 }
             } footer: { Text(model.leavesAll ? phoneText("This phone leaves all of your environments. To use {0} here again, pair it with any one of them.", appName) : phoneText("This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.", appName)).foregroundStyle(Theme.subtle).cardNote() }
+            }
         }
         .contentMargins(.top, 8, for: .scrollContent)
         // Over the whole app, as from everywhere else.
@@ -443,6 +460,11 @@ public struct SettingsScreen: View {
                 FadingDetailRow(label: phoneText("Version"), value: model.version)
                 if let built = model.built { FadingDetailRow(label: phoneText("Built"), value: built) }
             }
+            Section {
+                PressRow(title: phoneText("Help"), id: "settings-help") { openURL(URL(string: "https://moss.waifucave.com/docs/")!) }
+                PressRow(title: phoneText("Give feedback"), id: "settings-feedback") { openURL(URL(string: "https://github.com/waifucave/moss/issues")!) }
+            }
+            Section { PrivacyPolicyRow() }
             Section { NavigationLink(phoneText("Licences"), value: SettingsPage.licences).accessibilityIdentifier("settings-licences") }
         }
         .contentMargins(.top, 8, for: .scrollContent)
@@ -456,7 +478,8 @@ public struct SettingsScreen: View {
         let host = model.hostHere
         return ScrollViewReader { proxy in
             CardList {
-                if host, id == "plugins" { PluginsTab(model: model) }
+                if id == "account", model.offersAccount { AccountTab(model: model) }
+                if host, id == "plugins" { PluginsTab(model: model); OnePicksSection(model: model) }
                 else if host, id == "tools" {
                     ToolsTab(model: model)
                     ForEach((section?.entries ?? []).filter { !$0.id.hasPrefix("tools:") }) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry }).id(entry.id) }
@@ -488,6 +511,7 @@ public struct SettingsScreen: View {
                         }
                         }.cardNote()
                     }
+                    if host, id == "coding", model.host.offers("otherAgents") { Section { PageRow(page: .otherAgents, title: phoneText("From other agents"), id: "settings-others") } }
                     if host, id == "keys" { KeysTabMore(model: model) }
                 } else {
                     Text("Nothing to set here.").foregroundStyle(Theme.subtle)

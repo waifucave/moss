@@ -42,7 +42,10 @@ class LibraryModel(private val client: EngineClient) {
     private val gone = mutableSetOf<String>()
 
     /** Reads the list, and again as long as the page is open: soon while the environment is still looking, else for what is made meanwhile. */
-    suspend fun follow() { while (true) delay(if (load()) AGAIN_ASKING_MS else AGAIN_OPEN_MS) }
+    suspend fun follow() {
+        if (client is com.waifucave.moss.phone.demo.DemoEngineClient) { load(); return }
+        while (true) delay(if (load()) AGAIN_ASKING_MS else AGAIN_OPEN_MS)
+    }
     /** Whether the environment is still looking. */
     suspend fun load(): Boolean {
         val asked = ask

@@ -1,3 +1,4 @@
+import { FadingText } from "./FadingText";
 import { kitText } from "./kit-text";
 // What waits for the person under a window over the window (Settings, a new project, a session's move): a request for permission or a question lies in
 // its conversation, where they aren't looking. One line over the dimmed window says so, and a press leads there; the window over it steps aside
@@ -24,7 +25,7 @@ export function OverWaitsLine({ who, more, go }: OverWaits): ReactNode {
     <div className="cl-over-waits" role="status">
       <button type="button" className="cl-over-waits__line" data-over-waits="" onClick={go}>
         <span className="cl-over-waits__dot" aria-hidden="true" />
-        <span className="cl-over-waits__who">{who}</span>
+        <FadingText className="cl-over-waits__who" text={who} />
         <span>{more > 0 ? kitText("moss.kit.wait.others", { count: more }) : kitText("moss.kit.wait.one")}</span>
         <span className="cl-over-waits__show">{kitText("moss.kit.wait.show")}</span>
       </button>

@@ -27,8 +27,7 @@ describe("guideStepsAside", () => {
     expect(aside([["k1", { kind: "strip", program: "code", window: "main" }]], [])).toBe(false);
   });
 
-  test("a card placed elsewhere leaves it: the island, nowhere, MOSS's window, another window", () => {
-    expect(aside([["k1", { kind: "island" }]], ["k1"])).toBe(false);
+  test("a card placed elsewhere leaves it: nowhere, MOSS's window, another window", () => {
     expect(aside([["k1", { kind: "elsewhere" }]], ["k1"])).toBe(false);
     expect(aside([["k1", { kind: "conversation", program: "moss", window: "main" }]], ["k1"])).toBe(false);
     expect(aside([["k1", { kind: "strip", program: "code", window: "other" }]], ["k1"])).toBe(false);

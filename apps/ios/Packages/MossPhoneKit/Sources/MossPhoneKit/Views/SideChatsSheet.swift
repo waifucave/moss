@@ -10,6 +10,9 @@ struct SideChatsSheet: View {
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.dismiss) private var dismiss
     @State private var open: ConversationModel?
+    @State private var renaming = false
+    @State private var title = ""
+    @State private var failed = false
     private var chats: [SessionRow] { sessions.beside.of(session) }
     private var shown: SessionRow? { chats.first { $0.id == chat } }
 
@@ -23,6 +26,10 @@ struct SideChatsSheet: View {
                 Text(shown?.sideTitle ?? (chats.isEmpty && ask != nil ? phoneText("Side chat") : phoneText(SideAsk.menu))).font(.headline).fadesWhenLong(wrapLines: 1)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("side-chats-title")
                 Spacer(minLength: 8)
+                if let shown {
+                    Button { title = shown.title ?? ""; renaming = true } label: { MossGlyph(.pencil, size: 20).frame(width: 44, height: 44).contentShape(.rect) }
+                        .buttonStyle(.plain).accessibilityLabel("Rename").accessibilityIdentifier("side-chat-rename")
+                }
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             }
             .padding(.leading, shown == nil ? 20 : 8).padding(.trailing, 20).padding(.vertical, 6)
@@ -39,6 +46,17 @@ struct SideChatsSheet: View {
                 } }
             }
         }
+        .alert(phoneText("Rename"), isPresented: $renaming) {
+            TextField("Title", text: $title)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") {
+                guard let id = shown?.id else { return }
+                let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                Task { do { try await sessions.organize(id, .title(name)) } catch { failed = true } }
+            }
+            .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
+        }
+        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
         .tint(.primary)
         // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).
         .presentationBackground(Color(uiColor: .systemBackground))

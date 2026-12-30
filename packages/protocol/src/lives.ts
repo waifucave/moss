@@ -110,6 +110,7 @@ const LINES: Lines = [
   [{ of: "session", key: "id", older: "work", writes: true }, "session.switchBranch session.createPr"],
   [{ of: "session", key: "id", older: "work", writes: true, paired: "go back in a session" }, "session.goBack"],
   [{ of: "session", key: "id", older: "work", writes: true, paired: "open a page in a session" }, "session.openPage"],
+  [{ of: "session", key: "id", paired: "open a panel of a session" }, "session.pluginPanels session.openPluginPanel"],
   [{ of: "session", key: "id", older: "put", writes: true }, "session.putFile"],
   // (Put together here first: which of a phone's pictures a message may name is known where the phone is linked.)
   [{ of: "session", key: "id", first: "press", older: "put", writes: true }, "session.stageImage"],
@@ -204,7 +205,10 @@ const LINES: Lines = [
   // What this environment's own sessions hold there, its own names for the others, and its own plugins' tools.
   [{ of: "here" }, "hold.list computer.rename tool.permissions"],
   // (Each keeps its own; one that isn't named is this one.)
-  [{ of: "environment", key: "computer" }, "usage.rows usage.summary usage.plans plugin.logs"],
+  [{ of: "environment", key: "computer" }, "usage.rows usage.summary usage.plans plugin.logs account.status"],
+  [{ of: "environment", key: "computer", writes: true, paired: "sign in or out of the account" }, "account.signIn account.signOut"],
+  [{ of: "environment", key: "computer", paired: "read the settings file" }, "settings.file"],
+  [{ of: "environment", key: "computer", writes: true, paired: "change the settings file" }, "settings.saveFile"],
   // (Whether an agent moves the pointer of the screen this window is on.)
   [{ of: "here" }, "computer.acting"],
   [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch"],
@@ -227,9 +231,9 @@ const LINES: Lines = [
   [{ of: "environment", by: "told", paired: "manage plugins" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list"],
   [{ of: "here", paired: "manage plugin indexes" }, "plugin.index.list plugin.index.add plugin.index.remove plugin.index.search"],
   // ---- this device's own: its windows, its programs, its links ----
-  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse computers.screenCard settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computer.peerFolders.review computers.mountStatus"],
+  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computer.peerFolders.review computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
-  [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
+  [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.replacesPhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
   [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
   [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.screenFilled host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
 ];

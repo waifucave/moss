@@ -22,6 +22,8 @@
     "moss.voice.talkNotOpened": "通話を開始できませんでした。もう一度お試しください。",
     "moss.voice.talkListening": "聞き取り中…離すと送信します",
     "moss.voice.talkHearing": "文字に変換中…",
+    "moss.voice.talkWaitHold": "前の言葉を文字に変換中です。押し続けると、続けて聞き取ります。",
+    "moss.voice.talkWaitAgain": "前の言葉を文字に変換中です。終わってから、もう一度長押ししてください。",
     "moss.voice.talkSlow": "文字に変換しています。初めて使う言語では1分ほどかかることがあります。",
     "moss.voice.talkInBox": "自動送信に時間がかかったため、入力欄に残しました。",
     "moss.voice.talkNothing": "音声が聞き取れませんでした。もう一度長押しして話してください。",

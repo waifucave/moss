@@ -158,7 +158,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const opening = useRef(true);
   const [picking, setPicking] = useState(start === "languages");
   const [item, setItem] = useState<string | undefined>(start === "key" ? undefined : props.params?.item);
-  // A place can open Settings again while it is open (the island's Devices tab at another device).
+  // A place can open Settings again while it is open (at another device).
   useEffect(() => {
     const elsewhere = opening.current && section !== asked;
     opening.current = false;

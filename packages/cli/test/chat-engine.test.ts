@@ -135,6 +135,8 @@ describe.skipIf(process.platform !== "linux" || process.env.MOSS_PRIVATE_SECRET_
       expect(t.screen.text.replace(/\s/g, "")).toContain("/.notes/written.txt");
       type Waiting = { id: string; hash: string; session?: string; options: { id: string; kind: string }[] };
       const card = (await app.request<{ cards: Waiting[] }>("card.list")).cards.find((c) => c.session === session)!;
+      // A card is answered in a window: the app says that its own is open and in front, as it does.
+      await app.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
       const frame = await app.request<{ channel: string }>("card.frame", { id: card.id });
       const answered = await app.request<{ accepted: boolean; reason?: string }>("card.answer", {
         id: card.id, hash: card.hash, option: card.options.find((o) => o.kind === "approve")!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() },

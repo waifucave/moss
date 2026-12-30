@@ -3,7 +3,7 @@
 // this map, and packages/core/test/settings-list/places.test.ts fails on a setting or an action with none.
 //
 // A key is an entry's id with its variable part as `*` (`placeKey`). A plugin's own field needs no line of its own: it is on the
-// Plugins page, under that plugin's Settings, unless a line here says otherwise.
+// Plugins page, under that plugin's Settings, unless its manifest names a page (`page`: the entry's section) or a line here says otherwise.
 
 export type SettingsAppName = "moss" | "code";
 /** `page`: the Settings page's id; `bot` is a bot's own panel, `app` a place in the window itself (the bot list, the session list). */
@@ -24,6 +24,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "telemetry.tools": both("telemetry"),
   "telemetry.failures": both("telemetry"),
   "telemetry.startup": both("telemetry"),
+  "telemetry.speed": both("telemetry"),
   "telemetry.preview": both("telemetry"),
   "devices.main": both("devices"),
   "sandbox.bash": both("account"),
@@ -42,6 +43,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "model.offline": both("models"),
   "model.routinesOffline": moss("models"),
   "links.relay": both("devices"),
+  "links.relayAddress": both("devices"),
   "screen.permissions": both("devices"),
   "computers.mode": both("devices"),
   "coding.toolType": code("coding.toolType", CODING),
@@ -149,7 +151,13 @@ export function placeKey(id: string): string {
   return id;
 }
 
-export const placeOf = (id: string, app: SettingsAppName): Place | undefined => PLACES[placeKey(id)]?.[app];
+/** The pages a bundled plugin's manifest may name for a setting of its own (the plugin SDK's `SETTING_PAGES`, which a test holds equal). */
+export const NAMED_PAGES: readonly string[] = ["appearance", "models", "notifications"];
+/** `section`: the entry's, for a plugin's field: one of those is where its manifest puts it. */
+export const placeOf = (id: string, app: SettingsAppName, section?: string): Place | undefined => {
+  const key = placeKey(id);
+  return key === "plugin:*" && section !== undefined && NAMED_PAGES.includes(section) ? at(section) : PLACES[key]?.[app];
+};
 /** Whether this app shows the entry on that page. */
 export const isOn = (id: string, app: SettingsAppName, page: string): boolean => {
   const p = placeOf(id, app);

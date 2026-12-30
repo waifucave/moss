@@ -32,6 +32,7 @@ struct ScreenNotHad: View {
 
 /// A computer's screen, a page of its own: the main display at once. Another one is chosen there.
 public struct ScreenDisplaysScreen: View {
+    @Environment(\.demoExamples) private var examples
     @State private var model: ScreenDisplaysModel
     @State private var watching: ScreenWatchModel?
     @Environment(\.dismiss) private var dismiss
@@ -44,14 +45,15 @@ public struct ScreenDisplaysScreen: View {
     }
 
     public var body: some View {
-        if let watching {
+        if examples != nil { DemoConnection() }
+        else if let watching {
             ScreenWatchScreen(model: watching, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) },
                               // The displays may be others by now: it begins again from the start.
                               again: { self.watching = nil }, leave: leave)
         } else {
             Group {
                 switch model.state {
-                case .loading, .loaded: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { await open() })
+                case .loading, .loaded: DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { await open() })
                 case .empty(let words), .failed(let words): ScreenNotHad(words: words) { await open() }
                 }
             }
@@ -193,7 +195,8 @@ public struct ScreenWatchScreen: View {
         Group {
             switch model.state {
             case .failed(let words), .ended(let words): ScreenNotHad(words: words) { again() }
-            case .starting, .live: DaybreakConnecting(loading: phoneText("Opening the screen"), retry: { again() })
+            // (In the page itself: a sheet of the system's stood over the picture for a while after it had come.)
+            case .starting, .live: DaybreakConnecting(loading: phoneText("Opening the screen"), compact: true, retry: { again() })
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -280,7 +283,7 @@ public struct ScreenWatchScreen: View {
             control(.undo, leave, "screen-done") { dismiss() }
         } else if let leave {
             Button { dismiss() } label: {
-                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                Text(verbatim: leave).font(.footnote.weight(.semibold)).multilineTextAlignment(.center).modifier(FadingLines(lines: 2)).minimumScaleFactor(0.8)
                     .dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 50).frame(minHeight: 48).contentShape(.rect(cornerRadius: 18))
             }
             // (The system's glass button adds room of its own, and then it is wider than its strip.)

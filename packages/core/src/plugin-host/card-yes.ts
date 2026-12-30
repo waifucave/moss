@@ -20,7 +20,7 @@ export function plainNote(text: string): string {
     .replace(/\s+/g, " ")
     .trim();
   const points = [...out];
-  return points.length > 500 ? `${points.slice(0, 499).join("")}…` : out;
+  return points.length > 500 ? points.slice(0, 500).join("") : out;
 }
 
 export function onCardYes(

@@ -47,7 +47,7 @@ const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlo
 const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
 
 /** The engine's own sentences on a value it didn't take, said where the value was typed. Any other failure keeps the row's own words. */
-const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong", "moss.settings.list.downloadNoRoomForBoth"] as const;
+const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong", "moss.settings.relayInvalid", "moss.settings.list.downloadNoRoomForBoth"] as const;
 export function refusal(err: unknown): string | undefined {
   const said = err instanceof Error ? err.message : "";
   const key = REFUSALS.find((k) => said.includes(en.strings[k]));

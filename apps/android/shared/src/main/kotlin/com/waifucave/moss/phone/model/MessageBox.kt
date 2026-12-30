@@ -200,8 +200,8 @@ sealed class BoxPanel {
     data object Model : BoxPanel()
     data object Permissions : BoxPanel()
     data object Changes : BoxPanel()
-    /** `unsent`: words that didn't go when it was begun; they wait in its box. */
-    data class SideChat(val id: String, val unsent: String?) : BoxPanel()
+    /** `unsent`: the question that wasn't answered for when it was begun; it waits in its box. */
+    data class SideChat(val id: String, val unsent: com.waifucave.moss.phone.vm.SideAskModel.Pending?) : BoxPanel()
     /** The page to begin a side chat; [about]: the answer it is about. */
     data class Ask(val about: String?) : BoxPanel()
     /** Another version of this chat, at the message with this place. `unsent`: words that didn't go there. */

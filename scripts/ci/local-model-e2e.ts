@@ -20,6 +20,15 @@ console.error = (...said: unknown[]) => { log.push(said.join(" ")); error(...sai
 const beginnings = (): string[] => log.flatMap((l) => /bot driver \S+: reopening: (.+)/.exec(l)?.[1] ?? []);
 const begunAnew = (): number => beginnings().length;
 
+/** Each message to the bot: how often its line said that the model is being loaded, and how often the model really was. */
+const loads: [said: number, loaded: number][] = [];
+const loaded = (): number => log.filter((l) => l.includes("the local model is ready")).length;
+const tell = async (...message: Parameters<typeof say>): Promise<Said> => {
+  const before = loaded(), said = await say(...message);
+  loads.push([said.loading, loaded() - before]);
+  return said;
+};
+
 /** The one line in Settings: where the model's files stand, in its words. */
 const line = async (): Promise<string> => {
   const row = (await request("settings.list", {})).computers.find((c: { self: boolean }) => c.self)?.entries.find((e: { id: string }) => e.id === "model.localFiles") as { value: string; choices: { value: string; title: string }[] } | undefined;
@@ -58,31 +67,31 @@ await prove(async () => {
   const bot = bots[0].mainSession as string;
   await request("session.attach", { id: bot });
 
-  const cold = await say(bot, "Hello! Who are you, in one sentence?");
+  const cold = await tell(bot, "Hello! Who are you, in one sentence?");
   check("a bot answers", cold.text.length > 0 && cold.error === undefined, cold);
-  const fact = await say(bot, "What is the capital of Australia? One word.");
+  const fact = await tell(bot, "What is the capital of Australia? One word.");
   check("a fact", /canberra/i.test(fact.text), fact);
-  const read = await say(bot, `What is on my shopping list? It is in ${join(userHome, "notes", "shopping.txt")}`);
+  const read = await tell(bot, `What is on my shopping list? It is in ${join(userHome, "notes", "shopping.txt")}`);
   check("reads a file and says what is in it", read.tools.some((t) => t.toLowerCase() === "read") && /milk/i.test(read.text) && /coffee/i.test(read.text), read);
-  const thread = await say(bot, "How many things were on that list?");
+  const thread = await tell(bot, "How many things were on that list?");
   check("follows the conversation", /\b(4|four)\b/i.test(thread.text), thread);
   const picture = readFileSync(join(import.meta.dir, "..", "..", "packages", "core", "test", "local-model", "note.png"));
   const { path } = await request("session.stageImage", { id: bot, mediaType: "image/png", dataBase64: picture.toString("base64") });
   const before = begunAnew();
-  const seen = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
+  const seen = await tell(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("reads a short text in a picture", /thursday/i.test(seen.text), seen);
   check("the first picture a person sends doesn't begin the conversation anew", begunAnew() === before, log.slice(-20));
   // As after a start of the engine, or without internet: the model knows the conversation from its last messages. The person keeping a folder from
   // the bots does it, at every level and on every system. (A new folder in MOSS's home did it while every bot worked in a sandbox.)
   await request("reads.deny", { rule: "~/Private" });
-  const again = await say(bot, "When is the meeting in this picture? [Image #1]", [{ n: 1, path }]);
+  const again = await tell(bot, "When is the meeting in this picture? [Image #1]", [{ n: 1, path }]);
   const by = beginnings().slice(before);
   console.log(`     the conversation began anew by: ${by.join("; ") || "nothing, it went on"}`);
   // Of its own row, so a red one says which it was: the way to a new beginning is gone (the product changed: find another), or the picture isn't read.
   const anew = by.some((why) => /read rules changed/.test(why));
   check("a folder the person keeps from the bots begins the conversation anew", anew, by);
   check("reads a picture in a conversation begun anew", anew && /15[:.]30|3[:.]30/.test(again.text), { begunAnew: by, ...again });
-  const what = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
+  const what = await tell(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("and the one after it", /thursday/i.test(what.text), what);
   const memoryMb = engineMemory();
 
@@ -111,16 +120,17 @@ await prove(async () => {
   check("the default shown", listed === model?.model, listed);
 
   // Coming back to a long chat: the engine let go, what it had read kept, and the next message answered without reading it again.
-  const long = await say(bot, `Here is my log. The code word is walnut.\n${"The harbour keeper wrote down the wind, the tide and the names of the boats that came in before the rain. ".repeat(200)}\nSay only: read.`);
+  const long = await tell(bot, `Here is my log. The code word is walnut.\n${"The harbour keeper wrote down the wind, the tide and the names of the boats that came in before the rain. ".repeat(200)}\nSay only: read.`);
   const letGo = async (): Promise<boolean> => { for (let i = 0; i < 300 && engineMemory() !== undefined; i++) await Bun.sleep(200); return engineMemory() === undefined; };
   check("the engine is let go", await letGo());
   const readingDir = join(home, "sessions-runtime", "local-model");
   const keptFiles = (): string[] => (existsSync(readingDir) ? readdirSync(readingDir).flatMap((d) => readdirSync(join(readingDir, d)).map((f) => join(readingDir, d, f))) : []);
   check("what was read of the chat is kept", keptFiles().some((f) => f.endsWith(`${bot}.kv`)), keptFiles());
   if (process.platform !== "win32") check("for this account alone", [readingDir, ...keptFiles()].every((f) => (statSync(f).mode & 0o077) === 0), keptFiles());
-  const comeBack = await say(bot, "What is the code word in my log?");
+  const comeBack = await tell(bot, "What is the code word in my log?");
   check("the chat goes on as it was", /walnut/i.test(comeBack.text), comeBack);
   check("without being read again", comeBack.firstMs < long.firstMs / 2, { read: long.firstMs, back: comeBack.firstMs });
+  check("its line says that the model is being loaded when it is, once, and never of a loaded one", loads[0]![0] === 1 && comeBack.loading === 1 && loads.every(([said, real]) => said === real), loads);
   await letGo();
   // A session's deletion asks the person with a card, so the row for it is a test (`test/local-model/local-model.test.ts`).
   if (typeof code === "string") check("the agent's session is kept too", keptFiles().some((f) => f.endsWith(`${code}.kv`)), keptFiles());

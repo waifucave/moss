@@ -1,0 +1,6 @@
+{
+  "$comment": "What the owner decides for the phone apps, both systems and the site: read by apps/android/shared/build.gradle.kts, PhoneRelease.swift and services/site. reportAddress: where 'Report this answer' sends (https:// takes it from inside the app, mailto: opens the mail app); empty: a release build has no such item. privacyPolicy: the page Settings opens. demo: whether the first screen offers 'Try a demo'.",
+  "reportAddress": "",
+  "privacyPolicy": "https://moss.waifucave.com/privacy/",
+  "demo": true
+}

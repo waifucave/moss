@@ -31,6 +31,7 @@ import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSy
 import { dirname, join } from "node:path";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider";
 import { INSTALL_QUIT_MS, type UpdateOutcome } from "./release";
+import { roomText, updateRoomMissing, type UpdateInfoLike } from "./room";
 import { verifyFeed, MOSS_APP_FEED_PREFIX, SIGNATURE_SUFFIX, type FeedVerdict } from "@waifucave/moss-update-feed";
 
 export { INSTALL_QUIT_MS, MOSS_APP_FEED_PREFIX };
@@ -594,7 +595,7 @@ export interface UpdaterDeps {
   /** A check found that no newer release is offered (any more). */
   onNone?(): void;
   /** A newer release is there and this copy can't take it: it runs from a disk image (`place`), or the disk is full (`room`). Once per version and start. */
-  onCannot?(version: string, why: "place" | "room"): void;
+  onCannot?(version: string, why: "place" | "room", missing?: string): void;
   /** The folder this copy runs from can't be written (`runsFromImage`): nothing is downloaded, and `onCannot` says so. */
   fixedPlace?: boolean;
   log(line: string): void;
@@ -608,7 +609,9 @@ export interface UpdaterDeps {
 
 /** The part of electron-updater's `autoUpdater` a forced check uses (a fake stands in for it in the tests). */
 export interface AutoUpdaterLike {
-  checkForUpdates(): Promise<{ isUpdateAvailable?: boolean; updateInfo?: { version?: string }; downloadPromise?: Promise<unknown> | null; cancellationToken?: { cancel(): void } } | null | undefined>;
+  checkForUpdates(): Promise<{ isUpdateAvailable?: boolean; updateInfo?: UpdateInfoLike; downloadPromise?: Promise<unknown> | null; cancellationToken?: { cancel(): void } } | null | undefined>;
+  /** Starts the download of what the check found, where the check doesn't by itself (`autoDownload` off: the room is looked for first). */
+  downloadUpdate?(token?: { cancel(): void }): Promise<unknown>;
 }
 
 /** Whether an update check failed for want of a network (a lookup, a connection, a timeout, Chromium's `net::ERR_`). */
@@ -663,13 +666,20 @@ export class StallWatch {
 }
 
 /** A forced check: looks for an update and waits for it to download, saying which of the four things happened. */
-export async function checkAndDownload(au: AutoUpdaterLike, stalls?: StallWatch): Promise<UpdateOutcome> {
+export async function checkAndDownload(au: AutoUpdaterLike, stalls?: StallWatch, roomFor: (info: UpdateInfoLike | undefined) => number | undefined = () => undefined): Promise<UpdateOutcome> {
   if (stalls !== undefined) stalls.stalled = false;
   try {
     const r = await au.checkForUpdates();
     if (r === null || r === undefined || r.isUpdateAvailable !== true) return { kind: "none" };
-    if (r.downloadPromise) stalls?.watch(r.cancellationToken, r.downloadPromise);
-    await r.downloadPromise;
+    let download = r.downloadPromise;
+    if (!download && au.downloadUpdate !== undefined) {
+      // Looked for before the first byte, so a full disk is said with what is missing and not found out part way.
+      const missing = roomFor(r.updateInfo);
+      if (missing !== undefined) return { kind: "room", missing: roomText(missing) };
+      download = au.downloadUpdate(r.cancellationToken);
+    }
+    if (download) stalls?.watch(r.cancellationToken, download);
+    await download;
     return { kind: "ready", version: r.updateInfo?.version ?? "" };
   } catch (err) {
     return isNoRoomError(err) ? { kind: "room" } : isOfflineError(err) || stalls?.stalled === true ? { kind: "offline" } : { kind: "failed", why: err instanceof Error ? err.message : String(err) };
@@ -736,29 +746,34 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   const baked = config?.channel ?? "latest";
   const applyChannel = (): void => { applyUpdateChannel(autoUpdater, deps.home, baked); };
   applyChannel();
-  autoUpdater.autoDownload = deps.fixedPlace !== true;
+  // The download is started here, after the room for it was looked for.
+  autoUpdater.autoDownload = false;
   const stalls = new StallWatch(DOWNLOAD_STALL_MS / STALL_TICK_MS);
   autoUpdater.on("download-progress", () => stalls.moved());
   const stallTimer = setInterval(() => stalls.tick(), STALL_TICK_MS);
   stallTimer.unref?.();
   const said = new Set<string>();
-  const cannot = (version: string, why: "place" | "room"): void => {
+  const cannot = (version: string, why: "place" | "room", missing?: string): void => {
     if (said.has(`${why} ${version}`)) return;
     said.add(`${why} ${version}`);
     deps.log(`updater: ${version} can't be taken: ${why === "place" ? "this copy runs from a disk image" : "the disk is full"}`);
-    deps.onCannot?.(version, why);
+    deps.onCannot?.(version, why, missing);
   };
   let offered = "";
   autoUpdater.on("update-available", (info: { version: string }) => { offered = info.version; if (deps.fixedPlace === true) cannot(info.version, "place"); else deps.onFound?.(info.version); });
   // Never at an arbitrary quit (a crash's restart, a restart into safe mode): only through InstallGate.
   autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.on("update-downloaded", (info: { version: string }) => deps.onReady(info.version));
+  // What is downloaded already needs no room to be downloaded again (each check says it again).
+  let got = "";
+  autoUpdater.on("update-downloaded", (info: { version: string }) => { got = info.version; deps.onReady(info.version); });
   if (deps.onNone !== undefined) autoUpdater.on("update-not-available", () => deps.onNone!());
   autoUpdater.on("error", (err: Error) => deps.log(`updater: ${err.message}`));
   const checkOnce = async (): Promise<UpdateOutcome> => {
     applyChannel();
-    const r = await checkAndDownload(autoUpdater as unknown as AutoUpdaterLike, stalls);
-    if (r.kind === "room") cannot(offered, "room");
+    const au = autoUpdater as unknown as AutoUpdaterLike;
+    // A copy that can't take an update (it runs from a disk image) downloads none.
+    const r = await checkAndDownload(deps.fixedPlace === true ? { checkForUpdates: () => au.checkForUpdates() } : au, stalls, (info) => info?.version === got ? undefined : updateRoomMissing(info));
+    if (r.kind === "room") cannot(offered, "room", r.missing);
     return r;
   };
   const check = (): void => {

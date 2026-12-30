@@ -20,10 +20,10 @@ test("each tool changes the stage, or says why not with the valid names", async 
   // A note: the user reads its first 60 characters (`structuredContent`'s value); the model is told its handle, to unpin it by.
   const long = "Ship the build once the release notes are checked and the screenshots are up to date";
   const pinned = await run("pin_note", { text: long });
-  expect(pinned).toEqual({ content: [{ type: "text", text: `Pinned as n1: ${long.slice(0, 59).trimEnd()}…` }], structuredContent: { kind: "pin", label: "Pinned", value: `${long.slice(0, 59).trimEnd()}…`, handle: "n1" } });
+  expect(pinned).toEqual({ content: [{ type: "text", text: `Pinned as n1: ${long.slice(0, 60).trimEnd()} [${long.length - long.slice(0, 60).trimEnd().length} characters omitted]` }], structuredContent: { kind: "pin", label: "Pinned", value: `${long.slice(0, 60).trimEnd()}`, handle: "n1" } });
   expect(pinned.structuredContent?.value).not.toContain("n1");
   expect(await run("pin_note", { text: "Tea" })).toMatchObject({ content: [{ text: "Pinned as n2: Tea" }], structuredContent: { handle: "n2" } });
-  expect(await run("unpin_note", { handle: "n1" })).toEqual({ content: [{ type: "text", text: `Unpinned: ${long.slice(0, 59).trimEnd()}…` }], structuredContent: { kind: "unpin", label: "Unpinned", value: `${long.slice(0, 59).trimEnd()}…`, handle: "n1" } });
+  expect(await run("unpin_note", { handle: "n1" })).toEqual({ content: [{ type: "text", text: `Unpinned: ${long.slice(0, 60).trimEnd()} [${long.length - long.slice(0, 60).trimEnd().length} characters omitted]` }], structuredContent: { kind: "unpin", label: "Unpinned", value: `${long.slice(0, 60).trimEnd()}`, handle: "n1" } });
   expect(await run("unpin_note", { handle: "n1" })).toMatchObject({ isError: true, content: [{ text: 'No note "n1" is pinned. Pinned are n2 "Tea".' }] });
   // The freed handle is the next note's; the older `id` argument still unpins.
   expect(await run("pin_note", { text: "Stretch" })).toMatchObject({ structuredContent: { handle: "n1" } });

@@ -92,7 +92,7 @@ describe("the reply bubbles the window steps count (REPLY_ROWS_JS)", () => {
   });
 });
 
-describe("the island card's \"Always\" line", () => {
+describe("the card's \"Always\" line", () => {
   const rule = { thing: "/private/tmp/run/.acceptance/story_of_egypt.md", bot: "", where: ["runner-1"] };
   const before = "+ The harvest came in autumn.\nrunner-1 ";
   test("the exact sentence: who, the file by its folder and name, and where", () => {

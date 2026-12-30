@@ -36,12 +36,15 @@ struct BotSideStrip: View {
     let drafts: HostDraftStore
     @Binding var entry: Entry?
     @Binding var file: File?
+    /// What the card in the chat showed as it was pressed: the screen is that computer's. Nil: the bot's, wherever it works.
+    @Binding var work: ScreenWork?
     @Binding var full: Bool
     let mustFill: Bool
     let settings: SettingsModel
     let onPlugin: (String) -> Void
     let onSettings: () -> Void
     /// What the open bot looks at, told in the head while it has the window.
+    @Environment(\.demoExamples) private var examples
     @State private var looks: BotScreenPage.Looks?
     @Environment(\.openEnvironmentScreen) private var openScreen
     @Environment(\.windowControls) private var windowControls
@@ -95,7 +98,7 @@ struct BotSideStrip: View {
     private var rail: some View {
         VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
             ForEach(Entry.allCases) { item in
-                Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
+                Button { if entry == item { full = false }; file = nil; work = nil; entry = entry == item ? nil : item } label: {
                     label(item.icon, item.title)
                         .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
                 }
@@ -120,7 +123,7 @@ struct BotSideStrip: View {
         HStack(spacing: 12) {
             MossGlyph(icon, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap)
             if entry == nil {
-                Text(name).lineLimit(1).minimumScaleFactor(0.7).transition(.opacity)
+                Text(name).fadesWhenLong(alwaysFade: true).minimumScaleFactor(0.7).transition(.opacity)
                 Spacer(minLength: 0)
                 if leaves { MossGlyph(.arrowUpRight, size: 16).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).transition(.opacity) }
             }
@@ -134,17 +137,20 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            BotScreenPage(bot: bot, client: client, strip: true, full: full) { looks = $0 }
+            if examples != nil { Text("With a paired environment, you can watch your bot use the browser here.").foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding() } else {
+                let its = work?.worker == .bot(bot.id) ? work : nil
+                BotScreenPage(.bot(bot), at: its?.computer, tab: its?.tab, client: client, strip: true, full: full) { looks = $0 }.id([bot.id, its?.computer, its?.tab])
+            }
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryView(client: client, strip: true, onFile: { file = .library($0) }) }
         case .agents:
             SideAgents(client: client, cards: cards, hostID: hostID, drafts: drafts, strip: true).padding(.leading, -8)
         case .routines:
-            BotRoutines(bot: bot, client: client, cards: cards, plain: true, onChat: { full = false }).padding(.leading, -8)
+            if let examples { DemoExamplePage(examples: examples, routine: true) } else { BotRoutines(bot: bot, client: client, cards: cards, plain: true, onChat: { full = false }).padding(.leading, -8) }
         case .environment:
             SideComputers(model: settings) { openScreen?($0) }
         case .plugins:
-            SidePlugins(model: settings, onPlugin: onPlugin)
+            if let examples { DemoExamplePage(examples: examples) } else { SidePlugins(model: settings, onPlugin: onPlugin) }
         }
     }
 }
@@ -178,7 +184,7 @@ private struct SideListRow<Mark: View>: View {
         HStack(spacing: 12) {
             mark().frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: name).font(.subheadline.weight(.medium)).lineLimit(2)
+                Text(verbatim: name).font(.subheadline.weight(.medium)).modifier(FadingLines(lines: 2))
                 Text(verbatim: line).font(.footnote).foregroundStyle(Theme.subtle)
             }
             .multilineTextAlignment(.leading)
@@ -367,6 +373,7 @@ struct SideAgents: View {
                     groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.map(\.updatedAt).max() ?? 0) > ($1.agents.map(\.updatedAt).max() ?? 0) }
                     failed = false
                 } else { failed = groups == nil }
+                if client is DemoEngineClient { break }
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -392,7 +399,7 @@ struct SideAgents: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 28)
-                Text(group.bot.name).font(.body.weight(.semibold)).lineLimit(1)
+                Text(group.bot.name).font(.body.weight(.semibold)).fadesWhenLong(alwaysFade: true)
             }
             .padding(.horizontal, 4).padding(.bottom, 10)
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)

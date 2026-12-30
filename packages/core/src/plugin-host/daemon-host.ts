@@ -52,12 +52,14 @@ import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsid
 import { PluginServers } from "./api/outside-servers";
 import { PluginSpawns } from "./api/outside-spawns";
 import { builtCopy } from "../approvals/bundled-tools";
-import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
+import { pointChanges, pointsApi } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
 import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings";
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
+import { bringsModels } from "./socket-wire";
+import { withSettingHosts } from "../runtime-sdk/model-plugins/setting-hosts";
 import { declaredDownloadNames, downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
@@ -223,8 +225,6 @@ export function pluginSecretsOf(store: Pick<SecretStore, "get">): PluginSecrets 
 }
 
 export interface StartPluginHostOptions {
-  /** Entries the core answers itself, each for the one reader it names (the engine's notice on the island's `island.line`). */
-  coreEntries?: readonly CoreLineEntry[];
   /** The MOSS home: `plugin-data/`, `settings/plugins/`, `settings/plugin-stores/`, `logs/plugins/`, `run/`. */
   home: string;
   computer: string;
@@ -420,6 +420,7 @@ export function hostedRecordOf(registry: Pick<PluginRegistry, "get">, home: stri
     self: { namespace: r.namespace ?? pluginId.split("/")[0]!, version: r.version ?? "0.0.0", ...(deviceIdFor(r, device) === undefined ? {} : { device: deviceIdFor(r, device)! }) },
     // A bundled plugin runs only the entry bytes its staging verified (S2); with no digest recorded, it doesn't run.
     ...(r.source === "bundled" ? { verified: verifiedTree(verified, top?.folder ?? r.folder) } : {}),
+    ...(bringsModels(r) ? { models: true as const } : {}),
   };
 }
 
@@ -679,10 +680,6 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // A point's entries changed as its declaring tree sees them: that tree's own layers hear the point's name
   // (`plugin_point_changed`), and their `points.watch` reads the entries again.
-  // An entry the core fills in itself changes: the component of the point's active declarer is told as it is for a plugin's own entries.
-  const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => {
-    for (const p of o.registry.points()) if (p.name === c.point && p.active && p.declaredBy !== "core") o.emit?.({ type: "plugin_point_changed", pluginId: p.declaredBy.pluginId, point: c.point });
-  }));
   const offPointEvents = pointChanges({ registry: o.registry, assetUrl: o.assetUrl ?? defaultAssetUrl }, (pluginId, point) => o.emit?.({ type: "plugin_point_changed", pluginId, point }), STORE_CHANGED_MS);
   // The host binds a single page to the routine's owner. Only a reference to that binding
   // goes to the worker. Neither a trigger field nor a net.page argument chooses a bot.
@@ -791,7 +788,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   /** What a component asks of its plugin: when that isn't up yet its start comes before those in line, which wait until this is answered. */
   const opened = <T>(id: string, ask: () => Promise<T>): Promise<T> => (o.starts === undefined || host.status(id).state === "running" ? ask() : o.starts.first(ask));
   const handlers: ApiHandlers[] = [
-    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
+    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams }),
     storageApi(syncedStores),
     settingsApi(settings),
     commandsApi(o.registry, host),
@@ -882,11 +879,11 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // `net.fetch` reaches the hosts the plugin's OK granted, read the way its process's proxy reads them (2g): an entry
   // without a port is 443 and 80, one with a port only that port (the router hands every call its URL's port, or its
-  // scheme's). A host named by a setting (`${setting:region}`) fails closed. A host outside the list passes only when
+  // scheme's). A host named by a setting (`${setting:region}`) fails closed, but for MOSS's own model plugins (setting-hosts.ts). A host outside the list passes only when
   // the GRANTED set holds `network:public` (any plugin's, after its OK card's warning line), on 443 or 80: that fetch is keyless,
   // through MOSS's web safeguards (runtime-sdk/model-plugins/public-fetch.ts, which allows https and the default port
   // only).
-  const gate = createApiRouter({ registry: o.registry, handlers, starting: path => o.areas?.starting?.(path), commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
+  const gate = createApiRouter({ registry: o.registry, handlers, starting: path => o.areas?.starting?.(path), commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, settingHosts: (record) => withSettingHosts(record, (id) => settings.valuesOf(id).account), ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
   host.serveApi(guardApiRouter(gate, recordOf));
 
   // The registry's changes: a plugin removed or no longer startable (off, refused, its host code gone) is dropped, its
@@ -1237,7 +1234,6 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offArm();
       offSettingsEvents();
       offPointEvents();
-      for (const off of offCoreEntries) off();
       offHost();
       offTurnsRegistry();
       offTurnsHost();

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 internal enum class ScreenFanAct { search, windows, copy, keyboard, paste, undo, screenshot }
 
 /** The displays of the person's computer this phone may watch and drive (`screen.displays`). */
-class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ private val on: String? = null, /** The bot the screen is taken over from; null: it is a computer's own. */ private val bot: String? = null) {
+class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ internal val on: String? = null, /** Whom the screen is taken over from, a bot or a coding session; null: it is a computer's own. */ private val from: ScreenWorker? = null) {
     sealed class State {
         data object Loading : State()
         data class Loaded(val displays: List<ComputerDisplay>) : State()
@@ -70,10 +70,10 @@ class ScreenDisplaysModel(private val client: EngineClient, /** Another environm
     val displays: List<ComputerDisplay> get() = (state as? State.Loaded)?.displays.orEmpty()
 
     /** The live view of one display. */
-    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client, on = on, bot = bot)
+    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client, on = on, from = from)
 
-    /** The bot goes on with its screen. */
-    suspend fun giveBack() { bot?.let { try { client.giveBackScreen(it, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {} } }
+    /** It goes on with its screen. */
+    suspend fun giveBack() { from?.let { try { client.giveBackScreen(it, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {} } }
 
     companion object {
         const val noDisplayWords = "Your environment has no screen to share right now."
@@ -99,8 +99,8 @@ class ScreenWatchModel(
     private val clock: () -> Double = { System.nanoTime() / 1_000_000_000.0 },
     /** Another environment than the one this phone is connected to, by its name. */
     private val on: String? = null,
-    /** The bot the screen is taken over from: it stops before the first picture shows. */
-    private val bot: String? = null,
+    /** Whom the screen is taken over from: it stops before the first picture shows. */
+    private val from: ScreenWorker? = null,
 ) {
     sealed class State {
         data object Starting : State()
@@ -218,6 +218,15 @@ class ScreenWatchModel(
         // Sent here and now, not from a coroutine: nothing may come between the ups and the stop.
         for (input in letGoOfEverything()) try { w.sendInput(input) } catch (e: Exception) {}
         w.stop()
+    }
+
+    /** The page goes because Android starts its window again: what is held down is let go, and a screen taken over from a bot or a session stays taken until the page
+     *  that comes in its place has it. */
+    fun stopForAnother() {
+        fun end() { stop(); video.release() }
+        if (from == null) return end()
+        releaseHeld()
+        scope.launch { delay(ANOTHER_MS); end() }
     }
 
     /** Watches again after an end or a failure. */
@@ -553,8 +562,8 @@ class ScreenWatchModel(
             return
         }
         if (g != generation) { w.stop(); return }
-        if (bot != null) {
-            try { w.takeFrom(bot) } catch (e: CancellationException) { w.stop(); throw e } catch (e: Exception) {
+        if (from != null) {
+            try { w.takeFrom(from) } catch (e: CancellationException) { w.stop(); throw e } catch (e: Exception) {
                 w.stop()
                 if (g == generation) { state = State.Failed(failureWords(e)); job = null }
                 return
@@ -720,6 +729,8 @@ class ScreenWatchModel(
         /** The most UTF-16 units of one text input (the protocol takes 1024). */
         const val TEXT_LINE_MAX = 1024
         private const val SHAPES_MAX = 64
+        /** How long the page that comes in place of one Android lets go of has to be there. */
+        private const val ANOTHER_MS = 8_000L
         private const val KEY_INTERVAL = 0.5 // seconds, packages/core/src/screen/host.ts keyRequestMinMs
 
         /** Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`). */

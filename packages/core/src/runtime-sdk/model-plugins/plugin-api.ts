@@ -13,10 +13,10 @@
 //   record), and only for a secret its own manifest names: an `auth` entry's, or a `secret` among its settings, which the person typed.
 import type { ApiHandlers } from "../../plugin-host/api/router";
 import { pinnedConnect, pinnedFetch, PinnedFetchRefused } from "../../plugin-host/pinned-fetch";
-import { SOCKET_LIMITS } from "../../plugin-host/socket-wire";
+import { bringsModels, socketLimitsFor } from "../../plugin-host/socket-wire";
 import { ipAddressClass } from "../../agent/tools/web";
 import { usesAccount } from "../account-use";
-import { originOf } from "./user-endpoint";
+import { originOf, socketOriginOf } from "./user-endpoint";
 import { maskError, maskResponse, maskSocket, noteKeys } from "./key-redaction";
 import { publicFetch } from "./public-fetch";
 import { mayUseWaifucaveAuth, reachesPublicNetwork, WAIFUCAVE_AUTH, type WaifucaveTarget } from "@waifucave/moss-plugin-sdk";
@@ -71,6 +71,8 @@ export interface ModelPluginApiOptions {
    *  call: the plugin's fetch reaches that origin with its key (the provider's API calls), and its declared hosts
    *  without it. */
   userEndpoint?: (pluginId: string) => string | undefined;
+  /** The gate's (`ApiRouterOptions.settingHosts`): a call's record comes filled from there; a held socket asks again. */
+  settingHosts?: (record: PluginRecord) => { record: PluginRecord };
   /** The platform fetch to a host on this computer a plugin declared (`withThisComputer`): by default the pinned fetch
    *  reaching loopback addresses only. A test passes its own. */
   loopbackFetch?: (url: string, init: RequestInit) => Promise<Response>;
@@ -175,7 +177,9 @@ export function authEntriesOf(record: Pick<PluginRecord, "manifest">): Map<strin
 
 /** A plugin's `network:` hosts. */
 export function networkHostsOf(record: Pick<PluginRecord, "capabilities">): string[] {
-  return record.capabilities.filter((c) => c.startsWith("network:")).map((c) => c.slice("network:".length));
+  // One that takes a label from a setting and wasn't filled (`setting-hosts.ts`) names no host, and the keyed fetch
+  // refuses a whole list for it: the plugin's other entries say which hosts it reaches.
+  return record.capabilities.filter((c) => c.startsWith("network:") && !c.includes("${")).map((c) => c.slice("network:".length));
 }
 
 function keyedInit(init: RequestInit | undefined): KeyedFetchInit {
@@ -308,24 +312,30 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
         throw maskError(err, keys);
       }
     },
-    // The same hosts and keys as `net.fetch`'s, without its other ways: no `network:public`, no account token, no address of
-    // the person's own (which its key would have to follow), no host on this computer. The caller (`socketChannel`) holds
-    // it and its messages' limits.
+    // The same hosts and keys as `net.fetch`'s, the person's own address for a provider among them, without its other ways:
+    // no `network:public`, no account token, no host on this computer. The caller (`socketChannel`) holds it and its
+    // messages' limits.
     "net.socket": async (ctx, args): Promise<HostKeyedSocket> => {
       const [url, init, socketOpts] = args as [string, KeyedSocketInit | undefined, KeyedSocketOptions | undefined];
       const record = ctx.record;
       if (new URL(url).protocol !== "wss:") throw Object.assign(new Error("net.socket takes a wss URL"), { code: "insecure_url" });
-      if (!socketHostGranted(record, url)) throw Object.assign(new Error("that host isn't on the plugin's network list"), { code: "host_not_declared" });
+      // The person's own address for this provider: its key goes there, over TLS as every socket.
       const userOrigin = opts.userEndpoint?.(record.id);
-      if (userOrigin !== undefined && socketOpts?.auth !== false && authEntriesOf(record).size > 0) {
+      const own = userOrigin !== undefined && socketOriginOf(url) === userOrigin;
+      if (!own && !socketHostGranted(record, url)) throw Object.assign(new Error("that host isn't on the plugin's network list"), { code: "host_not_declared" });
+      if (!own && userOrigin !== undefined && socketOpts?.auth !== false && authEntriesOf(record).size > 0) {
         throw new ContractError("refused", `you set this provider to an address of your own (${userOrigin}): its key goes there and nowhere else`, OWN_ADDRESS_DETAIL);
       }
       const keys = keysOf(record.id);
       const auth: Record<string, { source: KeyedTokenSource; placement?: KeyPlacement }> = {};
       for (const [name, a] of authEntriesOf(record)) auth[name] = { source: noteKeys(opts.tokens(record.id, name), keys), ...(a.placement !== undefined ? { placement: a.placement } : {}) };
+      const limits = socketLimitsFor(bringsModels(record));
+      // As its fetch there (`userFetchFor`): that one host, even at a loopback or private address.
+      const ownHost = own ? new URL(userOrigin).hostname.replace(/^\[|\]$/g, "") : undefined;
       const open = createKeyedSocket({
-        hosts: networkHostsOf(record), auth, connect: opts.socketConnect ?? pinnedConnect(),
-        maxMessageBytes: SOCKET_LIMITS.messageBytes, maxLifetimeMs: SOCKET_LIMITS.lifetimeMs, idleTimeoutMs: SOCKET_LIMITS.idleMs,
+        hosts: own ? [hostEntryOf(userOrigin)] : networkHostsOf(record), auth,
+        connect: opts.socketConnect ?? pinnedConnect(ownHost === undefined ? {} : { reach: (host) => host === ownHost }),
+        maxMessageBytes: limits.messageBytes, maxLifetimeMs: limits.lifetimeMs, idleTimeoutMs: limits.idleMs,
       });
       let socket: HostKeyedSocket;
       try {
@@ -341,8 +351,9 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
         off?.();
       });
       const check = () => {
-        const now = opts.registry.get(record.id);
-        if (now === undefined || !now.enabled || !socketHostGranted(now, url)) held.refuse("the plugin is off, or its OK no longer names this host");
+        const as = opts.registry.get(record.id);
+        const now = as === undefined ? undefined : opts.settingHosts?.(as).record ?? as;
+        if (now === undefined || !now.enabled || (own ? opts.userEndpoint?.(record.id) !== userOrigin : !socketHostGranted(now, url))) held.refuse("the plugin is off, or its OK no longer names this host");
       };
       // One that has ended already (the server spoke and left) has nothing to watch.
       if (!over) off = opts.registry.watch?.(check);

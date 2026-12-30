@@ -29,6 +29,21 @@ async function connect(e: FakeEngine, release = "0.124.0"): Promise<{ c: EngineC
   return { c, states };
 }
 
+describe("a disk too full for the engine to start", () => {
+  test("nothing answers: after a short wait the window says so with what is missing, and the engine is still asked for", async () => {
+    const states: ConnectionState[] = [];
+    let now = 0, asked = 0;
+    const launcher = { start: async () => { asked++; return { ok: false, code: 1 }; } } as never;
+    const c = new EngineConnection({ endpoint: daemonEndpoint(home()), token: () => "t".repeat(64), release: "0.124.0", pid: process.pid, launcher, noRoom: () => "300 MB", now: () => now,
+      onState: (s) => states.push(s), sleep: async () => { now += 2_000; await new Promise((r) => setTimeout(r, 2)); } });
+    await c.start();
+    for (let i = 0; i < 400 && !states.some((s) => s.kind === "unavailable"); i++) await new Promise((r) => setTimeout(r, 5));
+    c.stop();
+    expect(states.find((s) => s.kind === "unavailable")).toEqual({ kind: "unavailable", reason: "The disk is too full for MOSS to start. Free 300 MB more; it keeps trying." });
+    expect([now >= 10_000 && now < 60_000, asked > 0]).toEqual([true, true]);
+  });
+});
+
 describe("MOSS's hello", () => {
   test("is the app role with the moss surface and the build's release", () => {
     expect(mossHello("t", "0.124.0", 1)).toMatchObject({ role: "app", surface: "moss", release: "0.124.0", clientName: "MOSS 0.124.0" });

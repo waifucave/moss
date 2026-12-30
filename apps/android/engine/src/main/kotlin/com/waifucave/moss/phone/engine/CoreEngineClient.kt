@@ -24,6 +24,7 @@ import com.waifucave.moss.phonecore.CoreException
 import com.waifucave.moss.phonecore.GroupChange
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.LinkState
+import com.waifucave.moss.phonecore.PushWaiting
 import com.waifucave.moss.phonecore.PhoneFolder
 import com.waifucave.moss.phonecore.Reach
 import com.waifucave.moss.phonecore.environmentOfCode
@@ -143,7 +144,7 @@ class CoreEngineClient(
             if (front) runCatching { PhonePush.gateway()?.token?.addOnSuccessListener { refreshPush(it) } }
             do {
                 val current = lock.withLock { conn }
-                runCatching { current?.pushPresence(front, false) }
+                runCatching { heardWaiting(current?.pushPresence(front, false)) }
                 if (!front) break
                 kotlinx.coroutines.delay(10_000)
             } while (inFront)
@@ -429,6 +430,12 @@ class CoreEngineClient(
         for (line in conn?.takeLog().orEmpty()) Log.i(tag, line)
     }
 
+    /** The engine's answer says what waits: the tray keeps no notification of what is over. */
+    private suspend fun heardWaiting(said: PushWaiting?) {
+        val host = lock.withLock { hostIndex?.activeId } ?: return
+        said?.waits?.let { PhonePush.takeAway(ctx, host, it) }
+    }
+
     private fun handle(e: ConnEvent, gen: Long) {
         if (gen != generation) return
         if (e is ConnEvent.Up || e is ConnEvent.Down || e is ConnEvent.Unpaired || e is ConnEvent.Revoked) keepLog()
@@ -439,7 +446,7 @@ class CoreEngineClient(
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
                 scope.launch {
-                    runCatching { lock.withLock { conn }?.pushPresence(inFront, false) }
+                    runCatching { heardWaiting(lock.withLock { conn }?.pushPresence(inFront, false)) }
                     runCatching {
                         PhonePush.gateway()?.token?.addOnSuccessListener { token ->
                             scope.launch { registering.withLock { runCatching { publishCurrent(token) } } }
@@ -497,6 +504,7 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
             is ConnEvent.BotScreenChanged -> events.tryEmit(EngineEvent.BotScreenChanged(e.bot))
+            is ConnEvent.ScreenWorkChanged -> events.tryEmit(EngineEvent.ScreenWorkChanged(e.change.worker.phone, e.change.computer, e.change.now?.phone))
             is ConnEvent.BotOrderChanged -> events.tryEmit(EngineEvent.BotOrderChanged(Typed.order(e.order)))
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
             is ConnEvent.BotRemoved -> {
@@ -1319,6 +1327,8 @@ class CoreEngineClient(
         settingsMapped { Typed.settingsEntry(conn.settingsSet(computer, id, Typed.coreSettingValue(value), confirmed)) }
     }
 
+    override suspend fun environmentVersion(): String? = lock.withLock { conn?.serverVersion() }
+
     // Settings' own pages (`HostCalls`): the core's plain call, the answer read by the request itself.
     override suspend fun <T> host(request: HostRequest<T>): T = io {
         val link = c()
@@ -1765,8 +1775,15 @@ class CoreEngineClient(
             BotScreenNow(n.whole, n.app, n.doing, (r.picture?.number ?: n.picture)?.toLong(), r.picture?.jpeg, if (x != null && y != null) Pt(x, y) else null, n.taken)
         }
     }
-    override suspend fun giveBackScreen(bot: String, on: String?): Unit = io {
-        try { c().giveBackScreen(bot, on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    override suspend fun giveBackScreen(worker: ScreenWorker, on: String?): Unit = io {
+        try { c().giveBackScreen(worker.core, on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override suspend fun screenWorks(): List<ScreenWork> = io {
+        try { c().screenWorks().map { it.phone } } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
+    override suspend fun screenWork(worker: ScreenWorker, after: Long?, on: String?): ScreenWorkNow? = io {
+        val r = try { c().screenWork(worker.core, after?.toULong(), on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+        r.now?.let { ScreenWorkNow(it.phone, r.picture?.let { p -> ScreenPicture(p.number.toLong(), p.jpeg) }) }
     }
     override suspend fun watchScreen(display: Long, on: String?): ScreenWatching = io {
         try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }

@@ -6,7 +6,7 @@ internal object Uptime {
 }
 
 /**
- * What a bot's thinking bubble says, and when. A step stands at least [READS] once it is written; of the ones that come faster only the
+ * What a bot's thinking bubble says, and when. A step stands at least [READS] once it is there; of the ones that come faster only the
  * newest is shown.
  * A message takes the bubble at once, whatever it says, and the next bubble comes only when nothing has come for [SOON]: a bot that
  * just writes on has none. Pure: the clock (ms) goes in, when to look again comes out; nothing is due while it stands. The desktop's
@@ -32,7 +32,7 @@ class ThinkingLine {
         if (shown == words) return null
         val due = if (shown == null) quietUntil else since + READS
         if (now < due) return due - now
-        since = now + com.waifucave.moss.phone.ui.WrittenStep.takes(shown?.length ?: 0, words.length).toLong()
+        since = if (shown == null) now else now + com.waifucave.moss.phone.ui.WrittenStep.CHANGE
         shown = words
         return null
     }

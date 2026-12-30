@@ -81,15 +81,21 @@ internal fun Sunrise(app: PhoneApp, phase: Daybreak) {
 
 @Composable
 internal fun DaybreakPage(app: PhoneApp, phase: Daybreak, title: String, detail: String = "",
+                          /** What stands at the page's very bottom, below all the rest. */ foot: (@Composable () -> Unit)? = null,
                           actions: @Composable ColumnScope.() -> Unit = {}) {
     val dark = MossTheme.colors.dark
     Column(Modifier.fillMaxSize().background(if (dark) Color(0xFF1C1B19) else Color(0xFFFCFBF7))
-        .safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
-        Sunrise(app, phase)
-        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
-            color = MossTheme.colors.text, textAlign = TextAlign.Center)
-        if (detail.isNotEmpty()) Text(detail, style = MossType.body, color = MossTheme.colors.text.copy(alpha = .72f), textAlign = TextAlign.Center)
-        actions()
+        .safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = if (foot == null) 24.dp else 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = if (foot == null) Arrangement.Center else Arrangement.SpaceBetween) {
+        // In the page's own column: on a small phone or with large text the foot comes after the rest, by scrolling.
+        if (foot != null) Spacer(Modifier)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Sunrise(app, phase)
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
+                color = MossTheme.colors.text, textAlign = TextAlign.Center)
+            if (detail.isNotEmpty()) Text(detail, style = MossType.body, color = MossTheme.colors.text.copy(alpha = .72f), textAlign = TextAlign.Center)
+            actions()
+        }
+        if (foot != null) Box(Modifier.padding(top = 16.dp)) { foot() }
     }
 }

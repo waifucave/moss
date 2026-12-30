@@ -54,6 +54,8 @@ describe("project", () => {
     // A notice of a turn that went well, or another level, makes no line and no reason for the next failure.
     expect(lines([ev("turn_started"), ev("hook_notice", { text: "x", level: "notice" }), ev("turn_completed", { stopReason: "end_turn" }), ev("turn_started"), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
     expect(lines([ev("turn_started"), ev("hook_notice", { text: "careful", level: "warning" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
+    // The runtime's own warning is a line of its own beside the failure's.
+    expect(lines([ev("turn_started"), ev("continuity_warning", { warning: "runtime_notice", text: "careful" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["careful", "The turn ended with an error."]);
   });
 
   test("a turn the local model answered for want of a connection says so; the runtime's other notices make no line", () => {
@@ -87,6 +89,14 @@ describe("project", () => {
     expect(project([...begun, asked(1), asked(2)]).turn).toMatchObject({ running: true, phase: "retrying", retry: { attempt: 2, maxRetries: 10, status: null, forMs: 6_000 } });
     expect(project([...begun, asked(2), ev("assistant_delta", { delta: "Yes" })]).turn.phase).toBe("working");
     expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), asked(3)]).turn.running).toBe(false);
+  });
+
+  test("a code session says that the local model is being loaded while it is, then that it thinks", () => {
+    const begun = [ev("user_message", { text: "go" }), ev("turn_started")], loads = ev("turn_step", { text: "Loading the local model" }), there = ev("turn_step", { text: null });
+    const phase = (...events: CoreEvent[]) => project([...begun, ...events], { coding: true }).turn.phase;
+    expect([phase(loads), phase(loads, there), phase(ev("assistant_delta", { delta: "Yes" }), there)]).toEqual(["loading", "thinking", "working"]);
+    expect(project([...begun, loads], { coding: true }).items).toHaveLength(1);
+    expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), loads], { coding: true }).turn.running).toBe(false);
   });
 
   test("a session opened while it writes shows the answer from its first word, goes on in the same row, and is never shortened by the same news told again", () => {

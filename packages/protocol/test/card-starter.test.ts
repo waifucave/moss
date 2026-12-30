@@ -30,12 +30,16 @@ test("what somebody else wanted, in a turn no message of the person's began, is 
   expect(asks.filter((c) => !personsCard({ ...c, wantedByOther: undefined }))).toEqual([]);
 });
 
-test("a card in a bot's own conversation has the notifier's one notification; any other of the person's has the app's", () => {
+test("a card in a bot's own conversation has the notifier's one notification, and what a coding session or an agent asks the engine's; any other has the app's", () => {
   expect(notifierTells({ kind: "change", origin: "user", ...B })).toBe(true);
+  expect(notifierTells({ kind: "tool", origin: "user", ...S })).toBe(true);
+  expect(notifierTells({ kind: "agent-permission", origin: "bot", session: "a_1", bot: "luna" })).toBe(true);
+  // A routine's run in a side thread, and what no session asks: the engine's notices say nothing of them.
+  for (const c of [{ kind: "tool", origin: "routine", session: "t_1", bot: "luna" }, { kind: "tool", origin: "routine" }, { kind: "change", origin: "routine" }]) expect([c, notifierTells(c)]).toEqual([c, false]);
   for (const c of [{ kind: "plugin-ok", origin: "user" }, { kind: "change", origin: "user", ...S }, { kind: "change", origin: "user", bot: "luna" }]) expect([c, notifierTells(c)]).toEqual([c, false]);
 });
 
-test("a card of a kind or an origin that isn't known here is the person's: it can't open over another app", () => {
+test("a card of a kind or an origin that isn't known here is the person's", () => {
   expect(personsCard({ kind: "something-new", origin: "bot", ...B })).toBe(true);
   expect(personsCard({ kind: "change", origin: "something-new", ...S })).toBe(true);
   // Every kind there is today has an answer for a bot's own turn: its own.

@@ -33,6 +33,7 @@ import { FaceCanvas, faceCss, makeBot } from "./faces";
 
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
+export { FadingText } from "./FadingText";
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
 export { WEEKDAYS, weekday, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
 import { kitText } from "./kit-text";
@@ -1734,7 +1735,7 @@ export function useMenu(): (items: readonly MenuItem[], at: { x: number; y: numb
   return useCallback((items: readonly MenuItem[], at: { x: number; y: number }) => rt().bridge.menu(part.mount, items, at.x, at.y), [part.mount]);
 }
 
-/** A surface's window (the island, the pill): show or hide it, size it, and say where it takes clicks. Only the part
+/** A surface's window (the pill): show or hide it, size it, and say where it takes clicks. Only the part
  *  a surface window's root placed steers it. Not in lane B's declarations yet. */
 export function useSurface(): (request: SurfaceRequest) => void {
   return useCallback((request: SurfaceRequest) => rt().bridge.surface(request), []);
@@ -1761,8 +1762,8 @@ export function useSurfaceEnvironment(): SurfaceEnvironment | undefined {
   return env;
 }
 
-/** Opens a place in the main window (Settings at a section and an item, a bot's tab): for the `moss` tree's parts,
- *  such as the island's Usage and Devices tabs. Not in lane B's declarations yet. */
+/** Opens a place in the main window (Settings at a section and an item, a bot's tab): for the `moss` tree's parts.
+ *  Not in lane B's declarations yet. */
 export function useOpen(): (target: OpenTarget) => Promise<void> {
   const part = usePart();
   return useCallback((target: OpenTarget) => rt().bridge.open(part.mount, target), [part.mount]);
@@ -1824,7 +1825,7 @@ export function useDrag(): { offer(offer: DragOffer): Promise<string | undefined
 }
 
 /** A spot this part declares, as its entries in the spot's order, kept current (lane B's `useSpotEntries`): for a part
- *  that draws one at a time with `<Spot entry>` (the island's tabs, the pill's targets). */
+ *  that draws one at a time with `<Spot entry>` (the pill's targets). */
 export function useSpotEntries(name: string, spotKey?: string, forProps?: string | { readonly bot?: unknown; /** The kind of session the part shows (`when.session`): the `moss` layer's say, heeded by the main process from that layer only. */ readonly forSessionKind?: unknown }): { readonly entries: readonly SpotEntryView[]; /** False until the first answer: an empty list before it is not yet the spot's answer (a window document that loads again starts so). */ readonly loaded: boolean; subscribe(listener: () => void): Unsubscribe } {
   const part = usePart();
   // The bot whose tab shows, by id or as the props a `<Spot>` there is given (`{ bot }`, a reference or an id): the spots a bot's own entries fill.
