@@ -144,6 +144,7 @@ describe("moss device pair", () => {
       const out = io(["ABCD-EFGH"]);
       const r = await runDevice(["pair", "--join"], d.conn, { ...out, onStop: (stop) => { if (when === "dialling") stop(); else setTimeout(stop, 20); return () => { off++; }; } });
       expect(out.printed.at(-1)).toContain("Cancelling pairing");
+      if (when === "dialling") expect(out.printed).toHaveLength(1);
       expect([when, r.output, r.code]).toEqual([when, output, cancelled ? 0 : 1]);
       expect(d.calls.at(-1)).toEqual({ method: "device.pair.cancel", params: { pairingId: "p2" } });
       expect(off).toBe(1);

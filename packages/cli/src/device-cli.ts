@@ -272,11 +272,14 @@ async function pair(rest: readonly string[], conn: DeviceConn, io: DeviceIo): Pr
         await cancel();
         return { code: 1, output: t("cli.device.joinRestart") };
       }
-      const name = plain(view.peerName);
-      io.print(t("cli.device.joining", { name }));
-      if (view.words !== undefined) io.print(t("cli.device.joinWords", { words: view.words.join(" ") }));
-      io.print(t("cli.device.joinWait", { name }));
+      if (!stopping) {
+        const name = plain(view.peerName);
+        io.print(t("cli.device.joining", { name }));
+        if (view.words !== undefined) io.print(t("cli.device.joinWords", { words: view.words.join(" ") }));
+        io.print(t("cli.device.joinWait", { name }));
+      }
     } else {
+      if (stopping) return await cancel() === "ok" ? cancelled : unknown;
       if (view.code !== undefined) io.print(t("cli.device.pairCode", { code: view.code }));
       if (view.qr !== undefined) io.print(t("cli.device.pairJoin", { line: view.qr }));
       io.print(t("cli.device.pairWaiting"));
