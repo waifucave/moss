@@ -287,7 +287,9 @@ final class CardGateUITests: XCTestCase {
         print("IW huge: \(seen.count) of 120 paths seen after opening; Allow enabled \(enabledAfterOpening); last seen \(seen.contains("notes/file-120.md"))")
         XCTAssertFalse(enabledAfterOpening, "opening is not reading: 120 paths do not fit")
         XCTAssertLessThan(seen.count, 120, "opening does not show all 120 at once")
-        scroll(app, up: true, tries: 60, guardrail: {
+        // In short steps: the words have the room their answers leave, and every path has to stand in one of the pictures this takes.
+        for _ in 0..<120 where !allow.isEnabled { nudge(app, towardsTop: false); seen.formUnion(visiblePaths(app)) }
+        scroll(app, up: true, tries: 1, guardrail: {
             seen.formUnion(visiblePaths(app))
             if allow.isEnabled {
                 XCTAssertTrue(seen.contains("notes/file-120.md"), "Allow enabled before the last line was on screen")

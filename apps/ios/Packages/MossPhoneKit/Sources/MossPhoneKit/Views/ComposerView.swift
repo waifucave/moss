@@ -387,26 +387,36 @@ struct ComposerView: View {
         .sheet(isPresented: $showConfirmMock) { AutomaticConfirmation(onConfirm: { showConfirmMock = false }, onCancel: { showConfirmMock = false }) }
     }
 
-    /// A permission card in the message box: the box grows to what the card needs, up to a part of the page, past which it scrolls inside. It is
-    /// a surface of its own for the card's "was it read".
+    /// A permission card in the message box: the box grows to what the card needs, up to a part of the page, past which its words
+    /// scroll over its answers. A small card about an app, and any card in the largest letters, scrolls as one where it has to.
     private struct PermissionBox: View {
         let card: Card, cards: CardsModel, accent: String?, covered: Bool, onTouch: (Bool) -> Void
         @State private var height: CGFloat = 46
         @Environment(\.pageBounds) private var bounds
         @Environment(\.dynamicTypeSize) private var letters
         @Environment(\.accessibilityReduceMotion) private var still
-        var body: some View {
-            let limit = min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62)
-            ScrollView {
-                CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
-                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
-                        // Before it has its width its words stand in a narrow, very high column: that is no height of the card.
-                        guard new.width > 200 else { return }
-                        withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new.height }
-                    }
-                    .background { CardTouches(changed: onTouch).allowsHitTesting(false) }
-                    .cardContent()
-            }
+        @Environment(\.cardsCovered) private var coveredAbove
+        @ViewBuilder var body: some View {
+            let page = bounds.isEmpty ? 700 : bounds.height
+            // Its words scroll over its answers by themselves (`CardView`) and it is no higher than its part of the page: nothing around it scrolls.
+            if card.about == nil, !letters.isAccessibilitySize {
+                drawn.fixedSize(horizontal: false, vertical: true)
+                    .environment(\.cardsCovered, coveredAbove || covered)
+                    .frame(height: min(height, page * 0.85), alignment: .top)
+                    .clipShape(.rect(cornerRadius: 23, style: .continuous))
+            } else { scrolling(min(height, page * 0.62)) }
+        }
+        private var drawn: some View {
+            CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
+                    // Before it has its width its words stand in a narrow, very high column: that is no height of the card.
+                    guard new.width > 200 else { return }
+                    withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new.height }
+                }
+                .background { CardTouches(changed: onTouch).allowsHitTesting(false) }
+        }
+        private func scrolling(_ limit: CGFloat) -> some View {
+            ScrollView { drawn.cardContent() }
             .cardViewport(cards, covered: covered)
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)

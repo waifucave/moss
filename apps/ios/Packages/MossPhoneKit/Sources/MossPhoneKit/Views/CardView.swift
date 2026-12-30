@@ -488,7 +488,7 @@ private extension Card {
 }
 
 /// A card's words over its answers: the answers take what they need and stay, the words scroll in what is left of `room`. The words are a surface of their own
-/// for the card's "was it read", in front only while they stand wholly in sight on the page around them; with the answers beside them, an approval waits until
+/// for the card's "was it read": in the message box the only one, on a page that scrolls in front only while they stand wholly in sight there. With the answers beside them, an approval waits until
 /// their end has been on screen (`CardsModel.wordsEnded`).
 private struct WordsOverAnswers<Words: View, Answers: View>: View {
     let model: CardsModel
@@ -501,6 +501,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     @State private var below: CGFloat = 0
     @State private var inSight = false
     @Environment(\.cardViewport) private var around
+    /// The page that scrolls around them, if one does.
+    @Environment(\.cardSurface) private var page
 
     private var most: CGFloat { max(96, room - below - 12) }
     private var long: Bool { whole > most + 1 }
@@ -518,7 +520,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                 }
                 .cardContent()
             }
-            .cardViewport(model, covered: !inSight)
+            .cardViewport(model, covered: !page.isEmpty && !inSight)
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)
             .frame(height: whole == 0 ? most : min(whole, most))
