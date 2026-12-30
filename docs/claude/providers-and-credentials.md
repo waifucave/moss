@@ -25,8 +25,8 @@
 ## An address that takes a label from a setting
 
 - A `network:${setting:resource}…` entry of MOSS's own model plugins is filled with what the person typed (`model-plugins/setting-hosts.ts`), read at each call, and then allows that one host, in the router's gate and in the keyed fetch and socket behind it. An empty or malformed value allows nothing, and the refusal names the field. Another plugin's entry of this kind is never filled.
-- Only a plugin with host code asks through that gate (Azure OpenAI). Claude on Azure and Alibaba US have none: a session's own thread asks them, at the address `tenant.ts` makes of the same settings.
-- `azure-ai`, `oci` and `snowflake-cortex` have such an entry too and can't be used yet: `keychain.ts` keeps no slot for their key.
+- Only a plugin with host code asks through that gate (Azure OpenAI). Claude on Azure, Alibaba US, Snowflake Cortex and Cloudflare Workers AI have none: a session's own thread asks them, at the address `tenant.ts` makes of the same settings.
+- **No model is listed that nobody could use:** `canBeHad` (`keychain.ts`) asks whether a provider takes no key or has a place its key or sign-in is counted from, and `models.list` leaves out the others: `azure-ai`, `oci`, and Gemini on Google Cloud (`vertex`), which has no field for its project and place.
 
 ## Inventory (`packages/core/src/runtime-sdk/keychain.ts`)
 

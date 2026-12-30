@@ -70,6 +70,8 @@
 "24 hours" = "24時間";
 "30 days" = "30日間";
 "7 days" = "7日間";
+"A Cloudflare API token that may use Workers AI. MOSS keeps it in your credential store and adds it to Cloudflare's requests itself." = "Workers AI を使える Cloudflare の API トークンです。MOSS が認証情報ストアに保管し、Cloudflare へのリクエストに自動で追加します。";
+"A Snowflake programmatic access token. MOSS keeps it in your credential store and adds it to Snowflake's requests itself." = "Snowflake のプログラムアクセストークンです。MOSS が認証情報ストアに保管し、Snowflake へのリクエストに自動で追加します。";
 "A bot" = "ボット";
 "A call or another app is using it. Tap the microphone again when it is free." = "通話または他のアプリがマイクを使用中です。使用が終わったら、もう一度マイクをタップしてください。";
 "A coding routine runs every five minutes at most." = "コーディングのルーチンは最短でも5分ごとの実行です。";
@@ -109,6 +111,8 @@
 "Accept the new key" = "新しいキーを承認";
 "Access" = "アクセス";
 "Account" = "アカウント";
+"Account ID" = "アカウント ID";
+"Account identifier" = "アカウント識別子";
 "Actions" = "操作";
 "Active" = "有効";
 "Activity" = "アクティビティ";
@@ -993,10 +997,12 @@
 "Enter a value up to 8,192 characters." = "8,192文字以内で入力してください。";
 "Enter owner/repository to find another one." = "別のリポジトリは所有者名/リポジトリ名で検索できます。";
 "Enter privately" = "非公開で入力";
+"Enter the account ID from your Cloudflare dashboard." = "Cloudflare のダッシュボードに表示されるアカウント ID を入力してください。";
 "Enter the model ID enabled in this workspace." = "このワークスペースで有効なモデル ID を入力してください。";
 "Enter the pairing code" = "ペアリングコードを入力";
 "Enter the resource name, without the rest of the address." = "アドレス全体ではなく、リソース名だけを入力してください。";
 "Enter the workspace ID from your Virginia endpoint." = "バージニアのエンドポイントに含まれるワークスペース ID を入力してください。";
+"Enter your organization and account name with a hyphen between them, for example myorg-account1. Write any underscore as a hyphen." = "組織名とアカウント名をハイフンでつないで入力してください（例：myorg-account1）。アンダースコアはハイフンに置き換えてください。";
 "Enter {0}'s password first." = "先に{0}のパスワードを入力してください。";
 "Enter %@'s password first." = "先に%1$@のパスワードを入力してください。";
 "Enter %lld's password first." = "先に%1$lldのパスワードを入力してください。";

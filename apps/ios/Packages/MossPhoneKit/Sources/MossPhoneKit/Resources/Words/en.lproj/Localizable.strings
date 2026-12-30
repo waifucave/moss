@@ -70,6 +70,8 @@
 "24 hours" = "24 hours";
 "30 days" = "30 days";
 "7 days" = "7 days";
+"A Cloudflare API token that may use Workers AI. MOSS keeps it in your credential store and adds it to Cloudflare's requests itself." = "A Cloudflare API token that may use Workers AI. MOSS keeps it in your credential store and adds it to Cloudflare's requests itself.";
+"A Snowflake programmatic access token. MOSS keeps it in your credential store and adds it to Snowflake's requests itself." = "A Snowflake programmatic access token. MOSS keeps it in your credential store and adds it to Snowflake's requests itself.";
 "A bot" = "A bot";
 "A call or another app is using it. Tap the microphone again when it is free." = "A call or another app is using it. Tap the microphone again when it is free.";
 "A coding routine runs every five minutes at most." = "A coding routine runs every five minutes at most.";
@@ -109,6 +111,8 @@
 "Accept the new key" = "Accept the new key";
 "Access" = "Access";
 "Account" = "Account";
+"Account ID" = "Account ID";
+"Account identifier" = "Account identifier";
 "Actions" = "Actions";
 "Active" = "Active";
 "Activity" = "Activity";
@@ -993,10 +997,12 @@
 "Enter a value up to 8,192 characters." = "Enter a value up to 8,192 characters.";
 "Enter owner/repository to find another one." = "Enter owner/repository to find another one.";
 "Enter privately" = "Enter privately";
+"Enter the account ID from your Cloudflare dashboard." = "Enter the account ID from your Cloudflare dashboard.";
 "Enter the model ID enabled in this workspace." = "Enter the model ID enabled in this workspace.";
 "Enter the pairing code" = "Enter the pairing code";
 "Enter the resource name, without the rest of the address." = "Enter the resource name, without the rest of the address.";
 "Enter the workspace ID from your Virginia endpoint." = "Enter the workspace ID from your Virginia endpoint.";
+"Enter your organization and account name with a hyphen between them, for example myorg-account1. Write any underscore as a hyphen." = "Enter your organization and account name with a hyphen between them, for example myorg-account1. Write any underscore as a hyphen.";
 "Enter {0}'s password first." = "Enter {0}'s password first.";
 "Enter %@'s password first." = "Enter %1$@'s password first.";
 "Enter %lld's password first." = "Enter %1$lld's password first.";

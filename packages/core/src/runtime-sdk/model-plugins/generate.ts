@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
-import { tenantSettings } from "./tenant";
+import { tenantKeyHelp, tenantSettings } from "./tenant";
 import { bedrockSettings } from "./bedrock";
 import { takesWebSocket, websocketSettings } from "./websocket-switch";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleManifest } from "./google-cloud";
@@ -39,7 +39,7 @@ const json = (value: unknown): string => `${escapeHidden(JSON.stringify(value, n
 function declarativeAuth(provider: string, authKinds: readonly string[], protocol: keyof typeof GENERIC_ENDPOINT_ADAPTERS, name: string): AuthEntry[] {
   if (!authKinds.includes("api-key")) return [];
   const placement = keyPlacementFor(provider, protocol);
-  return [{ method: "api-key", secret: API_KEY_SECRET, help: `Your ${name} API key. MOSS keeps it in your credential store and adds it to ${name}'s requests itself.`, ...(placement !== undefined ? { placement } : {}) }];
+  return [{ method: "api-key", secret: API_KEY_SECRET, help: tenantKeyHelp[provider] ?? `Your ${name} API key. MOSS keeps it in your credential store and adds it to ${name}'s requests itself.`, ...(placement !== undefined ? { placement } : {}) }];
 }
 
 /** A URL's authority when it takes labels from settings (`${setting:resource}.services.ai.azure.com`). */
@@ -102,7 +102,7 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       description: own.description ?? `${name}'s models, on its ${entry.endpoint.protocol} endpoint. Generated from the SDK's catalog.`,
       ...(own.engines !== undefined ? { engines: own.engines } : {}),
       ...(own.host !== undefined ? { host: own.host } : {}),
-      ...(providerId === "azure-anthropic" || providerId === "alibaba-us" ? { settings: tenantSettings[providerId] } : keys.length > 0 || takesWebSocket(provider)
+      ...(providerId === "azure-anthropic" || providerId === "alibaba-us" || providerId === "cloudflare-workers-ai" || providerId === "snowflake-cortex" ? { settings: tenantSettings[providerId] } : keys.length > 0 || takesWebSocket(provider)
         ? { settings: { ...Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])), ...(takesWebSocket(provider) ? websocketSettings : {}) } }
         : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
