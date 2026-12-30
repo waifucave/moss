@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { iconUrl, PluginIndexEntry, toDetail, toInstalled, toResults } from "../client/entry";
 import { arrange, Detail, Installed, kindsOf, PluginIcon, stateText } from "../client/Installed";
+import { S } from "../client/strings";
 import type { InstalledPlugin } from "../client/types";
 import { ENTRIES, INDEXES, INSTALLED, INSTALLED_ICONS, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "../gallery/fixtures";
 
@@ -653,6 +654,22 @@ describe("the Plugins page: what is installed", () => {
     };
     expect(pane("Laptop")).toBe("OK'd on Laptop");
     expect(pane()).toBeNull();
+  });
+
+  test("turned off, a plugin's buttons stay where they were: Restart keeps its place and does nothing, so a press on its way to Remove reaches Remove", () => {
+    const d = installedDetail("tarot-panel") as unknown as object;
+    let restarts = 0;
+    const pane = (state: string, enabled: boolean) => <Detail plugin={toDetail({ ...d, state, enabled } as never, {})} onBack={() => undefined} onSwitch={() => undefined} onRestart={() => void restarts++} onRemove={() => undefined} onRemoveWithData={() => undefined} onKey={() => undefined} onSignIn={() => undefined} onSignOut={() => undefined} />;
+    const r = render(pane("running", true));
+    const row = () => [...r.container.querySelectorAll<HTMLButtonElement>(".cl-plugin-index__actions button")];
+    const on = row();
+    expect(on.map((b) => [b.textContent, b.disabled])).toEqual([[S.turnOff, false], [S.restart, false], [S.remove, false], [S.removeWithData, false]]);
+    r.rerender(pane("off", false));
+    const off = row();
+    expect(off.map((b) => [b.textContent, b.disabled])).toEqual([[S.turnOn, false], [S.restart, true], [S.remove, false], [S.removeWithData, false]]);
+    expect(off.every((b, i) => b === on[i])).toBe(true);
+    off[1]!.click();
+    expect(restarts).toBe(0);
   });
 
   test("a hidden setting (the plugin's own state) is not listed in the plugin's settings", () => {

@@ -1131,6 +1131,11 @@ export class MossEngine {
     this.changed();
   }
 
+  /** The line of a press that waited goes; any other line stays. */
+  talkWaitOver(lines: readonly string[]): void {
+    if (this.saidOfTalk !== undefined && lines.includes(this.saidOfTalk.why)) this.talkSaid(undefined);
+  }
+
   /** Reads which plugin fills the voice point and its held command (again at each plugin change). */
   private async loadTalk(): Promise<boolean> {
     const mine = ++this.seq.talk;

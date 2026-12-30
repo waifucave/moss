@@ -63,6 +63,8 @@ export function botProviderFill(deps: BotProviderFillDeps): (model: string, opti
     const own = selection.providerId === LOCAL_PROVIDER_ID ? localModel() : undefined;
     if (selection.providerId === LOCAL_PROVIDER_ID && own === undefined) throw new ContractError("not_installed", localModelGone());
     const baseUrl = (own === undefined ? undefined : localAddress(ctx?.sessionId)) ?? providerBaseUrlFor(deps.settings?.(), selection.providerId);
+    // Which address this runtime is opened with, its origin alone: a turn that then gets no answer says why (`failureDiagnostic`), not where it asked.
+    if (baseUrl !== undefined && URL.canParse(baseUrl)) console.error(`runtime-sdk: session ${ctx?.sessionId ?? "(a bot's)"}: ${selection.providerId} is asked at ${new URL(baseUrl).origin}`);
     // An endpoint of the user's own may serve models the catalog doesn't list (a local server's own names), as
     // `bot.setUserLayer` accepts them: the runtime takes an unlisted id there (only for a provider whose catalog isn't
     // authoritative).

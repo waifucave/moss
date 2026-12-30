@@ -18,7 +18,7 @@ export interface FolderServer extends Listening {
   scheme: "http" | "https";
 }
 
-type Run = (cmd: string, args: readonly string[]) => Promise<string>;
+type Run = (cmd: string, args: readonly string[], limitMs?: number) => Promise<string>;
 export interface ListeningDeps {
   platform?: NodeJS.Platform;
   run?: Run;
@@ -29,14 +29,19 @@ export interface ListeningDeps {
 }
 
 const LOOK_MS = 10_000;
+/** Windows is asked which programs these are through PowerShell, whose first start takes 4 to 5 s on an idle machine and over `LOOK_MS` on a busy one: the
+ *  folder's server then showed as none. */
+const WINDOWS_PROGRAMS_MS = 30_000;
 /** A server answers its first bytes within this; one still building its page does too (the answer's head comes with the page, so it is asked for the head alone). */
 const ANSWER_MS = 1_500;
 /** Ports asked at a time, and at most: a folder has a handful. */
 const ASKED_MAX = 40;
 
 /** What a command printed, also when it ended with an error (lsof does when one of the programs asked for is gone). */
-const run: Run = async (cmd, args) => {
-  const { code, stdout } = await programAnswerLater(cmd, args, { limitMs: LOOK_MS });
+const run: Run = async (cmd, args, limitMs = LOOK_MS) => {
+  // lsof writes a letter outside ASCII as "\xd1\x8f" unless its locale is UTF-8 (an engine started at login has none): a folder so named matched nothing.
+  const env = cmd.endsWith("lsof") ? { ...process.env, LC_ALL: "en_US.UTF-8" } : undefined;
+  const { code, stdout } = await programAnswerLater(cmd, args, { limitMs, ...(env === undefined ? {} : { env }) });
   if (code !== 0 && stdout === "") throw new Error(`${cmd} gave no answer`);
   return stdout;
 };
@@ -108,17 +113,20 @@ async function onLinux(folder: string): Promise<Listening[]> {
   return out;
 }
 
-async function onWindows(folder: string, ask: Run): Promise<Listening[]> {
+// (PowerShell writes a pipe in the console's code page unless told UTF-8: a folder named outside that page read back as "?" and matched nothing.)
+async function onWindows(folders: readonly string[], ask: Run): Promise<Listening[]> {
   const all = listenersOfNetstat(await ask("netstat", ["-ano", "-p", "TCP"]).catch(() => ""));
   if (all.length === 0) return [];
   const pids = [...new Set(all.map((l) => l.pid))].filter((p) => Number.isInteger(p) && p > 4);
   const said = await ask("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    `Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${p}`).join(" OR ")}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`]).catch(() => "");
+    `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-CimInstance Win32_Process -Filter "${pids.map((p) => `ProcessId=${p}`).join(" OR ")}" | Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress`], WINDOWS_PROGRAMS_MS).catch(() => "");
   let rows: { ProcessId?: number; Name?: string; CommandLine?: string | null }[] = [];
   try { rows = [JSON.parse(said)].flat() as typeof rows; } catch { /* nothing to go by */ }
   const plain = (s: string) => s.replace(/\//g, "\\").toLowerCase();
-  const wanted = plain(folder).replace(/\\+$/, "");
-  const of = new Map(rows.filter((r) => { const c = plain(r.CommandLine ?? ""), i = c.indexOf(wanted); return i >= 0 && /^(?:[\\"' ]|$)/.test(c.slice(i + wanted.length)); }).map((r) => [r.ProcessId, r.Name ?? ""]));
+  // A command line names the folder as the program was started: a short 8.3 name or a junction stays as typed, where the real path spells it out.
+  const wanted = folders.map((f) => plain(f).replace(/\\+$/, ""));
+  const names = (line: string) => wanted.some((w) => { const i = line.indexOf(w); return i >= 0 && /^(?:[\\"' ]|$)/.test(line.slice(i + w.length)); });
+  const of = new Map(rows.filter((r) => names(plain(r.CommandLine ?? ""))).map((r) => [r.ProcessId, r.Name ?? ""]));
   return all.flatMap((l) => (of.has(l.pid) ? [{ ...l, program: of.get(l.pid)! }] : []));
 }
 
@@ -153,7 +161,7 @@ export async function speaks(port: number): Promise<"http" | "https" | undefined
 export async function serversIn(folder: string, deps: ListeningDeps = {}): Promise<FolderServer[]> {
   const platform = deps.platform ?? process.platform, ask = deps.run ?? run;
   const real = await realpath(folder).catch(() => folder);
-  const all = await (platform === "darwin" ? onMac(real, ask) : platform === "win32" ? onWindows(real, ask) : onLinux(real));
+  const all = await (platform === "darwin" ? onMac(real, ask) : platform === "win32" ? onWindows([real, folder], ask) : onLinux(real));
   const byPort = new Map<number, Listening>();
   for (const l of all) if (l.pid !== (deps.own ?? process.pid) && !byPort.has(l.port)) byPort.set(l.port, l);
   const asked = await Promise.all([...byPort.values()].slice(0, ASKED_MAX).map(async (l) => ({ l, scheme: await (deps.speaks ?? speaks)(l.port) })));

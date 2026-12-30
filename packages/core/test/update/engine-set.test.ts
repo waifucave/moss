@@ -66,6 +66,16 @@ describe("the set a copy places", () => {
     }
   });
 
+  test("a disk with too little room refuses the copy before a byte is written, saying how much is missing; a disk that clones isn't asked", () => {
+    const home = homeOf(), dir = bundle("1.0.0", "one");
+    const src = { ...locateEngineIn(dir, "linux")!, root: dir }, copy = { release: "1.0.0", from: dir };
+    const fs = (free: number, clones: boolean) => ({ rename: renameSync, remove: (p: string) => rmSync(p, { recursive: true, force: true }), free: () => free, clones: () => clones });
+    expect(() => placeEngine(home, src, copy, "linux", undefined, undefined, fs(1024, false))).toThrow(/^there isn't room for MOSS's engine on the disk holding .*: free \d+\.\d MB more$/);
+    expect([existsSync(engineBinaryPath(home, "linux")), leftovers(home)]).toEqual([false, []]);
+    placeEngine(home, src, copy, "linux", undefined, undefined, fs(1024, true));
+    expect(tagsOf(home)).toEqual(setOf(home).map(() => "one"));
+  });
+
   test("only the files engineSidecars names are placed: a stranger in the bundle's folder is not", () => {
     const home = homeOf();
     const dir = bundle("1.0.0", "a");

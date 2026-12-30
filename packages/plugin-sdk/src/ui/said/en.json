@@ -1130,6 +1130,11 @@
     "moss.kit.said.theLocalModelIsOff": "The local model is off. Turn it on first.",
     "moss.kit.said.sessionCantBeReadOnThis": "Session {id} can't be read on this environment now. Try again in a moment.",
     "moss.kit.said.providerFieldFirst": "Enter “{field}” in this provider's settings first: it is empty, or can't stand in an address.",
+    "moss.kit.said.perMillionTokensInOut": "{price} per million tokens in, {out} out",
+    "moss.kit.said.yuanAMinute": "{price} yuan a minute",
+    "moss.kit.said.itTalksByItselfAndHands7": "It talks by itself and hands work to the agent. {price} an hour on your own {name} account (as of 30 December 2026), beside what the agent costs.",
+    "moss.kit.said.itTalksByItselfAndHands8": "It talks by itself and hands work to the agent. Billed by tokens on your own {name} account (as of 30 December 2026), beside what the agent costs. {maker} doesn't say how many a talk used, so MOSS can't say what one cost.",
+    "moss.kit.said.itTalksByItselfAndHands9": "It talks by itself and hands work to the agent. {price} yuan a minute on your own {name} account (as of 30 December 2026), beside what the agent costs. MOSS counts in dollars, so Usage shows no price for it. It remembers about the last two minutes of a talk.",
     "moss.kit.said.noPriceKnown": "No price is known.",
     "moss.kit.said.conversationNotSaved": "This conversation is no longer being saved: {why}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed."
   }

@@ -29,6 +29,8 @@ export function releaseBanner(n: ReleaseNotice): { kind: ConnectionKind; reason:
     case "cannot":
       if (n.way === "notes") return { kind: "behind", reason: t("moss.bots.release.notes", { needs: n.needs, folder: n.folder ?? "", why: n.why ?? "" }) };
       if (n.way === "back") return { kind: "behind", reason: t("moss.bots.release.back", { needs: n.needs, from: n.from ?? n.needs }) + (n.command === undefined ? "" : t("moss.bots.release.command", { command: n.command })) };
+      if (n.way === "room" && n.missing !== undefined) return { kind: "behind", reason: t("moss.bots.release.roomBy", { needs: n.needs, missing: n.missing }) };
+      if (n.way === "engine" && n.missing !== undefined) return { kind: "connecting", reason: t("moss.bots.release.engineRoom", { needs: n.needs, missing: n.missing }) };
       if (n.way === "engine" || n.way === "engine-stuck") return { kind: "connecting", reason: t(`moss.bots.release.${n.way}`, { needs: n.needs }) + (n.command === undefined ? "" : t("moss.bots.release.engineCommand", { command: n.command })) };
       if (n.way !== undefined) return { kind: "behind", reason: t(`moss.bots.release.${n.way}`, { needs: n.needs }) };
       return { kind: "behind", reason: t("moss.bots.release.cannot", { needs: n.needs }) + (n.command === undefined ? "" : t("moss.bots.release.command", { command: n.command })) };
