@@ -41,6 +41,12 @@ final class ComputerCardUITests: XCTestCase {
             open(["-use", state])
             says(words)
         }
+        // The page says it too, and there is nothing to take over from another device of the person's.
+        card.tap()
+        let line = app.descendants(matching: .any)["bot-screen-line"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(line.label, "Your iPad has control of Studio")
+        XCTAssertFalse(app.buttons["screen-take-over"].firstMatch.exists)
     }
 
     /// For the picture job alone (Scripts/pictures.sh, `computer-card`).
@@ -60,10 +66,10 @@ final class ComputerCardUITests: XCTestCase {
                 open(more + dark)
                 try shot(what)
             }
-            for (what, more) in [("page", []), ("largest-page", largest)] {
+            for (what, more) in [("page", []), ("largest-page", largest), ("page-other", ["-use", "other"]), ("largest-page-other", largest + ["-use", "other"])] {
                 open(more + dark)
                 card.tap()
-                XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 30))
+                XCTAssertTrue((what.hasSuffix("other") ? app.descendants(matching: .any)["bot-screen-line"] : app.buttons["screen-take-over"]).firstMatch.waitForExistence(timeout: 30))
                 try shot(what)
             }
         }

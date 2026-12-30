@@ -87,6 +87,7 @@ import { hostOs } from "../tree/names";
 import type { Brought } from "../routines/calls";
 import { ENDING_QUESTION, endingOf, SMALL_ENDING, wantedToSay } from "../routines/ending";
 import { isLocalModel } from "../local-model/address";
+import { saysLocalAnswered } from "../local-model/load-status";
 import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
@@ -978,7 +979,8 @@ export class BotService {
    *  session's stop ends the turn, so the model is free for the next one. On any other model it takes what it takes. */
   async #shortly(session: string, model: string, ask: () => Promise<TurnEnd>): Promise<TurnEnd | undefined> {
     const { host, clock } = this.#o;
-    const small = isLocalModel(model) || host.history(session).some((r) => r.type === "driver" && r.event.type === "continuity_warning" && r.event["warning"] === "local_model");
+    // Another model's run was the local model's when its last turn says that that one answered it.
+    const said = host.history(session), small = isLocalModel(model) || said.slice(said.findLastIndex((r) => r.type === "turn_started") + 1).some((r) => r.type === "driver" && saysLocalAnswered(r.event));
     if (!small) return ask();
     const began = clock.monotonic();
     let wrote = 0, last = began, tooMuch!: () => void;

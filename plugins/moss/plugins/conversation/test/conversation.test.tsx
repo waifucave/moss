@@ -133,6 +133,7 @@ describe("the view", () => {
     expect(workingText({ running: true }, "Alpha", idle.at(-1))).toBe("Alpha is thinking");
     expect(workingText({ running: true, phase: "working" }, "Alpha", idle.at(-1))).toBe("Alpha is working");
     expect(workingText({ running: true, phase: "waiting" }, "Alpha", idle.at(-1))).toBe("Alpha is waiting for you");
+    expect(workingText({ running: true, phase: "loading" }, "Alpha", idle.at(-1))).toBe("Loading the local model");
     expect(workingText({ running: true, phase: "compacting" }, "Alpha", idle.at(-1))).toBe("Compacting the conversation");
     expect(workingText({ running: true, phase: "retrying", retry: { attempt: 3, maxRetries: 10 } }, "Alpha", idle.at(-1))).toBe(
       "Provider busy, retrying (3 of 10)",

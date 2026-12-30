@@ -9,12 +9,14 @@
 // * a tool that ends while another runs: the other one's words;
 // * "Writing", as soon as the bot writes after a tool and after each bubble of an answer that isn't complete (`reply_bubble`);
 //   after "Thinking" or a title only when they have stood for `THINK_AGAIN_MS`: a short answer comes without it;
+// * that the model MOSS runs itself is being loaded, for exactly as long as it is (`local-model/loading.ts`);
 // * "Thinking", at the turn's start, and again when the bot reasons without a usable title, no tool runs and the last words
 //   have stood for `THINK_AGAIN_MS`.
 // `null`: the bot answered, and the line goes until the next step. After its last message a bot is asked once more and ends its turn by itself: that it thinks
 // is said again only when it still does after `ANSWERED_MS`, so that the line doesn't come back for those moments. A tool that starts is said at once.
 import { STATUS_WORDS, stepOfTitle, stepOfTool } from "@waifucave/moss-protocol/status-line";
 import type { SessionRecord } from "../contracts/session-host";
+import { MODEL_LOADS_EVENT } from "../sync/live-turns";
 
 export const THINK_AGAIN_MS = 2_000;
 /** How long thinking after an answer waits before it is said: the one wait there is, no words come between two steps. */
@@ -76,6 +78,11 @@ export class TurnSteps {
     // A helper of the bot's has its own thread: the line is about the bot.
     const thread = e["threadId"];
     if (!this.#inTurn || (typeof thread === "string" && thread !== "main" && thread !== this.o.session)) return;
+    if (e.type === MODEL_LOADS_EVENT) {
+      if (e["on"] === true) this.#set(STATUS_WORDS.loading, "thinking");
+      else if (this.#text === STATUS_WORDS.loading) this.#set(STATUS_WORDS.thinking, "thinking");
+      return;
+    }
     const call = typeof e["callId"] === "string" ? e["callId"] : undefined;
     if (e.type === "tool_call" && call !== undefined && typeof e["name"] === "string") {
       const words = stepOfTool(e["name"], typeof e["argsJson"] === "string" ? e["argsJson"] : undefined, typeof e["displayTitle"] === "string" ? e["displayTitle"] : undefined);

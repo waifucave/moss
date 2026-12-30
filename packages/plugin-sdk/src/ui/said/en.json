@@ -18,7 +18,6 @@
     "moss.kit.said.reviewerConfirm": "The command safety check needs your confirmation.",
     "moss.kit.said.availableModel": "Choose an available model.",
     "moss.kit.said.modelPick": "Choose a model.",
-    "moss.kit.said.localWait": "Waiting for the local model. Loading it can take a few minutes.",
     "moss.kit.said.localWindow": "The local model cannot fit the instructions. Choose a model with a longer context.",
     "moss.kit.said.localLoad": "This environment could not load the local model. Choose a smaller model.",
     "moss.kit.said.botModelSuccessor": "{a} is no longer available. Choose {b} or another model in the bot's settings.",

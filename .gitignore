@@ -91,3 +91,6 @@ plugins/office/editors/
 plugins/creative/editors/
 plugins/media/editors/
 plugins/mochi-maker/editors/
+
+# Python writes these beside a script it runs
+__pycache__/

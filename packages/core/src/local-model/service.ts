@@ -18,6 +18,7 @@ import type { PlatformFetch } from "../plugin-host/pinned-fetch";
 import { LOCAL_PROVIDER_ID, setLocalModel, setLocalModelNotHere, type LocalModelPresence } from "./address";
 import type { ModelFilesChoice } from "./files-choice";
 import { ModelFiles, type ModelFilesOptions, type ModelFilesState, type WholeModel } from "./files";
+import { loads } from "./loading";
 import { MOSS_LOCAL_MODEL, type LocalModelFacts } from "./model";
 import { whyNotNow } from "./moment";
 import { attachedPicture } from "./pictures";
@@ -200,6 +201,7 @@ export class LocalModelService {
           throw new LocalEngineError("stopped", STOPPED_TEXT);
         }
         if (engine.state() !== "off" || await this.#stands()) {
+          const over = chat === undefined ? undefined : loads(chat, () => engine.state() === "ready");
           try {
             const lease = await engine.acquire(signal, chat);
             return { ...lease, release: (tokens) => { answered = Date.now(); lease.release(tokens); } };
@@ -207,6 +209,8 @@ export class LocalModelService {
             if (err instanceof LocalEngineError || signal?.aborted === true) throw err;
             this.#o.log?.(`the local model's engine wasn't started: ${err instanceof Error ? err.message : String(err)}`);
             throw new LocalEngineError("start-failed", NOT_STARTED_TEXT);
+          } finally {
+            over?.();
           }
         }
         setTimeout(() => { if (this.#engine === engine) void this.apply().then(() => this.#o.changed?.()); }, ANSWERED_MS).unref?.();

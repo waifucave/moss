@@ -416,8 +416,8 @@ export const MESSAGE_KINDS: readonly MessageKind[] = [
  *  here (spec §6.4). */
 export interface TurnState {
   running: boolean;
-  /** `waiting`: held on an approval or a question. */
-  phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
+  /** `waiting`: held on an approval or a question; `loading`: the model MOSS runs itself is being loaded. */
+  phase?: "loading" | "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
   retry?: { attempt: number; maxRetries: number; coding?: true; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
   /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */

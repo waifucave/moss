@@ -14,6 +14,8 @@ export const STATUS_WORDS = {
   thinking: "Thinking",
   working: "Working",
   writing: "Writing",
+  /** The model MOSS runs itself is being loaded. */
+  loading: "Loading the local model",
   search: "Searching the web",
   searchFor: "Searching for {}",
   /** An older engine's: a tool is done, and the bot has it before it. */

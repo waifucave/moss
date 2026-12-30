@@ -437,8 +437,9 @@ jobs:
           cat "$RUNNER_TEMP/engine.log"
           grep -q "engine ready" "$RUNNER_TEMP/engine.log"
       - *load
-      - name: The runner's screen, watched and driven from the phone (UI test)
-        timeout-minutes: 14
+      - name: The runner's screen, watched and driven from the phone, and the card of a bot that uses it (UI tests)
+        # (Two rows, of ten minutes at most each.)
+        timeout-minutes: 22
         env:
           TEST_RUNNER_MOSS_IW_SCREEN: "1"
         run: |
