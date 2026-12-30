@@ -6,11 +6,12 @@ import { SystemClock } from "../clock/system-clock";
 import type { MossConn, MossHandler } from "../ipc/moss";
 import type { Runner } from "../platform/login/live";
 import type { DaemonPlatform } from "../platform/transport";
+import { AppsRun } from "./apps-run";
 import type { MossProfile } from "../profile";
 import { type AwayTabs, hostDoor, type HostDoor } from "./door";
 import { EngineHostSupervisor } from "./supervisor";
 import { EngineTabFrames } from "./tab-frames";
-import { engineHostWorld, hostLockHolder, launchApp, recordedHostPid } from "./world";
+import { appRecordsSource, engineHostWorld, hostLockHolder, launchApp, recordedHostPid } from "./world";
 import { hostOwnsScreen } from "./mounts";
 import { hostImageCheck } from "./host-image";
 import { botSource } from "../bots/source";
@@ -39,6 +40,8 @@ export interface HostSupervisionInput {
   away?(): AwayTabs | undefined;
   /** Stops the engine (and with it, by `app.quit`, the apps) after the host was told to go. */
   quitEverything(): void;
+  /** The dev copy's app that carries the host (dev-copy.ts): its only source, and it goes when both dev apps are quit. */
+  readonly devCopyBundle?: string;
   /** The newest app that carries the host (lane RL's `hostSource`); default: the world's own read of the records. */
   source?(): AppInstallRecord | undefined;
   /** Opens a place in MOSS or MOSS Code, starting it first when it isn't running (`MossServer.openPlace`, "Open in MOSS"'s own way). Absent: MOSS Code
@@ -64,6 +67,10 @@ export interface HostSupervision {
   readonly frames: EngineTabFrames;
   readonly door: HostDoor;
   readonly handlers: Readonly<Record<string, MossHandler>>;
+  /** An app said that it quits (`pair.quit`). */
+  appQuits(conn: MossConn, closed: boolean): void;
+  /** A window came or went. */
+  appsChanged(): void;
   boot(): Promise<void>;
   dispose(): void;
 }
@@ -92,6 +99,9 @@ export async function openAtSession(o: Pick<HostSupervisionInput, "botOf"> & { o
   }
 }
 
+/** How long both apps of the dev copy may be gone (one that starts again) before its host goes. */
+export const DEV_COPY_APPS_GONE_MS = 5_000;
+
 export function startHostSupervision(input: HostSupervisionInput): HostSupervision {
   const log = input.log ?? ((line: string) => console.error(line));
   let supervisor: EngineHostSupervisor | undefined;
@@ -101,12 +111,14 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     stopHost: (reason) => door?.stopHost(reason) ?? false,
     ...(input.appKept === true ? { appKept: true } : {}),
     ...(input.source !== undefined ? { source: input.source } : {}),
+    ...(input.devCopyBundle !== undefined ? { devCopyBundle: input.devCopyBundle } : {}),
     // A start that failed counts once, while the start is still the supervisor's (a host that already said ready is heard by
     // its connection's close instead).
     startFailed: () => { if (supervisor?.status().state === "starting") supervisor.exited(); },
     log,
   });
   supervisor = new EngineHostSupervisor({ clock: new SystemClock(), world, log });
+  const apps = new AppsRun(input.os, () => input.connections().filter((c) => c.role === "app" && (c.program === "moss" || c.program === "code") && !c.releaseDoor).map((c) => String(c.connId)));
   const frames = new EngineTabFrames({
     connections: input.connections, ask: input.ask, log,
     hostOwnsScreen: () => hostOwnsScreen(supervisor?.status().state),
@@ -118,6 +130,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     screenChanged: (s) => input.screenChanged?.(hostOwnsScreen(s.state)),
     surfacesAt: (w) => input.surfacesAt?.(w),
     windowFront: () => input.windowFront?.() ?? false,
+    appsRun: () => apps.now(),
     lockPid: () => hostLockHolder(input.home, input.os),
     hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
     hostUnconfirmed: () => input.notice?.({ kind: "host-unconfirmed", text: HOST_UNCONFIRMED_NOTICE }),
@@ -129,6 +142,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     ...(input.releaseTab !== undefined ? { releaseTab: (id: string) => input.releaseTab!(id) } : {}),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
     botsShownIn: () => (botSource(input.env) === "plugins" ? "code" : "moss"),
+    apps: () => (["moss", "code"] as const).filter((p) => input.connections().some((c) => c.role === "app" && c.program === p && !c.releaseDoor) || appRecordsSource(input.home, undefined, p) !== undefined),
     openApp: async (program, target) => {
       if (input.openPlace !== undefined && target !== undefined && "session" in target) return openAtSession({ openPlace: input.openPlace, botOf: input.botOf, log }, program, target.session);
       const connected = () => input.connections().find(c => c.role === "app" && c.program === program && !c.releaseDoor);
@@ -154,16 +168,45 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
   });
   const s = supervisor;
   const d = door;
+  // The dev copy's host: nobody else quits it (its engine is no login item's), so it goes a moment after both dev apps went, and comes again with one.
+  let hadApps = false, away: ReturnType<typeof setTimeout> | undefined;
+  const followApps = (): void => {
+    if (input.devCopyBundle === undefined) return;
+    clearTimeout(away);
+    if (apps.now()) {
+      hadApps = true;
+      if (s.status().state === "stopped") void s.boot().catch((e: unknown) => log(`[host] boot failed: ${(e as Error).message}`));
+    } else if (hadApps) {
+      away = setTimeout(() => {
+        // One still on its way up is told when it is there.
+        if (apps.now() || s.status().state === "starting") return followApps();
+        hadApps = false;
+        log("[host] both apps of the dev copy are quit: its background host goes too");
+        s.stop("quit-everything");
+      }, DEV_COPY_APPS_GONE_MS);
+      away.unref?.();
+    }
+  };
   return {
     supervisor: s,
     frames,
     door: d,
     handlers: d.handlers,
+    appQuits(conn, closed) {
+      apps.quits(String(conn.connId), closed);
+      d.appsChanged();
+      followApps();
+    },
+    appsChanged() {
+      d.appsChanged();
+      followApps();
+    },
     async boot() {
       const how = await s.boot();
       log(`[host] boot: ${how}`);
     },
     dispose() {
+      clearTimeout(away);
       s.dispose();
       d.dispose();
     },

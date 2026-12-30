@@ -92,6 +92,8 @@ export interface BotPluginSettingsPort {
   value(bot: string, pluginId: string, key: string): { set: true; value: unknown } | { set: false };
   /** Sets (`null`: clears) one bot's value, as the user. */
   set(bot: string, pluginId: string, key: string, value: unknown): Promise<void>;
+  /** The picture a plugin that is on gave the bot, if any. */
+  portrait?(bot: string): string | undefined;
 }
 
 /** A plugin bot as the move takes it: the contract's, its plugin's starter memories, or why it couldn't be read. */
@@ -333,7 +335,24 @@ export class BotRecordStore implements BotRecords {
 
   #view(held: Held): BotRecordView {
     const { record: _r, ...rest } = held.record;
-    return { ...rest, face: this.#look(held), mainSession: mainSessionIdFor(held.record.id), instructionsBytes: Buffer.byteLength(this.#instructionsOf(held), "utf8") };
+    const portrait = this.#portrait(held.record.id);
+    return { ...rest, face: this.#look(held), ...(portrait !== undefined ? { portrait } : {}), mainSession: mainSessionIdFor(held.record.id), instructionsBytes: Buffer.byteLength(this.#instructionsOf(held), "utf8") };
+  }
+
+  /** The pictures plugins gave the bots, as last looked up. */
+  readonly #portraits = new Map<string, string | undefined>();
+  #portrait(id: string): string | undefined {
+    if (!this.#portraits.has(id)) this.#portraits.set(id, this.#o.pluginSettings?.portrait?.(id));
+    return this.#portraits.get(id);
+  }
+  /** A plugin's setting changed, or a plugin went on or off: each bot whose picture is another now is told. */
+  portraitsMayHaveChanged(): void {
+    for (const id of this.#records.keys()) {
+      const now = this.#o.pluginSettings?.portrait?.(id);
+      if (this.#portrait(id) === now) continue;
+      this.#portraits.set(id, now);
+      this.#emit(id);
+    }
   }
 
   /** The bot's whole look: its record's, with any part it leaves out from its name (face.ts), worked out once per record. */

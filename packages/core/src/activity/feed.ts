@@ -23,7 +23,13 @@ export class EngineActivityFeed implements ActivityFeed {
   }
 
   remove(subject: ActivitySubject): void {
+    const was = this.#views.get(keyOf(subject));
     this.#views.delete(keyOf(subject));
+    // A session was heard in its last state; a bot has none, so those who follow it hear that it is gone.
+    if (was !== undefined && subject.kind === "bots") {
+      const { tool: _tool, ...rest } = was;
+      this.#listeners.bots.emit({ ...rest, state: "asleep", gone: true });
+    }
   }
 
   #check(kind: DataKind, reader: FeedReader): void {

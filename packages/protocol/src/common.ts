@@ -354,3 +354,7 @@ export type KeyRenewsOnView = z.infer<typeof KeyRenewsOnView>;
 export const Whose = { computer: utf16(128, 1).optional() };
 /** Said by the environment that carries the call, never by the viewer: the viewer's link to it runs through a relay. */
 export const ViewerRelayed = { relayed: z.literal(true).optional() };
+
+/** The longest side and the most bytes of a picture `screen.bot` and `browser.picture` answer with: in base64 it stays well under what a phone's link takes in one frame. */
+export const SCREEN_BOT_PICTURE_SIDE = 1600;
+export const SCREEN_BOT_PICTURE_MAX = 480 * 1024;

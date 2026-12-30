@@ -4,7 +4,7 @@
 // read, write, change and find a file, and run a command. No plugins, no agents, no web, and it is told so, so it says
 // what it can't do instead of making something up. The tools are the same ones with the same checks (the approvals, the
 // sandbox, the read rules): only their words are fewer.
-import { DEFAULT_BOT_INSTRUCTIONS } from "../bots/default-bot";
+import { defaultInstructions } from "../bots/default-bot-refresh";
 import type { ToolWords } from "@waifucave/clover-agent-sdk";
 import { defuseTags } from "../runtime-sdk/turn-loop/prompt";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
@@ -68,7 +68,7 @@ export interface SmallPromptInput {
 }
 
 export function smallPrompt(i: SmallPromptInput): string {
-  const own = i.instructions === undefined ? "" : i.instructions.trim() === DEFAULT_BOT_INSTRUCTIONS.trim() ? DEFAULT_BOT_SMALL : cut(defuseTags(i.instructions.trim()), INSTRUCTIONS_CHARS);
+  const own = i.instructions === undefined ? "" : defaultInstructions(i.instructions) ? DEFAULT_BOT_SMALL : cut(defuseTags(i.instructions.trim()), INSTRUCTIONS_CHARS);
   const memory = i.memory === undefined ? "" : cut(defuseTags(i.memory.replace(/^# Memory\s*/, "").trim()), MEMORY_CHARS);
   const today = (i.now ?? new Date()).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return [

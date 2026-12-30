@@ -32,6 +32,8 @@ export interface TalkState {
 }
 
 export interface TalkingDeps {
+  /** Once per provider conversation, including one whose final word comes after Stop. */
+  charged?(name: string, cost: unknown): void;
   provider: {
     /** `again`: the same conversation, whose stream ended before it did. */
     open(name: string, again: boolean): Promise<Pick<ReadableStream<Uint8Array>, "getReader">>;
@@ -147,9 +149,13 @@ export class Talking {
         taken.catch(() => { if (next === taken) next = undefined; });
       }, this.d.renewMs ?? RENEW_MS);
       const { end, frames: had } = await this.#read(stream);
+      if (end || this.#over) this.d.charged?.(this.#name, end?.costUsd === 0 && end.exact !== true ? undefined : end?.costUsd);
       clearTimeout(this.#renew);
-      if (this.#over) {
+      if (this.#over || end !== undefined || (!had && empty + 1 >= EMPTY_MAX)) {
         void (next as ReturnType<TalkingDeps["provider"]["open"]> | undefined)?.then((s) => s.getReader().cancel()).catch(() => undefined);
+        next = undefined;
+      }
+      if (this.#over) {
         // What the last conversation cost is known once its provider let go of it.
         if (typeof end?.costUsd === "number" && end.costUsd > 0) { this.#spent += end.costUsd; this.#show({}); }
         return;
@@ -157,7 +163,10 @@ export class Talking {
       // The stream ended, or broke off; the conversation didn't.
       if (end === undefined) {
         empty = had ? 0 : empty + 1;
-        if (empty >= EMPTY_MAX) return this.#end("The connection to the voice broke off. Try again.");
+        if (empty >= EMPTY_MAX) {
+          this.d.charged?.(this.#name, undefined);
+          return this.#end("The connection to the voice broke off. Try again.");
+        }
         again = true;
         continue;
       }

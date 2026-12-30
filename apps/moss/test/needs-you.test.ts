@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bringWindowForward, needsYouShown, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/needs-you";
+import { bringWindowForward, CardNotices, needsYouShown, OwnChangeNotifier, type ClickableWindow, type OwnChangeNotification } from "../src/main/needs-you";
 
 const ON = { needsYou: true, agentDone: true, sounds: true };
 const JOIN_NOTICE = { title: "Pixel wants to join", body: "Compare the words: open MOSS to answer." };
@@ -181,4 +181,18 @@ describe("MOSS never raises, restores, focuses or opens its window when a card a
     expect(src).not.toContain("brought the window forward");
     expect(src).not.toContain("(a change the person made) opens the window");
   });
+});
+
+test("a card's notification: said again it takes the older one's place; it goes with its card, and the others stay to be pressed", () => {
+  const closed: string[] = [];
+  const n = (name: string) => ({ close: () => void closed.push(name) });
+  const notices = new CardNotices<{ close(): void }>();
+  for (let i = 0; i < 50; i++) notices.show(`card_${i}`, n(`${i}`));
+  expect(closed).toEqual([]);
+  notices.show("card_1", n("1 again"));
+  expect(closed).toEqual(["1"]);
+  notices.settle((card) => card !== "card_1" && card !== "card_7");
+  expect(closed.sort()).toEqual(["1", "1 again", "7"]);
+  notices.settle((card) => card !== "card_7");
+  expect(closed).toHaveLength(3);
 });

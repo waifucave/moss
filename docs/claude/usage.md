@@ -32,6 +32,12 @@ The engine knows no program by name. A source is an entry of the point `usage.so
 
 How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone. How this was first built, in much more detail and partly overtaken: [the older page](../archive/old-app/usage.md).
 
+## Service costs reported by a plugin
+
+A plugin host calls `api.recordCost?.({ id, label, session, costUsd })` once per operation. The id belongs to this plugin. Use a short service label, never message text. Omit the price when it is unknown. A known free service can report zero. A bot id without a session names its main conversation. The ledger derives the bot from the session, and keeps only the day and amount for private chats. These calls grant no access to usage history.
+
+Usage shows charges under each bot or session. A service can have both priced and unpriced uses in a period. Voice takes a live conversation's final cost, even when it arrives after Stop. A recording or a reply without a price stays unpriced. The runtime's speech plugin handlers currently return just the words or audio, even where the underlying runtime knows the price.
+
 ## The numbers
 
 - `input` never includes cache reads and writes. They have columns of their own, because the savings matter. The totals (`usage.summary`, the Usage page) count what was written to a cache as input, since the model read it for the first time and it is paid for; what it read again from the cache is left out.

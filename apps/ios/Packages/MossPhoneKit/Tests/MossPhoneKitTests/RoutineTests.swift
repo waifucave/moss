@@ -47,6 +47,12 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(calls.last?.method, "routine.remove"); XCTAssertEqual(calls.last?.params, #"{"bot":"alpha","id":"weekly"}"#)
         let parcel = try JSONDecoder().decode(PhoneRoutine.self, from: Data(#"{"id":"r","bot":"alpha","name":"Parcel","state":"active","triggers":[],"lately":{"runs":9,"brought":2},"thread":"main"}"#.utf8))
         XCTAssertEqual(parcel.lately, .init(runs: 9, brought: 2)); XCTAssertEqual(parcel.thread, .main)
+        XCTAssertNil(parcel.madeWords, "of one the person made in a window nothing is said")
+        // Who made it, and when: on its own time, or while the person talked.
+        func made(_ json: String) throws -> String? { try JSONDecoder().decode(PhoneRoutine.self, from: Data(#"{"id":"r","bot":"alpha","name":"Parcel","state":"active","triggers":[],"made":\#(json)}"#.utf8)).madeWords }
+        XCTAssertEqual(try made(#"{"by":"itself"}"#), "Made on its own")
+        XCTAssertTrue(try XCTUnwrap(made(#"{"by":"itself","at":1798358400000}"#)).hasPrefix("Made on its own, "))
+        XCTAssertTrue(try XCTUnwrap(made(#"{"by":"conversation","at":1798358400000}"#)).hasPrefix("Made while you talked, "))
     }
 
     func testWhereItRunsIsChosenAndOnlyTheChoiceIsSent() async {
@@ -89,12 +95,15 @@ final class RoutineTests: XCTestCase {
     }
 
     func testATimeInAnotherZoneSaysWhichUntilAnotherIsChosen() async {
-        func one(_ when: String, once: Bool? = nil) -> PhoneRoutine { PhoneRoutine(id: "r", bot: "alpha", name: "Fares", state: "active", triggers: [.init(summary: when)], once: once, thread: .fork, zone: "America/New_York") }
-        XCTAssertEqual(one("0 7 * * *").zoneWords, "New York time")
+        func one(_ when: String, once: Bool? = nil, zone: String = "America/New_York") -> PhoneRoutine { PhoneRoutine(id: "r", bot: "alpha", name: "Fares", state: "active", triggers: [.init(summary: when)], once: once, thread: .fork, zone: zone) }
+        let expected: String? = TimeZone.current.identifier == "America/New_York" ? nil : "New York time"
+        XCTAssertEqual(one("0 7 * * *").zoneWords, expected)
         XCTAssertNil(one("every 6h").zoneWords, "every so often is the same everywhere")
-        XCTAssertNil(one("at 2026-12-27T08:00:00Z", once: true).zoneWords, "one moment is one moment")
+        XCTAssertEqual(one("at 2026-12-27T08:00:00Z", once: true).zoneWords, one("0 7 * * *").zoneWords)
+        XCTAssertNil(one("0 7 * * *", zone: TimeZone.current.identifier).zoneWords)
+        XCTAssertNil(one("at 2026-12-27T08:00:00Z", once: true, zone: TimeZone.current.identifier).zoneWords)
         let e = RoutineEditModel(one("0 7 * * *"), in: RoutinesModel(bot: bot, client: FakeEngineClient(scenario: .quiet)))
-        XCTAssertEqual(e.zoneWords, "New York time")
+        XCTAssertEqual(e.zoneWords, expected)
         e.hour = 10
         XCTAssertNil(e.zoneWords)
     }

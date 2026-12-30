@@ -222,6 +222,14 @@
                         "kind": {
                           "type": "string",
                           "const": "elsewhere"
+                        },
+                        "tells": {
+                          "type": "string",
+                          "enum": [
+                            "moss",
+                            "code",
+                            "host"
+                          ]
                         }
                       },
                       "required": [
@@ -507,6 +515,14 @@
                   "kind": {
                     "type": "string",
                     "const": "elsewhere"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "enum": [
+                      "moss",
+                      "code",
+                      "host"
+                    ]
                   }
                 },
                 "required": [
@@ -589,6 +605,14 @@
                   "kind": {
                     "type": "string",
                     "const": "elsewhere"
+                  },
+                  "tells": {
+                    "type": "string",
+                    "enum": [
+                      "moss",
+                      "code",
+                      "host"
+                    ]
                   }
                 },
                 "required": [

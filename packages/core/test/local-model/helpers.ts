@@ -52,6 +52,8 @@ export interface FakeLocal {
   asked(): { messages: { role: string; content: unknown }[]; tools?: { function: { name: string; description: string } }[] }[];
   starts(): number;
   stops(): number;
+  /** Exit events delivered to the host, after its process state has changed. */
+  exits(): number;
   /** How many engines have ended, however they were ended (Windows gives a program no word before). */
   ended(): number;
   /** Starts and what was kept and brought back, in order. */
@@ -60,6 +62,7 @@ export interface FakeLocal {
 
 export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; totalGb?: number; idleMs?: number; promptTokens?: number; freeGb?: number; /** The most of a request, in characters, that fits its window. */ window?: number; /** It ends at once at its start, with this said. */ dies?: string; /** It ends without a word when it is asked. */ crashes?: true; /** What is started in its place. */ program?: string; /** The model isn't in the app: it is fetched into the home, by these. */ files?: LocalModelServiceOptions["files"] } = {}): FakeLocal {
   const log = join(temp(), "log");
+  let exits = 0;
   const lines = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const dir = stagedFolder(o.files === undefined);
   const service = new LocalModelService({
@@ -68,7 +71,7 @@ export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; tota
       ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
       memory: () => ({ totalBytes: (o.totalGb ?? 16) * GIB, freeBytes: (o.freeGb ?? 8) * GIB }),
       launch: (args: string[], env: Record<string, string>) => spawn(o.program ?? process.execPath, [...(o.program === undefined ? [join(import.meta.dir, "fake-llama-server.mjs")] : []), ...args],
-        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900), ...(o.window === undefined ? {} : { FAKE_WINDOW: String(o.window) }), ...(o.dies === undefined ? {} : { FAKE_DIES: o.dies }), ...(o.crashes === undefined ? {} : { FAKE_CRASH: "1" }) }, stdio: ["ignore", "ignore", "pipe"] }),
+        { env: { ...env, FAKE_LOG: log, FAKE_TOKENS: String(o.promptTokens ?? 900), ...(o.window === undefined ? {} : { FAKE_WINDOW: String(o.window) }), ...(o.dies === undefined ? {} : { FAKE_DIES: o.dies }), ...(o.crashes === undefined ? {} : { FAKE_CRASH: "1" }) }, stdio: ["ignore", "ignore", "pipe"] }).once("exit", () => { exits++; }),
     },
   });
   cleanups.push(() => service.close());
@@ -76,6 +79,7 @@ export function fakeLocalModel(o: { home?: string; enabled?: () => boolean; tota
     service, program: join(dir, "engine", process.platform === "win32" ? "llama-server.exe" : "llama-server"),
     asked: () => lines().filter((l) => l.startsWith("ask ")).map((l) => JSON.parse(l.slice(4))),
     starts: () => lines().filter((l) => l.startsWith("start ")).length,
+    exits: () => exits,
     ended: () => lines().filter((l) => l.startsWith("start ")).filter((l) => { try { process.kill(Number(l.split(" ")[1]), 0); return false; } catch { return true; } }).length,
     orders: () => lines().filter((l) => /^(start|save|restore)/.test(l)).map((l) => l.replace(/^start .*/, "start")),
     stops: () => lines().filter((l) => l === "stop").length,

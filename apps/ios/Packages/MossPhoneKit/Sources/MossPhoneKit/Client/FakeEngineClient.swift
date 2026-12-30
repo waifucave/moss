@@ -471,8 +471,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             privatePrompts = [PrivatePrompt(request: "dc17303e-9097-4657-b9b5-e428853bf249", bot: "alpha",
-                                            name: "Weather service key", purpose: "Check tomorrow’s forecast for your morning summary.", replacing: false)]
-            conversations["s_alpha"] = [ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
+                                            name: "Weather service key", purpose: "Alpha needs your weather key to add the forecast to your morning summary.", replacing: false)]
+            conversations["s_alpha"] = [.receipt(id: "calendar", name: "CALENDAR_KEY", at: SampleData.ago(100)), ChatMessage(id: "weather", role: .user, text: "Add the forecast to my morning summary.", at: SampleData.ago(90))]
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1201,12 +1201,6 @@ public actor FakeEngineClient: EngineClient {
         return RoutineListing(routines: withHost { $0.routines.filter { $0.bot == bot }.map(\.view) }, away: routinesAway)
     }
 
-    public func looks(session: String) async throws -> OwnWorkListing {
-        try await maybeFail()
-        let its = session == botList.first { $0.id == "alpha" }?.mainSession
-        return OwnWorkListing(looks: its ? SampleData.looks : [], next: its ? SampleData.now + 4 * 3_600_000 : nil)
-    }
-
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
     /// A session's log as an engine keeps it, by its places: a message, or what the person isn't shown (`nil`). A page of it is so many of these.
@@ -1551,7 +1545,7 @@ public actor FakeEngineClient: EngineClient {
         }
         switch group {
         case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
-        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 1_400_000, 151_000, 4.62), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
         case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
         case "day":
@@ -1562,9 +1556,12 @@ public actor FakeEngineClient: EngineClient {
                 week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
             })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
-        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.6), of("own", 240_000, 20_000, 0.5)])
+        case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12)])
         default: return UsageTotals(groups: [])
         }
+    }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        UsageTotals(groups: session == "c1" ? [.init(key: "unpriced:Voice", inputTokens: 0, outputTokens: 0, costUsd: nil)] : [])
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
         CodeUsageRows(rows: [.init(id: "row", computer: computer ?? "Studio", source: "MOSS Code", at: to - 60000,
@@ -2136,8 +2133,12 @@ public actor FakeEngineClient: EngineClient {
     private var libraryLooks = 0
     public func setLibraryLooks(_ n: Int) { libraryLooks = n }
     public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
+    /// Tests: the next page further back waits on its way.
+    private var beforeLibraryPage: (@Sendable () async -> Void)?
+    func holdNextLibraryPage(_ hold: @escaping @Sendable () async -> Void) { beforeLibraryPage = hold }
     public func library(_ ask: LibraryAsk, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
+        if cursor != nil, let hold = beforeLibraryPage { beforeLibraryPage = nil; await hold() }
         if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = ask.words.lowercased().split(separator: " ")
         func by(_ i: LibraryItem) -> LibraryAsk.By { i.attached || i.own ? .person : i.session == nil && i.bot != nil ? .bots : .sessions }
@@ -2200,6 +2201,9 @@ public actor FakeEngineClient: EngineClient {
     /// The next watches refuse a take-over.
     private var takeRefused = false
     public func setTakeRefused(_ on: Bool) { takeRefused = on }
+    /// The next watches answer a take-over only once `releaseTake()` is called on them.
+    private var takeGated = false
+    public func setTakeGated(_ on: Bool) { takeGated = on }
     /// The watches started, in order: tests read what each was acknowledged with.
     public private(set) var watches: [FakeTabWatch] = []
     /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
@@ -2225,12 +2229,35 @@ public actor FakeEngineClient: EngineClient {
         if scenario == .work, let openedTab { return [openedTab] }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
+    /// The tab's newest picture, by its number; none at first where `setTabPicture(nil)`.
+    private var tabStill: TabPicture? = TabPicture(number: 1, jpeg: SampleData.tabJPEG(shade: 0.95, label: "Quarterly report"))
+    private var stills: UInt64 = 1
+    /// The agent takes a picture of its tab; nil: there is none of the page it is on.
+    public func setTabPicture(_ jpeg: Data?) { stills += 1; tabStill = jpeg.map { TabPicture(number: stills, jpeg: $0) } }
+    /// An older engine: no single pictures of a tab.
+    private var offersPictures = true
+    public func setOffersPictures(_ on: Bool) { offersPictures = on }
+    /// The next calls about the tab find it closed, or the environment out of reach.
+    private var tabProblem: (any Error)?
+    public func setTabProblem(_ error: (any Error)?) { tabProblem = error }
+    /// What each call for a picture said it had, in order.
+    public private(set) var pictureAsks: [UInt64?] = []
+    public func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? {
+        try reaches(on)
+        pictureAsks.append(after)
+        if let tabProblem { throw tabProblem }
+        guard offersPictures else { throw TabPicturesNotOffered() }
+        guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
+        guard let tabStill else { throw TabPageLoading() }
+        return tabStill.number == after ? nil : tabStill
+    }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try reaches(on)
         try await maybeFail()
         guard (scenario == .browserTab && id == SampleData.alphaTab.id) || (scenario == .work && id == openedTab?.id) else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
         w.refusesTake = takeRefused
+        if takeGated { w.gateTake() }
         watches.append(w)
         return w
     }
@@ -2240,6 +2267,9 @@ public actor FakeEngineClient: EngineClient {
     /// The page isn't there to be read or resized.
     private var pageAway = false
     public func setPageAway(_ away: Bool) { pageAway = away }
+    /// The page went on since it was read.
+    private var pageChanged = false
+    public func setPageChanged(_ on: Bool) { pageChanged = on }
     public func pointAt(tab: String, on: String?) async throws -> PageReading {
         if pageAway { throw Failure("away") }
         return PageReading(title: "Quarterly report", url: "https://example.com/reports/q3", size: CGSize(width: 640, height: 400), parts: [
@@ -2250,6 +2280,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func pointed(tab: String, at choice: PageChoice, on: String?) async throws -> PartWords {
         if pageAway { throw Failure("away") }
+        if pageChanged { throw PageChanged() }
         pointedAt.append(choice)
         return PartWords(words: "Download\nas a table", place: "main > section")
     }
@@ -2653,7 +2684,15 @@ public actor FakeEngineClient: EngineClient {
         emit(.secretPromptsChanged)
     }
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
-        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192 else { return false }
+        guard privatePrompts.contains(prompt), !value.isEmpty, value.utf16.count <= 8192,
+              let session = botList.first(where: { $0.id == prompt.bot })?.mainSession else { return false }
+        let row = ChatMessage.receipt(id: prompt.id, name: prompt.name, at: SampleData.ago(0))
+        conversations[session, default: []].append(row)
+        emit(.message(subject: session, row))
+        setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
+        return true
+    }
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
         setPrivatePrompts(privatePrompts.filter { $0.id != prompt.id })
         return true
     }

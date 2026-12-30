@@ -13,6 +13,8 @@ export function FigureSettings() {
   const labelId = useId();
   const { choices, formats, shown, ready } = useFigure();
   const onScreen = useSetting<boolean>("onScreen") === true;
+  const overFullScreen = useSetting<boolean>("overFullScreen") === true;
+  const inPictures = useSetting<boolean>("inPictures") === true;
   const followBots = useSetting<boolean>("followBots") !== false;
   const own = ownModelsOf(useSetting<string>("ownModels"));
   const [said, setSaid] = useState<string | undefined>(undefined);
@@ -70,6 +72,8 @@ export function FigureSettings() {
         {said !== undefined && <p className="cl-figure-settings__said" role="status">{said}</p>}
       </div>
       <Switch label={S.onScreen} help={S.onScreenDetail} on={onScreen} onSet={(on) => set("onScreen", on)} />
+      <Switch label={S.overFullScreen} help={S.overFullScreenDetail} on={overFullScreen} onSet={(on) => set("overFullScreen", on)} />
+      <Switch label={S.inPictures} help={S.inPicturesDetail} on={inPictures} onSet={(on) => set("inPictures", on)} />
       <Switch label={S.followBots} on={followBots} onSet={(on) => set("followBots", on)} />
     </section>
   );

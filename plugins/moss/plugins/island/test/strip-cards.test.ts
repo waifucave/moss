@@ -20,25 +20,26 @@ describe("the island's strip", () => {
     // Its session goes along, where this environment has one; no other card has a session to open.
     expect(islandCards([{ ...meta, id: "card_3", kind: "agent-permission", session: "agent_1" }])[0]).toMatchObject({ session: "agent_1" });
     for (const other of [{ ...meta, kind: "agent-permission" }, { ...meta, session: "s_1" }]) expect(islandCards([other])[0]).not.toHaveProperty("session");
-    // A plugin's OK and a change are not a tool call.
-    expect(islandCards([{ ...meta, id: "card_4", kind: "plugin-ok" }])[0]).not.toHaveProperty("tool");
+    // A plugin's OK and a change (a bot's, in its own turn) are not a tool call.
+    expect(islandCards([{ ...meta, id: "card_4", kind: "plugin-ok", origin: "bot" }])[0]).not.toHaveProperty("tool");
     // A link request draws as a link; no computer and no options fall back to the island's own defaults.
-    const link: CardMeta = { ...meta, id: "card_2", kind: "elicitation", computer: null, options: [] };
+    const link: CardMeta = { ...meta, id: "card_2", kind: "elicitation", origin: "agent", computer: null, options: [] };
     expect(islandCards([link])).toEqual([
       { id: "card_2", kind: "link", issuedAt: 7 },
     ]);
   });
 
-  test("the no-internet card is drawn with its title, and answered in words, Wait first", () => {
-    const [card] = islandCards([{ id: "card_9", kind: "change", origin: "user", subject: "local-model", bot: "luna", computer: null, issuedAt: 1, options: [{ id: "allow", kind: "approve" }, { id: "wait", kind: "deny" }] }]);
+  test("the no-internet card is drawn with its title, and answered in words, Wait first; met by the person's own message it is the app's", () => {
+    const [card] = islandCards([{ id: "card_9", kind: "change", origin: "user", wantedByOther: true, subject: "local-model", session: "b_luna", bot: "luna", computer: null, issuedAt: 1, options: [{ id: "allow", kind: "approve" }, { id: "wait", kind: "deny" }] }]);
     expect(card).toMatchObject({ kind: "approval", titled: true });
     expect(sealedButtons(card!)).toEqual([{ approve: false, option: "wait", look: "label" }, { approve: true, option: "allow", look: "label" }]);
+    expect(islandCards([{ id: "card_9", kind: "change", origin: "user", subject: "local-model", session: "b_luna", bot: "luna", computer: null, issuedAt: 1, options: [] }])).toEqual([]);
   });
 
-  test("a pairing request is never on the island; an agent's or a routine's request still is", () => {
+  test("what the person started (a device, a plugin, a setting) is never on the island; an agent's or a routine's request still is", () => {
     const meta: CardMeta = { id: "card_5", kind: "change", origin: "user", subject: "device-add", computer: null, issuedAt: 1, options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] };
     expect(islandCards([meta])).toEqual([]);
-    expect(islandCards([{ ...meta, subject: "plugin-load" }])).toHaveLength(1);
+    expect(islandCards([{ ...meta, subject: "plugin-load" }, { ...meta, kind: "plugin-ok" }, { ...meta, subject: "computer-level", bot: "luna" }])).toEqual([]);
     expect(islandCards([{ ...meta, id: "card_6", origin: "routine" }]).map((c) => c.id)).toEqual(["card_6"]);
     expect(islandCards([{ ...meta, id: "card_7", kind: "tool", origin: "bot" }]).map((c) => c.id)).toEqual(["card_7"]);
     expect(islandCards([meta, { ...meta, id: "card_8", origin: "agent" }]).map((c) => c.id)).toEqual(["card_8"]);

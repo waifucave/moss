@@ -97,14 +97,6 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     await toSessionTab(ctx, session);
     const log = async () => (await rpc.request<{ events: Record<string, unknown>[] }>("session.history", { id: session, limit: 500 })).events;
 
-    // 1. The copy installs behind its OK card, which says what it holds, and runs once pressed.
-    const folder = await buildCopy(ctx.root);
-    const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
-    if (r.id !== COPY_ID) fail(`the conversation copy installed as ${r.id}`);
-    installed = true;
-    const card = await until("the conversation copy's OK card", 30_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === COPY_ID));
-    const text = JSON.stringify((await rpc.request<{ card: unknown }>("card.get", { id: card.id })).card);
-    for (const line of COPY_OK_LINES) if (!text.includes(line)) fail(`the copy's OK card doesn't say "${line}": ${text.slice(0, 300)}`);
     // From here on the person has half a sentence in the box and looks on. The window loads anew for the copy, and once more where the bundled one goes
     // only after that: what they see stays as it is until the new window stands there with all of it. (The session's tab is up since the row began: asking for
     // it again would answer the waiting card no.)
@@ -128,6 +120,14 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     };
     const FILES = "acceptance-notes.txt";
     await until("the file attached to the message box", 10_000, async () => ((await inBox())?.files.join() === FILES ? true : undefined), async () => JSON.stringify(await inBox()));
+    // 1. The copy installs behind its OK card, which says what it holds, and runs once pressed.
+    const folder = await buildCopy(ctx.root);
+    const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
+    if (r.id !== COPY_ID) fail(`the conversation copy installed as ${r.id}`);
+    installed = true;
+    const card = await until("the conversation copy's OK card", 30_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === COPY_ID));
+    const text = JSON.stringify((await rpc.request<{ card: unknown }>("card.get", { id: card.id })).card);
+    for (const line of COPY_OK_LINES) if (!text.includes(line)) fail(`the copy's OK card doesn't say "${line}": ${text.slice(0, 300)}`);
     await sleep(1_500);
     watch = await watchWindow(cdp);
     if (watch.first.box !== HALF) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);

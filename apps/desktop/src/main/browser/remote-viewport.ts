@@ -9,7 +9,7 @@ import { BROWSER_WEBRTC_POLICY, prepareViewportSession, VIEWPORT_PARTITION } fro
 import { atScale } from "./view-scale";
 import { VIEWPORT_CHANNEL, type ViewportAssets, type ViewportInput } from "./viewport";
 
-export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line: string) => void; testPress?: boolean } = {}): RemoteViewport {
+export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line: string) => void; testPress?: boolean; /** "Take over" in the app's language. */ takeOver?: () => string } = {}): RemoteViewport {
   prepareViewportSession(assets.html);
   const view = new WebContentsView({
     webPreferences: { partition: VIEWPORT_PARTITION, preload: assets.preload, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, backgroundThrottling: false, spellcheck: false },
@@ -72,6 +72,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
       });
     },
     setLoading(on: boolean) { void ready.then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:loading`, on); }); },
+    setTake(on: boolean) { void ready.then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:take`, on ? o.takeOver?.() ?? "Take over" : null); }); },
     onInput(fn) { listener = fn; },
     ...(o.testPress === true ? {
       press(x: number, y: number, typed?: string) {

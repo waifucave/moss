@@ -1,7 +1,7 @@
 import { windowText } from "../window-text";
 // One bot's own settings, in a panel for that bot (the owner, 2026-12-16: "secondary click on them should open a settings pannel for
 // them"), drawn as Settings is (the owner, 2026-12-18: "organize the bots settings by tab like we do normal settings"): the same frame,
-// list of tabs and page (SettingsFrame). First MOSS's own tabs (model, visual answers, instructions, memory, archive and
+// list of tabs and page (SettingsFrame). First MOSS's own tabs (model, visual answers, routines, the local network, instructions, memory, archive and
 // delete; the name and the face are a page of their own, BotLook); then, under a thin line, one tab per plugin that has settings for a bot, its rows drawn from each setting's schema. It
 // opens from the bot's menu in the list (a secondary click, Shift+F10 or the menu key), from the top of its conversation, and from
 // the side panel. Settings holds no bots.
@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
 import { MaterialPicker } from "../faces/MaterialPicker";
 import { Face } from "../faces/Face";
+import { BotIcon } from "../faces/BotIcon";
 import { EYES, faceCss, makeBot, NEUTRAL, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
 import { SettingsFrame, type SettingsTab } from "../../../../../plugins/moss/plugins/settings/client/SettingsFrame";
@@ -18,22 +19,22 @@ import { AttachRow } from "../../../../../plugins/moss/plugins/settings/client/S
 import { unsaved } from "../../../../../plugins/moss/plugins/settings/client/unsaved";
 import { BOT_TAB_ICONS, IconPlugin } from "../../../../../plugins/moss/plugins/settings/client/icons";
 import { Card, Pending, Waiting } from "../settings/card";
-import { OwnWork } from "./OwnWork";
 import { modelRowText, type BotEdit, type BotFace, type BotRecordRow, type BotRow, type BotSetting, type MemoryFileRow, type ModelRow } from "../../shared/view";
 
 /** MOSS's own tabs of a bot's panel, in their order; every open starts at the first. */
-export const BOT_TABS = ["model", "visual-answers", "own-work", "instructions", "memory", "archive"] as const;
+export const BOT_TABS = ["model", "visual-answers", "routines", "local-network", "instructions", "memory", "archive"] as const;
 export type BuiltInTab = (typeof BOT_TABS)[number];
-export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { get model() { return windowText("moss.bots.bot_tab_titles.model"); }, get "visual-answers"() { return windowText("moss.bots.bot_tab_titles.visual-answers"); }, get "own-work"() { return windowText("moss.bots.bot_tab_titles.own-work"); }, get instructions() { return windowText("moss.bots.bot_tab_titles.instructions"); }, get memory() { return windowText("moss.bots.bot_tab_titles.memory"); }, get archive() { return windowText("moss.bots.bot_tab_titles.archive"); } };
+export const BOT_TAB_TITLES: Record<BuiltInTab, string> = { get model() { return windowText("moss.bots.bot_tab_titles.model"); }, get "visual-answers"() { return windowText("moss.bots.bot_tab_titles.visual-answers"); }, get routines() { return windowText("moss.bots.bot_tab_titles.routines"); }, get "local-network"() { return windowText("moss.bots.bot_tab_titles.local-network"); }, get instructions() { return windowText("moss.bots.bot_tab_titles.instructions"); }, get memory() { return windowText("moss.bots.bot_tab_titles.memory"); }, get archive() { return windowText("moss.bots.bot_tab_titles.archive"); } };
 /** A plugin's tab: `plugin:` and the plugin's id. */
 export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
 /** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window.
  *  `tab`: the tab to open at (a link that means one subject); without it, the first. */
-export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
+export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; /** What the person started and has to confirm, over the panel. */ asks?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
   return (
     <div className="settings-layer" hidden={props.aside === true} data-bot-panel-layer onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
       <BotSettings key={props.bot.id} bot={props.bot} onClose={props.onClose} rev={props.rev ?? 0} {...(props.tab !== undefined ? { tab: props.tab } : {})} />
+      {props.asks}
       {props.waits}
     </div>
   );
@@ -92,11 +93,14 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
     setNote(ok ? undefined : windowText("moss.bots.theEngineDidnTTakeTheChange"));
     if (ok) loadRows();
   };
-  const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows);
+  // (What is about its look stands on its look page, BotLook.)
+  const groups = rows === undefined || rows === "waiting" ? [] : pluginGroups(rows.filter((r) => r.about !== "look"));
+  // The local network's tab stands only where it can be changed.
+  const own = BOT_TABS.filter((t) => t !== "local-network" || (typeof rec === "object" && rec.lan !== undefined));
   const tabs: SettingsTab[] = [
-    ...BOT_TABS.map((t, i) => {
+    ...own.map((t, i) => {
       const Icon = BOT_TAB_ICONS[t];
-      return { id: t, title: BOT_TAB_TITLES[t], icon: <Icon />, groupEnd: i === BOT_TABS.length - 1 && groups.length > 0 };
+      return { id: t, title: BOT_TAB_TITLES[t], icon: <Icon />, groupEnd: i === own.length - 1 && groups.length > 0 };
     }),
     ...groups.map((g) => ({ id: pluginTab(g.pluginId), title: g.name, icon: <IconPlugin section={g.pluginId} /> })),
   ];
@@ -108,7 +112,8 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const help: Partial<Record<BuiltInTab, string>> = {
     model: next,
     "visual-answers": windowText("moss.bots.dynamic.visual", { next }),
-    "own-work": windowText("moss.bots.dynamic.ownWork", { name }),
+    routines: windowText("moss.bots.dynamic.ownRoutines", { name }),
+    "local-network": windowText("moss.bots.localNetworkHelp"),
     instructions: windowText("moss.bots.dynamic.instructions", { next }),
     memory: windowText("moss.bots.dynamic.memory", { name }),
   };
@@ -122,7 +127,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
       title={windowText("moss.bots.named.botSettings", { name: props.bot.name })}
       closeLabel={windowText("moss.bots.pages.backApp")}
       backLabel={windowText("moss.bots.pages.backApp")}
-      navTop={<p className="ma2-bot-panel__who"><Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
+      navTop={<p className="ma2-bot-panel__who"><BotIcon bot={props.bot} mood={props.bot.mood} size={26} surface="page" /><span>{props.bot.name}</span></p>}
       close={{ "data-bot-panel-close": true }}
       onClose={props.onClose}
       navLabel={windowText("moss.bots.dynamic.sections")}
@@ -182,8 +187,33 @@ function BuiltIn(props: {
           </div>
         </section>
       );
-    case "own-work":
-      return <OwnWork rec={rec} edit={edit} setLan={props.setLan} />;
+    case "routines":
+      return (
+        <section className="settings-section" data-settings="routines">
+          <div className="ma2-row">
+            <span className="ma2-row__label">{windowText("moss.bots.setsRoutinesByItself")}</span>
+            <label className="ma2-switch">
+              <input
+                type="checkbox" role="switch" data-own-routines checked={rec.ownWork !== false} aria-label={windowText("moss.bots.named.setsRoutines", { name: rec.name })}
+                onChange={(e) => void edit({ ownWork: e.target.checked }, windowText(e.target.checked ? "moss.bots.dynamic.ownRoutinesOn" : "moss.bots.dynamic.ownRoutinesOff", { name: rec.name }))}
+              />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+        </section>
+      );
+    case "local-network":
+      return rec.lan === undefined ? null : (
+        <section className="settings-section" data-settings="local-network">
+          <div className="ma2-row">
+            <span className="ma2-row__label">{windowText("moss.bots.named.localNetwork", { name: rec.name })}</span>
+            <label className="ma2-switch">
+              <input type="checkbox" role="switch" data-bot-lan checked={rec.lan} aria-label={windowText("moss.bots.named.localNetwork", { name: rec.name })} onChange={(e) => props.setLan(e.target.checked)} />
+              <span aria-hidden="true" />
+            </label>
+          </div>
+        </section>
+      );
     case "instructions":
       return (
         <section className="settings-section" data-settings="instructions">
@@ -442,7 +472,7 @@ export function FacePicker(props: { name: string; face?: BotFace; onPick: (face:
 
 /** One plugin's settings for this bot. Each field is drawn from its schema alone (its type, title, description, options,
  *  min and max), so any plugin's settings show the same way. */
-function PluginTab(props: { pluginId: string; rows: BotSetting[]; onSet: (row: BotSetting, value: unknown) => void }) {
+export function PluginTab(props: { pluginId: string; rows: BotSetting[]; onSet: (row: BotSetting, value: unknown) => void }) {
   return (
     <section className="settings-section" data-plugin-settings={props.pluginId}>
       <ul className="kv ma2-plugin-settings">
@@ -487,13 +517,14 @@ function Pick(props: { value: string; label: string; options: readonly { value: 
 function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
   const r = props.row;
   if (r.type === "enum") {
+    // (A plugin's host half, which names its choices, doesn't know the language: its plain "None" is said in ours.)
     const opts = r.options ?? [];
     const value = typeof r.value === "string" ? r.value : "";
-    if (r.more === true) return <PickOrType row={r} value={value} onSet={props.onSet} />;
+    if (r.more === true || r.reset === true) return <PickOrType row={r} value={value} onSet={props.onSet} />;
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
-        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+        options={[...(!opts.some((o) => o.value === value) ? [{ value, label: windowText("moss.bots.choose"), disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.value === "none" && o.title === "None" ? windowText("moss.bots.noneChosen") : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
     );
   }
@@ -512,14 +543,15 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
 function PickOrType({ row, value, onSet }: { row: BotSetting; value: string; onSet: (value: unknown) => void }) {
   const [typing, setTyping] = useState(false);
   const opts = row.options ?? [];
-  if (typing) return <Typed row={{ ...row, type: "string" }} onSet={(v) => { setTyping(false); onSet(typeof v === "string" ? v.trim() : v); }} />;
+  if (typing) return <Typed row={{ ...row, type: "string" }} onSet={(v) => { setTyping(false); onSet(typeof v === "string" ? (row.reset && !v.trim() ? null : v.trim()) : v); }} />;
   return (
     <span className="ma2-inline">
       <Pick
         value={value} label={row.title} onSave={onSet}
-        options={[...(opts.some((o) => o.value === value) ? [] : [value === "" ? { value, label: windowText("moss.bots.choose"), disabled: true } : { value, label: value }]), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
+        options={[...(opts.some((o) => o.value === value) ? [] : [value === "" ? { value, label: row.reset ? windowText("moss.bots.dynamic.default") : windowText("moss.bots.choose"), disabled: true } : { value, label: value }]), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
-      <button type="button" className="text-button" onClick={() => setTyping(true)}>{windowText("moss.bots.typeAnother")}</button>
+      {row.more && <button type="button" className="text-button" onClick={() => setTyping(true)}>{windowText("moss.bots.typeAnother")}</button>}
+      {row.reset && value !== "" && <button type="button" className="text-button" onClick={() => onSet(null)}>{windowText("moss.bots.resetChoice")}</button>}
     </span>
   );
 }

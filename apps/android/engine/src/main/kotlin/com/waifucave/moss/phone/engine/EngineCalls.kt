@@ -293,6 +293,16 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     override suspend fun saveNote(project: String?, name: String?, text: String?) {
         check(call("coding.set", p("project" to project, "note" to name, "text" to JsonPrimitive(text)))["ok"].bool() == true)
     }
+    /** `browser.picture`. */
+    suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? {
+        val answer = try { call("browser.picture", p("id" to id, "after" to after, "computer" to on)) } catch (e: EngineRpcError) {
+            // An engine that has no such call, or that says so of another environment, is told apart. Anything else (out of reach, a slip) passes: it is asked again.
+            throw when (e.code) { -32004L -> TabGone(); -32601L, -32600L, -32602L, -32010L, -32001L -> TabPicturesNotOffered(); else -> e }
+        }
+        val image = answer["image"]
+        if (image["number"].long() == null && answer["loading"].bool() == true) throw TabPageLoading()
+        return TabStill(image["number"].long() ?: return null, java.util.Base64.getDecoder().decode(image["data"].str() ?: return null))
+    }
     override suspend fun pointAt(tab: String, on: String?): PageReading {
         val o = call("browser.point", p("id" to tab, "computer" to on))
         fun number(e: JsonElement?) = requireNotNull((e as? JsonPrimitive)?.doubleOrNull)
@@ -304,7 +314,9 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords {
         val what = when (of) { is PageChoice.Part -> JsonPrimitive(of.index); is PageChoice.Marked -> p("x" to of.at.x, "y" to of.at.y, "width" to of.at.width, "height" to of.at.height) }
-        val o = call("browser.point", p("id" to tab, "of" to what, "computer" to on))
+        val o = try { call("browser.point", p("id" to tab, "of" to what, "computer" to on)) } catch (e: EngineRpcError) {
+            throw if ("The page has changed." in e.words) PageChanged() else e
+        }
         return PartWords(requireNotNull(o["words"].str()), o["place"].str().orEmpty())
     }
     override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) {
@@ -386,8 +398,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         TokenAmount(clean(r["key"].str() ?: r["model"].str() ?: r["source"].str().orEmpty()), r["inputTokens"].long() ?: 0,
             r["outputTokens"].long() ?: 0, decimal(r["costUsd"]), r["at"].long())
     }
-    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?) =
-        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot,
+    override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?) =
+        amounts(call("usage.summary", p("computer" to computer, "from" to from, "to" to to, "groupBy" to by, "bot" to bot, "session" to session,
             "timeZone" to java.util.TimeZone.getDefault().id.takeIf { by == "day" }))["groups"])
     override suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage {
         val o = call("usage.rows", p("computer" to computer, "since" to from, "until" to to, "cursor" to cursor, "limit" to 50))
@@ -798,13 +810,6 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
-    suspend fun looks(session: String): OwnWorkListing {
-        val answer = call("bot.looks", p("id" to session))
-        return OwnWorkListing(answer["looks"].arr().mapNotNull { l ->
-            OwnWorkLook(l["at"].long() ?: return@mapNotNull null, l["outcome"].str() ?: return@mapNotNull null, l["found"].str()?.let(clean), l["said"].str()?.let(clean))
-        }, answer["next"].long())
-    }
-
     suspend fun routines(bot: String): RoutineListing {
         val answer = call("routine.list", p("bot" to bot))
         val listed = answer["routines"] as? JsonArray
@@ -819,7 +824,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean),
                 item["lately"]["runs"].long()?.toInt(), item["lately"]["brought"].long()?.toInt(),
                 item["once"].bool() == true, RoutineThread.of(item["thread"].str()), item["zone"].str()?.let(clean),
-                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean))
+                item["triggers"].arr().singleOrNull()?.get("type").str(), item["computer"].str()?.let(clean),
+                item["made"]["by"].str(), item["made"]["at"].long())
         }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 

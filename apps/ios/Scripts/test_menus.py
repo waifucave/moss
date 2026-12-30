@@ -33,6 +33,7 @@ MENUS = {
     "MessageReply.swift": ["short", "opens testAHeldAnswer"],
     "PagePointer.swift": ["short"],
     "PluginCatalogueScreen.swift": ["list"],
+    "PrivateEntryCard.swift": ["short"],  # One sentence of help, no actions. PrivateEntryUITests opens it.
     "ProjectPages.swift": ["list"],
     "RailReorder.swift": ["short"],
     "ScreenClipboardButton.swift": ["opens testTheWatchedScreensMore"],

@@ -17,12 +17,15 @@ export type ComputerScene = "waiting" | "looked" | "here" | "browser" | "held" |
 export const CARD_SET_FILE = ".card-set";
 /** `three`, `long`: the strip's. `start`: Juniper asks to start a coding agent; `start-old`: the same as an engine without the card's words
  *  sent it; `readme`: the README world's one card; `none`: no card waits; `cloud-`: no card, but MOSS Cloud with nobody signed in to an account, signed in and off, and on, or with a key saved for Gemini that Claude on Google Cloud can use; `invented`: a card of a kind, fields, shapes and an answer no build has heard of. */
-export const CARD_SETS = ["default", "three", "long", "offline", "retention", "start", "start-old", "invented", "app", "unlock", "wanted", "wanted-plugin", "connect", "connected", "start-model", "edit-bot", "proxy", "bot-lan", "bot-lan-edit", "agent", "cloud-out", "cloud-off", "cloud-on", "cloud-google", "warnings", "answered", "readme", "none"] as const;
+export const CARD_SETS = ["default", "fails-memory", "fails-start", "fails-stopped", "fails-moved", "three", "long", "offline", "retention", "start", "start-old", "invented", "app", "unlock", "wanted", "wanted-plugin", "added-plugin", "connect", "connected", "start-model", "edit-bot", "proxy", "bot-lan", "bot-lan-edit", "agent", "cloud-out", "cloud-off", "cloud-on", "cloud-google", "warnings", "answered", "readme", "none"] as const;
 export type CardSet = (typeof CARD_SETS)[number];
+/** Why a turn on the local model failed (`fails-`): the engine's sentence for each, by the runtime's words for it. */
+export const LOCAL_FAILURES = { memory: "not enough free memory for the local model", start: "The local model took too long to start", stopped: "The local model stopped while it was answering", moved: "The local model's files were moved or deleted" } as const;
+export type LocalFailure = keyof typeof LOCAL_FAILURES;
 
 /** The marker a scene of the local model's download writes in the render folder: where the files stand; the fake engine's settings follow it. */
 export const LOCAL_FILES_FILE = ".local-files";
-export const LOCAL_FILES = ["waiting", "battery", "coming", "paused", "no-room", "here", "removed"] as const;
+export const LOCAL_FILES = ["waiting", "battery", "coming", "paused", "no-room", "here", "removed", "off", "folder", "proxy", "tight", "beside"] as const;
 export type LocalFiles = (typeof LOCAL_FILES)[number];
 
 /** The marker the long-model scene writes in the render folder while it is drawn: the fake engine's `models.list` then names Juniper's

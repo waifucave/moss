@@ -52,7 +52,7 @@ function useSaid(tab: string | undefined, running: boolean, line: string, follow
   return { chunks: lastLines(screenOf(own.slice(-20_000)), LINES), waits: running && quiet && waitsForPerson(own) };
 }
 
-export function ShellLine({ at, line, language, onCopy, children }: { at: number; line: string; language: string; onCopy?: (text: string) => void; children: ReactNode }) {
+export function ShellLine({ at, line, language, onCopy, children }: { at: number; line: string; language: string; onCopy?: (text: string) => void | Promise<boolean>; children: ReactNode }) {
   const here = useContext(ReplyLines), reply = here?.windows !== true && WINDOWS_MARKS.includes(language.toLowerCase()) ? undefined : here;
   const tab = reply?.ran?.find((r) => r.line.seq === reply.seq && r.line.at === at);
   // From the press until its terminal is there.

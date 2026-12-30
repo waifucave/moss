@@ -36,10 +36,13 @@ On disk, under the home: `bots/<bot>/` (`bot.json`, `instructions/instructions.m
 
 ## Routines
 
+The engine wakes no bot by a schedule of its own (the owner, 2026-12-29). A new bot begins once (`bots/own-work.ts`); after that it wakes for messages, for what it started and for its routines, which it sets itself: its instructions say so (`ROUTINES_LINE` in `turn-loop/prompt.ts`).
+
 A routine is a Markdown file: its triggers and settings in the frontmatter, its instructions in the body. The environment that holds the file runs it, and a change to the file counts at once.
 
 - A run works in a **side thread**: a session of its own, with the bot's instructions and memory. Its result goes to the bot, which writes it up for the person in its own words.
-- Times are in the routine's own time zone, or else the person's; never the computer's.
+- The optional `timeZone` and `deviceTimeZone` strings in settings.json are IANA names and sync independently. The first is a pin, removed by choosing Automatic. The second follows the last device used for input. Until either is available, the previous local clock applies. A file with its own `timezone` keeps it.
+- Changing zones re-arms existing cron schedules at the same local hour. An interval keeps its duration and a one-time reminder stored as a UTC instant keeps that instant. No routine file needs rewriting. The optional `cronSlots` map in scheduler state records the schedule, zone and local date and time already accounted for as a UTC-encoded wall-clock value. A move west skips those slots, and a move east reports any newly missed slots for the day.
 - Bots skip runs missed while the engine or environment was off. Once the bot can work again, it gets one notification listing the skipped runs and decides what still matters. A delay of up to five minutes counts as on time.
 - A deliberate pause is silent. On resume, repeating schedules keep their original timing. A one-time reminder whose time passed during the pause stays listed for rescheduling.
 - MOSS Code routines follow the file's `missed` setting for downtime. The default is `run-once`, with `skip` available.
@@ -60,6 +63,7 @@ A routine is a Markdown file: its triggers and settings in the frontmatter, its 
 - **A change to a bot's stored files or prompt touches every existing bot.** Read what is there in the old form too; the one-time moves are in `bots/move.ts` and `bots/default-bot-refresh.ts`.
 - **Who may write what is a rule, not a habit.** The core reads files a bot can write (its `MEMORY.md`, its instructions) as plain files of its own folder only, never through a link, and with a size limit.
 - **How long a chat stays cached is its model's own time** (`sessions/cache-life.ts`, from the SDK catalog's `promptCache`): an hour on Claude, which a bot's chat asks for; thirty minutes on GPT; what the maker states elsewhere. A chat over 100,000 tokens is shortened just before that time is up, and on no clock where the maker states none. Coding sessions and subagents keep the maker's default. A copy of a chat asks for the chat's own time (`botChatCacheLife`).
+- **What a bot is told is general:** one thought, no recipe, no worked case, no order of steps, and each thing once (rows in `test/runtime-sdk/turn-loop/units.test.ts` read the whole built text). That it sees a task through stands in `THROUGH_LINE` alone.
 - Prompt text costs every turn, and changing it empties the model's cache. Keep it short.
 - A bot's settings page, the settings list and `EditBot` show the same fields under the same ids (`settings-list/`). Add a field once, there.
 - Timers use the injected clock (`contracts/clock.ts`), so tests don't wait.

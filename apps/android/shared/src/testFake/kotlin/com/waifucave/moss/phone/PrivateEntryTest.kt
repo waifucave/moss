@@ -24,12 +24,12 @@ import org.robolectric.annotation.Config
 class PrivateEntryTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private fun input(view: View): EditText? {
-        if (view is EditText && view.hint?.toString() == "Private value") return view
+        if (view is EditText && view.contentDescription?.toString()?.endsWith("Paste or type it here") == true) return view
         if (view is ViewGroup) for (i in 0 until view.childCount) input(view.getChildAt(i))?.let { return it }
         return null
     }
 
-    @Test fun privateInputIsProtectedDeferredAndNeverPostedToChat() {
+    @Test fun privateInputIsProtectedRefusedAndNeverPostedToChat() {
         val l = FakeLaunch.of(AppLaunch.Screen.conversation, scenario = FakeEngineClient.Scenario.quiet, openID = "alpha").still()
         val fake = l.client()
         fake.setConversation("s_alpha", listOf(ChatMessage("example", MessageRole.user, "Open my calendar", 1000)))
@@ -54,9 +54,11 @@ class PrivateEntryTest {
             field
         }
         compose.onNodeWithText("Not now").performClick()
-        compose.onNodeWithText("Enter privately").assertIsDisplayed()
+        compose.onNodeWithTag("private-entry-card").assertDoesNotExist()
+        compose.onNodeWithTag("private-entry-saved").assertDoesNotExist()
         compose.runOnIdle { assertTrue(first.text.isEmpty()) }
-        compose.onNodeWithText("Enter privately").performClick()
+        compose.runOnIdle { fake.showPrompts(listOf(request.copy(request = "another"))) }
+        compose.onNodeWithTag("private-entry-card").assertIsDisplayed()
         compose.runOnIdle {
             val field = requireNotNull(input(window.decorView))
             assertTrue(field.text.isEmpty())
@@ -64,6 +66,7 @@ class PrivateEntryTest {
         }
         compose.onNodeWithText("Save").performClick()
         compose.onNodeWithTag("private-entry-card").assertDoesNotExist()
+        compose.onNodeWithTag("private-entry-saved").assertIsDisplayed()
         compose.onNodeWithText("sample-only", substring = true).assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) }
     }

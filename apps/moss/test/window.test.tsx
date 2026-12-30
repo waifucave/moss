@@ -1,6 +1,7 @@
 // MOSS's window under happy-dom, with a stub bridge: what a bot wrote is drawn as text and never as markup (the
 // reviewer's list for lane MA, item 4), every face has its mood in words beside it, a piece the engine doesn't serve
 // yet shows as waiting, and the cards go where the router placed them (the conversation's own, else the strip).
+import { CARD_SEEN_MS } from "@waifucave/moss-plugin-sdk/card-starter";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -48,6 +49,7 @@ let handTo: ((bot: string, items: import("../src/shared/view").Attached[], why?:
 let saidTo: ((cardId: string, words: string) => void)[] = [];
 let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
+const { LIVE_AFTER_MS } = await import("../src/window/faces/live");
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
@@ -125,6 +127,95 @@ test("removing a bot while its look is open closes the editor even after Bring b
   expect(r.container.querySelectorAll("[data-bot-look]")).toHaveLength(0);
   r.unmount();
 });
+
+test("a bot with a portrait is shown by it wherever it is small, and one without keeps its face", async () => {
+  const portrait = "data:image/webp;base64,UklGRg==", v = view();
+  const r = await draw({ ...v, bots: [{ ...v.bots[0]!, portrait }, v.bots[1]!] }, { bot: "juniper", messages: [], hasMore: false });
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}]`)!;
+  expect([row("juniper").querySelector("img.bot-portrait")?.getAttribute("src"), row("juniper").querySelector(".face"), row("juniper").querySelector("[data-unread]") !== null]).toEqual([portrait, null, true]);
+  expect([row("kite").querySelector(".bot-portrait"), row("kite").querySelector(".face") !== null]).toEqual([null, true]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-find-open]")!); });
+  expect(document.querySelectorAll("[role=dialog] img.bot-portrait").length).toBe(1);
+  r.unmount();
+});
+
+test("a bot whose character has no portrait yet gets one drawn out of sight, one bot at a time, and never the one whose chat makes its own", async () => {
+  const { PortraitMaker } = await import("../src/window/faces/PortraitMaker");
+  const { render } = await import("@testing-library/react");
+  const asked: unknown[][] = [], closed: string[] = [], had = (window as unknown as { moss: unknown }).moss;
+  (window as unknown as { moss: unknown }).moss = { figureOpen: async (...a: unknown[]) => { asked.push(a); return a[0] === "kite" ? undefined : { src: `about:blank#${String(a[0])}`, size: "small" }; }, figureClose: (s: string) => { closed.push(s); } };
+  const bot = (id: string, portrait?: string) => ({ id, name: id, mood: "idle" as const, ...(portrait !== undefined ? { portrait } : {}) });
+  const rows = [bot("juniper"), bot("kite"), bot("luna"), bot("nova")] as never[];
+  const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 2)); });
+  const r = render(<PortraitMaker bots={rows} open="juniper" rev={1} after={0} />);
+  await settle();
+  const frames = () => [...document.querySelectorAll("iframe.portrait-maker")].map((f) => f.getAttribute("src"));
+  expect([asked, frames()]).toEqual([[["kite", undefined, true], ["luna", undefined, true]], ["about:blank#luna"]]);
+  r.rerender(<PortraitMaker bots={[rows[0]!, rows[1]!, bot("luna", "data:image/webp;base64,UklGRg==") as never, rows[3]!]} open="juniper" rev={1} after={0} />);
+  await settle();
+  expect([closed, frames(), asked.length]).toEqual([["about:blank#luna"], ["about:blank#nova"], 3]);
+  r.unmount();
+  (window as unknown as { moss: unknown }).moss = had;
+});
+
+test("a bot's character stands in the place of its face once it can be drawn, and the face comes back when it can't; a bot without one keeps its face", async () => {
+  const asked: string[] = [], closed: string[] = [];
+  const src = "moss-figure://one/";
+  const v = view(), api = stub(v, { bot: "juniper", messages: [], hasMore: false });
+  let has = true;
+  Object.assign(api, { figureOpen: async (bot: string) => { asked.push(bot); return has && bot === "juniper" ? { src, size: "medium" as const } : undefined; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); await new Promise((res) => setTimeout(res, 10)); });
+  const head = () => r.container.querySelector(".conversation__who")!;
+  const frame = head().querySelector("iframe") as HTMLIFrameElement;
+  expect([frame.getAttribute("src"), frame.getAttribute("aria-hidden"), head().querySelector(".face") !== null]).toEqual([src, "true", true]);
+  const say = (stands: boolean, origin = "moss-figure://one") => act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands }, origin, source: frame.contentWindow })); });
+  await say(true, "https://example.com");
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  expect([head().querySelector(".face"), head().querySelector("[data-character]")?.getAttribute("data-size")]).toEqual([null, "medium"]);
+  await say(false);
+  expect(head().querySelector(".face")).not.toBeNull();
+  await say(true);
+  // Taken away in its look page: the settings changed, and it is asked again.
+  has = false;
+  await act(async () => { viewTo.at(-1)!({ ...v, settingsRev: 1 }); await new Promise((res) => setTimeout(res, 10)); });
+  expect([head().querySelector("iframe"), head().querySelector(".face") !== null, closed]).toEqual([null, true, [src]]);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); await new Promise((res) => setTimeout(res, 10)); });
+  expect([asked.at(-1), head().querySelector("iframe"), head().querySelector(".face") !== null]).toEqual(["kite", null, true]);
+  r.unmount();
+});
+
+test("a character in the sidebar: the open bot's is the drawing at the top of its chat, another's is drawn there small, and the still portrait stands until then", async () => {
+  const g = globalThis as unknown as Record<string, unknown>, had = g.IntersectionObserver;
+  g.IntersectionObserver = class { constructor(private readonly heard: (e: unknown[]) => void) {} observe(target: unknown) { this.heard([{ target, isIntersecting: true }]); } unobserve() {} disconnect() {} };
+  const portrait = "data:image/webp;base64,UklGRg==", v = view(), asked: unknown[][] = [], closed: string[] = [];
+  const all = { ...v, bots: v.bots.map((b) => ({ ...b, portrait })) };
+  const api = stub(all, { bot: "juniper", messages: [], hasMore: false });
+  Object.assign(api, { figureOpen: async (...a: unknown[]) => { asked.push(a); return { src: `moss-figure://${String(a[0])}${a[3] === true ? "-small" : ""}/`, size: "small" as const }; }, figureClose: (s: string) => { closed.push(s); } });
+  window.moss = api;
+  const r = render(h(App));
+  const wait = (ms: number) => act(async () => { await new Promise((res) => setTimeout(res, ms)); });
+  await wait(30);
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=juniper]")!); });
+  await wait(LIVE_AFTER_MS + 100);
+  const row = (id: string) => r.container.querySelector(`[data-bot-row=${id}] .live-portrait`)!;
+  const own = () => row("kite").querySelector("iframe") as HTMLIFrameElement | null;
+  expect([row("juniper").querySelector("iframe"), row("juniper").querySelector("canvas") !== null, own()?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite-small/"]);
+  expect([row("juniper").hasAttribute("data-alive"), row("kite").hasAttribute("data-alive"), row("kite").querySelector("img")?.getAttribute("src")]).toEqual([false, false, portrait]);
+  const from = own()!;
+  await act(async () => { window.dispatchEvent(Object.assign(new Event("message"), { data: { stands: true }, origin: "moss-figure://kite-small", source: from.contentWindow })); });
+  expect(row("kite").hasAttribute("data-alive")).toBe(true);
+  // Its chat opened: it is drawn at the top of it, and no longer by itself here.
+  await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-row=kite]")!); });
+  await wait(30);
+  expect([own(), closed.includes("moss-figure://kite-small/"), r.container.querySelector(".bot-head iframe")?.getAttribute("src")]).toEqual([null, true, "moss-figure://kite/"]);
+  expect(row("juniper").querySelector("iframe")?.getAttribute("src")).toBe("moss-figure://juniper-small/");
+  r.unmount();
+  g.IntersectionObserver = had;
+}, 15_000);
 
 test("an update they went back from stands as a line with its button: Install asks for it, Not now puts the line away; behind the engine the connection's line has the button", async () => {
   const update = { text: "MOSS 1.2.0 is ready. You went back from 1.2.0, so it isn't installed by itself.", button: "Install" };
@@ -263,6 +354,9 @@ describe("MOSS's window", () => {
     const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "calendar", purpose: "Read upcoming events", replacing: false };
     const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [] });
     const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+    expect(field.closest("[data-secret-card]")).toBeTruthy();
+    expect(field.closest(".composer")).toBeNull();
+    expect(field.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
     const value = crypto.randomUUID();
     let received = false;
     window.moss!.submitSecret = async (id, text) => { received = id === prompt.request && text === value; return true; };
@@ -274,6 +368,27 @@ describe("MOSS's window", () => {
     expect(sent.length).toBe(before);
     expect(r.container.innerHTML.includes(value)).toBe(false);
     r.unmount();
+  });
+
+  test("Escape declines the private request and earlier receipts stay in order", async () => {
+    const prompt = { request: crypto.randomUUID(), bot: "juniper", name: "API_KEY", purpose: "Juniper needs a key to fetch the forecast.", replacing: true };
+    const r = await draw(view({ secretPrompts: [prompt] }), { bot: "juniper", hasMore: false, messages: [
+      { id: "s:1", at: 1, from: "note", text: "FIRST", savedSecret: "FIRST" },
+      { id: "s:2", at: 2, from: "bot", text: "Between" },
+      { id: "s:3", at: 3, from: "note", text: "SECOND", savedSecret: "SECOND" },
+    ] });
+    try {
+      const stopsBefore = stopped.length;
+      expect([...r.container.querySelectorAll("[data-secret-saved] bdi")].map(el => el.textContent)).toEqual(["FIRST", "SECOND"]);
+      let refused = false;
+      window.moss!.submitSecret = async (id, value) => (refused = id === prompt.request && value === null);
+      const field = r.container.querySelector('input[type="password"]') as HTMLInputElement;
+      fireEvent.input(field, { target: { value: crypto.randomUUID() } });
+      await act(async () => { fireEvent.keyDown(field, { key: "Escape" }); });
+      expect(refused).toBe(true);
+      expect(field.value.length).toBe(0);
+      expect(stopped.length).toBe(stopsBefore);
+    } finally { r.unmount(); }
   });
 
   test("\"Open in MOSS\": the bot the engine asked the window to show is the one drawn, at load and while open", async () => {
@@ -1114,6 +1229,55 @@ describe("MOSS's window", () => {
     }
   });
 
+  test("a plugin added in a terminal stands alone over the dimmed window, with no band and no heading; with Settings open it is asked there, and Settings stays", async () => {
+    const card = { id: "card_plug", kind: "plugin-ok", mine: true as const, place: "strip" as const, title: "Add this plugin?" };
+    const r = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    expect(r.container.querySelectorAll("[data-dialog-cards=window] [data-card=card_plug]").length).toBe(1);
+    expect([r.container.querySelectorAll("[data-card=card_plug]").length, r.container.querySelector(".conversation .strip")]).toEqual([1, null]);
+    // It can wait: a press beside it, or Escape, puts it behind the bell, and nothing lies over the window; its notification brings it back.
+    const over = () => r.container.querySelector<HTMLElement>("[data-dialog-cards=window]");
+    const waits = () => [over(), r.container.querySelector(".conversation .strip"), r.container.querySelector(".bell > button [data-new]") !== null];
+    await act(async () => { over()!.querySelector("[data-card]")!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(over()).not.toBeNull();
+    // (A press that was on its way as the card came was meant for what is under it: the card stays.)
+    const beside = () => act(async () => { over()!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    await beside();
+    expect(over()).not.toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, CARD_SEEN_MS)); });
+    await beside();
+    expect(waits()).toEqual([null, null, true]);
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); });
+    expect(over()).not.toBeNull();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(waits()).toEqual([null, null, true]);
+    // Settings and a bot's panel stay as they are and ask it themselves, once; another bot's card in the strip is not theirs.
+    viewTo = [];
+    r.unmount();
+    const s = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
+    const at = (cards: readonly object[]) => act(async () => { for (const f of viewTo) f(view({ cards: cards as never })); await new Promise((res) => setTimeout(res, 10)); });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    await at([card]);
+    const layer = s.container.querySelector<HTMLElement>("[data-settings-layer]")!;
+    expect([layer.hidden, layer.querySelectorAll("[data-dialog-cards] [data-card=card_plug]").length, s.container.querySelectorAll("[data-card=card_plug]").length]).toEqual([false, 1, 1]);
+    await at([]);
+    expect([layer.hidden, layer.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    s.unmount();
+    // One that waited already never stands in the way of Settings: it waits behind the bell, and is over the window again when they close them.
+    viewTo = [];
+    const w = await draw(view({ cards: [card] }), { bot: "juniper", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    expect([w.container.querySelector<HTMLElement>("[data-settings-layer]")!.hidden, w.container.querySelector("[data-dialog-cards]")]).toEqual([false, null]);
+    expect(w.container.querySelector("[data-card=card_plug]")).toBeNull();
+    const bell = w.container.querySelector<HTMLButtonElement>(".bell > button")!;
+    expect(bell.querySelector("[data-new]")).not.toBeNull();
+    await act(async () => { bell.click(); });
+    expect(w.container.querySelector(".notification__title")!.textContent).toBe("Add this plugin?");
+    // Its notification pressed: they came for it, so it stands over Settings.
+    await act(async () => { for (const fn of showTo) fn({ card: "card_plug" }); await new Promise((res) => setTimeout(res, 10)); });
+    expect(w.container.querySelectorAll("[data-settings-layer] [data-dialog-cards] [data-card=card_plug]").length).toBe(1);
+    w.unmount();
+  });
+
   test("a change the person made themselves (a device added) stands in the strip with no \"needs you\" over it", async () => {
     const r = await draw(view({ cards: [{ id: "card_own1", kind: "change", own: true, place: "strip" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
     const items = [...r.container.querySelectorAll(".strip__item")];
@@ -1550,7 +1714,7 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
-  test("with several providers the person picks; the pick goes to the engine and done lands in the default bot's conversation", async () => {
+  test("with several providers the person can change the suggestion before continuing; the pick goes to the engine and done lands in the default bot's conversation", async () => {
     const two = { ready: false, missing: ["model"] as ("provider" | "model")[], providers: ["anthropic", "openai"], recommended: { anthropic: { model: "anthropic/b", effort: "medium" }, openai: { model: "openai/a" } }, dismissed: false };
     const picked: string[] = [];
     const r = await withGuide(view({ setup: two }), {
@@ -1562,12 +1726,12 @@ describe("the setup guide (2026-11-20)", () => {
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(r.container.querySelector("[data-setup-step=model]")).not.toBeNull();
     const summary = r.container.querySelector("[data-setup-model-picker]")!;
-    expect(summary.textContent).toBe("Choose a model");
+    expect(summary.getAttribute("data-setup-default")).toBe("anthropic/b");
     expect(r.container.querySelector("select")).toBeNull();
-    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(true);
+    expect(r.container.querySelector<HTMLButtonElement>("[data-setup=next]")?.disabled).toBe(false);
     fireEvent.click(summary);
     expect([...r.container.querySelectorAll("[data-guide-model]")].map(o => o.getAttribute("data-guide-model"))).toEqual(["anthropic/b", "openai/a"]);
-    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")).toBeNull();
+    expect(r.container.querySelector("[data-guide-model][aria-pressed=true]")?.getAttribute("data-guide-model")).toBe("anthropic/b");
     expect(picked).toEqual([]);
     fireEvent.click(r.container.querySelector('[data-guide-model="openai/a"]')!);
     expect(r.container.querySelector("[data-guide-model]")).toBeNull();

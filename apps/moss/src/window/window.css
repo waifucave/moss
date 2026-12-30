@@ -344,6 +344,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .found__picture { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 3px; border-radius: 12px; background: var(--field); color: var(--muted); overflow: hidden; }
 .found__picture img { width: 100%; height: 100%; object-fit: cover; }
 .finder__none { margin: 0; padding: 26px 20px 38px; text-align: center; color: var(--muted); }
+/* Nothing found, and a conversation that couldn't be read: one paragraph of two lines. */
+.finder__none:has(+ .finder__none) { padding-bottom: 6px; }
+.finder__none + .finder__none { padding-top: 0; }
 @media (prefers-reduced-motion: no-preference) { .finder-layer { animation: finder-in 0.16s ease-out; } .finder { animation: finder-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); } @keyframes finder-in { from { opacity: 0; } } @keyframes finder-up { from { translate: 0 14px; } } }
 @media (prefers-reduced-motion: reduce) { .finder__mark, .finder__scroll { transition: none; } }
 .person-menu { width: min(248px, calc(100vw - var(--list-w) - 12px)); overflow: visible; }
@@ -474,6 +477,19 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 }
 /* Nothing is drawn behind the face (the owner, 2026-12-21: "nothing should be there"). */
 .conversation__who .face { position: relative; }
+/* A bot's character stands in a circle in the face's own room; the person may have it larger (`--head`), and the chat then starts lower. */
+.bot-head { position: relative; display: grid; place-items: center; width: var(--head); height: var(--head); }
+.bot-head__character { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 50%; color-scheme: light dark; pointer-events: none; opacity: 0; }
+.bot-head[data-character] .bot-head__character { opacity: 1; }
+/* Where a bot's portrait is drawn, out of sight. */
+.portrait-maker { position: fixed; top: 0; left: 0; width: 256px; height: 256px; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
+/* The same character, as a still picture, wherever a bot is small. Nothing is drawn behind it, as behind a face. */
+.bot-portrait { display: block; flex: none; border-radius: 50%; object-fit: cover; }
+/* And alive in the sidebar, in the picture's own place. */
+.live-portrait { position: relative; display: block; flex: none; }
+.live-portrait > canvas, .live-portrait > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 50%; color-scheme: light dark; pointer-events: none; opacity: 0; }
+.live-portrait[data-alive] > canvas, .live-portrait[data-alive] > iframe { opacity: 1; }
+.live-portrait[data-alive] > .bot-portrait { visibility: hidden; }
 .conversation__capsule {
   position: relative;
   display: flex;
@@ -504,6 +520,27 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .error-card + .error-card { margin-top: 0; }
 /* The card of a computer in use and its page are both apps' (the screen-view plugin's sheet), in this window's own greys. */
 .cl-use-card, .cl-use-screen { --cl-use-rim: var(--card-rim); --cl-use-bar: var(--bot-bg); font-family: inherit; }
+/* A secret a bot asks for: a card in the chat with a field. */
+.secret-card { align-self: flex-start; flex: none; display: grid; gap: 12px; box-sizing: border-box; width: 420px; max-width: 100%; margin: 6px 0 2px; padding: 16px; border: 1px solid var(--card-rim); border-radius: 24px; background: var(--bot-bg); color: var(--text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.secret-card h2, .secret-card p { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
+.secret-card > div:first-child { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
+.secret-card h2 { font-weight: 600; } .secret-card > div:first-child > p { grid-column: 1 / -1; }
+.secret-card__why { anchor-name: --secret-why; display: grid; place-items: center; width: 26px; height: 26px; margin: -3px -4px -3px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.secret-card__why:hover { background: var(--hover); color: var(--text); }
+.secret-card .secret-card__where { position: fixed; position-anchor: --secret-why; inset: auto; bottom: calc(anchor(top) + 6px); justify-self: anchor-center; padding: 8px 14px; border: 1px solid var(--card-rim); border-radius: 18px; background: var(--bot-bg); color: var(--text); font-size: 13px; box-shadow: var(--shadow); }
+.secret-card small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+/* The field is a question's row (`.ask__option`). */
+.secret-card input { min-width: 0; cursor: text; }
+.secret-card input:focus-visible { outline: 2px solid var(--approve); outline-offset: 1px; }
+.secret-card input::placeholder { color: var(--muted); }
+.secret-card__answers { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.secret-card__answers button { height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); font: inherit; cursor: pointer; }
+.secret-card__answers button:enabled:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.secret-card__answers button[type="submit"]:enabled { background: var(--approve); color: var(--approve-ink); }
+.secret-card__answers button[type="submit"]:enabled:hover { background: color-mix(in srgb, var(--approve) 88%, var(--text)); }
+.secret-card__answers button:disabled { cursor: default; }
+.secret-saved { align-self: flex-start; flex: none; margin: 6px 0 2px; }
+.secret-saved .basic-session { --bubble-x: 16px; min-height: 42px; padding-block: 8px; box-shadow: none; cursor: default; }
 .error-card > [data-moss-icon] { margin-top: 1.5px; }
 .error-card > :not([data-moss-icon], .error-card__words) { grid-column: 2; justify-self: start; }
 .error-card .text-button { padding: 0; border: 0; min-height: 0; background: none; color: inherit; font: inherit; font-weight: 600; }
@@ -836,7 +873,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* ---- As on the iPad: the bot's head over the conversation with no bar, round glass buttons, full bubbles, the message box a pill,
    and the bot's three pages in a row at the foot (BotTop.swift, ConversationScreen.swift, ComposerView.swift, PhoneTabRow.swift). ---- */
 .conversation[hidden] { display: none; }
-.conversation[data-floating] { --bar-h: 68px; --portrait-overhang: 34px; }
+.conversation[data-floating] { --head: 64px; --bar-h: 68px; --portrait-overhang: calc(var(--head) - 30px); }
+.conversation[data-floating]:has(.bot-head[data-size="medium"]) { --head: 104px; }
+.conversation[data-floating]:has(.bot-head[data-size="large"]) { --head: min(200px, 24vh); }
 .conversation[data-floating] > .cl-title-tone { display: none; }
 .conversation[data-floating]:not(:has(.card)) > .conversation__head { background: none; backdrop-filter: none; box-shadow: none; will-change: auto; }
 /* What scrolls under the head, the message box and the row of pages goes soft and pales as under the system's own soft scroll edge: measured
@@ -848,7 +887,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 @media (prefers-color-scheme: dark) { .soft-edge { --wide: 0.62; --pale: 0.6; } }
 .middle:has(> .conversation:not([hidden])) { overflow: visible; }
 .middle > .conversation { border-radius: inherit; }
-.soft-edge--top { top: 0; height: 118px; border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.soft-edge--top { top: 0; height: calc(var(--head, 64px) + 54px); border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .soft-edge--foot { --in: to bottom; bottom: 0; height: calc(var(--cl-dock-height, 70px) + 10px); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 /* The narrow blur fades out in the last 5 px over the window's foot (measured row by row in the gallery, wherever the edge itself ends), and words could be
    read there again: under both blurs the page's colour rises in those. */
@@ -918,7 +957,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .bubble-row { --bubble-y: 10px; --bubble-x: 16px; max-width: min(571px, 78%); margin-top: 0; }
 .conversation[data-floating] { --moss-bubble-radius: 24px; }
 /* A message's corner, on its files, pictures and cards too: 24, in Apple's continuous shape (corners.ts says how far and how square). */
-.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .cl-use-card, .cl-use-card__view, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
+.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .cl-use-card, .cl-use-card__view, .secret-card, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
 /* A message without a rim has Apple's outline itself (corners.ts), where the browser can draw one. */
 .conversation[data-floating] .bubble:not(:has(> .bubble__rim)) { border-shape: var(--outline, none); }
 .conversation[data-floating] .bubble__rim { corner-shape: inherit; }

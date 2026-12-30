@@ -194,7 +194,9 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
             Button("Confirm") { Task { await model.confirmPending() } }
         } message: { pending in
-            if let bytes = pending.entry.downloadBytes {
+            if let bytes = pending.entry.downloadBytes, pending.choice.confirm {
+                Text(phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
+            } else if let bytes = pending.entry.downloadBytes {
                 Text(phoneText("Download the local model ({0}) on {1}?", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
             } else {
                 Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
@@ -894,7 +896,7 @@ private struct SettingsChoicePickerScreen: View {
         let all = model.choices(for: currentEntry)
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return all }
-        return all.filter { $0.title.localizedCaseInsensitiveContains(q) }
+        return all.filter { ($0.value == .null ? phoneText("Default") : $0.title).localizedCaseInsensitiveContains(q) }
     }
 
     var body: some View {
@@ -919,7 +921,7 @@ private struct SettingsChoicePickerScreen: View {
                             }
                         } label: { row(choice) }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(choice.value == currentEntry.value ? [.isSelected] : [])
+                        .accessibilityAddTraits(model.isCurrent(choice, for: currentEntry) ? [.isSelected] : [])
                         .accessibilityIdentifier("settings-choice-\(choice.value.displayText)")
                     }
                 }
@@ -953,7 +955,7 @@ private struct SettingsChoicePickerScreen: View {
     private func row(_ choice: SettingChoice) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(choice.title)
+                Text(choice.value == .null ? phoneText("Default") : choice.title)
                     .foregroundStyle(choice.off == nil ? Color.primary : Theme.subtle)
                     .fadesWhenLong(wrapLines: 2)
                 if let said = choice.off ?? choice.detail {
@@ -963,7 +965,7 @@ private struct SettingsChoicePickerScreen: View {
             }
             .padding(.vertical, choice.off == nil && choice.detail == nil ? 0 : 6)
             Spacer()
-            if choice.value == currentEntry.value {
+            if model.isCurrent(choice, for: currentEntry) {
                 MossGlyph(.check, size: 18)
                     .foregroundStyle(Color.primary)
                     .accessibilityHidden(true)

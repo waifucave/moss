@@ -10,7 +10,6 @@ import { pausedFile, readPaused } from "../src/bots/gate";
 import { mainSessionIdFor } from "../src/sessions/ids";
 import { NOT_BEFORE_THE_PERSON } from "../src/agents/bridge/sessions";
 import { botQuestions } from "../src/bots/questions";
-import { brakeRefusal, EXCHANGE_DEPTH_LIMIT } from "../src/sessions/exchange-depth";
 import { SystemClock } from "../src/clock/system-clock";
 import { deniedMossHomes } from "../src/fence/mount-homes";
 import { defaultMossHomeSpellings } from "../src/mount/engine-records";
@@ -80,7 +79,7 @@ test("a bot's session on the other engine puts forward one of its own only once 
   for (const id of ids) {
     await waitFor("its first turn", () => ends(id) === 1);
     // Its bot writes to it: that isn't the person.
-    await here.deliver(id, { from: "bot", bot: "luna", session: main, text: "And the docs?", depth: 1 });
+    await here.deliver(id, { from: "bot", bot: "luna", session: main, text: "And the docs?" });
     await waitFor("its second", () => ends(id) === 2);
     expect(await propose(id)).toContain(NOT_BEFORE_THE_PERSON);
   }
@@ -101,39 +100,33 @@ test("a bot's session on the other engine puts forward one of its own only once 
 /** What the person writes in the window of `at`. */
 const write = (at: JoinedEngine, id: string, more: object = {}) => at.app.call("session.send", { id, message: { text: "Go on.", clientMessageId: crypto.randomUUID(), ...more } });
 
-test("what the person writes in the other engine's window is their own word: an exchange between sessions at its limit goes on, not after a bot's message there, a plugin's, or one whose signature doesn't hold", async () => {
+test("what the person writes in the other engine's window is their own word; a bot's message there, a plugin's, or one whose signature doesn't hold is not", async () => {
   const { e, main, send } = await two(Array.from({ length: 8 }, () => [{ say: "Done." }]));
   const here = side(e.desk), there = side(e.studio).host, desk = e.desk.daemon.mossParts.links()!.key.id;
   const { sessionId: id, up } = await send();
   expect(await up).toEqual({ up: true });
   const ends = () => there.history(id).filter((x) => x.type === "turn_ended").length;
   await waitFor("its first turn", () => ends() === 1);
-  /** How far the exchange has gone without the person after the turn that `said` at Desk starts on Studio. */
-  const after = async (said: () => Promise<unknown>): Promise<number> => {
+  /** Whose the turn is that `said` at Desk starts on Studio. */
+  const after = async (said: () => Promise<unknown>): Promise<unknown> => {
     const before = ends();
     await said();
     await waitFor("its turn", () => ends() === before + 1);
-    return there.depths.depthOf(id);
+    return there.history(id).flatMap((x) => (x.type === "turn_started" ? [x.origin] : [])).at(-1);
   };
-  /** The session starts one of its own, which is a message between sessions too. */
-  const start = async () => JSON.stringify(await e.studio.daemon.mossParts.agents()!.manager.bridgeHandlers().call(id, { callId: crypto.randomUUID(), tool: "Sessions", input: { do: "start", task: "Run the tests." } } as never));
   const last = () => there.history(id).flatMap((x) => (x.type === "input" && x.input.from === "user" ? [x.input] : [])).at(-1);
-  const LIMIT = EXCHANGE_DEPTH_LIMIT;
-  expect(await after(() => here.host.deliver(id, { from: "bot", bot: "luna", session: main, text: "And the docs?", depth: EXCHANGE_DEPTH_LIMIT }))).toBe(LIMIT);
+  expect(await after(() => here.host.deliver(id, { from: "bot", bot: "luna", session: main, text: "And the docs?" }))).toBe("bot");
   // A plugin's own message isn't taken from another environment at all.
   await expect(here.host.deliver(id, { from: "plugin", pluginId: "luna", text: "Go on." })).rejects.toThrow("not a session's message");
-  expect(there.depths.depthOf(id)).toBe(LIMIT);
   // What a plugin passes on of a talk with the person goes the way of their messages, and says nothing of them having written it.
   const said = { text: "Go on.", clientMessageId: "talk-1", sentAt: Date.now() };
-  expect(await after(() => here.bots.sendUserToSession("Studio", id, { ...said, device: desk }, said))).toBe(LIMIT);
+  expect(await after(() => here.bots.sendUserToSession("Studio", id, { ...said, device: desk }, said))).toBe("peer");
   // A signature is what counts where there is one, never the other engine's word instead.
-  expect(await after(() => write(e.desk, id, { sentAt: Date.now(), signature: "AAAA" }))).toBe(LIMIT);
+  expect(await after(() => write(e.desk, id, { sentAt: Date.now(), signature: "AAAA" }))).toBe("peer");
   expect(last()).toMatchObject({ device: desk, relayed: { by: desk, signed: false } });
   expect(last()!.relayed).not.toHaveProperty("person");
-  expect(await start()).toContain(brakeRefusal(LIMIT));
 
-  expect(await after(() => write(e.desk, id))).toBe(0);
-  expect(await start()).not.toContain(brakeRefusal(LIMIT));
+  expect(await after(() => write(e.desk, id))).toBe("user");
   // Where it came from stays with it.
   expect(last()).toMatchObject({ text: "Go on.", device: desk, relayed: { by: desk, signed: false, person: true } });
 });
@@ -164,5 +157,5 @@ test("a question asked in a turn the person began from the other engine's window
     return still;
   };
   expect(await waits(() => write(e.desk, id), "q1")).toBe(true);
-  expect(await waits(() => side(e.desk).host.deliver(id, { from: "bot", bot: "luna", session: main, text: "And the docs?", depth: 1 }), "q2")).toBe(false);
+  expect(await waits(() => side(e.desk).host.deliver(id, { from: "bot", bot: "luna", session: main, text: "And the docs?" }), "q2")).toBe(false);
 });

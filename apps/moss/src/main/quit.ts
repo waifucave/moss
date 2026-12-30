@@ -14,11 +14,11 @@ export function windowsClosedQuits(platform: NodeJS.Platform, headless: boolean)
 }
 
 /** Tells the engine the person quits MOSS, unless the engine asked for the quit or MOSS isn't connected; at most `ms`. */
-export async function tellQuit(o: { client: QuitClient | undefined; engineAsked: boolean; log: (line: string) => void; ms?: number }): Promise<"told" | "not-told"> {
+export async function tellQuit(o: { client: QuitClient | undefined; engineAsked: boolean; /** Only its last window was closed, which ends MOSS here. */ closed?: boolean; log: (line: string) => void; ms?: number }): Promise<"told" | "not-told"> {
   if (o.engineAsked) { o.log("quit: the engine asked for it; nothing to tell"); return "not-told"; }
   if (o.client === undefined) { o.log("quit: not connected; nothing to tell"); return "not-told"; }
   try {
-    await o.client.request("pair.quit", { handOver: false }, o.ms ?? 2_000);
+    await o.client.request("pair.quit", { handOver: false, ...(o.closed === true ? { closed: true } : {}) }, o.ms ?? 2_000);
     o.log("quit: told the engine (pair.quit, no hand-over)");
     return "told";
   } catch (err) {

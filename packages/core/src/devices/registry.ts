@@ -53,6 +53,8 @@ export interface BelongState extends GroupSet {
   seen?: Record<string, Seen>;
   /** This device is out: the outs that said so, told at its door to a member that hasn't heard, and the members it had. */
   parted?: { outs: OutStatement[]; from: string[] };
+  /** The devices this one is no longer with because it was the one that went: none of them was removed. */
+  leftBehind?: string[];
 }
 
 /** `gen`: the stay it is about. `since`: from the one it was paired with. */
@@ -358,6 +360,13 @@ export const SEAL_AGAIN_MS = 60_000;
 
 const lastSeenPath = (registry: string): string => join(dirname(registry), "last-seen.json");
 
+/** The devices this one (`me`) is no longer with because it was the one that went. An older MOSS didn't note them (`leftBehind`): there they are the ones it parted
+ *  from, and once it is paired again the ones it cut with no removal of them to show, where it holds an out about itself. */
+export function leftBehindOf(s: BelongState, me: string): string[] {
+  if (s.leftBehind !== undefined || s.parted !== undefined) return s.leftBehind ?? s.parted!.from;
+  return [...s.mine, ...s.outs].some((o) => o.device === me) ? s.cut.filter((id) => !s.outs.some((o) => o.device === id)) : [];
+}
+
 export class FileDeviceRegistry implements DeviceRegistry {
   readonly #path: string;
   readonly #clock: Pick<Clock, "now">;
@@ -451,6 +460,24 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const reg = new FileDeviceRegistry(path, state, opts);
     await reg.#seal?.begin().catch((e: unknown) => reg.#log(`[devices] the key store didn't take that the list is sealed; asked again at the next start: ${e instanceof Error ? e.message : String(e)}`));
     return reg;
+  }
+
+  /** This computer has a new key (devices/new-key.ts): the list is written for it. Its own row goes on under the new id; what an app signed for the old one is
+   *  made anew by the app. The devices the person removed stay removed, the others were with the old key. */
+  static async withNewKey(home: string, old: string, key: DeviceKey): Promise<void> {
+    const path = join(home, "devices", "registry.json");
+    const st = readJsonFile<FileShape>(path);
+    if (st === undefined || st.self !== old) return;
+    const own = st.devices.find((d) => d.id === old);
+    if (own === undefined) throw new ContractError("conflict", "the device registry has no row of its own device");
+    const { answerKey: _a, answerKeys: _k, ...self } = own;
+    const behind = new Set(st.belong === undefined ? [] : leftBehindOf({ ...NO_GROUP, ...st.belong }, old));
+    await writeJsonFile(path, {
+      v: 1, self: key.id,
+      devices: [{ ...self, id: key.id, publicKey: key.publicKeyBase64 }, ...st.devices.filter((d) => d.id !== old && d.revokedAt !== undefined && !behind.has(d.id))],
+      pairs: (st.pairs ?? []).filter((p) => p.endedAt !== undefined), rotations: st.rotations ?? [], updates: {}, boxKeys: {}, answerKeyGone: {}, pendingRevokes: st.pendingRevokes ?? [],
+      groupsLeft: { ...st.groupsLeft, ...(st.group === undefined ? {} : { [st.group.id]: { at: Date.now(), how: "removed" as const } }) },
+    } satisfies FileShape);
   }
 
   /** Which entries count (devices/entry-seal.ts); true when it wrote the file. The group's statements are read again too, each by its signature. */

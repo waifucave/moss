@@ -628,7 +628,7 @@ public final class ConversationModel {
     private func shown(_ all: [ChatMessage]) -> [ChatMessage] {
         if kind == .bot { return ChatMessage.settled(all.filter { !$0.forBot }) }
         // A coding session keeps them as lines.
-        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.warning = nil; return m } : all)
+        return AgentReport.named(all.contains { $0.warning != nil } ? all.map { var m = $0; m.lineWarning = m.warning ?? m.lineWarning; m.warning = nil; return m } : all)
     }
 
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.

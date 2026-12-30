@@ -12,7 +12,7 @@ import { windowText } from "../window-text";
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
-import { addedLine, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
+import { addedLine, lineGap, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MenuSettings } from "../MenuPanel";
 import type { MenuPreferences } from "../../shared/view";
@@ -76,6 +76,8 @@ export interface SettingsPageProps {
   aside?: boolean;
   /** The line that says a bot waits for the person under it. */
   waits?: ReactNode;
+  /** What the person started and has to confirm, over the page, which stays as it is. */
+  asks?: ReactNode;
   onSetupGuide?: () => void;
   onWatchScreen?: (computer: string) => void;
   pairing?: PairingRow | undefined;
@@ -91,12 +93,13 @@ export function SettingsPage(props: SettingsPageProps) {
   const close = props.onClose ?? (() => undefined);
   if (props.bot !== undefined) {
     const b = props.bots.find((x) => x.id === props.bot);
-    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} />;
+    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} asks={props.asks} />;
   }
   return (
     <div className="settings-layer" hidden={props.aside === true} data-page="settings" data-settings-layer onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       {props.strip}
       <Settings {...props} onClose={close} />
+      {props.asks}
       {props.waits}
     </div>
   );
@@ -751,8 +754,8 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
   const waiting = space.waiting.reduce((n, w) => n + w.files, 0);
   return <>
     <Row label={windowText("moss.bots.named.librarySpace", { size: sizeOf(space.bytes), on: space.on })}>{null}</Row>
-    {space.away === true ? <p className="cl-settings__note">{space.on} {windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
-    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : windowText("moss.bots.named.pendingFiles", { waiting })} {windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
+    {space.away === true ? <p className="cl-settings__note">{space.on}{lineGap()}{windowText("moss.bots.canTBeReachedNowOnlyWhat")}</p> : null}
+    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? windowText("moss.bots.1FileIs") : windowText("moss.bots.named.pendingFiles", { waiting })}{lineGap()}{windowText("moss.bots.stillBeingCopiedThere")}</p> : null}
   </>;
 }
 

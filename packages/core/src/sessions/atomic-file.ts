@@ -3,9 +3,11 @@
 // leaves either the old file or the new one, never half of one. Owner: lane D.
 import { randomBytes } from "node:crypto";
 import { accessSync, closeSync, constants, existsSync, fchmodSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { queuedText } from "../file-writes";
+import { askWorker } from "../runtime-sdk/project-thread";
+import type { ProjectRecovery } from "../runtime-sdk/project-keys-worker";
 import { syncDir, syncFile, writeAll } from "./durable-io";
 import { renameOverSync } from "../platform/rename-retry";
 
@@ -73,7 +75,7 @@ export function removeCutSaves(path: string): void {
 }
 
 /** A save into a file itself, noted before the file is touched: what it held and what it is to hold (base64). */
-interface Note { target: string; before: string; after: string }
+interface Note { target: string; before: string; after: string; waitingSince?: number }
 
 /** The folder of the notes of saves into files inside projects, in the MOSS home. */
 export const cutSaveNotes = (mossHome: string): string => join(mossHome, "run", "cut-saves");
@@ -127,10 +129,10 @@ const saidReadOnly = new Set<string>();
  *  cut before its first byte leaves it, and as the person leaves it who takes the new part out again.
  *  False: the note is kept, because the file can't be finished now: its folder isn't there (its disk or synced folder not mounted yet),
  *  or it can't be written (made read-only, or on a drive mounted so), which is said once. */
-function finishFrom({ target, before: was, after: next }: Note): boolean {
+function finishFrom({ target, before: was, after: next }: Note, say: (line: string) => void = (line) => console.error(line)): boolean {
   const before = Buffer.from(was, "base64"), after = Buffer.from(next, "base64");
   const left = (what: string): true => {
-    console.error(`${target} ${what} after a save of it was cut, so it is left as it is`);
+    say(`${target} ${what} after a save of it was cut, so it is left as it is`);
     return true;
   };
   if (statSync(target, { throwIfNoEntry: false })?.isDirectory() === true) return left("was replaced");
@@ -143,18 +145,36 @@ function finishFrom({ target, before: was, after: next }: Note): boolean {
     if (code !== "ENOENT") throw err;
     return existsSync(dirname(target)) ? left("was removed") : false;
   }
-  if (now.equals(after) || now.equals(before)) return true;
-  if (!partWritten(now, before, after)) return left("was changed");
+  if (now.equals(after)) return true;
+  if (now.equals(before)) return left("still holds its old text");
+  if (!partWritten(now, before, after)) {
+    left("was changed");
+    // A hand edit wins. Until it is a readable settings object the session still needs the warning.
+    if (basename(target) !== "settings.local.json") return true;
+    try {
+      const value: unknown = JSON.parse(now.toString("utf8"));
+      return value !== null && typeof value === "object" && !Array.isArray(value);
+    } catch { return false; }
+  }
   try {
     accessSync(target, constants.W_OK);
   } catch {
-    if (!saidReadOnly.has(target)) console.error(`${target} can't be written, so the save cut there is finished once it can`);
+    if (!saidReadOnly.has(target)) say(`${target} can't be written, so the save cut there is finished once it can`);
     saidReadOnly.add(target);
     return false;
   }
   const fd = openSync(target, "r+");
   try { overwrite(fd, after); } finally { closeSync(fd); }
   return true;
+}
+
+/** Only on the project worker. Re-read the note after startup so a settled save stays settled. */
+export function recoverProjectFile(note: string): ProjectRecovery {
+  const kept = readNote(note);
+  if (!kept) return { finished: false };
+  let message: string | undefined;
+  const finished = finishFrom(kept, (line) => { message = line; });
+  return { finished, ...(message ? { message } : {}), ...(saidReadOnly.has(kept.target) ? { readOnly: true as const } : {}) };
 }
 
 /** How long a note is kept whose file can't be finished (its drive gone, its folder never back, read-only for good). */
@@ -169,38 +189,58 @@ function placeOf(path: string): string {
   try { return join(realpathSync(dirname(target)), basename(target)); } catch { return target; }
 }
 
-/** Forgets a note that has waited `NOTE_KEPT_MS` for its file. */
-function forgetWhenOld(note: string, target: string): boolean {
+/** A path as two spellings of it compare: a Mac's disk and Windows' take `Proj` and `proj` for one folder. */
+const spelling = (path: string): string => (process.platform === "linux" ? path : path.normalize("NFC").toLowerCase());
+
+/** Writes a note whole: under another name first, so what is read as a note is never one half written. */
+function writeNote(note: string, kept: Note): void {
+  const part = `${note}.part`;
+  const bytes = Buffer.from(JSON.stringify(kept), "utf8");
+  const fd = openSync(part, "w", 0o600);
   try {
-    if (Date.now() - statSync(note).mtimeMs <= NOTE_KEPT_MS) return false;
-    rmSync(note, { force: true });
-  } catch { return false; }
-  console.error(`${target} couldn't be finished for a month, so its unfinished save is forgotten`);
-  return true;
+    writeAll(bytes.length, (at) => writeSync(fd, bytes, at, bytes.length - at));
+    syncFile(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameOverSync(part, note);
 }
 
-/** One note of `folder`; with `only`, another file's note is left unread beyond its own text, and that file unlooked at. */
-function finishNote(folder: string, name: string, only?: string): void {
+/** A note whose file couldn't be finished at this try. The month runs from the first such try, written into the note: after it, a try
+ *  that may forget gives the file up. */
+function notYet(note: string, kept: Note, mayForget: boolean): void {
+  try {
+    if (kept.waitingSince === undefined) writeNote(note, { ...kept, waitingSince: Date.now() });
+    else if (mayForget && Date.now() - kept.waitingSince > NOTE_KEPT_MS) {
+      rmSync(note, { force: true });
+      console.error(`${kept.target} couldn't be finished for a month, so its unfinished save is forgotten`);
+    }
+  } catch { /* the note stays as it is: the next try says */ }
+}
+
+/** One note of `folder`. With `only` (a file's `spelling`), another file's note is left unread beyond its own text, and that file
+ *  unlooked at. Without `mayForget`, a try with more to come after it gives nothing up. */
+function finishNote(folder: string, name: string, o: { only?: string; mayForget?: boolean } = {}): void {
   const made = NOTE.exec(name);
   if (made === null) return;
   const note = join(folder, name), pid = Number(made[1]);
-  let target: string | undefined;
+  let kept: Note | undefined;
   try {
     // (A note still being written says nothing yet, and its file hasn't been touched: it goes once nobody is writing it.)
     if (made[2] !== undefined) {
       if (!stillSaving(pid, note)) rmSync(note, { force: true });
       return;
     }
-    if (pid !== process.pid && running(pid) && Date.now() - statSync(note).mtimeMs < LIVE_SAVE_MS) return;
-    const kept = readNote(note);
-    target = kept?.target;
+    kept = readNote(note);
+    // (One that has waited for its file is no save going on, however lately that was written into it.)
+    if (kept?.waitingSince === undefined && pid !== process.pid && running(pid) && Date.now() - statSync(note).mtimeMs < LIVE_SAVE_MS) return;
     if (kept === undefined) rmSync(note, { force: true });
-    else if (only !== undefined && kept.target !== only) return;
+    else if (o.only !== undefined && spelling(kept.target) !== o.only) return;
     else if (finishFrom(kept)) rmSync(note, { force: true });
-    else forgetWhenOld(note, kept.target);
+    else notYet(note, kept, o.mayForget !== false);
   } catch (err) {
-    if (target !== undefined && forgetWhenOld(note, target)) return;
     console.error(`a save that was cut couldn't be finished yet (${(err as NodeJS.ErrnoException).code ?? "error"}): ${note} is kept`);
+    if (kept !== undefined) notYet(note, kept, o.mayForget !== false);
   }
 }
 
@@ -209,62 +249,123 @@ function finishNote(folder: string, name: string, only?: string): void {
 export function finishCutSaves(folder: string, file?: string): void {
   let names: string[];
   try { names = readdirSync(folder); } catch { return; }
-  const only = file === undefined ? undefined : placeOf(file);
-  for (const name of names) finishNote(folder, name, only);
+  const only = file === undefined ? undefined : spelling(placeOf(file));
+  if (only !== undefined && recovering.has(only)) throw new Error("The project settings are still being recovered. Try again shortly.");
+  for (const name of names) finishNote(folder, name, only === undefined ? {} : { only });
 }
 
-/** Whether `path` is answered for (there or not) within `ms`, asked off the main thread. */
-const answers = (path: string, ms: number): Promise<boolean> => new Promise((resolve) => {
-  const late = setTimeout(() => resolve(false), ms);
-  void stat(path).catch(() => {}).finally(() => {
+/** `asked`'s answer, or undefined where none came within `ms` (what was asked goes on). */
+const within = <T>(asked: Promise<T>, ms: number): Promise<T | undefined> => new Promise((resolve) => {
+  const late = setTimeout(() => resolve(undefined), ms);
+  const done = (answer: T | undefined): void => {
     clearTimeout(late);
-    resolve(true);
-  });
+    resolve(answer);
+  };
+  void asked.then(done, () => done(undefined));
 });
+/** Whether the folder of `target` answers (it is there, or it isn't), asked off the main thread. */
+const folderAnswers = (target: string): Promise<boolean> => stat(dirname(target)).then(() => true, (err: unknown) => (err as NodeJS.ErrnoException).code === "ENOENT");
+const noteOf = (note: string): Promise<Note | undefined> => readFile(note, "utf8").then((text) => JSON.parse(text) as Note).catch(() => undefined);
 
-/** `finishCutSaves` for the notes of project files, at the engine's start. A project may be on a network drive that is gone, where the
- *  first look at it takes long: each file's folder is asked for off the main thread first, and one that doesn't answer within `waitMs`
- *  is left for later. */
-export async function finishCutSavesLater(folder: string, waitMs = 2_000): Promise<void> {
+/** When the start asks again for a project folder that didn't answer or wasn't there: a disk mounted late, a synced folder, a network
+ *  that came up. */
+const TRY_AGAIN_MS = [10_000, 60_000, 5 * 60_000];
+
+// One writer per project file. A session joins startup's repair. The deadline bounds the caller's
+// wait, never a write in progress. Even a late answer can finish the save.
+const recovering = new Map<string, Promise<void>>();
+async function repair(note: string, kept: Note, mayForget = false): Promise<boolean> {
+  const key = spelling(kept.target);
+  if (!(await folderAnswers(kept.target))) return false;
+  const previous = recovering.get(key);
+  if (previous) {
+    await previous;
+    return !existsSync(note);
+  }
+  if (!existsSync(note)) return true;
+  const pid = Number(NOTE.exec(basename(note))?.[1]);
+  if (kept.waitingSince === undefined && pid !== process.pid && running(pid) && Date.now() - statSync(note).mtimeMs < LIVE_SAVE_MS) return true;
+  const work = askWorker({ note }, { loaded: false, stop: () => {} }).then(({ finished, message, readOnly }) => {
+    if (message && !(readOnly && saidReadOnly.has(kept.target))) console.error(message);
+    if (readOnly) saidReadOnly.add(kept.target);
+    if (finished) rmSync(note, { force: true });
+    else if (!message || readOnly) notYet(note, kept, mayForget);
+  }).finally(() => { recovering.delete(key); });
+  recovering.set(key, work);
+  await work;
+  return true;
+}
+
+async function tryNote(folder: string, name: string, waitMs: number, again: readonly number[]): Promise<void> {
+  const note = join(folder, name);
+  const match = NOTE.exec(name);
+  if (!match) return;
+  if (match[2] !== undefined) return finishNote(folder, name);
+  const kept = await noteOf(note);
+  if (!kept) return;
+  const tried = await within(repair(note, kept, again.length === 0), waitMs);
+  if (tried !== true && existsSync(note)) notYet(note, kept, again.length === 0 && !recovering.has(spelling(kept.target)));
+  const next = again[0];
+  if (next !== undefined && existsSync(note)) setTimeout(() => void tryNote(folder, name, waitMs, again.slice(1)).catch(() => {}), next).unref();
+}
+
+/** `finishCutSaves` for the notes of project files, at the engine's start: each file's folder is asked for off the main thread first, as
+ *  one on a network drive that is gone takes long. Resolves once each has been tried once (a slow one after `waitMs`); one still to be
+ *  finished is tried again after each of `again`. */
+export async function finishCutSavesLater(folder: string, o: { waitMs?: number; again?: readonly number[] } = {}): Promise<void> {
   let names: string[];
   try { names = await readdir(folder); } catch { return; }
-  await Promise.all(names.map(async (name) => {
-    const note = join(folder, name);
-    let target: string | undefined;
-    if (NOTE.exec(name)?.[2] === undefined) {
-      try { target = (JSON.parse(await readFile(note, "utf8")) as Note).target; } catch { /* cut, or gone: judged below */ }
-    }
-    if (target !== undefined && !(await answers(dirname(target), waitMs))) forgetWhenOld(note, target);
-    else finishNote(folder, name);
-  }));
+  await Promise.all(names.map((name) => tryNote(folder, name, o.waitMs ?? 2_000, o.again ?? TRY_AGAIN_MS)));
 }
+
+/** Files whose folder didn't answer, and until when a session isn't made to wait for them again. */
+const silent = new Map<string, number>();
+const SILENT_MS = 60_000;
+
+/** For a session about to read a project's rules, at `root` or in a folder under it: a cut save of its local settings is finished first,
+ *  waiting `waitMs` for a slow drive. The file, where it may still be as the cut left it (so its rules may be missing), else undefined. */
+export async function finishCutRulesFirst(folder: string, root: string, waitMs = 10_000): Promise<string | undefined> {
+  let names: string[];
+  try { names = await readdir(folder); } catch { return undefined; }
+  if (names.length === 0) return undefined;
+  const real = await within(realpath(root), waitMs);
+  const under = [root, ...(real === undefined ? [] : [real])].map(spelling);
+  for (const name of names) {
+    const made = NOTE.exec(name);
+    if (made === null || made[2] !== undefined) continue;
+    const note = join(folder, name);
+    const kept = await noteOf(note);
+    if (kept === undefined || basename(kept.target) !== "settings.local.json") continue;
+    const project = spelling(dirname(dirname(kept.target)));
+    if (!under.some((at) => at === project || at.startsWith(project + sep))) continue;
+    if ((silent.get(kept.target) ?? 0) > Date.now()) return kept.target;
+    const answered = await within(repair(note, kept), waitMs);
+    if (answered === undefined) silent.set(kept.target, Date.now() + SILENT_MS);
+    if (existsSync(note)) return kept.target;
+  }
+  return undefined;
+}
+
+/** What a session is told of the file `finishCutRulesFirst` names. */
+export const cutRulesText = (file: string): string =>
+  `${file} couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file.`;
 
 /** Writes `data` over the file itself, which stays the same file. The two texts are first noted in `notes` (owner-only, flushed), so a
  *  stop part way is finished from there (`finishCutSaves`); a write that fails (a full disk) puts the old text back. */
 function writeOver(target: string, data: Buffer, notes: string): void {
   const before = readFileSync(target);
   const kept: Note = { target: placeOf(target), before: before.toString("base64"), after: data.toString("base64") };
-  const bytes = Buffer.from(JSON.stringify(kept), "utf8");
   mkdirSync(notes, { recursive: true, mode: 0o700 });
   const note = join(notes, `${basename(target)}.next-${process.pid}-${randomBytes(4).toString("hex")}`);
-  const part = `${note}.part`;
   const drop = (): void => {
     try {
-      rmSync(part, { force: true });
+      rmSync(`${note}.part`, { force: true });
       rmSync(note, { force: true });
     } catch { /* found and dropped at the next start: the file is whole */ }
   };
   let fd: number;
   try {
-    // Written whole before it has a note's name, so what is read as a note is never one half written.
-    const noted = openSync(part, "wx", 0o600);
-    try {
-      writeAll(bytes.length, (at) => writeSync(noted, bytes, at, bytes.length - at));
-      syncFile(noted);
-    } finally {
-      closeSync(noted);
-    }
-    renameOverSync(part, note);
+    writeNote(note, kept);
     try { syncDir(notes); } catch { /* a drive that can't flush a folder: the note is written all the same */ }
     fd = openSync(target, "r+");
   } catch (err) {

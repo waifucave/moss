@@ -11,7 +11,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import { finishCutSaves } from "../sessions/atomic-file";
 import { AnyPluginId, BotId } from "@waifucave/moss-protocol";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import type { PluginSettings, PluginSettingsBackend } from "../plugin-host/api/settings";
+import { PORTRAIT_SETTING_MAX, type PluginSettings, type PluginSettingsBackend } from "../plugin-host/api/settings";
 import type { SyncedStores } from "../plugin-host/api/storage";
 import { lastKeptAside, readJsonOrKeepAside, writeJsonFlushed } from "../plugin-host/paths";
 import { loadSettings, storedSettings, writeStoredSettings, type Settings, SYNCED_SETTINGS_KEYS } from "../settings";
@@ -168,22 +168,24 @@ export interface PluginSettingsPart extends PartSource<unknown> {
 
 /** The most a plugin setting's value may hold, as JSON, from another computer (a string field holds up to 8,192 characters). */
 const REMOTE_SETTING_MAX = 8_300;
+/** A bot's picture is larger; so may a field be that this environment doesn't know yet. (An older MOSS doesn't take one that large and does without it.) */
+const REMOTE_PORTRAIT_MAX = PORTRAIT_SETTING_MAX + 16;
 /** The most values that wait for a plugin this computer doesn't know. */
 const PENDING_MAX = 512;
 
 export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSettingsPart {
   const log = d.log ?? (() => {});
   /** The manifest's field when it syncs: not a `secret` (keys travel in the keys stream), not one that feeds a host or a
-   *  program (`settingTemplated`: only the user, on a sealed card, changes those), scope `account` or `bot`. */
-  const syncing = (pluginId: string, key: string): { scope: Slot; choices?: string[] } | "unknown" | undefined => {
+   *  program (`settingTemplated`: only the user, on a sealed card, changes those), scope `account` or `bot`, a bot's `bot-device` ones being kept here alone. */
+  const syncing = (pluginId: string, key: string): { scope: Slot; choices?: string[]; portrait?: true } | "unknown" | undefined => {
     const record = d.registry.get(pluginId);
     const fields = record?.manifest?.settings;
     if (record === undefined || fields === undefined) return "unknown";
     const f = Object.hasOwn(fields, key) ? fields[key] : undefined;
     if (f === undefined) return "unknown";
     const scope = f.scope ?? "account";
-    if (f.type === "secret" || scope === "device" || settingTemplated(record.manifest, key)) return undefined;
-    return { scope, ...(f.type === "enum" ? { choices: (f.options ?? []).map((o) => typeof o === "string" ? o : o.value) } : {}) };
+    if (f.type === "secret" || scope === "device" || scope === "bot-device" || settingTemplated(record.manifest, key)) return undefined;
+    return { scope, ...(f.about === "portrait" ? { portrait: true as const } : {}), ...(f.type === "enum" ? { choices: (f.options ?? []).map((o) => typeof o === "string" ? o : o.value) } : {}) };
   };
   // Values for a plugin or field not known here yet: plain settings values only, kept apart from the plugin's own settings
   // file until its manifest says what the field is. Never a secret (a secret doesn't sync here at all).
@@ -266,7 +268,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
       if (s !== "unknown" && s.scope !== p.slot) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} isn't a ${p.slot} setting here; ignored`);
       let size = Infinity;
       try { size = JSON.stringify(value ?? null).length; } catch { /* not JSON */ }
-      if (size > REMOTE_SETTING_MAX) throw new ContractError("failed", "This plugin setting is too large to sync.");
+      if (size > (s === "unknown" || s.portrait === true ? REMOTE_PORTRAIT_MAX : REMOTE_SETTING_MAX)) throw new ContractError("failed", "This plugin setting is too large to sync.");
       if (s !== "unknown" && d.settings() !== undefined && !(typeof value === "string" && s.choices && !s.choices.includes(value))) {
         if (!setValue(p, value, from)) throw new ContractError("failed", "This environment couldn't apply the plugin setting.");
         changed(id);
@@ -538,7 +540,7 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
   if (host !== undefined) {
     offs.push(host.watch((c) => {
       const f = d.registry.get(c.pluginId)?.manifest?.settings?.[c.key];
-      const slot: Slot | undefined = f?.scope === "bot" ? "bot" : f?.scope === "device" ? undefined : "account";
+      const slot: Slot | undefined = f?.scope === "bot" ? "bot" : f?.scope === "device" || f?.scope === "bot-device" ? undefined : "account";
       if (slot !== undefined) {
         const id = settingId(c.pluginId, slot, c.key, c.bot);
         plugin.changed(id);

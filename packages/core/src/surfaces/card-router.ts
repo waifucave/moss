@@ -5,7 +5,9 @@
 // * The focused and visible window of the product draws every pending card: in its conversation when it shows the card's
 //   session or bot, otherwise in its own strip, drawn by the core. A card with no session goes to that focused window's
 //   strip too, whichever window asked for it (the controller's ruling 1 of 2026-11-17).
-// * With no window focused, the island draws it while something draws the island (the background host; until lane HS
+// * What the person started themselves (`own`) is never the island's (the owner, 2026-12-29): with no window focused it is placed in
+//   one that is open, the one that shows it already or was in front last, and with none open it waits, `elsewhere`.
+// * With no window focused, the island draws any other while something draws the island (the background host; until lane HS
 //   builds it, today's `code` window, which mounts the screen itself). With nothing, it is `elsewhere`: it waits for a
 //   device or the CLI, and every device still shows it (item 91).
 // * A report holds `PRESENCE_TTL_MS` or until its connection drops; a connection's new report replaces its last. Two
@@ -33,6 +35,7 @@ interface HeldReport {
 const samePlace = (a: CardPlacement | undefined, b: CardPlacement): boolean => {
   if (a === undefined || a.kind !== b.kind) return false;
   if ((a.kind === "conversation" || a.kind === "strip") && (b.kind === "conversation" || b.kind === "strip")) return a.program === b.program && a.window === b.window;
+  if (a.kind === "elsewhere" && b.kind === "elsewhere") return a.tells === b.tells;
   return true;
 };
 
@@ -49,6 +52,8 @@ export class EngineCardRouter implements CardRouter {
   readonly #fronts = new Listeners<boolean>();
   #front = false;
   // lane HS: end
+  /** The program whose window was in front last: where the person's own card waits while none is. */
+  #lastFront: WindowProgram | undefined;
   /** What the window in front shows changed (`watchSight`). */
   readonly #sights = new Listeners<void>();
   #sight = "";
@@ -100,21 +105,35 @@ export class EngineCardRouter implements CardRouter {
     return found;
   }
 
-  #placeOf(card: RoutedCard): CardPlacement {
+  #placeOf(card: RoutedCard, was?: CardPlacement): CardPlacement {
     // Device confirmations belong to an embedded window. Both programs refresh
     // presence every three seconds. Recency here would unmount the sealed frame
     // on every heartbeat and restart its pointer-entry and settling checks.
-    if (card.own === true) {
+    if (card.pairing === true) {
       const open = this.#pairingWindow();
-      return open === undefined ? { kind: "elsewhere" } : { kind: "strip", program: open.program, window: open.w.window };
+      return open === undefined ? this.#waits() : { kind: "strip", program: open.program, window: open.w.window };
     }
-    const f = this.#focused();
+    const f = this.#focused() ?? (card.own === true ? this.#openWindow(was) : undefined);
     if (f) {
       const s = f.w.showing;
       const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
       return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
     }
-    return this.#host ? { kind: "island" } : { kind: "elsewhere" };
+    return card.own === true ? this.#waits() : this.#host ? { kind: "island" } : { kind: "elsewhere" };
+  }
+
+  /** What the person started, with no window open: it waits, and one program says so (a program reports while it runs, with its windows closed too). */
+  #waits(): CardPlacement {
+    const runs = new Set([...this.#reports.values()].map((r) => r.program));
+    const tells = this.#host ? "host" as const : runs.has("moss") ? "moss" as const : runs.has("code") ? "code" as const : undefined;
+    return { kind: "elsewhere", ...(tells === undefined ? {} : { tells }) };
+  }
+
+  /** A window that is open and not in front, for a card the person started: the one it is in, else the last one in front, else MOSS's, else MOSS Code's. */
+  #openWindow(was: CardPlacement | undefined): { program: WindowProgram; w: WindowPresence } | undefined {
+    const open = [...this.#reports.values()].flatMap(({ program, report }) => report.windows.filter((w) => w.visible).map((w) => ({ program, w })));
+    const main = (program: WindowProgram | undefined) => open.find((o) => o.program === program && o.w.window === "main");
+    return (was !== undefined && "window" in was ? open.find((o) => o.program === was.program && o.w.window === was.window) : undefined) ?? main(this.#lastFront) ?? main("moss") ?? main("code");
   }
 
   /** Prefer MOSS's visible window, then Code's main window (Devices).
@@ -131,8 +150,9 @@ export class EngineCardRouter implements CardRouter {
   }
 
   #place(): void {
+    this.#lastFront = this.#focused()?.program ?? this.#lastFront;
     for (const [id, held] of this.#cards) {
-      const place = this.#placeOf(held.card);
+      const place = this.#placeOf(held.card, held.place);
       if (samePlace(held.place, place)) continue;
       const before = held.place;
       held.place = place;
@@ -150,6 +170,12 @@ export class EngineCardRouter implements CardRouter {
   inSight(session: string): boolean {
     const showing = this.#focused()?.w.showing;
     return showing?.kind === "session" && showing.id === session;
+  }
+
+  /** Whether the window in front shows this bot's conversation. */
+  botInSight(bot: string): boolean {
+    const showing = this.#focused()?.w.showing;
+    return showing?.kind === "bot" && showing.id === bot;
   }
 
   /** Whether the program has a window at all, in front, behind another or minimized. */

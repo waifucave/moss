@@ -31,6 +31,17 @@ describe("where it goes", () => {
     expect([movedOn(announced, OLD, undefined, day("2027-02-28")), movedOn(announced, OLD, undefined, day("2027-03-01"))?.model]).toEqual([undefined, NEW]);
   });
 
+  test("a differently priced successor is offered without switching, and a blocked row names the next step", () => {
+    const source = withRow(OLD, { status: "deprecated", successor: successor() });
+    const models = source.models.map(row => row.key !== NEW ? row : { ...row, pricing: { ...row.pricing!, value: { ...row.pricing!.value, inputPerMTokUsd: 90 } } });
+    expect(movedOn({ models }, OLD)).toBeUndefined();
+    expect(endedRefusalText({ models }, OLD, undefined, "bot")).toContain("Claude Opus 5.6");
+    const blocked = withRow(OLD, { status: "blocked", successor: successor() });
+    expect(movedOn(blocked, OLD)).toBeUndefined();
+    expect(endedRefusalText(blocked, OLD, undefined, "session")).toContain("Claude Opus 5.6");
+    expect(endedRefusalText(withRow(OLD, { status: "blocked" }), OLD, undefined, "bot")).toContain("bot's settings");
+  });
+
   test("its effort as far as the other one has it, else the strongest below, else that one's own", () => {
     const has = ["low", "medium", "high"];
     expect([effortKept("medium", has), effortKept("max", has), effortKept("minimal", has), effortKept(undefined, has), effortKept("high", null)]).toEqual(["medium", "high", undefined, undefined, undefined]);

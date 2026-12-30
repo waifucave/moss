@@ -10,6 +10,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
+const { workPort } = await import("../src/window/bridge");
 const { SidePanel } = await import("../src/window/panel/SidePanel");
 const { MossEngine } = await import("../src/main/engine");
 const { SealedFrames } = await import("../src/main/sealed");
@@ -94,6 +95,11 @@ test("one refused notification change leaves the other saved switches alone", as
   expect([needs, sounds].map(x => x.getAttribute("aria-checked"))).toEqual(["true", "false"]);
   expect(r.getByRole("alert").textContent).toContain("Could not save.");
   r.unmount();
+});
+
+test("a bridge's fallback for unknown calls is not a screen subscription", () => {
+  bridge({});
+  expect(workPort()).toBeUndefined();
 });
 
 test("a routine paused from a chat shows paused in the open side panel", async () => {

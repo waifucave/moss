@@ -104,16 +104,28 @@ export const SettingSchema = z.strictObject({
   /** A `string` field's choices, when they aren't fixed: a handler of the host half's `ui` table, asked each time somebody opens the list
    *  (with `{ bot }` for a bot's own field, else with nothing). One that fails leaves the field to be typed. It answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: a few words beside the title, a sentence about
    *  it, why it can't be chosen now, the plugin whose key is all it waits for, and what holds while nothing is chosen. An entry `{ more: true }` says that this isn't
-   *  all there is: a value that isn't on the list may be typed then (`SettingChoiceAnswer`). A MOSS from before it shows the list alone. */
+   *  all there is: a value that isn't on the list may be typed then (`SettingChoiceAnswer`). An entry `{ reset: true }` offers a return to the default. A MOSS from before it shows the list alone. */
   choices: HandlerName.optional(),
   min: z.number().optional(),
   max: z.number().optional(),
-  /** Default `account`; `device` values don't sync; `bot` is one value per bot. */
-  scope: z.enum(["account", "device", "bot"]).optional(),
+  /** Default `account`; `device` values don't sync; `bot` is one value per bot; `bot-device` is one value per bot on each environment, and
+   *  doesn't sync. */
+  scope: z.enum(["account", "device", "bot", "bot-device"]).optional(),
   /** The plugin waits until the value is set. */
   required: z.boolean().optional(),
   /** The plugin's own state: readable and writable through `settings.get/set` as any setting, never listed in Settings. Not for a `secret`. */
   hidden: z.boolean().optional(),
+  /** `look`: a value of a bot's about how it looks. MOSS shows it on the bot's look page, beside its face, not among the bot's settings.
+   *  `portrait`: a hidden `bot` string that holds the bot's picture, which every list and small place then shows for the bot, in a circle, in
+   *  place of its drawn face. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break,
+   *  and a square WebP or PNG as a `data:` URL: once that setting has another value, the picture isn't the bot's any more. "" for none. */
+  about: z.enum(["look", "portrait"]).optional(),
+  /** For a bot's value: another of this plugin's bot settings. This one is shown, and counts, only while that one differs from its default. */
+  dependsOn: SettingKey.optional(),
+  /** Only the person can switch this `boolean` on, in MOSS on that environment: no bot, no tool and no other device can. The plugin's own page can, right
+   *  after their press in it. Its scope is `device` or `bot-device`, and its default isn't true. One that `dependsOn` another setting goes on by itself
+   *  when the person picks that one there for the first time, and off when that one goes back to its default. */
+  userOnly: z.boolean().optional(),
 });
 
 // -------------------------------------------------------------------------------------------------
@@ -176,6 +188,9 @@ export const McpServerSchema = z.strictObject({
     /** That way back named `localhost` (with `callbackPort`), for a maker that takes no other; else it is `127.0.0.1`. */ callbackHost: z.literal("localhost").optional() }).optional(),
   /** Per tool, `preload` or `on-demand`; `"*"` sets the default for the rest (§6.7). */
   tools: z.record(utf16(64, 1), z.enum(["preload", "on-demand"])).optional(),
+  /** One of the plugin's own settings of scope `bot` or `bot-device`: a bot for which it differs from its default has this server's tools from the start,
+   *  whatever `tools` says for the rest (a character's own movements, for the bot that has one). MOSS's own plugins alone, as `preload` is. */
+  preloadWith: utf16(128, 1).optional(),
   /** The tools of this server that only read (lane C's ask): named on the OK card, and only as that card shows them, a
    *  call to one runs without an approval card at the default level. Never a hint a server gives at run time; a change
    *  to the list asks for the OK again. */
@@ -387,6 +402,8 @@ export const UiSchema = z.object({
     surface: z.union([utf16(128, 1), z.array(utf16(128, 1)).min(1).max(64)]).optional(),
     os: z.array(Os).min(1).max(3).optional(),
     setting: z.record(SettingKey, z.unknown()).optional(),
+    /** On `app.surface`: it is opened only while at least one of these `boolean` settings is on; a bot's counts when it is on for any bot. */
+    anySetting: z.array(SettingKey).min(1).max(8).optional(),
     /** The kinds of session the entry shows for, where its spot offers `session` (a code-only panel: `"coding"`). */
     session: z.union([SessionKind, z.array(SessionKind).min(1).max(4)]).optional(),
   }).catchall(z.unknown()).optional(),
@@ -415,6 +432,14 @@ export const UiSchema = z.object({
     cards: z.boolean().optional(),
     /** How the user summons it: `tap` (a four-finger tap on the trackpad, when the add-on is there). */
     summon: z.array(z.enum(["tap"])).max(1).optional(),
+    /** `never`: the surface never takes the keyboard, whatever is clicked on it. */
+    focus: z.enum(["never"]).optional(),
+    /** The person moves it: it stands where they left it, with a place and a size kept for each display. `placement` is where it stands
+     *  before that. It stays off another app's full screen and out of pictures of the screen unless it asks (`SurfaceRequest`). Not
+     *  opened on Wayland, where no window may place itself or let clicks through. */
+    moves: z.boolean().optional(),
+    /** `apps`: it shows only while MOSS or MOSS Code runs, with their windows closed too, and goes when the person quits them. */
+    with: z.enum(["apps"]).optional(),
   }).optional(),
   /** On an `app.tray` entry: the own surface (an `app.surface` entry id of this plugin) the menu item hides and shows. */
   toggles: EntryId.optional(),

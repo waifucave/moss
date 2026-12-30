@@ -148,16 +148,6 @@
 .ma2-memory__file { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
 .ma2-memory__file:hover { background: var(--hover); }
 .ma2-memory__path { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
-.ma2-look { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 6px 0; overflow-wrap: anywhere; }
-.settings-section .ma2-looks__title { margin: 0 0 4px; font-weight: 600; }
-.settings-section .ma2-looks__next { margin: 0 0 10px; }
-.ma2-looks__quiet { display: flex; align-items: center; gap: 4px; padding: 6px 0; border: 0; background: none; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-.ma2-looks__quiet:hover { color: var(--text); }
-.ma2-looks__quiet svg { flex: none; transition: transform 0.15s; }
-.ma2-looks__quiet[aria-expanded="true"] svg { transform: rotate(90deg); }
-@media (prefers-reduced-motion: reduce) { .ma2-looks__quiet svg { transition: none; } }
-.ma2-looks__all { margin-top: 10px; }
-.ma2-look__said { grid-column: 2; }
 .ma2-memory__text { margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* ---- The setup guide (2026-11-20): a plain card over the window, the window's own tokens; no tint ---- */
@@ -215,6 +205,15 @@
 /* ---- Settings and a bot's panel (2026-12-16): MOSS Code's settings dialog, over the window on a scrim ---- */
 .settings-layer { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 24px; background: var(--scrim); -webkit-app-region: no-drag; }
 .settings-layer[hidden] { display: none; }
+/* What the person started and has to confirm, over Settings or a bot's panel, which stays under it as it is (MOSS Code's Settings does the same). No filter,
+   opacity or transform here: a card's page counts as hidden under one. */
+.dialog-cards { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: safe center; box-sizing: border-box; padding: 24px; background: var(--scrim); }
+.dialog-cards > .strip { box-sizing: border-box; width: min(480px, 100%); padding: 12px 16px 14px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface); box-shadow: none; }
+/* With neither open, over the window itself: under Settings and the menus, over all else in it. */
+.dialog-cards--window { position: fixed; z-index: 39; padding: 48px 24px 24px; -webkit-app-region: no-drag; }
+/* One card is its own frame and says itself what it asks. */
+.dialog-cards > .strip:has(> .strip__item:only-child) { padding: 0; border: 0; background: none; }
+.dialog-cards .strip__item:only-child > .strip__who:not(:has(.text-button)) { display: none; }
 /* The line that a bot waits under it stands in the room above the window. */
 .settings-layer { --cl-over-waits-room: 48px; }
 .settings-layer:has(> [data-app-settings]) { --cl-over-waits-room: var(--bar-h); }
@@ -243,6 +242,9 @@
 .bot-look__head h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .bot-look__page { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 24px 24px; overflow-y: auto; }
 .bot-look__page > .face { flex: none; }
+.bot-look__more { flex: none; width: 100%; }
+.bot-look__more > h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.bot-look__more > .settings-section { margin: 0; }
 .bot-look__page > p { margin: 0; color: var(--muted); font-size: 13px; }
 .bot-look__name { flex: none; box-sizing: border-box; width: 240px; height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--mark-fill); color: var(--text); font: inherit; font-size: 17px; font-weight: 600; text-align: center; }
 .bot-look .ma2-face { align-self: stretch; }

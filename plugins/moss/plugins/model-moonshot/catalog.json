@@ -937,6 +937,17 @@
         "thinking"
       ],
       "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart.md (read 2026-12-29), USD per 1M tokens; the page gives no cache-write rate",
+        "confidence": "declared",
+        "observedAt": "2026-12-29T18:00:00Z"
+      },
       "canonicalModelId": "kimi-k3.2-flash",
       "modelFamily": "kimi",
       "strength": "medium"

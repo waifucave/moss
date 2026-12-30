@@ -98,6 +98,8 @@ import { readJson, readJsonOrWhy, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
+import { goesBackToABot, unaskedTurn } from "../bots/unasked";
+import { sentOffNow } from "../approvals/sent-off";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
@@ -112,7 +114,6 @@ import { missing } from "./missing";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionFileStem, sessionFolder, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { copiedFields } from "./copied-fields";
 import { COMMANDS_MAX, cutCommandsNote, isKeptCommand, type KeptCommand } from "./cut-commands";
-import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
 import { projectsPath, ProjectStore } from "../projects/store";
@@ -225,7 +226,7 @@ export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "ses
  *  wait for the person (bots/deferred-commands.ts, whose constants name them; written here as text, that module reads
  *  this one). */
 export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted", INPUTS_TAKEN_EVENT, INPUTS_WITHDRAWN_EVENT, INPUTS_DROPPED_EVENT, OWED_EVENT, OWED_DONE_EVENT,
-  "outbound_delivery", "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn",
+  "secret_saved", "outbound_delivery", "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn",
   "command_approval_started", "command_approval_finished", "command_approval_not_run"]);
 
 /** What a copied `session_grant` becomes in this computer's log (review N7, H-M3): a record of another computer's grant,
@@ -423,6 +424,8 @@ export interface DurableSessionHostOptions {
   /** What a bot's conversation says of a further message of the person's that has to wait too while the gate is shut (no internet, an allowance used
    *  up). It said so before, but any message takes that card away (the owner, 2026-12-27), and it still holds. */
   waits?: (view: SessionView) => { warning: string; text: string } | undefined;
+  /** The person presses Send now on a message the gate holds, or writes another: looked at again at once. */
+  tryNow?: (view: SessionView) => Promise<void>;
   /** This computer's name: each turn's start names it, so a turn another computer left open is told from one a
    *  restart here cut off. */
   computer?: string;
@@ -1260,6 +1263,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #epoch: (() => number | undefined) | undefined;
   readonly #mayStart: ((view: SessionView) => boolean) | undefined;
   readonly #waits: DurableSessionHostOptions["waits"];
+  readonly #tryNow: DurableSessionHostOptions["tryNow"];
   readonly #computer: string | undefined;
   readonly #others: (() => readonly string[]) | undefined;
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
@@ -1353,9 +1357,6 @@ export class DurableSessionHost implements SessionHost {
   readonly #shows = new Map<string, NonNullable<SessionView["shows"]>>();
   /** The terminal tabs its agent opened (`computers/agent-terminals.ts`), in memory alone. */
   readonly #terminals = new Map<string, NonNullable<SessionView["terminals"]>>();
-  /** How far each session's exchange with other sessions has gone without the person (the loop brake): fed here as each turn of
-   *  any session starts, read by both `SendMessage` tools (agents/bridge/messenger.ts, bots/tools.ts). */
-  readonly depths = new ExchangeDepths();
   /** The engine's titles of code sessions, when a titler is given. */
   readonly titles: EngineSessionTitles | undefined;
   /** A session's reply-file checks, when wired (`sessions/reply-files.ts`). */
@@ -1368,6 +1369,7 @@ export class DurableSessionHost implements SessionHost {
     this.#epoch = opts.epoch;
     this.#mayStart = opts.mayStart;
     this.#waits = opts.waits;
+    this.#tryNow = opts.tryNow;
     this.#computer = opts.computer;
     this.#others = opts.others;
     this.#runsHere = opts.runsHere;
@@ -1741,7 +1743,10 @@ export class DurableSessionHost implements SessionHost {
   async sendWaiting(id: string, seq: number): Promise<void> {
     const s = this.#live(id);
     const item = this.#waitingItem(s, seq);
-    if (!s.running) return this.#pump(s);
+    if (!s.running) {
+      await this.#tryNow?.(this.#viewOf(s));
+      return this.#pump(s);
+    }
     if (!s.running.stoppedByUser && s.meta.kind !== "bot" && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       // A restart must know that the agent may already have this message before we hand it over.
       this.#record(s, { type: "driver", event: { type: INPUTS_WITHDRAWN_EVENT, orders: [seq] } }, true);
@@ -1819,8 +1824,8 @@ export class DurableSessionHost implements SessionHost {
    *  `computer_offline`. */
   /** `opts.engine`: the engine's own delivery (an owed report or "not delivered" message, here or relayed from a paired
    *  computer's engine), whose id may carry `ENGINE_DELIVERY_PREFIX`; any other sender's may not. */
-  async deliver(id: string, input: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
-    const known = this.#sessions.get(id);
+  async deliver(id: string, sent: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
+    const input = this.#begunAlone(sent), known = this.#sessions.get(id);
     if (!known) throw missing(this, id);
     // Never the user's: their messages come only through `sendUser` (review S2).
     if (!DELIVERED_FROM.has((input as { from?: unknown }).from as string)) {
@@ -1927,6 +1932,18 @@ export class DurableSessionHost implements SessionHost {
     return [...(this.#sessions.get(id)?.meta.wroteBy ?? [])];
   }
 
+  /** Whether the session's turn goes back to its bot alone (`bots/unasked.ts`). */
+  unasked(id: string): boolean { return unaskedTurn(this, id, sentOffNow(id)); }
+
+  /** A message of a session that runs here leaves with who began the turn it comes from (`bots/unasked.ts`). One that came over a link has it from there. */
+  #begunAlone(input: DeliveredInput): DeliveredInput {
+    const from = input.from === "bot" || input.from === "session" ? input.session : input.from === "agent" || input.from === "task-notification" ? input.agent : undefined;
+    const sender = from === undefined ? undefined : this.#sessions.get(from);
+    if (sender === undefined || this.#elsewhere(sender)) return input;
+    const { unasked: _u, ...rest } = input as DeliveredInput & { unasked?: true };
+    return (goesBackToABot(this, from!, sentOffNow(from!)) ? { ...rest, unasked: true } : rest) as DeliveredInput;
+  }
+
   /** Whether the person has written into the session themselves (their window, phone or command line), ever: no message of a bot, another session, a
    *  plugin or a routine is one. It holds after a restart and wherever the session goes. A session a bot started begins sessions and asks the person
    *  from then on (`agents/manager.ts`). */
@@ -2002,8 +2019,9 @@ export class DurableSessionHost implements SessionHost {
     const commands = s.meta.commands;
     const cut = commands?.filter((c) => c.cut !== true && (engineStarted || c.engine !== true)) ?? [];
     if (commands === undefined || cut.length === 0) return;
-    for (const c of cut) this.#tryRecord(s, { type: "driver", event: { type: "bg_task_exited", taskId: c.id, title: c.title, exitCode: null, failed: false, killed: true } }, true);
-    this.#keepCommands(s, commands.map((c) => (cut.includes(c) ? { ...c, cut: true as const } : c)));
+    // One whose line couldn't be written is kept as running, and said at the next look.
+    const said = cut.filter((c) => this.#tryRecord(s, { type: "driver", event: { type: "bg_task_exited", taskId: c.id, title: c.title, exitCode: null, failed: false, killed: true } }, true));
+    if (said.length > 0) this.#keepCommands(s, commands.map((c) => (said.includes(c) ? { ...c, cut: true as const } : c)));
   }
 
   /** `TurnControl.takeStopped` for the running turn of `id`: for an agent that starts its runtime again inside the turn. */
@@ -2152,7 +2170,7 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#sessions.get(id);
     if (s === undefined) return;
     const { watchedSessions: _were, idleNotices: _asked, ...meta } = s.meta, asked = notices.filter((n) => sessions.includes(n.session));
-    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }), ...(asked.length === 0 ? {} : { idleNotices: asked.map((n) => ({ ...n })) }) });
+    this.#keepMeta(s, { ...meta, ...(sessions.length === 0 ? {} : { watchedSessions: [...sessions] }), ...(asked.length === 0 ? {} : { idleNotices: asked.map((n) => ({ ...n, depth: 0 })) }) });
   }
 
   /** How the session's last turn ended, as the end of its log here says; undefined where that says nothing of it. */
@@ -2629,7 +2647,6 @@ export class DurableSessionHost implements SessionHost {
     this.graph.forget(id);
     this.tasks.forget(id);
     this.#work.delete(id);
-    this.depths.ended(id);
   }
 
   /**
@@ -3955,11 +3972,11 @@ export class DurableSessionHost implements SessionHost {
       const waits = startsNow || input.from !== "user" || s.meta.kind !== "bot" ? undefined : this.#waits?.(this.#viewOf(s));
       if (waits !== undefined) this.#tryRecord(s, { type: "driver", event: { type: "continuity_warning", threadId: s.meta.id, ...waits } });
       this.#pump(s);
+      if (!startsNow && input.from === "user") void this.#tryNow?.(this.#viewOf(s)).catch(() => {});
       return { disposition, seq: record.seq };
     }
     if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined)) {
       const record = this.#record(s, { type: "input", input, disposition: "folded" });
-      this.depths.folded(s.meta.id, input);
       this.#fold(s, s.running, { seq: record.seq, input });
       return { disposition: "folded", seq: record.seq };
     }
@@ -4127,11 +4144,7 @@ export class DurableSessionHost implements SessionHost {
       },
     };
     const begin = (): void => void Promise.resolve()
-      .then(() => {
-        // The brake's depth of this turn, set before the session can send anything (a turn's input puts it at one).
-        this.depths.turnStarted(s.meta.id, input);
-        return driver.turn(this.#named(s, running.start), ctl);
-      })
+      .then(() => driver.turn(this.#named(s, running.start), ctl))
       .then(
         (end) => this.#completed(s, running, end),
         (err: unknown) => this.#completed(s, running, { reason: "failed", failure: "error", text: errorText(err) }),
@@ -5606,7 +5619,6 @@ export class DurableSessionHost implements SessionHost {
     if (isEnded(status)) {
       this.#markEnded(s);
       if (this.graph.has(s.meta.id)) this.graph.ended(s.meta.id);
-      this.depths.ended(s.meta.id);
     }
     // A turn (or a compaction) began: its starter waits for it again (`waiting.children`, §9.5).
     if (status === "prompting" && this.graph.has(s.meta.id)) this.graph.busy(s.meta.id);

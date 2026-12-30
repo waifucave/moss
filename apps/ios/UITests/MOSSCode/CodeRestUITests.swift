@@ -229,7 +229,10 @@ final class CodeRestUITests: XCTestCase {
     func testAPageIsShownAsAPhonesLargestText() throws { try pageAsAPhones("largest", largest) }
     private func pageAsAPhones(_ look: String, _ more: [String]) throws {
         watchPage(more)
+        // The page's size is chosen while the person has it, live.
+        app.buttons["tab-take-over"].firstMatch.tap()
         let device = app.buttons["page-device"].firstMatch
+        XCTAssertTrue(device.waitForExistence(timeout: 20))
         func says(_ size: String) {
             let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
             XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? ""), a question open: \(app.alerts.firstMatch.exists)")

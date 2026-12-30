@@ -181,6 +181,29 @@ describe("the signed record stream", () => {
     expect(l.source.items.get("k:notes")).toBe("shorter");
   });
 
+  test("what a computer wrote before it had a new key is its own, and reaches the others once they lack it", async () => {
+    const w = await world(["Studio", "Laptop"]), a = w.at("Studio"), b = w.at("Laptop");
+    await b.set("k:mine", "written before");
+    await b.set("k:gone", "for a while");
+    await b.remove("k:gone");
+    const old = (await makeDeviceKey()).id, file = join(b.home, "sync", "test-records.json");
+    b.stream.close();
+    await Bun.write(file, (await Bun.file(file).text()).replaceAll(b.d.id, old));
+    await Bun.write(join(b.home, "devices", "former-ids.json"), JSON.stringify({ v: 1, ids: [old] }));
+    await b.restart();
+    // Here nothing is written anew for it.
+    expect([b.stream.meta("k:mine")?.by, b.stream.writers("k:mine")]).toEqual([b.d.id, [b.d.id]]);
+    const ts = b.stream.meta("k:mine")!.ts;
+    await w.link("Studio", "Laptop");
+    await waitFor(() => a.source.items.get("k:mine") === "written before" && a.stream.meta("k:gone")?.deleted === true);
+    expect([a.stream.meta("k:mine")?.by, a.stream.meta("k:mine")!.ts - ts]).toEqual([b.d.id, 1]);
+    expect([a.conflicts, b.conflicts]).toEqual([[], []]);
+    // What the other one wrote since goes over it as ever.
+    await a.set("k:mine", "and after");
+    await waitFor(() => b.source.items.get("k:mine") === "and after");
+    expect(b.conflicts).toEqual([]);
+  });
+
   test("a restart and an edit keep a newer stream's bookkeeping outside the active records", async () => {
     const w = await world(["Studio", "Laptop"]), a = w.at("Studio");
     await a.set("k:first", "one");

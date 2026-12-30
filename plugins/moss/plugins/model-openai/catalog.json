@@ -9510,10 +9510,28 @@
               "cacheReadPerMTokUsd": 2.4,
               "cacheWritePerMTokUsd": 60
             }
+          ],
+          "changes": [
+            {
+              "from": "2027-03-01T00:00:00Z",
+              "inputPerMTokUsd": 48,
+              "outputPerMTokUsd": 240,
+              "cacheReadPerMTokUsd": 2.4,
+              "cacheWritePerMTokUsd": 60,
+              "longContextTiers": [
+                {
+                  "minPromptTokens": 272001,
+                  "inputPerMTokUsd": 96,
+                  "outputPerMTokUsd": 360,
+                  "cacheReadPerMTokUsd": 4.8,
+                  "cacheWritePerMTokUsd": 120
+                }
+              ]
+            }
           ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only).",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only). — https://developers.openai.com/api/docs/guides/ultrafast-mode (read 2026-12-29): from March 1, 2027 Ultrafast costs 6x the Standard rate",
         "observedAt": "2026-12-10T00:00:00Z",
         "confidence": "declared"
       },
@@ -10233,10 +10251,28 @@
               "cacheReadPerMTokUsd": 0.6,
               "cacheWritePerMTokUsd": 15
             }
+          ],
+          "changes": [
+            {
+              "from": "2027-03-01T00:00:00Z",
+              "inputPerMTokUsd": 12,
+              "outputPerMTokUsd": 60,
+              "cacheReadPerMTokUsd": 0.6,
+              "cacheWritePerMTokUsd": 15,
+              "longContextTiers": [
+                {
+                  "minPromptTokens": 272001,
+                  "inputPerMTokUsd": 24,
+                  "outputPerMTokUsd": 90,
+                  "cacheReadPerMTokUsd": 1.2,
+                  "cacheWritePerMTokUsd": 30
+                }
+              ]
+            }
           ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only).",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only). — https://developers.openai.com/api/docs/guides/ultrafast-mode (read 2026-12-29): from March 1, 2027 Ultrafast costs 6x the Standard rate",
         "observedAt": "2026-12-10T00:00:00Z",
         "confidence": "declared"
       },

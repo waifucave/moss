@@ -54,6 +54,7 @@ import { ThroughHere } from "./links/through-here";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
 import type { BrowserPictureBridge } from "./browser/picture-bridge";
+import type { SeenFrame } from "./browser/tab-pictures";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { DEFAULT_PROXY_SETTING, type BrowserProxySetting } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
@@ -62,6 +63,7 @@ import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents"
 import { pluginAgentDefinitions } from "./agents/rpc";
 import { activeCatalog } from "./runtime-sdk/model-plugins/catalog-source";
 import { MossApprovalBroker } from "./approvals/broker";
+import { beganByOther } from "./approvals/wanted-by";
 import { CloudCardDesk } from "./approvals/cloud-cards";
 import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
@@ -346,7 +348,7 @@ export interface DaemonPartsInput {
   updateGate?: BotSideOptions["updateGate"];
   /** What holds the messages that wait for the internet (`local-model/offline.ts`). */
   offline?: BotSideOptions["offline"];
-  /** What the bots do by themselves (`bots/own-work.ts`). */
+  /** A new bot's own beginning, and the plans its own routines spend (`bots/own-work.ts`). */
   ownWork?: BotSideOptions["ownWork"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
   agents?: false | DaemonAgentsInput;
@@ -404,6 +406,8 @@ export interface DaemonBrowserInput {
   tabClosed?(tab: string): void;
   /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
   browserDrives?: BrowserPictureBridge;
+  /** The newest frame there is of a tab that something here shows anyway: what a device that only watches it sees (`browser/tab-pictures.ts`). */
+  latestFrame?: (tab: string) => SeenFrame | undefined;
   /** The sessions of other environments that run a tool here now (`browser/visitors.ts`): whose tabs theirs are, and where they are told. */
   visiting?: Pick<VisitingSessions, "get">;
   /** The person's added dangerous domains, read at each attach request. */
@@ -1128,7 +1132,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.suggest ? { suggest: a.suggest } : {}),
             getFile: (sess) => getFileOf(sess)(() => false),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
-            depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
             // A harness session's transfer from this computer's disk is judged as the same session's own Read of that path (the bots' `botPathsJudge`).
             ...(a.plugins?.judgeHere ? { judgeHere: a.plugins.judgeHere } : {}),
@@ -1210,7 +1213,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const awake = workspace.awake = awakeWhileWorking(s.host, power);
       closers.push(() => awake.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
-      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true));
+      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true), broker.setNotHis((id) => beganByOther(s.host, id)));
       if (broker) closers.push(broker.setUnasked((id) => s.unasked(id)));
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
@@ -1285,10 +1288,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           handle.setCanRun(() => true);
           closers.push(() => handle.setCanRun(undefined));
           // The person's choice is kept but waits for that computer's bot side: told as an engine notice (its name in `where`), cleared when the bots move.
-          let waitingNotice: string | undefined;
+          // One an engine left when it ended goes first: while it still holds, it is said again.
+          const dropWaiting = (): void => { for (const n of input.notices?.list().notices ?? []) if (n.kind === "bots-stay") input.notices?.dismiss(n.id); };
+          dropWaiting();
           handle.setWaitingNotice({
-            raise: (computer) => { waitingNotice = input.notices?.add({ kind: "bots-stay", text: "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } })?.id; },
-            clear: () => { if (waitingNotice !== undefined) input.notices?.dismiss(waitingNotice); waitingNotice = undefined; },
+            raise: (computer) => { input.notices?.add({ kind: "bots-stay", text: "The environment you chose can't run your bots yet, so they stay where they are. They move when it can.", where: { computer } }); },
+            clear: dropWaiting,
           });
           closers.push(() => handle.setWaitingNotice(undefined));
         }
@@ -1550,6 +1555,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(links ? { devices: links.registry } : {}),
         network,
         ...(o.emit ? { emit: o.emit } : {}),
+        ...(o.latestFrame ? { latestFrame: o.latestFrame } : {}),
         ...(o.headlessOptions ? { headlessOptions: o.headlessOptions } : {}),
         log: (line) => log(`[browser] ${line}`),
       });

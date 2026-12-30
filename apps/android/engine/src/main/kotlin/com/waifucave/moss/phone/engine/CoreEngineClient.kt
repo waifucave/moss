@@ -114,6 +114,27 @@ class CoreEngineClient(
     @Volatile private var inFront = false
     private val registering = Mutex()
 
+    private var lastZoneCheck: Long? = null
+    fun userInput() {
+        val at = android.os.SystemClock.elapsedRealtime()
+        if (!inFront || lastZoneCheck?.let { at - it < 5_000 } == true) return
+        lastZoneCheck = at
+        scope.launch { reportZone() }
+    }
+
+    private suspend fun reportZone() {
+        val link = lock.withLock { conn } ?: return
+        if (!inFront || link.state() != LinkState.UP || "settings.list" !in link.features()) return
+        try {
+            val zone = SettingValue.Text(java.util.TimeZone.getDefault().id)
+            val own = link.settingsList(null).map(Typed::settingsComputerList).firstOrNull { it.isSelf } ?: return
+            val row = own.entries.firstOrNull { it.id == "ui.deviceTimeZone" } ?: return
+            if (inFront && row.value != zone && lock.withLock { conn === link }) {
+                link.settingsSet(own.computer, row.id, Typed.coreSettingValue(zone), false)
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Try on the next foreground or connection. */ }
+    }
+
     fun pushForeground(front: Boolean) {
         phoneBrowser.inFront(front)
         inFront = front
@@ -1234,7 +1255,6 @@ class CoreEngineClient(
     }
 
     override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
-    override suspend fun looks(session: String): OwnWorkListing = io { calls.looks(session) }
     override suspend fun memory(bot: String): List<BotMemoryFile> = io { calls.memory(bot) }
     override suspend fun memoryText(bot: String, path: String): String = io { calls.memoryText(bot, path) }
     override fun sessionActivity(): List<BotActivity> = if (app == PhoneApp.code) feedback.snapshot() else emptyList()
@@ -1337,8 +1357,10 @@ class CoreEngineClient(
     }
 
     // Consume a request issued to this link. The typed core call never dials or replays.
-    override suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = io {
-        require(app == PhoneApp.moss && value.length in 1..8192)
+    override suspend fun refuseSecret(prompt: SecretPrompt) = answerSecret(prompt, null)
+    override suspend fun submitSecret(prompt: SecretPrompt, value: String) = answerSecret(prompt, value)
+    private suspend fun answerSecret(prompt: SecretPrompt, value: String?): Boolean = io {
+        require(app == PhoneApp.moss && (value == null || value.length in 1..8192))
         val link = lock.withLock {
             val current = checkNotNull(conn)
             check(generation == prompt.generation && current.state() == LinkState.UP)
@@ -1349,7 +1371,7 @@ class CoreEngineClient(
             }
             current
         }
-        try { link.secretSubmit(prompt.request, value) }
+        try { if (value == null) link.secretRefuse(prompt.request) else link.secretSubmit(prompt.request, value) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { throw IllegalStateException("Private entry unavailable") }
     }
@@ -1715,6 +1737,7 @@ class CoreEngineClient(
     // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
 
     override suspend fun watchableTabs(on: String?): List<ViewableTab> = io { c().watchable(on).map(TabTyped::tab) }
+    override suspend fun tabPicture(id: String, after: Long?, on: String?): TabStill? = calls.tabPicture(id, after, on)
     override suspend fun watchTab(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTab(id, null, on)) }
     override suspend fun watchTabPictures(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTabPictures(id, on)) }
 

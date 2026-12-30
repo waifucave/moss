@@ -73,7 +73,8 @@ function setup() {
   const app = new FakeApp();
   const wire = new Wire();
   let n = 0;
-  const service = new BrowserService({ computer: "Studio", app: () => app, newId: () => `tab_${++n}`, streams: { transport: wire } });
+  const service = new BrowserService({ computer: "Studio", app: () => app, newId: () => `tab_${++n}`, streams: { transport: wire },
+    shrinkPicture: async (bytes) => ({ width: 640, height: 400, data: Buffer.from(bytes).toString("base64") }) });
   disposers.push(() => service.dispose());
   const dataHandlers = browserStreamDataHandlers(() => service, (c) => c.connId === PAGES_OWNER);
   const tokens = new MossTokens({ appToken: "a".repeat(43), verifyCli: async () => false });
@@ -145,6 +146,35 @@ describe("a phone watches a tab of the environment it is linked to", () => {
     expect(await s.server.handle(conn, "browser.stream", { id: botTab, on: false })).toEqual({});
     expect(link.kinds().at(-1)).toBe("ended");
     expect(s.app.commands.at(-1)!.command).toMatchObject({ kind: "stream", on: false });
+  });
+
+  test("it watches a tab as pictures: the newest one, not the same one again, and no stream is started or link dialled for it", async () => {
+    const s = setup();
+    const [botTab] = await threeTabs(s);
+    const conn = await s.phone();
+    s.app.answers.screenshot = { format: "png", width: 1280, height: 800, data: Buffer.from("one").toString("base64") };
+    const look = (after?: number) => s.server.handle(conn, "browser.picture", { id: botTab, ...(after === undefined ? {} : { after }) });
+    const image = { number: 1, width: 640, height: 400, data: Buffer.from("one").toString("base64") };
+    expect(await look()).toEqual({ image });
+    // (It answers at once: a phone that has the newest is told so, not kept waiting.)
+    expect(await look(1)).toEqual({});
+    expect(await look()).toEqual({ image });
+    expect([s.app.commands.filter((c) => c.command.kind === "screenshot").length, s.app.commands.filter((c) => c.command.kind === "stream").length, s.wire.connected]).toEqual([1, 0, []]);
+  });
+
+  test("who may not watch a tab's stream gets no picture of it either, in the same words", async () => {
+    const s = setup();
+    const [botTab, sessionTab, ownTab] = await threeTabs(s);
+    const as: Caller = { kind: "session", sessionId: "s_other", sessionKind: "coding" };
+    const words = async (work: Promise<unknown>) => work.then(() => "let through", (e: Error & { code?: unknown }) => `${String(e.code)} ${e.message}`);
+    for (const id of [botTab, sessionTab, ownTab, "tab_9"]) {
+      const streamed = await words(s.fromPeer("browser.stream", { id, on: true }, as));
+      expect([id, streamed === "let through", await words(s.fromPeer("browser.picture", { id }, as))]).toEqual([id, false, streamed]);
+    }
+    expect(s.app.commands.filter((c) => c.command.kind !== "close")).toEqual([]);
+    // The person at another of their environments may do both.
+    s.app.answers.screenshot = { format: "png", width: 1280, height: 800, data: "AAAA" };
+    expect((await s.fromPeer("browser.picture", { id: botTab }, { kind: "user", client: "app" })).result).toMatchObject({ image: { number: 1 } });
   });
 
   test("a tab that isn't there is not found, and the video chunks are not a phone's call", async () => {

@@ -163,6 +163,7 @@ interface HostServerEntry {
   type: "host" | "stdio" | "http";
   name?: string;
   tools?: Record<string, "preload" | "on-demand">;
+  preloadWith?: string;
   instructions?: string;
   perComputer?: boolean;
   scope?: "bots" | "agents" | "both";
@@ -538,6 +539,8 @@ export interface PluginMcpOptions {
    *  finding its server by the tool's name. Left out (today), each bundled server is offered under its own key: the
    *  agent runtime 0.0.76 reserves `moss` for its standing server and exits before init when a host server takes it. */
   bundledServer?: string;
+  /** Whether a bot's own setting of a plugin differs from its default (a server's `preloadWith`). */
+  picked?(pluginId: string, key: string, bot: string): boolean;
   /** The user's tool setting (spec §6.7, `approvals/tool-settings.ts`): what the user chose for one tool, by the name its
    *  server is offered under, or undefined when they chose nothing (the plugin's declaration then stands). THE one input to
    *  what a model is offered: `off` leaves the tool out of `servers()`, so no bot, side thread, agent or bridge lists it or
@@ -1837,6 +1840,8 @@ export class PluginMcp {
       const follows = oneHome && this.#followsAttach(l.plugin);
       // One home: the tool's own schema, the same wherever the session is attached (no `computer` field).
       const placed = oneHome ? { ...p, computers: [] } : p;
+      // (`preloadWith`: the bot has picked what these tools are for.)
+      const withPick = l.bundled && bot !== undefined && (kind === "bot" || kind === "side-thread") && l.entry.preloadWith !== undefined && this.#o.picked?.(l.plugin, l.entry.preloadWith, bot) === true;
       const tools: BotMcpTool[] = this.#withSetting(server, placementFields(placed, offered).tools.map((t) => {
         // The text for the session's level (`_meta["moss/descriptionByLevel"]`), else `*`, else its own description.
         const description = descriptionAt(t.description, t.descriptionByLevel, opts?.level);
@@ -1845,7 +1850,7 @@ export class PluginMcp {
           ...(opts?.level !== undefined && t.descriptionByLevel !== undefined ? { descriptionLevel: opts.level } : {}),
           ...(description === undefined ? {} : { description }),
           inputSchema: t.inputSchema,
-          load: declaredLoad(l.bundled, loads, t.name),
+          load: withPick ? "preload" : declaredLoad(l.bundled, loads, t.name),
           ...(t.title === undefined ? {} : { title: t.title }),
           ...(t.ui === undefined ? {} : { ui: t.ui }),
           ...(follows ? { followsAttach: true as const } : {}),

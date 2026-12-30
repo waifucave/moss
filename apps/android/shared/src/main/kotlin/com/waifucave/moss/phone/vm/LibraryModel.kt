@@ -31,7 +31,10 @@ class LibraryModel(private val client: EngineClient) {
     /** The one the person is asked about before it is deleted. */
     var deleting by mutableStateOf<LibraryItem?>(null)
     private var next: String? = null
-    private var paging = false
+    /** The list whose next page is on its way: another list's doesn't wait for it. */
+    private var paging: LibraryAsk? = null
+    /** The next page was asked for and didn't come. Nothing on the page asks for it again, so the next reading of the list does. */
+    private var missed = false
 
     /** What the list shown was asked for. */
     private var of: LibraryAsk? = null
@@ -50,32 +53,45 @@ class LibraryModel(private val client: EngineClient) {
             return false
         }
         if (asked != ask) return false
-        val first = page.items.filter { it.id !in gone }
-        if (of != asked || items.size <= PAGE) { items = first; next = page.next } else {
-            // What was scrolled to stays under them, after the last one both know.
-            val known = items.withIndex().associate { (n, i) -> i.id to n }; val new = first.map { it.id }.toSet()
-            items = first + items.drop(first.lastOrNull { it.id in known }?.let { known.getValue(it.id) + 1 } ?: PAGE).filter { it.id !in new }
+        // Refresh the pages already shown. Never publish a partial replacement or undo paging during the read.
+        val before = items
+        val depth = if (of == asked) (before.size + PAGE - 1) / PAGE else 1
+        val fresh = page.items.toMutableList()
+        var last = page
+        if (depth > 1 && last.asking) return true
+        for (index in 1 until depth) {
+            val cursor = last.next ?: break
+            last = try { client.library(asked.copy(words = asked.words.trim()), cursor) }
+                catch (e: CancellationException) { throw e } catch (_: Exception) { return false }
+            if (ask != asked || items !== before) return false
+            if (last.asking || last.next == cursor) return true
+            fresh.addAll(last.items)
         }
+        if (of != asked) missed = false
+        items = fresh.filter { it.id !in gone }.distinctBy { it.id }
+        next = last.next
         of = asked; failed = false; loaded = !(items.isEmpty() && page.asking)
         readSpace()
         val unknown = items.mapNotNull { it.kept.firstOrNull() }.filter { it !in kept.states }
         if (unknown.isNotEmpty()) kept.ask(unknown)
+        if (missed) items.lastOrNull()?.let { more(it) }
         return page.asking
     }
     private suspend fun readSpace() { try { space = client.librarySpace() } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
 
     /** The last one shown came into view. */
     suspend fun more(after: LibraryItem) {
-        val from = next
-        if (after.id != items.lastOrNull()?.id || from == null || paging || of != ask) return
-        paging = true
+        val from = next; val asked = ask
+        if (after.id != items.lastOrNull()?.id || from == null || paging == asked || of != asked) return
+        paging = asked; missed = false
         try {
-            val asked = ask; val page = client.library(asked.copy(words = asked.words.trim()), from)
-            if (asked != ask || next != from || of != asked) return
+            val page = client.library(asked.copy(words = asked.words.trim()), from)
+            if (asked != ask || of != asked) return
+            if (next != from) { missed = true; return }
             val have = gone + items.map { it.id }; val new = page.items.filter { it.id !in have }
             items = items + new; next = page.next
             kept.ask(new.mapNotNull { it.kept.firstOrNull() })
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {} finally { paging = false }
+        } catch (e: CancellationException) { if (asked == ask) missed = true; throw e } catch (_: Exception) { if (asked == ask) missed = true } finally { if (paging == asked) paging = null }
     }
     suspend fun open(item: LibraryItem): File? = kept.fetch(key(item), item.kept.isNotEmpty(), item.name, FileAt.Library(item.id))
     /** The small pictures of its files, asked for once each as their row comes into view. */

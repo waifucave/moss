@@ -41,7 +41,7 @@ export interface ListedSetting {
   hereLine?: string;
 }
 /** One of a list's choices (protocol `SettingChoice`): a few words beside its title, a sentence about it, why it can't be chosen now, what holds unchosen. */
-export interface ListedChoice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }
+export interface ListedChoice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true; confirm?: true }
 export interface ListedEnvironment { computer: string; device?: string; self: boolean; online?: boolean; older?: true; entries: ListedSetting[] }
 export type SettingInput = string | number | boolean | null;
 /** One project: its folder, the instruction file that counts there, and the names of its notes. */
@@ -79,10 +79,11 @@ export interface SetUpDoor {
 /** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
 export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
-  set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;
+  /** `confirmed`: a choice that asks first, and was given its yes. */
+  set(computer: string, id: string, value: SettingInput, confirmed?: true): Promise<string | undefined>;
   choices(computer: string, list: string): Promise<ListedChoice[]>;
   /** The same, with whether it is complete: beside one that isn't, a value of one's own may be typed. */
-  choiceList(computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: true }>;
+  choiceList(computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: true; reset?: true }>;
   /** An app's icon for its row, a small PNG in base64; none where the environment has none, is off or older. */
   icon?(computer: string, id: string): Promise<string | undefined>;
   /** A plugin's field that decides what the plugin runs or reaches: the engine asks on its card. */
@@ -119,17 +120,17 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
     await o.changed();
     return r?.applied === false ? S.cardNote : undefined;
   };
-  const listed = async (computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: unknown }> => {
-    const r = (await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[]; more?: unknown };
+  const listed = async (computer: string, list: string): Promise<{ choices: ListedChoice[]; more?: unknown; reset?: unknown }> => {
+    const r = (await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[]; more?: unknown; reset?: unknown };
     return { ...r, choices: r.choices.map((c) => ({ ...c, value: String(c.value), title: c.value === "" ? label(c.title) : c.title })) };
   };
   const rules = (r: unknown): string[] => (r as { rules: string[] }).rules;
   const secrets = (r: unknown): SavedSecretRow[] => (r as { secrets: SavedSecretRow[] }).secrets;
   return {
     environments: o.environments,
-    set: (computer, id, value) => change("settings.set", { computer, id, value }),
+    set: (computer, id, value, confirmed) => change("settings.set", { computer, id, value, ...(confirmed === true ? { confirmed } : {}) }),
     choices: async (computer, list) => (await listed(computer, list)).choices,
-    choiceList: async (computer, list) => { const { choices, more } = await listed(computer, list); return { choices, ...(more === true ? { more } : {}) }; },
+    choiceList: async (computer, list) => { const { choices, more, reset } = await listed(computer, list); return { choices, ...(more === true ? { more } : {}), ...(reset === true ? { reset } : {}) }; },
     icon: async (computer, id) => { const png = ((await call("settings.icon", { computer, id })) as { png?: unknown } | undefined)?.png; return typeof png === "string" ? png : undefined; },
     setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
     ...(o.openKey ? { openKey: o.openKey } : {}),

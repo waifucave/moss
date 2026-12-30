@@ -42,7 +42,10 @@ describe("the strict fake's mid-conversation system message rules", () => {
   });
   test("a model the docs don't list for mid-conversation system messages refuses one with content", () => {
     expect(ask("claude-sonnet-5", [u(), added()], null)).toContain("takes no mid-conversation system messages");
-    expect(ask("claude-haiku-5-5", [effort, u(), added()])).toContain("takes no mid-conversation system messages");
+  });
+  test("Haiku 5.5 takes mid-conversation tool additions and still checks their placement", () => {
+    expect(ask("claude-haiku-5-5", [effort, u(), added()])).toBeUndefined();
+    expect(ask("claude-haiku-5-5", [effort, u(), a(), added()])).toContain("immediately follow a user turn");
   });
   test("one with content that doesn't follow a user turn, or that a user turn follows, is refused", () => {
     expect(ask("claude-sonnet-5-5", [effort, u(), a(), added()])).toContain("immediately follow a user turn");

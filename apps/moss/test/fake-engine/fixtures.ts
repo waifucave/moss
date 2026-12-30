@@ -91,11 +91,11 @@ export function routinesOf(bot: string, now: number): RoutineView[] {
   const file = (n: string) => `home/Studio/.moss/routines/${bot}/${n}.md`;
   if (bot === "juniper") {
     return [
-      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", nextRunAt: nextAt(now, 7, 0) },
+      { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", made: { by: "conversation", at: now - 9 * 86_400_000 }, nextRunAt: nextAt(now, 7, 0) },
       { ...base, id: `${bot}-inbox`, name: "Sort the travel inbox", file: file("inbox"), triggers: [{ type: "schedule", summary: "Weekdays at 9:00" }], state: "active", nextRunAt: nextAt(now, 9, 0, [1, 2, 3, 4, 5]) },
       { ...base, id: `${bot}-visa`, name: "Visa paperwork reminders", file: file("visa"), triggers: [{ type: "schedule", summary: "Mondays at 8:30" }], state: "paused" },
       { ...base, id: `${bot}-passport`, name: "Pick up the passport", file: file("passport"), triggers: [{ type: "schedule", summary: `at ${new Date(nextAt(now, 16, 0)).toISOString()}` }], state: "active", once: true, thread: "main", nextRunAt: nextAt(now, 16, 0) },
-      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, nextRunAt: nextAt(now, 19, 0) },
+      { ...base, id: `${bot}-ferry`, name: "Ferry to Barreiro", file: file("ferry"), triggers: [{ type: "schedule", summary: "every 12h" }], state: "active", chat: true, thread: "fork", lately: { runs: 9, brought: 2 }, made: { by: "itself", at: now - 6 * 86_400_000 }, nextRunAt: nextAt(now, 19, 0) },
     ];
   }
   if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "30 12 * * 1-5" }], state: "active", thread: "new", zone: "America/New_York" },
@@ -196,6 +196,12 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
   const kind = which === "wanted" ? "change" : "plugin-ok";
   const { hash: _, ...card } = made.engine.map((e) => e.card).find((c) => c.kind === kind && c.fields.reason?.type === "rows" && (kind === "plugin-ok" || c.bot !== undefined))!;
   return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
+}
+
+/** A plugin the person added in a terminal, as the engine's own card asks it: no bot, no session. */
+export function addedPluginCard(now: number): Card {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.kind === "plugin-ok" && c.pluginId === "deck")!;
+  return sealedCard({ ...card, id: "card_added_plugin", issuedAt: now - 5_000 } as Omit<Card, "hash">);
 }
 
 /** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */

@@ -1,7 +1,6 @@
 // A computer's browser tabs in the web companion (spec §12.1, "[P] From another device"): the list (`browser.tabs`,
-// kept current by the `browser` area's `tab_changed` and `tab_closed` events) and watching one live
-// (`browser.stream`, decoded by tab-stream.ts). Viewing only: nothing the person does here reaches the tab; input
-// waits for the spec's remote-control rules.
+// kept current by the `browser` area's `tab_changed` and `tab_closed` events) and one's stream (`browser.stream`,
+// decoded by tab-stream.ts), which runs while the person has taken the tab over (tab-viewer.ts).
 
 import { readStreamMeta, STREAM_LINK_LABEL, type StreamCodec } from "../protocol/browser-stream";
 import type { LinkStream } from "../protocol/rtc-link";
@@ -300,7 +299,7 @@ export interface TabWatchOptions {
   onState(state: WatchState): void;
 }
 
-/** Watching one tab live. Read-only: it only asks for the stream and stops it. */
+/** One tab's stream: it only asks for it and stops it. */
 export class TabWatch {
   readonly #link: BrowserLink;
   readonly #inbox: TabStreamInbox;
@@ -311,6 +310,7 @@ export class TabWatch {
   #state: WatchState = { kind: "starting" };
   #asked = false;
   #left = false;
+  #stream: string | undefined;
 
   constructor(link: BrowserLink, inbox: TabStreamInbox, tab: string, o: TabWatchOptions) {
     this.#link = link;
@@ -321,6 +321,13 @@ export class TabWatch {
 
   get state(): WatchState {
     return this.#state;
+  }
+  /** The stream the computer named, while it runs. */
+  get stream(): string | undefined {
+    return this.#left || this.#state.kind === "ended" || this.#state.kind === "failed" ? undefined : this.#stream;
+  }
+  get size(): { width: number; height: number } | undefined {
+    return this.#view?.size;
   }
 
   async start(): Promise<void> {
@@ -354,6 +361,7 @@ export class TabWatch {
     }
     if (this.#left) return;
     if (typeof answer?.stream !== "string") return this.#finish({ kind: "failed", message: "the computer didn't start a stream" });
+    this.#stream = answer.stream;
     ticket.answered(answer.stream);
   }
 

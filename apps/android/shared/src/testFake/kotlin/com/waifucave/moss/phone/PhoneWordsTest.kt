@@ -5,6 +5,7 @@ import android.os.LocaleList
 import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
+import com.waifucave.moss.phone.ui.notice
 import com.waifucave.moss.phone.ui.choiceWords
 import com.waifucave.moss.phone.ui.modelWords
 import com.waifucave.moss.phone.ui.phoneText
@@ -116,6 +117,14 @@ class PhoneWordsTest {
             assertEquals("Northからの応答が途絶えました。もう一度お試しください。", PhoneWords.failure("network", "North stopped answering. Try again."))
             assertEquals(true, PhoneWords.failure("history_still_invalid", "This chat is still too long. Send just the details you need in a new chat.").startsWith("このチャットはまだ長すぎます。"))
             assertEquals(body, PhoneWords.failure("future", body))
+            assertEquals("North Oldの提供が終了しました。このセッションで使う別のモデルを選んでください。", PhoneWords.failure("model_not_found", "North Old has ended. Pick another model for this session."))
+            assertEquals("インターネットに接続されていません。接続が戻ったら送信します。", PhoneWords.notice("waiting_for_internet", "No internet. This is sent when the connection is back."))
+            assertEquals("North Oldの提供が終了しました。今後はNorth Newが答えます。", PhoneWords.notice("model_ended", "North Old has ended. North New answers from now on."))
+            for ((until, said) in listOf("13:00" to "13:00", "tomorrow at 01:00" to "明日01:00", "1 January" to "1月1日"))
+                assertEquals("MOSS Cloudの今日の利用枠を使い切りました。このメッセージは${said}まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。",
+                    PhoneWords.notice("waiting_for_allowance", "MOSS Cloud is used up for today. This waits until $until, or goes on now with another model: the local model, an API key or a sign-in, in Settings."))
+            assertEquals("A later engine's sentence.", PhoneWords.notice("waiting_for_internet", "A later engine's sentence."))
+            assertEquals("No internet", PhoneWords.notice(null, "No internet"))
             assertEquals(body, PhoneWords.failure(null, body))
             PhoneWords.choose("en")
             assertEquals(body, PhoneWords.failure("billing", body))

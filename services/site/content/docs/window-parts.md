@@ -50,7 +50,7 @@ Each change is one entry under `contributes`, `ui`. It names a `spot`, a `key` f
 | `component` | Your own React component, from the plugin's `client` entry, in your plugin's own frame. In a list spot it is added beside the others, placed by `order` (lower first; 500 when left out). |
 | `web` | A web page in its place: an address (`url`) or a page in the folder (`entry`), with storage of its own (`partition`). |
 
-`when` limits an entry to some systems (`os`), a setting's value, or kinds of session. `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
+`when` limits an entry to some systems (`os`), a setting's value, or kinds of session; a window that floats can open while any one of several switches is on (`anySetting`). `moss plugin new ui my-part` writes a plugin to start from, with a section of its own in Settings.
 
 This restyles the composer:
 
@@ -131,6 +131,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | Spot | What fills it |
 | :- | :- |
 | `app.root` | The whole window: the shell, which holds every other spot. In a window given to one session (a session dragged out of MOSS Code's tab bar), its `session` prop names that session. |
+| `bot.head` | What stands at the top of a bot's chat in MOSS, in a circle in the place of its face, such as a character. `size` names the setting that says how large. |
 | `app.surface` | Windows of their own that float, such as the island. |
 | `app.background` | A part with no place in the window, which runs while MOSS is open. |
 | `app.tray` | A line in the menu-bar menu. |
@@ -143,6 +144,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `settings.section` | A section of Settings. |
 | `status` | The status bar. |
 | `conversation` | A session's conversation. |
+| `conversation.end` | The end of a session's conversation, under the last message. It needs the `sessions.read` capability. |
 | `session.corner` | Small controls in a session tab's top corner. |
 | `composer` | Where you write a message. Filling or hiding it needs the `conversation.post` capability. |
 | `composer.action` | The composer's buttons, keyed `attach`, `model`, `level`, `send` and `stop`. Another key adds a button of your own. |

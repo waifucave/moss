@@ -418,7 +418,6 @@ fun SettingsScreen(
                 }
             }
             if (bot != null && page == "conversation") {
-                OwnWorkLooks(bot, model)
                 var archiving by remember(bot.id) { mutableStateOf(false) }
                 val row = "archive:" + bot.id
                 Spacer(Modifier.height(16.dp))
@@ -663,7 +662,8 @@ private fun PendingConfirmationDialog(model: SettingsModel) {
         title = { Text(phoneText(pending.entry.title)) },
         text = {
             val bytes = pending.entry.downloadBytes
-            Text(if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
+            Text(if (bytes != null && pending.choice.confirm) phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", byteCount(bytes), pending.computer)
+                else if (bytes != null) phoneText("Download the local model ({0}) on {1}?", byteCount(bytes), pending.computer)
                 else phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
         },
         confirmButton = {
@@ -1199,7 +1199,7 @@ private fun SettingsChoicePickerScreen(
     val allChoices = model.choices(currentEntry)
     val filtered = remember(allChoices, query) {
         val q = query.trim()
-        if (q.isEmpty()) allChoices else allChoices.filter { it.title.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) allChoices else allChoices.filter { (if (it.value == SettingValue.Null) phoneText(it.title) else it.title).contains(q, ignoreCase = true) }
     }
 
     Scaffold(
@@ -1256,7 +1256,7 @@ private fun SettingsChoicePickerScreen(
                     SettingsGroup {
                         filtered.forEachIndexed { idx, choice ->
                             if (idx > 0) RowLine(16.dp)
-                            val isSelected = choice.value == currentEntry.value
+                            val isSelected = model.isCurrent(choice, currentEntry)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1276,7 +1276,7 @@ private fun SettingsChoicePickerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    FadingText(if (entry.choicesFrom == null) phoneText(choice.title) else choice.title, MossType.body, if (choice.off == null) c.text else c.secondary, maxLines = 2)
+                                    FadingText(if (entry.choicesFrom == null || choice.value == SettingValue.Null) phoneText(choice.title) else choice.title, MossType.body, if (choice.off == null) c.text else c.secondary, maxLines = 2)
                                     (choice.off ?: choice.detail)?.let { Text(modelWords(it), style = MossType.footnote, color = c.secondary) }
                                 }
                                 if (isSelected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(20.dp))

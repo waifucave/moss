@@ -2,6 +2,7 @@
 // to switch to, and a new one from here. A folder on a commit alone has no name to copy, and the rest. Each is one press; a switch git can't make says why and changes nothing.
 import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
+import { notCopied } from "@waifucave/moss-plugin-sdk/ui";
 import { IconBranch, IconCopy } from "./icons";
 import { S } from "./strings";
 import type { BranchMenuProps } from "./types";
@@ -41,7 +42,7 @@ export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch?: string
       {open && (
         <div className="cl-session__branches">
           {branch !== undefined && (
-            <button type="button" className="cl-session__row" onClick={() => { onCopy(); setCopied(true); }}>
+            <button type="button" className="cl-session__row" onClick={() => { setProblem(undefined); void Promise.resolve(onCopy()).then((ok) => ok === false ? setProblem(notCopied()) : setCopied(true)); }}>
               <IconCopy />
               <span className="cl-session__name">{copied ? S.copied : S.copyBranch}</span>
             </button>

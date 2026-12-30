@@ -8,10 +8,10 @@ import en from "../locales/en.json" with { type: "json" };
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106). While the bot uses an app or a
 // screen, on this environment or another one, the Screen page is the one both apps have (`AgentScreen`), with the pictures the bot took itself.
 import { clockOf, dayName, onceAt, scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, WEEK, whenOf, zoneName, type When } from "./when";
-import { Face } from "../faces/Face";
-import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
+import { BotIcon } from "../faces/BotIcon";
+import { UltraThinMaterial, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { copyText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
 import { PanelHost } from "../../../../../plugins/moss/plugins/shell/client/PanelHost";
@@ -21,7 +21,7 @@ import { IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plu
 import { fileSign } from "../fileSign";
 import { Memory } from "../bots/BotPanel";
 import type { Attachment } from "../../shared/view";
-import { bridge, shortTime } from "../bridge";
+import { bridge, workPort } from "../bridge";
 import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow, type RoutineStart, type RoutineThread, type RoutineTrigger } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot, screenSources } from "./EnvironmentScreen";
@@ -139,7 +139,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   const name = props.bot.name;
   // The bot at a computer, by its own pictures; a page of the built-in browser it uses here can be taken over in this window itself.
   const screenShown = model.front === "screen", worker = useMemo(() => (screenShown ? { bot: id } : undefined), [screenShown, id]);
-  const workDoor = bridge().work, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
+  const workDoor = screenShown ? workPort() : undefined, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
   const sources = useMemo(() => screenSources(remoteScreenPort(bridge())), []);
   const doing = props.bot.step ?? picture?.publisherName ?? "";
   const live = picture === undefined ? null : port !== undefined && tab !== undefined ? <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} doing={work?.doing ?? doing} /> : (
@@ -249,13 +249,19 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
   get "bot-removed"() { return windowText("moss.bots.state_words.bot-removed"); },
 };
 
+/** Who made it, and when: what its bot made on its own time, and what it made while the person talked with it. */
+const madeWords = (r: RoutineRow): string | undefined => {
+  if (r.made === undefined) return undefined;
+  const date = r.made.at === undefined ? undefined : new Date(r.made.at).toLocaleDateString(windowLanguage(), { month: "short", day: "numeric" });
+  return date === undefined ? r.made.by === "itself" ? windowText("moss.bots.madeItself") : undefined : windowText(r.made.by === "itself" ? "moss.bots.named.madeItself" : "moss.bots.named.madeTalking", { date });
+};
 /** One that runs once and whose time passed without a run: nobody paused it, and it has nothing to resume. */
 const didntRun = (r: RoutineRow): boolean => r.once === true && r.pausedWhy !== undefined;
 /** Its schedule in words, and where it runs when that is another environment. */
 const whenWords = (r: RoutineRow): string => [
-  r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
+  r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt, r.zone) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
   // (Every so often is the same everywhere.)
-  r.zone === undefined || r.once === true || r.schedule.startsWith("every ") ? "" : windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) }),
+  r.zone === undefined || r.zone === Intl.DateTimeFormat().resolvedOptions().timeZone || r.schedule.startsWith("every ") ? "" : windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) }),
   r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" || didntRun(r) ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
 ].filter(Boolean).join(" · ");
 
@@ -312,7 +318,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
   const q = props.query ?? "", rows = routines.filter((r) => q === "" || editing === r.id || r.name.toLowerCase().includes(q) || whenWords(r).toLowerCase().includes(q));
   if (q !== "" && rows.length === 0 && making === 0) return null;
   return <section className="agents" aria-label={windowText("moss.bots.named.routinesFor", { name })}>
-    <h3><Face name={name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span>
+    <h3><BotIcon bot={props.bot} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span>
       <button type="button" className="agents__dots" data-routine-new aria-label={windowText("moss.bots.pages.newFor", { name })} title={windowText("moss.bots.pages.newRoutine")} aria-expanded={making !== 0} onClick={() => { setEditing(undefined); setSaid(undefined); setMaking(making === 0 ? ++last.current : 0); }}><MossIcon name="plus" size={20} /></button></h3>
     {making !== 0 ? <RoutineForm key={making} bot={id} name={name} starts={starts} onLook={look} onPlugin={props.onPlugin} onDone={(saved) => {
       if (saved) setRoutines((all) => Array.isArray(all) ? [...all.filter((row) => row.id !== saved.id), saved] : all);
@@ -325,9 +331,10 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
       const shut = (): void => setEditing((was) => was === r.id ? undefined : was);
       return <li key={r.id} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
         <div className="agents__row">
-          <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: windowText("moss.bots.pages.next", { time: shortTime(r.nextRunAt) }) } : {})} onClick={edit}>
+          <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: windowText("moss.bots.pages.next", { time: onceAt(r.nextRunAt, r.zone) }) } : {})} onClick={edit}>
             <span className="agents__mark"><MossIcon name={r.state === "paused" && !didntRun(r) ? "pause" : "clock"} size={20} /></span>
             <span className="side__words"><span className="routine__name">{r.name}</span><small className="routine__when">{whenWords(r)}</small>
+              {madeWords(r) !== undefined ? <small data-routine-made>{madeWords(r)}</small> : null}
               {r.lately !== undefined ? <small data-routine-lately>{windowText("moss.bots.named.runsBrought", { brought: r.lately.brought, runs: r.lately.runs })}</small> : null}
               {said?.id === r.id ? <small role="status" data-routine-said>{said.words}</small> : null}</span>
           </button>
@@ -439,7 +446,7 @@ function AddressField({ bot, id, webhook }: { bot: string; id: string; webhook: 
         <button type="button" className="text-button" data-routine-key-yes onClick={() => void withKey(true)}>{windowText("moss.bots.copy")}</button>
         <button type="button" className="text-button" data-routine-key-no autoFocus onClick={() => setAsking(false)}>{windowText("moss.bots.cancel")}</button>
       </span> : <span className="routine__address-keys">
-        <button type="button" className="text-button" data-routine-address-copy onClick={() => void navigator.clipboard.writeText(url).then(() => { setCopied("address"); setWhy(undefined); }, () => {})}>{windowText(copied === "address" ? "moss.bots.pages.copied" : "moss.bots.copy")}</button>
+        <button type="button" className="text-button" data-routine-address-copy onClick={() => void copyText(url).then((ok) => { setCopied(ok ? "address" : undefined); setWhy(ok ? undefined : windowText("moss.bots.notCopied")); })}>{windowText(copied === "address" ? "moss.bots.pages.copied" : "moss.bots.copy")}</button>
         {copyWithKey === undefined ? null : <button type="button" className="text-button" data-routine-key-copy disabled={busy} onClick={() => { if (given) setAsking(true); else void withKey(false); }}>{windowText(copied === "key" ? "moss.bots.pages.copied" : "moss.bots.pages.copyWithKey")}</button>}
       </span>}
       <small>{windowText("moss.bots.pages.webAddressSays")}</small>
@@ -461,7 +468,7 @@ const THREADS: { id: RoutineThread; title: string; says(name: string): string }[
 function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; routine?: RoutineRow; /** What can start one beside a time. */ starts: readonly RoutineStart[]; /** Reads them again. */ onLook: () => void; onPlugin?: (id: string) => void; busy?: boolean; /** Runs it now; none where it can't run. */ onRun?: () => void; onPause?: (paused: boolean) => void; onDone: (saved?: RoutineRow) => void; /** The engine refused it after the form was closed. */ onRefusedLater: (name: string, why: string) => void; onGone?: () => void }) {
   const r = props.routine ?? NEW_ROUTINE, fresh = props.routine === undefined;
   const [name, setName] = useState(r.name);
-  const [schedule, setSchedule] = useState(scheduleShown(r.scheduleSpec ?? ""));
+  const [schedule, setSchedule] = useState(scheduleShown(r.scheduleSpec ?? "", r.zone));
   const [instructions, setInstructions] = useState<string | undefined>(fresh ? "" : undefined);
   const [loaded, setLoaded] = useState<string | undefined>(undefined);
   const [stored, setTrigger] = useState<RoutineTrigger>();
@@ -517,7 +524,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   const patchOf = (): RoutineEdit => {
     const patch: RoutineEdit = {};
     if (name.trim() !== "" && name.trim() !== r.name) patch.name = name.trim();
-    if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "")) patch.schedule = scheduleSent(schedule);
+    if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "", r.zone)) patch.schedule = scheduleSent(schedule, r.once ? r.zone : undefined);
     if (instructions !== undefined && instructions.trim() !== "" && instructions.trim() !== (loaded ?? "").trim()) patch.instructions = instructions.trim();
     if (thread !== r.thread) patch.thread = thread;
     const shown = triggerShown(trigger), changed = trigger?.form.filter((f) => (values[f.key] ?? "").trim() !== (shown[f.key] ?? "").trim()).map((f) => [f.key, (values[f.key] ?? "").trim()]) ?? [];
@@ -531,7 +538,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
     setWhy(undefined);
     if (fresh) {
       setSaving(true); setChecking(trigger !== undefined);
-      const starts = trigger === undefined ? { schedule: scheduleSent(schedule) } : {
+      const starts = trigger === undefined ? { schedule: schedule.trim() } : {
         trigger: { type: trigger.type, fields: Object.fromEntries(trigger.form.flatMap(({ key }) => {
           const value = values[key]?.trim();
           return value ? [[key, value]] : [];
@@ -572,7 +579,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
         }} />}
       {webhook !== undefined ? <AddressField bot={props.bot} id={r.id} webhook={webhook} /> : null}
       {/* Another time is one in the person's own zone. */}
-      {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
+      {r.zone !== undefined && r.zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && !schedule.startsWith("every ") && ((r.once && schedule.startsWith("at ")) || schedule === scheduleShown(r.scheduleSpec ?? "", r.zone)) ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions {...unsaved(instructions !== (loaded ?? ""))} rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}

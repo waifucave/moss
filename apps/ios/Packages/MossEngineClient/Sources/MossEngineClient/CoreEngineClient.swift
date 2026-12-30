@@ -416,6 +416,20 @@ public actor CoreEngineClient: EngineClient {
         if let conn { conn.tryAgain() } else { await start() }
     }
 
+    private var lastZoneCheck: Date?
+    public func userInput() async {
+        guard inView, let link = conn, link.state() == .up, link.features().contains("settings.list") else { return }
+        let at = Date()
+        if let lastZoneCheck, (0..<5).contains(at.timeIntervalSince(lastZoneCheck)) { return }
+        lastZoneCheck = at
+        let zone = TimeZone.autoupdatingCurrent.identifier
+        guard let rows = try? await link.settingsList(computer: nil),
+              inView, conn === link, let own = rows.first(where: { $0.isSelf }),
+              let entry = own.entries.first(where: { $0.id == "ui.deviceTimeZone" }),
+              entry.value != .text(zone) else { return }
+        _ = try? await link.settingsSet(computer: own.computer, id: entry.id, value: .text(zone), confirmed: false)
+    }
+
     public func inFront(_ front: Bool) async {
         inView = front
         conn?.inFront(front)
@@ -1368,7 +1382,6 @@ public actor CoreEngineClient: EngineClient {
         return list
     }
 
-    public func looks(session: String) async throws -> OwnWorkListing { try await link().looks(session: session) }
 
     public func bots() async throws -> [Bot] {
         let bots = try await link().bots()
@@ -1527,6 +1540,13 @@ public actor CoreEngineClient: EngineClient {
         guard ticket == promptRevision, conn === c, !Task.isCancelled else { throw PrivateEntryUnavailable() }
         issuedPrompts = Set(rows)
         return rows
+    }
+
+    public func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool {
+        guard app == .moss, let c = conn, c.state() == .up, issuedPrompts.remove(prompt) != nil else { throw PrivateEntryUnavailable() }
+        promptRevision += 1
+        do { return try await c.secretRefuse(request: prompt.id) }
+        catch { throw PrivateEntryUnavailable() }
     }
 
     public func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool {
@@ -1791,6 +1811,11 @@ public actor CoreEngineClient: EngineClient {
         var params: [String: Any] = ["from": from, "to": to, "groupBy": group, "timeZone": TimeZone.current.identifier]
         if let computer { params["computer"] = computer }
         if let bot { params["bot"] = bot }
+        return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
+    }
+    public func usageForSession(on computer: String?, from: Int64, to: Int64, session: String) async throws -> UsageTotals {
+        var params: [String: Any] = ["from": from, "to": to, "groupBy": "kind", "session": session]
+        if let computer { params["computer"] = computer }
         return try JSONDecoder().decode(UsageTotals.self, from: try await boxCall("usage.summary", params, link()))
     }
     public func usageRows(on computer: String?, from: Int64, to: Int64, cursor: String?) async throws -> CodeUsageRows {
@@ -2429,6 +2454,20 @@ public actor CoreEngineClient: EngineClient {
     public func watchableTabs(on: String?) async throws -> [ViewableTab] {
         try await notOfferedMapped("browser.watchable") { try await link().watchable(on: on) }
     }
+    public func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? {
+        struct Answer: Decodable { struct Image: Decodable { let number: UInt64; let data: Data }; let image: Image?; let loading: Bool? }
+        var params: [String: Any] = ["id": id]
+        if let after { params["after"] = after }
+        if let on { params["computer"] = on }
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        do {
+            let answer = try JSONDecoder().decode(Answer.self, from: Data(try await link().hostCall(method: "browser.picture", params: body).utf8))
+            if answer.image == nil, answer.loading == true { throw TabPageLoading() }
+            return answer.image.map { TabPicture(number: $0.number, jpeg: $0.data) }
+        } catch LinkError.rpc(let code, _, _) where code == -32004 { throw TabGone() }
+        // An engine that has no such call, or that says so of another environment. Anything else (out of reach, a slip) passes: it is asked again.
+        catch LinkError.rpc(let code, _, _) where [-32601, -32600, -32602, -32010, -32001].contains(code) { throw TabPicturesNotOffered() }
+    }
     public func watchTab(id: String, on: String?) async throws -> TabWatching {
         try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
     }
@@ -2449,8 +2488,10 @@ public actor CoreEngineClient: EngineClient {
         case .part(let index): p["of"] = index
         case .area(let at): p["of"] = ["x": at.minX, "y": at.minY, "width": at.width, "height": at.height]
         }
-        let said = try JSONDecoder().decode(Said.self, from: try await boxCall("browser.point", p, link()))
-        return PartWords(words: said.words, place: said.place)
+        do {
+            let said = try JSONDecoder().decode(Said.self, from: try await boxCall("browser.point", p, link()))
+            return PartWords(words: said.words, place: said.place)
+        } catch LinkError.rpc(_, let words, _) where words.contains("The page has changed.") { throw PageChanged() }
     }
     public func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws {
         var p: [String: Any] = ["id": tab, "stream": stream]

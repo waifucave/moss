@@ -22,6 +22,8 @@ export type ViewportInput =
   | ({ type: "mouseDown" | "mouseUp" | "mouseMove" | "mouseLeave" | "mouseWheel" | "keyDown" | "keyUp" | "char" } & Record<string, unknown>)
   | { kind: "edit"; cmd: "selectAll" | "copy" | "cut" | "undo" | "redo" }
   | { kind: "paste" }
+  /** "Take over" was pressed (`by`: the pointer or a key), over a page of another environment. */
+  | { kind: "take"; by: "press" | "key"; pressedAt?: number }
   | { kind: "text"; text: string }
   | { kind: "ime-set"; text: string }
   | { kind: "ime-commit"; text: string };

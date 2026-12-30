@@ -17,3 +17,10 @@ export function bubbleFill(accent: string): string | undefined {
   for (let keep = 1; 1.05 / (light(hex) + 0.05) < 3.9 && keep > 0; keep -= 0.04) hex = `#${[1, 3, 5].map((i) => Math.round(parseInt(accent.slice(i, i + 2), 16) * keep).toString(16).padStart(2, "0")).join("")}`;
   return hex;
 }
+
+/** What approves wears the bot's bright colour as it is in the look that is on, its words black, or white where that reads better. */
+export function approval(accent: string | undefined): { fill: string; ink: string } {
+  if (accent !== undefined && accent in FILLS) return { fill: `var(--bot-${accent})`, ink: "#000000" };
+  if (accent !== undefined && /^#[a-f0-9]{6}$/i.test(accent)) return { fill: accent, ink: light(accent) < 0.179 ? "#FFFFFF" : "#000000" };
+  return { fill: "var(--text)", ink: "var(--surface)" };
+}

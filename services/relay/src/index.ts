@@ -45,7 +45,7 @@ export default {
 
 async function ticket(env: Env): Promise<Response> {
   const expiresAt = Date.now() + intVar(env.TICKET_HOURS, 24) * 3600_000;
-  const ws = env.RELAY_ORIGIN.replace(/^http/, "ws");
+  const ws = env.RELAY_ORIGIN.replace(/\/+$/, "").replace(/^http/, "ws");
   return json({ url: `${ws}/v1/rooms?ticket=${await mintRoomTicket(env.RELAY_KEY, expiresAt)}`, expiresAt });
 }
 

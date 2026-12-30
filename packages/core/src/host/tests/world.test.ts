@@ -103,6 +103,22 @@ describe("starting the host", () => {
     expect(fine.failed).toEqual([]);
   });
 
+  test("the dev copy's host: from the app its command made and no other, checked as the dev helper, started with the dev home and as the dev copy", async () => {
+    const CODE = "/t/dist/dev/app/MOSS Code Dev.app", helper = hostHelperPath(CODE, "dev");
+    const env = { MOSS_HOME: "/Users/u/.moss-dev", MOSS_PROFILE: "dev", MOSS_DEV_COPY: "1", MOSS_DEV_COPY_MARK: "lane/x · abc1234", MOSS_APP_TOKEN: "x" };
+    const dev = { dist: false, profile: "dev" as const, devCopyBundle: CODE, env, source: () => app, exists: (p: string) => p === helper };
+    const { w, runs } = world(dev);
+    expect(w.source()).toMatchObject({ bundlePath: CODE, release: "1.111.1" });
+    w.start(CODE, { safeMode: false });
+    await settle();
+    expect(runs[0]).toEqual(["codesign", "--verify", "--strict", `-R=${hostRequirement("dev")}`, helper]);
+    expect(runs[1]).toEqual(["open", "-n", "-g", "--env", "MOSS_HOME=/Users/u/.moss-dev", "--env", "MOSS_PROFILE=dev", "--env", "MOSS_DEV_COPY=1", "--env", "MOSS_DEV_COPY_MARK=lane/x · abc1234", "-a", helper]);
+    // Not there: none, never the installed app the records name. A release build and a test build never take it.
+    expect(world({ ...dev, exists: (p) => p !== helper }).w.source()).toBeUndefined();
+    expect(world({ ...dev, testBuild: true }).w.source()).toBeUndefined();
+    expect(world({ ...dev, dist: true, exists: () => true, bundleRelease: () => "1.111.1" }).w.source()?.bundlePath).toBe(app.bundlePath);
+  });
+
   test("an app that carries no helper is no source (the engine runs headless rather than retrying)", () => {
     const { w } = world({ source: () => app, exists: () => false });
     expect(w.source()).toBeUndefined();

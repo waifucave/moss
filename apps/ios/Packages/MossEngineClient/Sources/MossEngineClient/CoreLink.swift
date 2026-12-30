@@ -217,7 +217,6 @@ public protocol ConnectionLink: AnyObject, Sendable {
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
-    func looks(session: String) async throws -> OwnWorkListing
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
@@ -280,6 +279,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func features() -> [String]
     /// `settings.list`, `settings.choices` and `settings.set`.
     func secretPending() async throws -> [PrivatePrompt]
+    func secretRefuse(request: String) async throws -> Bool
     func secretSubmit(request: String, value: String) async throws -> Bool
     func unlockAbout(card: String) async throws -> UnlockAbout?
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
@@ -322,7 +322,6 @@ public extension ConnectionLink {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
-    func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? { throw ScreenNotOffered() }
@@ -341,6 +340,7 @@ public extension ConnectionLink {
     /// A link that doesn't report features or settings reads as an older MOSS.
     func features() -> [String] { [] }
     func secretPending() async throws -> [PrivatePrompt] { [] }
+    func secretRefuse(request: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }

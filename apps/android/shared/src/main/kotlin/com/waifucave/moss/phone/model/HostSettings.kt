@@ -212,7 +212,8 @@ object HostCalls {
         return PhoneRoutine(name("id"), name("bot"), visible(name("name")), visible(name("state")), triggers.mapNotNull { it.text("summary")?.let(visible) }, time("nextRunAt"),
             text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible),
             optJSONObject("lately")?.optInt("runs"), optJSONObject("lately")?.optInt("brought"), optBoolean("once"), RoutineThread.of(text("thread")), text("zone")?.let(visible),
-            triggers.singleOrNull()?.text("type"), text("computer")?.let(visible))
+            triggers.singleOrNull()?.text("type"), text("computer")?.let(visible),
+            optJSONObject("made")?.text("by"), optJSONObject("made")?.time("at"))
     }
     /** What can start one of the bot's beside a time. An environment from before 2026-12-28 doesn't know the call. */
     fun routineStarts(bot: String) = HostRequest("routine.starts", of("bot" to bot)) { o, visible -> RoutineStarts(visible(o.getString("computer")), o.rows("starts").mapNotNull { RoutineStart.of(it) }) }

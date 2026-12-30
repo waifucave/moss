@@ -2,6 +2,7 @@
 // bot list change as the bots work, makes a bot from a typed name, puts the visitor's system first in the download
 // area, and runs the docs' search over an index the site was built with. Nothing here talks to another host; the only
 // request it makes is the docs' own search index, from this site.
+import { keptOnceHad } from "./once";
 import { makeBot, mount, type BotOptions, type Handle, type Mood } from "../../../../packages/plugin-sdk/src/ui/faces/living-bots.js";
 
 const quiet = matchMedia("(prefers-reduced-motion: reduce)");
@@ -160,11 +161,15 @@ function search(): void {
   const input = box?.querySelector<HTMLInputElement>("[data-search-input]");
   const out = box?.querySelector<HTMLElement>("[data-search-results]");
   if (!box || !input || !out) return;
-  let index: Entry[] | undefined;
-  let loading: Promise<void> | undefined;
   let hits: HTMLAnchorElement[] = [];
   let sel = -1;
-  const load = () => (loading ??= fetch("/docs/search.json").then((r) => r.json()).then((j: Entry[]) => { index = j; }).catch(() => { index = []; }));
+  // Kept once it has arrived; a request that failed is made again at the next search, and nothing is shown meanwhile.
+  const load = keptOnceHad(async () => {
+    const answer = await fetch("/docs/search.json");
+    const entries: unknown = answer.ok ? await answer.json() : undefined;
+    if (!Array.isArray(entries)) throw new Error("no index");
+    return entries as Entry[];
+  });
   const count = (hay: string, w: string) => { let n = 0, i = hay.indexOf(w); while (i !== -1 && n < 5) { n++; i = hay.indexOf(w, i + w.length); } return n; };
   const close = () => { out.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); sel = -1; };
   const select = (i: number) => {
@@ -172,7 +177,7 @@ function search(): void {
     hits.forEach((a, j) => a.setAttribute("aria-selected", String(j === i)));
     if (hits[i] !== undefined) { input.setAttribute("aria-activedescendant", hits[i]!.id); hits[i]!.scrollIntoView({ block: "nearest" }); }
   };
-  const run = () => {
+  const run = (index: Entry[] | undefined) => {
     const q = input.value.trim().toLowerCase();
     const words = q.split(/\s+/).filter((w) => w.length > 1);
     if (words.length === 0 || index === undefined) { close(); return; }

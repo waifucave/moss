@@ -148,10 +148,10 @@ describe("the acceptance unit's verdict", () => {
     expect(names.length).toBeGreaterThan(56);
   });
 
-  test("the moss unit (MOSS, the bots app) owns its 28 rows", () => {
+  test("the moss unit (MOSS, the bots app) owns its 29 rows", () => {
     const moss = units().find((u) => u.id === "moss")!;
-    expect(moss.rows.length).toBe(28);
-    expect(new Set(moss.rows).size).toBe(28);
+    expect(moss.rows.length).toBe(29);
+    expect(new Set(moss.rows).size).toBe(29);
   });
 
   test("the sealed presses' timings: the distribution of the fresh reports that came, the late and covered ones, the presses made again", () => {

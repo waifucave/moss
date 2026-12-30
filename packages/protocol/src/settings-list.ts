@@ -16,6 +16,7 @@
 // * Text is the engine's, in English; a client with its own translation for an id may use it. Wire names keep
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
+import { ownTimeZone } from "./own-day";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -87,14 +88,23 @@ export const SettingChoice = z.object({
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
 
-/** A plugin's list of choices. `more`: it isn't all there is, so a value that isn't on it may be typed. */
-export interface SettingChoiceList { choices: SettingChoice[]; more?: true }
-/** What a plugin's handler named, each read as a choice; one that isn't is left out. An entry `{ more: true }` says the list isn't complete. A MOSS from before
- *  that entry leaves it out with the others and shows the list alone. */
+/** Metadata is separate from the choices: an older app sees only the values it can set.
+ *  A reset removes the override with the existing null write, never a provider id. */
+export interface SettingChoiceList { choices: SettingChoice[]; more?: true; reset?: true }
 export function settingChoiceList(said: unknown): SettingChoiceList {
-  const all = Array.isArray(said) ? (said as unknown[]).slice(0, 257) : [];
-  const says = (c: unknown): boolean => typeof c === "object" && c !== null && (c as { more?: unknown }).more === true && (c as { value?: unknown }).value === undefined;
-  return { choices: all.filter((c) => !says(c)).slice(0, 256).flatMap((c) => { const r = SettingChoice.safeParse(c); return r.success ? [r.data] : []; }), ...(all.some(says) ? { more: true as const } : {}) };
+  const result: SettingChoiceList = { choices: [] };
+  if (!Array.isArray(said)) return result;
+  // A full page can also have the two markers. A marker never displaces a choice.
+  for (const item of said.slice(0, 258)) {
+    if (item && typeof item === "object" && item.value === undefined) {
+      if (item.more === true) result.more = true;
+      if (item.reset === true) result.reset = true;
+    } else if (result.choices.length < 256) {
+      const choice = SettingChoice.safeParse(item);
+      if (choice.success) result.choices.push(choice.data);
+    }
+  }
+  return result;
 }
 
 /** Whose a setting is: this environment's own, the person's (the same on every environment), or one bot's. */
@@ -286,8 +296,8 @@ export const SETTINGS_LIST_METHODS = {
     chat: "reads",
     params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
     /** `more`: the list isn't complete, and `settings.set` takes a value that isn't on it too. */
-    result: z.object({ choices: z.array(SettingChoice).max(10_000), more: z.literal(true).optional() }),
-    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too.",
+    result: z.object({ choices: z.array(SettingChoice).max(10_000), more: z.literal(true).optional(), reset: z.literal(true).optional() }),
+    doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off. `more` says that it isn't all there is: a value of one's own may be set too. `reset` offers the default through a null write.",
   }),
   settingsIcon: defineMethod({
     name: "settings.icon", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
@@ -339,3 +349,24 @@ export const SETTINGS_LIST_EVENTS = {
     doc: "Settings of one environment changed (a change made here, or its new record arrived): a client reads `settings.list` again.",
   }),
 } as const;
+
+/** Only a press can make this device the person's clock. Coalesce bursts of typing. */
+export function deviceZoneReporter(zone = ownTimeZone, now = Date.now) {
+  type Client = { request<T>(method: string, params: unknown): Promise<T> };
+  let last: { client: Client; zone: string; at: number } | undefined;
+  return async (client: Client | undefined, event: "input" | "focus" | "connected"): Promise<void> => {
+    if (!client || event !== "input") return;
+    const at = now();
+    if (client === last?.client && at >= last.at && at - last.at < 5_000) return;
+    const here = zone();
+    const turn = last = { client, zone: here, at };
+    try {
+      const result = await client.request<{ computers: SettingsComputerList[] }>("settings.list", {});
+      const self = result.computers.find(c => c.self);
+      const entry = self?.entries.find(e => e.id === "ui.deviceTimeZone");
+      if (turn === last && self && entry && entry.value !== here) {
+        await client.request("settings.set", { computer: self.computer, id: entry.id, value: here });
+      }
+    } catch { if (turn === last) last = undefined; }
+  };
+}

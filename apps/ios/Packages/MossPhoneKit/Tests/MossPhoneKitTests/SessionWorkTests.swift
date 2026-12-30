@@ -708,7 +708,7 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertNil(totals.groups.first?.costUsd)
         XCTAssertEqual(totals.groups.first?.outputTokens, 444_000)
         let own = try await client.usageTotals(on: nil, from: 0, to: SampleData.now, group: "kind", bot: "alpha")
-        XCTAssertEqual(own.groups.map(\.key), ["-", "own"])
+        XCTAssertEqual(own.groups.map(\.key), ["-", "own", "service:Voice"])
     }
 
     func testCompareAndMarkTheSameRevision() async throws {

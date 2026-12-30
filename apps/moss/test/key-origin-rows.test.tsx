@@ -49,7 +49,7 @@ describe("key origin text", () => {
         todayLine({ window: "other@1440", usedPercent: 62.4, resetsAt, note: "Today’s share is smaller because many people use MOSS Cloud." }, at)!, todayLine({ window: "other@1440", usedPercent: 100 }, at)!,
         addedLine({ computer: "Studio", at: at - 5 * 60_000 }, at)!, renewsLine({ computer: "Studio", self: false })!.text, ...(["renewed", "sign-in", "failed"] as const).map(renewedNote),
       ];
-      expect(said.slice(0, 4)).toEqual(["今日の残りは38%です。01:00に新しくなります。 MOSS Cloudの利用者が多いため、今日の割り当ては少なくなっています。", "今日の分は使い切りました。", "Studioで追加 · 5 分前", "Studioで更新"]);
+      expect(said.slice(0, 4)).toEqual(["今日の残りは38%です。01:00に新しくなります。MOSS Cloudの利用者が多いため、今日の割り当ては少なくなっています。", "今日の分は使い切りました。", "Studioで追加 · 5 分前", "Studioで更新"]);
       for (const line of said) expect(line.replaceAll("Studio", "").replaceAll("MOSS Cloud", "")).not.toMatch(/[A-Za-z]{2}/);
     } finally { setWindowStrings(EMPTY_STRINGS); }
   });

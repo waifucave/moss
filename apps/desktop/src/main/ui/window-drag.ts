@@ -40,6 +40,11 @@ export class TitleDrag {
     this.presses.set(windowId, { x: mouse.x, y: mouse.y, at: this.now(), screen: mouse.screen });
   }
 
+  /** The person's press on a surface they can move (`window.moves`): anywhere on it, by the same press and the same cursor. */
+  startSurface(windowId: number, o: { cardPending: boolean; window: { x: number; y: number } }): DragStart {
+    return this.start(windowId, { shell: true, titleHeight: Number.POSITIVE_INFINITY, ...o });
+  }
+
   /** The shell says its press was on a drag region: begin, if every rule holds. The window follows the cursor
    *  from where the press was, not from where the cursor is when the shell's word arrives: the pointer has often moved by
    *  then, and the window would stay that far behind it for the whole drag. */

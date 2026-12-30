@@ -55,7 +55,6 @@ import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { isOwnWork, PLAN_NOTE_LABEL } from "./own-work";
 import type { CopyPoint } from "../runtime-sdk/turn-loop/copied-chat";
-import { EXCHANGE_DEPTH_LIMIT } from "../sessions/exchange-depth";
 import { visualAnswersOn } from "./visual-answers";
 import { withBotReplies } from "./basic-replies";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
@@ -340,13 +339,8 @@ export interface SideThreadRun {
   computer?: string;
   /** The level the run gets: the routine's own, once its card was answered, else its computer's (§7). */
   level?: Level;
-  /** A look's (`own-work.ts`): the light model it goes on where that can be used. Every other run goes on the bot's own model and effort as they are when it
-   *  begins (the owner, 2026-12-27), so it reads what that model has read already. */
-  light?: { model: string; effort?: string };
   /** Told the side thread's id as the run starts (`routine.runNow` answers with it). */
   onSession?(id: string): void;
-  /** Its result stays with whoever ran it: nothing of it is posted (a look, `own-work.ts`). */
-  quiet?: true;
   /** Of a routine its bot made in a turn nobody asked for (`TurnInput` `unasked`). */
   unasked?: true;
   /** The run begins as a copy of the bot's conversation as it is then. */
@@ -861,7 +855,7 @@ export class BotService {
         id: session, kind: "side-thread", bot: live.id, parent: caller, computer, backend: FORK_BACKEND, title: task.title, model, ...(effort === undefined ? {} : { effort }), shellMode,
       }, this.#driver(live, this.#context(live, session, "side-thread", computer, undefined, shellMode, undefined, "copy", { title: task.title, ...(task.point === undefined ? {} : { point: task.point }) })));
       off = host.subscribe(session, (r) => { if (r.type === "status" && (r.status === "stopped" || r.status === "failed")) over(true); });
-      await host.deliver(session, { from: "bot", bot: live.id, session: caller, text: task.text, depth: Math.min(host.depths.depthOf(caller) + 1, EXCHANGE_DEPTH_LIMIT) });
+      await host.deliver(session, { from: "bot", bot: live.id, session: caller, text: task.text });
     } catch (err) {
       over(false);
       if (host.get(session) !== undefined) await host.stop(session, "it couldn't begin").catch(() => {});
@@ -909,11 +903,10 @@ export class BotService {
     const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
-    const light = await this.#lookModel(live, eff, session, run), { model, effort } = light ?? eff;
-    if (light !== undefined) this.#sideModels.set(session, light);
+    const { model, effort } = eff;
     if (run.level !== undefined) this.#sideLevels.set(session, run.level);
-    // A run that knows nothing of the conversation begins with its instructions and tools all the same. (A look does not, nor one elsewhere than the conversation.)
-    const alone = run.chat !== true && run.quiet !== true && computer === this.#runner();
+    // A run that knows nothing of the conversation begins with its instructions and tools all the same. (One elsewhere than the conversation does not.)
+    const alone = run.chat !== true && computer === this.#runner();
     if (run.chat === true || alone) this.#copies.add(session);
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
@@ -958,20 +951,18 @@ export class BotService {
       else if (ending !== undefined && ending.report !== "") end = { ...end, text: ending.report };
     }
     readOver?.(end.reason === "end_turn");
-    // A look consumes the summary as its next task. Keep silence empty there.
-    const text = run.quiet === true && end.reason === "end_turn" && !end.text?.trim() ? "" : sideThreadResult(end);
+    const text = sideThreadResult(end);
     const said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
     // didn't.
     const failed = end.reason !== "end_turn";
     const endedAt = this.#o.clock.now();
     // One id per side thread's result, so the restart sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
-    if (run.quiet !== true && !nothing) this.#report(live.mainSession, {
+    if (!nothing) this.#report(live.mainSession, {
       routine: run.routine, name: run.name, sideThread: session, text, failed, at: endedAt,
       ...(run.lately === undefined || failed ? {} : { lately: run.lately() }), ...(run.unasked === true ? { unasked: true as const } : {}),
     });
     await host.stop(session, "the run ended");
-    this.#sideModels.delete(session);
     this.#sideLevels.delete(session);
     this.#copies.delete(session);
     return {
@@ -1025,19 +1016,6 @@ export class BotService {
       ...(w.unasked === true ? { unasked: true as const } : {}), ...(w.brought === undefined ? {} : { brought: w.brought }), deliveryId: w.delivery.slice(0, DELIVERY_ID_MAX),
     });
     return live.mainSession;
-  }
-
-  /** The light model a look goes on (`own-work.ts`), when it is offered, keyed and its provider allowed as for a model an agent the bot starts runs on
-   *  (`checkAgentModel`); undefined: it goes on the bot's own. */
-  async #lookModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string } | undefined> {
-    const { model, effort } = run.light ?? {};
-    if (model === undefined) return undefined;
-    const offer = this.#o.modelOffer?.(model);
-    if (offer === "absent" || offer === "not-running" || this.#o.hasKeyFor?.(model) === false) return undefined;
-    const verdict = await this.#o.providerConsent?.checkAgentModel(eff, model, live.mainSession, { asker: session, origin: "routine" });
-    if (verdict?.ok === false) return undefined;
-    const at = effort ?? (model === eff.model ? eff.effort : undefined);
-    return { model, ...(at === undefined ? {} : { effort: at }) };
   }
 
   /** A finished run's report to its bot's conversation: a notification the bot takes a turn on. The run's own session owes it, on disk, until the conversation has

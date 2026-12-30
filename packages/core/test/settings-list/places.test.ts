@@ -28,6 +28,8 @@ const full: SettingsSources = {
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, statusLabels: () => false, setStatusLabels: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => "all", setNotices: async () => {} },
   defaultModel: () => "anthropic/claude-x",
+  zone: { read: () => ({ pin: "auto", device: "UTC" }), pin: () => {}, report: () => {} },
+  jobs: { get: () => ({ model: null, explicit: false, effort: null, efforts: ["low"], permitted: [] }), set: () => {} },
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, localFiles: () => ({ at: "here", total: 1_252_647_520 }), setLocalFiles: async () => {}, offline: () => ({ when: "ask", routines: "skip" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
   apps: () => [{ row: "opensky:foreground", name: "Your mouse and keyboard", answer: "ask", at: 0 }, { row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], setApp: () => {},
@@ -39,13 +41,13 @@ const full: SettingsSources = {
       case "screen.permissions": return { available: true, screenRecording: true, accessibility: true };
       case "sandbox.state": return { supported: true, kind: "ready", say: "Set up" };
       case "models.list": return { models: [
-        { id: "anthropic/claude-x", signedIn: true, efforts: ["low", "high"] },
+        { id: "anthropic/claude-x", signedIn: true, efforts: ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
         { id: "anthropic/claude-x-fast", signedIn: true, efforts: ["low"], variantOf: { model: "anthropic/claude-x", label: "fast" } },
       ] };
       case "ui.settings": return { picks: [], lists: [] };
       case "plugin.settings.get": {
         const { id } = params as { id: string };
-        return { settings: Object.entries(manifests.find((m) => m.id === id)!.manifest.settings!).map(([key, f]) => ({ key, title: key, scope: "account", required: false, set: false, ...f })) };
+        return { settings: Object.entries(manifests.find((m) => m.id === id)!.manifest.settings!).map(([key, f]) => ({ key, title: key, scope: "account", required: false, set: false, ...f, ...(f.scope === "bot-device" ? { scope: "bot" } : {}) })) };
       }
       default: return {};
     }
@@ -163,6 +165,8 @@ describe("the settings list in a Japanese window", () => {
     expect(sentence("Do this on Kitchen Mac")).toBe("Kitchen Macで操作してください");
     expect(sentence("Phone alerts for Delete")).toBe("Deleteのスマートフォン通知");
     expect(listedWords({ id: "bot:pip.name", title: "Pip: Settings: name" } as never).title).toBe("Pip: Settings：名前");
+    expect(listedWords({ id: "bot:pip.speed", title: "Fast: speed" } as never).title).toBe("Fast：速度");
+    expect(listedWords({ id: "bot:pip.effort", title: "Low: effort" } as never).title).toBe("Low：思考の深さ");
     expect(listedWords({ id: "plugin:other.voice", title: "Voice" } as never).title).toBe("Voice");
     expect(listedWords({ id: "opensky:com.example.voice", title: "Voice", choices: [{ value: "ask", title: "Ask" }] } as never)).toMatchObject({ title: "Voice", choices: [{ value: "ask", title: expect.stringMatching(/確認/) }] });
   }));

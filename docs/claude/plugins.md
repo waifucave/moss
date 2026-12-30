@@ -2,6 +2,8 @@
 
 *Read this before you touch the registry, the plugin host, a manifest, a capability, a point, or a bundled plugin.*
 
+A plugin host can put a short problem in the bell with `api.bell?.({ key, text })`. Keep the same key until the matter is settled, then call `api.bell?.({ key })`. The words can change in place. Dismissal holds until settlement, including after a restart. Each plugin can have eight open matters, with forty in total. These reach the person's notification panel only. For reporting costs, see [Usage](usage.md).
+
 A plugin is a folder with a `moss.json`. It can hold other plugins in its own `plugins/` folder (its children). It brings any of: tools (MCP servers), models, voices, themes, parts of MOSS Code's window, coding agents, commands, skills, settings. Nothing has to be built or installed by hand: the engine finds the folder, says on a card what it adds, and runs it after the person's OK. MOSS's own window is built in, so MOSS takes only tools, models, voices and on-screen parts from plugins.
 
 How to *write* one is in [the SDK's docs](../../packages/plugin-sdk/docs) and in the skills of [the plugin builder](../../plugins/moss/plugins/plugin-builder). This page is about the machinery.
