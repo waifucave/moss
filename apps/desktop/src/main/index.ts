@@ -3388,6 +3388,8 @@ const unsavedPanels = (): string[] => [...heldPanels(), ...Array.from({ length: 
 async function unsavedAllowed(source: string, ends = false): Promise<boolean> {
   return mayLeave({
     strings: runtime?.coreStrings(), shuttingDown: shuttingDown || signalled, source, ends, titles: source === "update" || source === "restart" ? unsavedPanels() : heldPanels(), log,
+    // A private chat's copies go with it.
+    kept: privateChats.size > 0 ? [] : runtime?.keptTitles() ?? [],
     ask: async (q) => {
       if (preview) return "quit";
       if (testQuitAnswer !== undefined) return testQuitAnswer;

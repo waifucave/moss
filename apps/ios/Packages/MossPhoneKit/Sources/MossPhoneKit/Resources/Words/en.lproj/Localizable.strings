@@ -2887,6 +2887,8 @@
 "That was too much for the local model at once. Send less, or choose another model." = "That was too much for the local model at once. Send less, or choose another model.";
 "That’s too much to paste at once." = "That’s too much to paste at once.";
 "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves." = "The Markdown file includes messages, step titles and attachment names. It leaves out reasoning, command output and the files themselves.";
+"The agent couldn't start because it didn't respond in time. MOSS kept your message and will send it with the next try." = "The agent couldn't start because it didn't respond in time. MOSS kept your message and will send it with the next try.";
+"The agent couldn't start because its process exited. MOSS kept your message and will send it with the next try." = "The agent couldn't start because its process exited. MOSS kept your message and will send it with the next try.";
 "The agent couldn't start; your next message tries once more." = "The agent couldn't start; your next message tries once more.";
 "The agent hasn’t reported context usage." = "The agent hasn’t reported context usage.";
 "The agent stopped again. Reopen this chat and check what finished before continuing." = "The agent stopped again. Reopen this chat and check what finished before continuing.";
@@ -3027,6 +3029,7 @@
 "Thinking" = "Thinking";
 "Thinking, go to the end" = "Thinking, go to the end";
 "Thinking…" = "Thinking…";
+"This agent doesn't offer an effort setting for this model. MOSS cleared your choice." = "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.";
 "This agent keeps its own tools and delegates by instruction." = "This agent keeps its own tools and delegates by instruction.";
 "This agent shows its models once the session starts." = "This agent shows its models once the session starts.";
 "This also deletes the project." = "This also deletes the project.";

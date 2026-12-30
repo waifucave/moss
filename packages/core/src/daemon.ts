@@ -60,7 +60,10 @@ import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, Fre
 import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
 import { AtWorkList, atWorkMethods } from "./approvals/at-work";
 import { ASIDE_TAKES, AsideQuestion, asideAnswer, SCREEN_CARD, ScreenUseList, screenUseMethods, StoppedNotice, WHO_META, whoOnScreen } from "./approvals/screen-use";
-import { BotScreens, botScreenHandlers, LOOK_TAKES, LookNotice, screenEndedText, screenHeldLine, shrinkForLink } from "./screen/bot-screen";
+import { ownerTold } from "./browser/handback";
+import { hearsWork, ofCodeWindow, ScreenWorks, screenWorksHandlers } from "./screen/works";
+import { BotScreens, botScreenHandlers, LOOK_TAKES, LookNotice, privacyOf, screenEndedText, screenHeldLine, shrinkForLink, type Work } from "./screen/bot-screen";
+import { viewerOf } from "./links/through-here";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
 import { BoxKey } from "./identity/box-key";
@@ -141,7 +144,7 @@ import { toolPermissionTools } from "./settings-list/tool-change";
 import { dropPluginServers, migrateBrowserPermission, noteFirstListing, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { connectorsWithoutTools, permissionOf } from "./approvals/connector-tools";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
-import { createMossServer, isCodeWindow, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
+import { createMossServer, isCodeWindow, laneMethodHandlers, MossRpcError, personMethods, type MossConn, type MossHandler, type MossServer } from "./ipc/moss";
 import { placeWindow } from "./ipc/program-opener";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
@@ -4436,15 +4439,41 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     key: async () => { const box = await BoxKey.loadOrCreate(contractSecrets); return { key: box.publicKeyBase64Url, open: (ask, sealed) => openPassword(box, ask, sealed) }; },
     named: (who) => askerName(who.session, who.bot, who.agent), behind: () => seesWhileLocked() && appsWhileLockedFrom(settings), blind: (on) => { botScreens.blind(on); daemonParts?.screen?.host.blind(on); }, log: (line) => console.error(line),
   });
-  /** What a bot does on the screen here, for the person's phone, and the screen taken over from it (screen/bot-screen.ts). Its sessions by their own ids. */
+  /** What a bot or a coding session does on the screen here, for the person's devices, and the screen taken over from it (screen/bot-screen.ts). Sessions by their own ids. */
   const ownId = (session: string): string => partsOfPeerSession(session)?.session ?? session;
   const botScreens = new BotScreens({
     computer: accessComputer, viewer: (stream) => daemonParts?.screen?.host.viewer(stream), shrink: shrinkForLink,
     changed: (bot, now) => void mossServer?.coreEvent({ type: "screen_bot_changed", bot, now }),
-    tell: async (bot, input) => { const bots = daemonParts?.bots?.bots; if (bots?.has(bot) !== true) throw new Error("it isn't on this environment"); await bots.deliverTo(bot, input); },
+    worked: (who, now, priv) => screenWorks.worked(who, now, priv),
+    tell: async (who, input) => {
+      const side = daemonParts?.bots;
+      if (side === undefined) throw new Error("the conversations aren't up");
+      await ownerTold({ bots: side.bots, host: side.host, away: () => daemonParts?.toOthers?.(), keeperOf: (session) => { const v = visiting.get(session); return v === undefined ? undefined : daemonLinks?.links?.registry.get(v.device)?.computer; } })(
+        who.bot !== undefined ? { kind: "bot", bot: who.bot } : { kind: "session", session: who.session! }, input);
+    },
     stop: (sessions) => { for (const s of sessions) pluginMcp?.endOnScreen(s, screenEndedText(accessComputer())); }, log: (line) => console.error(`[screen] ${line}`),
   });
-  Object.assign(mossLaneHandlers, laneMethodHandlers(botScreenHandlers({ screens: botScreens, self: accessComputer })));
+  /** Who may know that a private chat uses the computer: MOSS Code's windows here, as they alone know the chat (ipc/core-events.ts), and the phone that started it. */
+  const knowsPrivate = (session: string | undefined, at: { window: boolean; device: string | undefined }): boolean =>
+    at.window || (at.device !== undefined && session !== undefined && daemonParts?.bots?.privateChats.startedOn(session) === at.device);
+  const mayKnow = (now: Work, ctx: MethodContext): boolean => now.private === "here"
+    && knowsPrivate(now.session, { window: ctx.window === true && ctx.from === undefined && ctx.caller.kind === "user" && ctx.caller.device === undefined, device: viewerOf(ctx) });
+  /** The same for the card in the chat, on all of the person's environments (screen/works.ts). */
+  const screenWorks: ScreenWorks = new ScreenWorks({
+    self: () => { const self = daemonParts?.node?.registry.self(); return { device: daemonLinks?.links?.registry.self().id ?? "", computer: self?.name ?? accessComputer() }; },
+    own: () => botScreens.works(), computerOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
+    devices: () => (daemonLinks?.links?.registry.list() ?? []).filter((d) => d.revokedAt === undefined),
+    changed: (who, computer, now, priv) => {
+      const send = (device: string | undefined, to: (conn: MossConn) => boolean = () => true): void => void mossServer?.coreEvent({ type: "screen_work_changed", ...who, computer, now: now === null ? null : now(device) }, { to: (conn) => hearsWork(conn.caller) && to(conn) && (!priv || hearsPrivate(conn)) });
+      const deviceOf = (conn: MossConn): string | undefined => conn.caller.kind === "user" ? conn.caller.device : undefined;
+      const conns = priv ? mossServer?.connections() ?? [] : [];
+      const hearsPrivate = (conn: MossConn): boolean => knowsPrivate(who.session, { window: ofCodeWindow(conn, conns), device: deviceOf(conn) });
+      if (now === null) return send(undefined);
+      for (const device of new Set((mossServer?.connections() ?? []).map(deviceOf))) send(device, (conn) => deviceOf(conn) === device);
+    },
+    over: (session, device) => botScreens.endedThere(session, device), log: (line) => console.error(`[screen] ${line}`),
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers({ ...botScreenHandlers({ screens: botScreens, self: accessComputer, shown: (now, device) => screenWorks.shown(now, device), knows: mayKnow }), ...screenWorksHandlers(screenWorks, mayKnow) }));
   /** The display, then the lock; only an act that both let through makes room for itself (`acted`). One the lock refuses ends the screen's use from before it,
    *  so no window stays small for it. */
   const readyFor = async (about: string, who: AccessAsker, waitMs?: number, works?: boolean, held?: boolean): Promise<string | undefined> => {
@@ -4461,7 +4490,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const on = peer === undefined ? undefined : daemonParts?.node?.registry.byDevice(peer.device)?.name ?? "Another environment";
       const kind = who.bot === undefined ? "sessions" as const : "bots" as const;
       const name = (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200);
-      if (who.bot !== undefined) botScreens.acted(who.bot, id, q.kind === "foreground" ? { on: "screen", ...(q.app == null ? {} : { app: q.app.name }) } : { on: "app", app: q.id === APP_ACCESS_OWN_BROWSER ? "Your browser" : q.name || q.id });
+      botScreens.acted(who.bot, id, q.kind === "foreground" ? { on: "screen", ...(q.app == null ? {} : { app: q.app.name }) } : { on: "app", app: q.id === APP_ACCESS_OWN_BROWSER ? "Your browser" : q.name || q.id },
+        { coding: view === undefined ? who.waits : view.kind === "agent" || view.kind === "coding", private: privacyOf(view, who) });
       atWork.acted({ session: who.session, id, kind, ...(on === undefined ? {} : { on }), name, action: q.action, about: q });
       if (q.kind === "foreground") return screenUse.used(who.session, { session: id, kind, ...(who.bot === undefined ? {} : { bot: who.bot }), name });
     },
@@ -6344,10 +6374,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         answered: ({ session, content }) => botScreens.answered(session, content),
         // The screen itself is looked at before it is asked about: the display is on, and the screen not locked, before the call begins.
         before: async ({ as, session, input }) => {
-          botScreens.began(session, (input as { title?: unknown } | undefined)?.title);
+          botScreens.began(session, (input as { title?: unknown } | undefined)?.title, as.kind === "peer" ? as.device : undefined);
           if (!namesScreen((input as { code?: unknown } | undefined)?.code) || appAccess.refused(APP_ACCESS_FOREGROUND) || attachedPhone(session) !== undefined) return undefined;
           const who = await accessWho(as, session);
-          return who === undefined ? undefined : botScreens.held(who.bot) ? screenHeldLine(accessComputer()) : readyFor(APP_ACCESS_FOREGROUND, who);
+          return who === undefined ? undefined : botScreens.held(who.bot, ownId(session)) ? screenHeldLine(accessComputer()) : readyFor(APP_ACCESS_FOREGROUND, who);
         },
         over: ({ as, session }) => {
           const key = as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session;
@@ -6377,13 +6407,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const stopped = atWork.refusal(peerSession(as.device, session));
             if (stopped !== undefined) return { refused: stopped };
             const there = await accessWho(as, session);
-            if (botScreens.held(there?.bot)) return { refused: screenHeldLine(accessComputer()) };
+            if (botScreens.held(there?.bot, session)) return { refused: screenHeldLine(accessComputer()) };
             return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
           }
           // Attached to a phone, `js` runs here for its built-in browser alone: apps and the person's own browser are this environment's.
           const phone = attachedPhone(session);
           if (phone !== undefined) return { refused: phoneAccessLine(phone) };
-          if (as.kind === "session" && botScreens.held(as.bot)) return { refused: screenHeldLine(accessComputer()) };
+          if (as.kind === "session" && botScreens.held(as.bot, session)) return { refused: screenHeldLine(accessComputer()) };
           return appAccess.ask(q.data, { ...(await accessWho(as, session))!, icon: () => icon(q.data.id) });
         },
       },
@@ -7485,6 +7515,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     settingsListWire.linksDown();
     accessLink?.close();
     accessLink = undefined;
+    screenWorks.close();
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
     // The synced plugin list stops before the plugins and the registry it reads close.
@@ -7858,7 +7889,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             computer: thisComputer,
             scratch: mossHome,
           }),
-          browserDrives,
+          browserDrives: Object.assign((...call: Parameters<typeof browserDrives>) => browserDrives(...call), { sessionEnded: (id: string) => browserDrives.sessionEnded(id), drive: (session: string, plugin: string, tab: string) => {
+            browserDrives.drive(session, plugin, tab);
+            if (tab === "") return;
+            const view = daemonParts?.bots?.host.get(session), away = visiting.get(session), bot = view?.bot ?? away?.bot;
+            botScreens.acted(bot, session, { on: "browser", tab }, { coding: view !== undefined ? view.kind === "agent" || view.kind === "coding" : away?.coding === true, private: privacyOf(view, away) });
+          } }),
+          tabHeld: (tab: string, held: false | { device?: string }) => botScreens.tabHeld(tab, held === false ? undefined : held.device ?? daemonLinks?.links?.registry.self().id ?? ""),
+          tabClosed: (tab: string) => botScreens.tabClosed(tab),
           visiting,
           dangerousAdded: () => dangerousDomainsAdded() ?? [],
           ...(p.browser ?? {}),
@@ -8003,10 +8041,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const view = daemonParts?.bots?.host.get(session);
             if (view === undefined || view.status === "stopped" || view.status === "failed") return undefined;
             const agent = accessAgentName({ kind: "session", sessionId: session, ...(view.bot === undefined ? {} : { bot: view.bot }) } as Caller, session);
-            return { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(agent === undefined ? {} : { agent }), waits: view.kind !== "bot" && view.kind !== "side-thread" };
+            return { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(agent === undefined ? {} : { agent }), waits: view.kind !== "bot" && view.kind !== "side-thread", ...(view.private === true ? { private: true as const } : {}) };
           },
         });
       });
+      // What a conversation of this environment used is over with its turn, however that ended, here and there.
+      startedParts.bots?.host.watch((view) => {
+        if ((view.status !== "idle" && view.status !== "stopped" && view.status !== "failed") || startedParts.bots!.host.runsElsewhere(view.id)) return;
+        botScreens.ended(view.id);
+        screenWorks.turnOver(view.id, view.bot);
+      }, { private: true });
+      blocking("parts: computers in use over the links", () => screenWorks.linksUp(links.transport, (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; }));
       // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
       // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
       blocking("parts: screen doors wired", () => {

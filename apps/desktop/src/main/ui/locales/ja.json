@@ -219,6 +219,9 @@
     "moss.core.unsaved.update-detail": {
       "other": "{which}に未保存の変更があります。更新するとMOSSが再起動し、変更が失われます。"
     },
+    "moss.core.unsaved.kept-detail": {
+      "other": "{which}に未保存の変更があります。少し前にMOSSが作成したコピーが、次に開いたときに復元されます。"
+    },
     "moss.core.unsaved.logout": "MOSSを開いたままにすると、Macのログアウト、再起動、システム終了は中止されます。通知が表示されるまで最大1分かかることがあります。",
     "moss.core.unsaved.keep": "開いたままにする",
     "moss.core.unsaved.quit": "このまま終了",

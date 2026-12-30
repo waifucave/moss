@@ -17,7 +17,7 @@ export interface ScreenSources {
   /** The person's computers, with how each is reached (`computers.list`). */
   computers(): Promise<Environment[]>;
   /** Watches that display, or, with none named, the only one; with none or several the answer is what the computer said of them. */
-  start(computer: string, display: Display | undefined, hooks: SessionHooks): Promise<Started | Listed>;
+  start(computer: string, display: Display | undefined, hooks: SessionHooks, main?: true): Promise<Started | Listed>;
 }
 
 export interface ScreenViewProps {
@@ -33,6 +33,9 @@ export interface ScreenViewProps {
   floating?: boolean;
   /** The view is drawn but out of sight (another tab in front): it lets go of what is held and stops decoding. */
   hidden?: boolean;
+  /** The screen is taken over from who works on it, by the press that brought this view: it opens on `pick`'s main display, `take` is asked with that computer's name
+   *  for the watch, and only once it said yes does anything go there. Its words and its buttons are the page's around it. `gone`: it couldn't be, or it is over. */
+  hold?: { take(stream: string): Promise<boolean>; gone(why: "refused" | "over"): void };
   hooks?: Partial<SessionHooks>;
 }
 
@@ -45,7 +48,7 @@ const MUTED = "moss/screen-view.muted";
 const wantsSound = (): boolean => { try { return localStorage.getItem(MUTED) === null; } catch { return true; } };
 const keepSound = (on: boolean): void => { try { if (on) localStorage.removeItem(MUTED); else localStorage.setItem(MUTED, "1"); } catch { /* not kept */ } };
 
-export function ScreenView({ sources, header = null, pick, onShown, floating = false, hidden = false, hooks }: ScreenViewProps) {
+export function ScreenView({ sources, header = null, pick, onShown, floating = false, hidden = false, hold, hooks }: ScreenViewProps) {
   const [computers, setComputers] = useState<Environment[] | undefined>(undefined);
   const [computer, setComputer] = useState<string | undefined>(undefined);
   /** The displays of the computer pressed, when it has several. */
@@ -113,9 +116,10 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
     if (d === undefined) { setDisplays([]); setAway([]); }
     setControlling(false);
     setSaid(undefined);
-    const r = await sources.start(name, d, { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...hooks });
+    const r = await sources.start(name, d, { draw, onState: setState, onCursor: setCursor, onNumbers: setNumbers, ...hooks }, ...(hold === undefined ? [] as const : [true] as const));
     opening.current = false;
     setStarting(false);
+    if (hold !== undefined && (!r.ok || "displays" in r)) { if (!gone.current) hold.gone("refused"); return; }
     if (!r.ok) { setSaid(r.why.startsWith(name) ? saidWords(r.why) : `${name} — ${saidWords(r.why)}`); return; }
     if (r.away !== undefined) setAway(r.away);
     if ("displays" in r) {
@@ -128,7 +132,16 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
     r.view.viewer.setSound(wantsSound());
     setState(r.view.viewer.state);
     setShown({ computer: name, display: r.display, view: r.view });
+    if (hold === undefined) return;
+    const has = r.view.stream !== undefined && await hold.take(r.view.stream);
+    if (gone.current) return;
+    if (!has) { await stop(); hold.gone("refused"); return; }
+    setControlling(true);
+    keys.current?.focus();
   };
+  // Held, it ends with the watch: the one who works there has the screen back.
+  const over = hold !== undefined && shown !== undefined && state?.phase === "ended";
+  useEffect(() => { if (over) hold?.gone("over"); }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const stop = async (): Promise<void> => {
     const v = viewRef.current;
@@ -188,10 +201,11 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
   const title = <span className="cl-screen__title">{shown !== undefined ? windowText("moss.screen-view.named.screenOf", { computer: shown.computer }) : windowText("moss.screen-view.ui.screen")}</span>;
   return (
     <div className="cl-screen-panel" data-screen-panel>
-      {header ? createPortal(<div className="cl-panel__head-own cl-screen-panel__head-own">{title}</div>, header) : <div className="cl-screen-panel__head">{title}</div>}
+      {hold !== undefined ? null : header ? createPortal(<div className="cl-panel__head-own cl-screen-panel__head-own">{title}</div>, header) : <div className="cl-screen-panel__head">{title}</div>}
       {sources === undefined ? <p className="cl-screen__note" data-screen-note>{windowText("moss.screen-view.ui.remoteScreensArenTAvailableHere")}</p> : null}
       {floating ? <p className="cl-screen__note" role="status" data-screen-floating>{windowText("moss.screen-view.ui.itIsInTheSmallWindowNow")}</p> : null}
-      {shown === undefined && sources !== undefined && !floating ? (
+      {hold !== undefined && shown === undefined ? <div className="cl-screen__view" data-screen-opening><span className="cl-screen__over">{windowText("moss.screen-view.ui.connecting")}</span></div> : null}
+      {hold === undefined && shown === undefined && sources !== undefined && !floating ? (
         <div className="cl-screen__picker" data-screen-picker>
           {computers === undefined ? <p className="cl-screen__note">{windowText("moss.screen-view.ui.readingYourEnvironments")}</p> : computers.length === 0 ? <p className="cl-screen__note" data-screen-none>{windowText("moss.screen-view.ui.youHaveNoOtherEnvironmentToWatch")}</p> : (
             <ul className="cl-screen__list" aria-label={windowText("moss.screen-view.ui.yourEnvironments")}>
@@ -269,7 +283,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
               onPaste={(e) => { e.preventDefault(); void viewer?.paste(pastedOf(e.clipboardData)); }}
             />
           </div>
-          <div className="cl-screen__bar" data-screen-bar>
+          {hold !== undefined ? lasting : <div className="cl-screen__bar" data-screen-bar>
             <div className="cl-screen__numbers">
               {state.session !== undefined && state.phase === "live" ? <span role="status" data-screen-session={state.session}>{inWords(sessionLine(state.session, controlling))}</span> : null}
               {lasting ?? (state.session !== undefined && state.phase === "live" ? null
@@ -286,8 +300,8 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
               {state.sound !== undefined && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { const on = state.sound === "off"; keepSound(on); shown?.view.viewer.setSound(on); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? windowText("moss.screen-view.ui.mute") : windowText("moss.screen-view.ui.sound")}</button> : null}
               <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? windowText("moss.screen-view.ui.back") : windowText("moss.screen-view.ui.stopWatching")}</button>
             </span>
-          </div>
-          {away.length > 0 ? (
+          </div>}
+          {hold === undefined && away.length > 0 ? (
             <div className="cl-screen__away" data-screen-away>
               <span>{windowText("moss.screen-view.ui.whenNoOneIsThere")}</span>
               <ul>{away.map((line) => <li key={line}>{line}</li>)}</ul>

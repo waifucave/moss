@@ -78,7 +78,9 @@
       "aborted"
     ],
     "process_death": [
-      "agentGone"
+      "agentGone",
+      "startExited",
+      "startTimeout"
     ],
     "protocol_decode": [
       "agentGone"

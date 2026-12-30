@@ -790,14 +790,18 @@ async function openWindow(): Promise<BrowserWindow> {
 }
 
 let leavingEditors = false;
-function leaveEditors(win: BrowserWindow | undefined): boolean {
+/** `again`: what was asked for, once the person said that the changes may go and the editors let their copies of them go. */
+function leaveEditors(win: BrowserWindow | undefined, again: () => void): boolean {
   if (!win || win.isDestroyed() || !editors.dirty || leavingEditors) return true;
   const leave = dialog.showMessageBoxSync(win, {
     type: "question", message: windowText("moss.bots.editor.discard"),
     buttons: [windowText("moss.bots.editor.stay"), windowText("moss.bots.editor.discardButton")], defaultId: 0, cancelId: 0,
   }) === 1;
-  if (leave) leavingEditors = true;
-  return leave;
+  if (leave) {
+    leavingEditors = true;
+    void editors.letGo().then(again);
+  }
+  return false;
 }
 
 function wireWindow(win: BrowserWindow, panel: boolean): void {
@@ -850,7 +854,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     if (f !== undefined && !f.detached) f.send(WINDOW_PAUSED_CHANNEL, windowPause.isPaused(id));
   });
   if (!panel) win.on("close", event => {
-    if (!leaveEditors(win)) event.preventDefault();
+    if (!leaveEditors(win, () => { if (!win.isDestroyed()) win.close(); })) event.preventDefault();
   });
   win.on("closed", () => {
     if (!panel) editors.clear();
@@ -1422,6 +1426,12 @@ function wireBridge(): void {
     if (tab === undefined || !personPressed(w, "giving a tab back")) return false;
     return takeOver.giveBack(tab);
   });
+  // A bot at a computer: the card in its chat and its Screen page. Taking its screen over goes through a watch, which only the person's own press began (below).
+  const worker = (v: unknown): { bot: string } | undefined => { const bot = str((v as { bot?: unknown } | undefined)?.bot, 64); return bot === undefined ? undefined : { bot }; };
+  handle("moss:work-list", () => engine.work.works());
+  handle("moss:work-picture", (_w, a) => { const who = worker(a.who), computer = str(a.computer, 200); return who === undefined || computer === undefined ? undefined : engine.work.picture(who, computer, typeof a.after === "number" ? a.after : 0); });
+  handle("moss:work-take", (_w, a) => { const who = worker(a.who), computer = str(a.computer, 200), stream = str(a.stream, 128); return who === undefined || computer === undefined || stream === undefined ? false : engine.work.take(who, computer, stream); });
+  handle("moss:work-give-back", (_w, a) => { const who = worker(a.who), computer = str(a.computer, 200); return who === undefined || computer === undefined ? false : engine.work.giveBack(who, computer); });
   // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
   handle("moss:screen-environments", () => remoteScreens.environments());
   handle("moss:screen-watch", (w, a) => {
@@ -1429,7 +1439,7 @@ function wireBridge(): void {
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
     if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: windowText("moss.bots.engine.noDisplay") };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: windowText("moss.bots.engine.screenPress") };
-    return remoteScreens.watch(computer, display);
+    return remoteScreens.watch(computer, display, ...(a.main === true ? [true] as const : []));
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });
@@ -1851,6 +1861,7 @@ function wireBridge(): void {
     void ownChange.notify({ id, ...(notice !== undefined ? { notice } : {}), ...(botName !== undefined ? { botName } : {}) });
   });
   engine.onPictureFrame((f) => mainWindow?.webContents.send("moss:picture-frame", f));
+  engine.work.changed((e) => { if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:work-changed", e); });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -2098,7 +2109,7 @@ if (!app.requestSingleInstanceLock()) {
     if (systemEnds) { e.preventDefault(); leaveNow(); prepareStop.abort(); dragsOut.end(); ways.exit(); return; }
     if (!quitTold) {
       e.preventDefault();
-      if (!leaveEditors(mainWindow)) return;
+      if (!leaveEditors(mainWindow, () => app.quit())) return;
       quitTold = true;
       // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
       const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);

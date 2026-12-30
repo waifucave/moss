@@ -6,6 +6,12 @@ export const ACCOUNT_SIGNED_OUT_FILE = ".account-signed-out";
  *  `main.get` reads it (scripts/render.ts passes its path). */
 export const LEASE_FILE = ".lease";
 
+/** The marker a scene with Juniper at a computer writes in the render folder while it is drawn: how she uses it (`ComputerScene`). The fake engine's `screen.works` and
+ *  `screen.work` read it. */
+export const COMPUTER_FILE = ".computer";
+/** `waiting`: no picture yet; `looked`: with one; `here`: on this computer itself; `browser`: a browser of its own; `held`: the person has it here; `other`: on their iPad. */
+export type ComputerScene = "waiting" | "looked" | "here" | "browser" | "held" | "other";
+
 /** The marker a scene with its own set of waiting cards writes in the render folder (`CardSet`); the render script watches it and has the fake
  *  engine raise and resolve cards to match (so every scene draws the same way in a run of one scene and in a full run). */
 export const CARD_SET_FILE = ".card-set";

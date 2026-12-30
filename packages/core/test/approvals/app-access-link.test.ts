@@ -80,6 +80,11 @@ describe("a bot that works on another environment", () => {
     expect((await world().laptop.link.asker(STUDIO, "s_alpha"))!.there!.lock).toBeUndefined();
   });
 
+  test("a private chat is said to be one, so what it does there is told to nobody; no other conversation is", async () => {
+    const w = world({ conversations: { s_private: { waits: true, private: true }, s_code: { waits: true } } });
+    expect([(await w.laptop.link.asker(STUDIO, "s_private"))?.private, (await w.laptop.link.asker(STUDIO, "s_code"))?.private]).toEqual([true, undefined]);
+  });
+
   test("while its card, or the wait for a locked screen, is up here, the calls that conversation has open there are held, and go on however it ends", async () => {
     const calls = new OpenCalls(), heard: [string, boolean][] = [];
     /** A script's call of `session` that runs on `device` until it is over. */

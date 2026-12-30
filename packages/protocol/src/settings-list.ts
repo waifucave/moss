@@ -40,6 +40,8 @@ export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
 export const LINK_FEATURE_SCREEN_LOCK = "screen-lock-1";
 /** The link feature an engine names when the card that asks to unlock another environment's screen shows where the conversation is (`access.unlock*`). */
 export const LINK_FEATURE_SCREEN_UNLOCK = "screen-unlock-1";
+/** The link feature an engine names when it hears from another environment which bots and sessions use that one (`screen.work.told`). */
+export const LINK_FEATURE_SCREEN_WORK = "screen-work-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";

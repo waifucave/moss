@@ -400,6 +400,9 @@ export interface DaemonBrowserInput {
   /** The Browser tool's setting, judged by the daemon for the built-in browser attach (OpenSky's
    *  `builtin` browser): undefined leaves the attach to the browser's own rules alone. */
   attachGate?: BrowserAttachGate;
+  /** A tab here is the person's now, on `device` (none: at this environment itself), or nobody's; and one that closed (screen/bot-screen.ts). */
+  tabHeld?(tab: string, held: false | { device?: string }): void;
+  tabClosed?(tab: string): void;
   /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
   browserDrives?: BrowserPictureBridge;
   /** The sessions of other environments that run a tool here now (`browser/visitors.ts`): whose tabs theirs are, and where they are told. */
@@ -428,6 +431,8 @@ export interface DaemonParts {
   place?: AnyPlace;
   /** Which of the person's environments keeps a session, and what they do with it there. */
   there?: KeptThere;
+  /** Sends to a session another environment runs. */
+  toOthers?(): Parameters<typeof ownerTold>[0] extends { away: () => infer A } ? A : never;
   /** A session the person starts on another of their computers. */
   startThere?: StartThere;
   /** The person's coding projects (`projects/service.ts`). */
@@ -1607,6 +1612,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The person's other devices (their phone, their other computers) take a tab over and give it back: the tab held as the person,
       // its input on a `browser.input` link stream (`browser/remote-take.ts`); the session that owns the tab is told by `handback.ts`.
       let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
+      let tabHolder: (tab: string) => string | undefined = () => undefined;
+      closers.push(br.service.onEvent((e) => {
+        if (e.type === "tab_closed") return o.tabClosed?.(e.id);
+        const device = e.tab.heldByUser ? tabHolder(e.tab.id) : undefined;
+        o.tabHeld?.(e.tab.id, e.tab.heldByUser ? (device === undefined ? {} : { device }) : false);
+      }));
       if (links) {
         br.service.serveStreams({ transport: live!.transport, devices: links.registry });
         // Keep the place even when asleep: a new tab must never fall back to this computer.
@@ -1619,6 +1630,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const views: DeviceViews = new DeviceViews(br.service, (tab) => take.holder(tab), (line) => log(line));
         const take: RemoteTake = new RemoteTake({ service: br.service, transport: live!.transport, asDevice: (tab) => views.shows(tab), ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => { views.dispose(); take.dispose(); });
+        tabHolder = (tab) => take.holder(tab);
         takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, views, service: br.service, self: nameNow }));
       }
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"], takeHandlers?.["browser.point"]));
@@ -1813,7 +1825,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => made.close());
       void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
     }
-    return { keptFiles, outOf, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { toOthers: () => toOthers, keptFiles, outOf, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

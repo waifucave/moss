@@ -659,7 +659,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "note": {
         const from = e.from as { kind?: string; pluginId?: string } | undefined;
         const label = str(e.label);
-        const text = str(e.text) ?? "";
+        const words = str(e.text) ?? "";
+        const text = from?.kind === "core" && !label ? S.coreNote(words) : words;
         const ended = from?.kind === "core" && typeof e.taskId === "string" ? taskReports.get(e.taskId) : undefined;
         if (ended && !e.approval && ended.task.report === undefined) {
           ended.task.report = text;

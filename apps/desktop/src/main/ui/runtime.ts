@@ -181,8 +181,10 @@ interface Mount {
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
+  /** A copy of what it holds is on this environment (`kept`): it is asked about, but it isn't lost with the page. `older`: the copy is behind it, and what was done since is. */
+  heldKept?: true | "older";
   /** What its parent document was last told about that (`child-hold`): none, a hold to ask about, or only holds that survive a quit. */
-  heldTold?: "none" | "asks" | "survives";
+  heldTold?: "none" | "asks" | "older" | "kept" | "survives";
   /** Children by place (`placeOf`: the `<Spot>` instance, the spot, its key, the entry ref). */
   children: Map<string, string>;
   /** Placed by the moss layer with a session kind (`when.session`). */
@@ -717,12 +719,12 @@ export class UiRuntime {
     return this.comesBack(root, end);
   }
 
-  /** A page is gone, and every page under it: what they held and had not saved is lost, but for a hold whose work comes back by itself (`survivesQuit`).
-   *  Called before anything of them is let go. */
+  /** A page is gone, and every page under it: what they held and had not saved is lost, but for a hold whose work comes back by itself (`survivesQuit`)
+   *  or has its copy (`kept`). Called before anything of them is let go. */
   private workLost(m: Mount): void {
     const held: Mount[] = [];
     const under = (x: Mount): void => {
-      if (this.holdsUnsaved(x)) held.push(x);
+      if (this.holdsUnsaved(x) && x.heldKept !== true) held.push(x);
       for (const id of x.children.values()) { const child = this.mounts.get(id); if (child !== undefined) under(child); }
     };
     under(m);
@@ -1396,6 +1398,7 @@ export class UiRuntime {
     if (m.held === true) {
       delete m.held;
       delete m.heldSurvivesQuit;
+      delete m.heldKept;
       this.refreshHolds(m);
       this.opts.onHoldChange?.();
     }
@@ -1444,14 +1447,19 @@ export class UiRuntime {
     return false;
   }
 
-  /** Whether a frame, or any frame placed under it, holds work to ask about before it goes (a hold without `survivesQuit`). */
-  private asksDeep(m: Mount): boolean {
-    if (m.held === true && m.heldSurvivesQuit !== true) return true;
+  /** Whether a frame, or any frame placed under it, holds work to ask about before it goes (a hold without `survivesQuit`). `unkept`: work with no copy only. */
+  private asksDeep(m: Mount, unkept = false): boolean {
+    if (m.held === true && m.heldSurvivesQuit !== true && !(unkept && m.heldKept === true)) return true;
     for (const id of m.children.values()) {
       const child = this.mounts.get(id);
-      if (child !== undefined && this.asksDeep(child)) return true;
+      if (child !== undefined && this.asksDeep(child, unkept)) return true;
     }
     return false;
+  }
+
+  /** Whether a frame, or any placed under it, has a copy of what it holds, however old. */
+  private copyDeep(m: Mount): boolean {
+    return m.heldKept !== undefined || [...m.children.values()].some((id) => { const child = this.mounts.get(id); return child !== undefined && this.copyDeep(child); });
   }
 
   /** Whether somebody is typing in a frame's document, or in one under it: those go with it. */
@@ -1490,12 +1498,12 @@ export class UiRuntime {
         this.post(doc.id, { type: "respot" });
       }
       const held = this.heldDeep(doc);
-      const now = !held ? "none" : this.asksDeep(doc) ? "asks" : "survives";
+      const now = !held ? "none" : this.asksDeep(doc, true) ? (this.copyDeep(doc) ? "older" : "asks") : this.asksDeep(doc) ? "kept" : "survives";
       if ((doc.heldTold ?? "none") !== now) {
         doc.heldTold = now;
         const parent = this.mounts.get(doc.parent);
         const parentDoc = parent === undefined ? undefined : this.docOf(parent);
-        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held, ...(now === "survives" ? { survivesQuit: true as const } : {}) });
+        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held, ...(now === "survives" ? { survivesQuit: true as const } : now === "kept" ? { kept: true as const } : now === "older" ? { kept: "older" as const } : {}) });
       }
       at = this.mounts.get(doc.parent);
     }
@@ -1513,6 +1521,11 @@ export class UiRuntime {
     return [...this.mounts.entries()].filter(([, m]) => this.holdsUnsaved(m)).map(([id]) => id);
   }
 
+  /** Those of them whose work has its copy: it comes back when the part is opened again. */
+  keptTitles(): string[] {
+    return [...this.mounts.values()].filter((m) => this.holdsUnsaved(m) && m.heldKept === true).map((m) => this.heldTitle(m));
+  }
+
   private holdsUnsaved(m: Mount): boolean {
     return m.kind === "frame" && m.held === true && m.heldSurvivesQuit !== true;
   }
@@ -1525,16 +1538,18 @@ export class UiRuntime {
   /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
    *  `survivesQuit`: the work comes back by itself, so the hold keeps the frame awake but is nothing to ask about before a
    *  quit, a restart or a close. The frame is the caller's own document, never a child it names: no frame holds another's. */
-  holdAwake(frame: FrameRef, held: boolean, survivesQuit = false): void {
+  holdAwake(frame: FrameRef, held: boolean, survivesQuit = false, kept: boolean | "older" = false): void {
     const doc = this.requireDoc(frame);
     if (doc.kind !== "frame" || doc.parent === undefined) return;
-    const survives = held && survivesQuit;
-    if ((doc.held === true) === held && (doc.heldSurvivesQuit === true) === survives) return;
+    const survives = held && survivesQuit, copied = held && !survives && kept !== false ? kept : undefined;
+    if ((doc.held === true) === held && (doc.heldSurvivesQuit === true) === survives && doc.heldKept === copied) return;
     const wasHeld = doc.held === true;
     if (held) doc.held = true;
     else delete doc.held;
     if (survives) doc.heldSurvivesQuit = true;
     else delete doc.heldSurvivesQuit;
+    if (copied !== undefined) doc.heldKept = copied;
+    else delete doc.heldKept;
     this.refreshHolds(doc);
     this.opts.onHoldChange?.();
     // A change that came while it held (a plugin's new client) is taken now.
@@ -2092,6 +2107,7 @@ export class UiRuntime {
     if (m.held === true) {
       delete m.held;
       delete m.heldSurvivesQuit;
+      delete m.heldKept;
       this.refreshHolds(m);
       this.opts.onHoldChange?.();
     }

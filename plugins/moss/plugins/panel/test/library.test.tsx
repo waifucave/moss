@@ -1,12 +1,17 @@
 import { fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AGAIN, LibraryEntry } from "../client/library/entry";
 import { sizeOf, when } from "../client/library/strings";
 import { useEffect, useState } from "react";
 import type { LibraryItem } from "../client/library/types";
 
-afterEach(cleanup);
+// Unmount while the page still owns its clock, also after a failed assertion.
+afterEach(() => {
+  try { cleanup(); } finally { jest.useRealTimers(); }
+});
+
+const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
 
 const item = (n: number, name: string, more: Partial<LibraryItem> = {}): LibraryItem => ({ id: `o.s${n}.${name}`, name, kind: "document", at: 10_000 - n, session: `s${n}`, title: `Session ${n}`, computer: "Studio", ...more });
 const ALL = [item(1, "plan.md"), item(2, "tree.png", { kind: "picture" }), item(3, "film.mp4", { kind: "video", computer: "Laptop", off: true })];
@@ -22,15 +27,19 @@ function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id:
 /** The conversation's Markdown, as a stand-in. */
 const Reader = ({ props: p }: { props: { text: string; small?: boolean } }) => <p data-reader={p.small === true ? "small" : "whole"}>{p.text}</p>;
 
+/** The files whose copies an editor let go. */
+const gone: string[] = [];
 /** An editor: a press changes the document, another saves it, first asking where, and one gives its file another name. */
-function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void; onRenamed(id: string, path: string): void } }) {
+function Editor({ props: p }: { props: { id: string; path?: string; save?: number; closing?: boolean; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number; kept?: boolean }): void; onRenamed(id: string, path: string): void } }) {
   const at = p.path ?? p.place?.path;
   // Save, pressed outside: through once the page has answered where, saved if it had a place.
   useEffect(() => { if (p.save !== undefined) { if (at === undefined) p.onPlace(p.id, 100 + p.save, "xlsx"); else p.onState(p.id, { dirty: false, saved: p.save }); } }, [p.save]);
   useEffect(() => { if (p.save !== undefined && p.place?.ask === 100 + p.save) p.onState(p.id, { dirty: p.place.path === undefined, saved: p.save }); }, [p.place?.ask]);
   useEffect(() => { if (p.place?.ask === 7 && p.place.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
   const [written, setWritten] = useState("");
-  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+  // One whose changes have a copy: told that they are left, it lets the copy go first and then holds nothing. "stuck" never says so.
+  useEffect(() => { if (p.closing === true && written === "copied") { gone.push(at ?? "new"); setTimeout(() => p.onState(p.id, { dirty: false }), 20); } }, [p.closing]);
+  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => { setWritten("copied"); p.onState(p.id, { dirty: true, kept: true }); }}>Write with a copy</button><button onClick={() => { setWritten("stuck"); p.onState(p.id, { dirty: true, kept: true }); }}>Write and get stuck</button><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button><button onClick={() => p.onPlace(p.id, 7, "xlsx")}>Save it as a new one</button></div>;
 }
 
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
@@ -308,6 +317,20 @@ describe("the library", () => {
     expect([w.of("library.remove"), names(), ids()]).toEqual([[{ files: ["file_a"] }], ["Costs.xlsx"], ["p.Studio/Costs.xlsx"]]);
   });
 
+  test("a listed file whose own place is empty asks for a new one: it is that file from then on, in the same editor", async () => {
+    const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
+    const listed = (name: string) => item(8, name, { id: at(name).id, kind: "sheet", session: undefined, own: { folder: "MOSS/Library", path: at(name).path } });
+    let files = ["Orders.xlsx"];
+    const w = mount({ "library.list": () => ({ items: files.map(listed), more: false, asking: false }), "library.place": () => { files = ["Orders 2.xlsx"]; return at("Orders 2.xlsx"); } }, {}, true);
+    await ready();
+    await press(/^Orders\.xlsx/);
+    const editor = document.querySelector("[data-editor]");
+    expect(editor).not.toBeNull();
+    await press("Save it as a new one");
+    await ready();
+    expect([w.of("library.place"), document.querySelector(".cl-library__beside-name")!.textContent, names(), document.querySelector("[data-editor]") === editor]).toEqual([[{ name: "Orders.xlsx", extension: "xlsx" }], "Orders 2.xlsx", ["Orders 2.xlsx"], true]);
+  });
+
   test("a new file saved and renamed frees its first name for the next one", async () => {
     const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
     const files: string[] = [];
@@ -361,6 +384,25 @@ describe("the library", () => {
     await press(/^plan\.md/);
     await press("Leave without saving");
     expect([document.querySelector("[data-editor]"), document.querySelector(".cl-library__beside-name")!.textContent, w.routes]).toEqual([null, "plan.md", []]);
+  });
+
+  test("left without saving, an editor lets its copy of the changes go before it is gone; one that never answers is left all the same", async () => {
+    const sheet = item(8, "Orders.xlsx", { id: "p.Studio/Orders.xlsx", kind: "sheet", session: undefined, own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Orders.xlsx" } });
+    mount({ "library.list": () => ({ items: [sheet, item(2, "plan.md")], more: false, asking: false }) }, { item: "p.Studio/Orders.xlsx" }, true);
+    await ready();
+    const beside = () => document.querySelector(".cl-library__beside-name")!.textContent;
+    gone.length = 0;
+    await press("Write with a copy");
+    await press(/^plan\.md/);
+    await press("Leave without saving");
+    await act(() => Bun.sleep(60));
+    expect([gone, beside()]).toEqual([["home/Studio/MOSS/Library/Orders.xlsx"], "plan.md"]);
+    await press(/^Orders\.xlsx/);
+    await press("Write and get stuck");
+    await press(/^plan\.md/);
+    await press("Leave without saving");
+    await act(() => Bun.sleep(1_100));
+    expect([gone.length, beside()]).toEqual([1, "plan.md"]);
   });
 
   test("Save in that question saves and goes on; a new file without a name is given one there; one that can't be saved stays", async () => {
@@ -468,21 +510,19 @@ describe("the library", () => {
   });
 
   test("while the environment that keeps the files is off, what lies here isn't called what is kept there", async () => {
+    jest.useFakeTimers();
     let away = true;
-    const real = AGAIN.open;
-    AGAIN.open = 5;
-    try {
+    await act(async () => {
       mount({ "library.space": () => (away ? { on: "Studio", bytes: 3_000_000, files: 1, waiting: [], away: true } : { on: "Studio", bytes: 1_240_000_000, files: 2, waiting: [] }) });
-      await ready();
-      expect(document.querySelector(".cl-library__space")).toBeNull();
-      away = false;
-      await act(() => settle(40));
-      expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
-      // What it said last stands while it is off again.
-      away = true;
-      await act(() => settle(40));
-      expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
-    } finally { AGAIN.open = real; }
+    });
+    expect(document.querySelector(".cl-library__space")).toBeNull();
+    away = false;
+    await advance(3 * AGAIN.open);
+    expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
+    // What it said last stands while it is off again.
+    away = true;
+    await advance(3 * AGAIN.open);
+    expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
   });
 
   test("after a word was searched and taken out again, the rest of the files still come", async () => {
@@ -508,21 +548,27 @@ describe("the library", () => {
   });
 
   test("files deleted elsewhere leave the list also where the person had scrolled further", async () => {
+    // One refresh after paging. A short real timer can redraw the list faster than act can settle.
+    jest.useFakeTimers();
     let all = Array.from({ length: 80 }, (_, n) => item(n, `file ${n}.txt`));
-    const real = AGAIN.open;
-    AGAIN.open = 5;
-    try {
+    const reads: (string | undefined)[] = [];
+    await act(async () => {
       mount({ "library.list": (p: { limit: number; cursor?: string }) => {
+        reads.push(p.cursor);
         const from = p.cursor === undefined ? 0 : Number(p.cursor), more = from + p.limit < all.length;
         return { items: all.slice(from, from + p.limit), more, ...(more ? { cursor: String(from + p.limit) } : {}), asking: false };
       } });
-      await ready();
-      await press("Show more");
-      expect(names()).toHaveLength(80);
-      all = all.slice(0, 50);
-      await act(() => settle(40));
-      expect(names()).toHaveLength(50);
-    } finally { AGAIN.open = real; }
+    });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Show more" })));
+    expect(names()).toHaveLength(80);
+    all = all.slice(0, 50);
+    await advance(AGAIN.open);
+    expect(names()).toHaveLength(50);
+    expect(names()).toEqual(all.map((file) => file.name));
+    expect(reads).toEqual([undefined, "60", undefined]);
+    cleanup();
+    await advance(AGAIN.open);
+    expect(reads).toHaveLength(3);
   });
 
   test("an engine that keeps no files: no line, no Delete", async () => {

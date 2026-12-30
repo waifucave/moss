@@ -13,6 +13,7 @@
 // | `scratch/_/<stem>/`                                       | a session with no bot: its working files     |
 // | `outputs/<id>/`, `diffs/<id>/`                            | its outputs and captured diffs               |
 // | `pages/<stem>/`                                           | the tools' pages it showed (`mcp-apps/kept.ts`) |
+// | `plugin-data/<plugin>/kept/<copy>/`                       | the editors' copies of what wasn't saved in its panels (plugins/office/host/kept-store.ts) |
 // | `<tmp>/<id>/` (`sessionTmpDirPath`)                       | pictures staged for it before they were kept |
 // | `<home>-received/<id>/` (`receivedRootOf`)                | files and pictures the person sent it (beside the home) |
 // | `<home>-chats/<id>/` (`chatFolderOf`)                     | a chat's own folder (beside the home)        |
@@ -23,7 +24,7 @@
 // is finished at the next start (`finishSessionDeletions`); nothing here follows a link (each path is removed as itself). What couldn't be
 // removed stays in the journal, and whoever asked hears it (`LeftBehind`): nothing is said to be gone that is still there.
 import { removeOwnFolder } from "../fence/live-folder";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { botPaths, sessionScratchDir } from "../bots/paths";
 import { meanwhilePath } from "../local-model/meanwhile";
@@ -79,9 +80,21 @@ export function unjournalSessions(home: string, ids: readonly string[]): void {
   writeJournal(home, readJournal(home).filter((x) => !ids.includes(x.id)));
 }
 
+/** The copies of unsaved work the bundled editors made in a session's panels: each says the tab it is of, `<session>/<tab>`. */
+function keptCopies(home: string, session: string): string[] {
+  const dirs = (at: string): string[] => { try { return readdirSync(at, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(at, e.name)); } catch { return []; } };
+  return dirs(join(home, "plugin-data")).flatMap((plugin) => dirs(join(plugin, "kept"))).filter((copy) => {
+    try {
+      const { tab } = JSON.parse(readFileSync(join(copy, "meta.json"), "utf8")) as { tab?: unknown };
+      return typeof tab === "string" && tab.startsWith(`${session}/`);
+    } catch { return false; }
+  });
+}
+
 /** Every path kept beside one session, besides its log and meta. */
 export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   const paths = [join(home, "sessions-runtime", `${driverStem(s.id)}.json`), runtimeStderrPath(home, s.id), `${runtimeStderrPath(home, s.id)}.1`, meanwhilePath(home, s.id), ...readingPaths(home, s.id)];
+  paths.push(...keptCopies(home, s.id));
   // Each of these refuses an id it could never have made a folder for: then there is nothing of it to remove.
   const tryAdd = (make: () => string) => {
     try {

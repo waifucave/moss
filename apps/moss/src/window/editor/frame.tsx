@@ -12,6 +12,8 @@ import { Snapshot } from "./Snapshot";
 import { windowText } from "../../shared/window-words";
 import { extensionOf, type EditorInfo, type EditorPort } from "../../shared/editors";
 
+/** The person closes the file, or MOSS, with changes they discard: the editor lets its copy of them go. */
+let closes: () => void = () => {};
 const port = (window as Window & typeof globalThis & { editor: EditorPort }).editor;
 const send = (change: object) => window.parent.postMessage(change, "moss-app://app");
 const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -32,6 +34,8 @@ function Document({ info, Component, View }: { info: EditorInfo; Component: Edit
   const [changed, setChanged] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [revision, setRevision] = useState<string>();
+  const [closing, setClosing] = useState(false);
+  useEffect(() => { closes = () => setClosing(true); return () => { closes = () => {}; }; }, []);
   const pending = useRef<{ id: string; path: string; name: string } | undefined>(undefined);
   useEffect(() => {
     const changed = (event: Event) => setDirty((event as CustomEvent<boolean>).detail);
@@ -106,7 +110,7 @@ function Document({ info, Component, View }: { info: EditorInfo; Component: Edit
       {!dirty && (path === info.path || (!info.path && place?.path === path)) && <button onClick={() => location.reload()}>{windowText("moss.bots.editor.reopen")}</button>}
       <button onClick={() => setChanged(false)}>{windowText("moss.bots.close")}</button></div>}
     {!snapshot && <div className="editor-body"><Component props={{
-      id: info.id, extension, path: first.current, place,
+      id: info.id, extension, path: first.current, place, ...(closing ? { closing } : {}),
       onState: (_, s) => setDirty(s.dirty),
       onFile: (next, version) => {
         setRevision(version);
@@ -130,6 +134,9 @@ function Document({ info, Component, View }: { info: EditorInfo; Component: Edit
     }} /></div>}
   </div>;
 }
+
+port.closing(() => closes());
+window.addEventListener("message", e => { if (e.source === window.parent && e.origin === "moss-app://app" && e.data?.closing === true) closes(); });
 
 async function start() {
   const info = await port.info();
