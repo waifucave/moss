@@ -151,6 +151,8 @@
     "office.said.nameLong": "名前が長すぎます。",
     "office.said.noEditor": "{name}を開ける{app}のエディタがありません。",
     "office.said.notOpens": "{name}を開けません。{app}は{format}ファイルに対応していません。",
+    "office.said.readOnlyFile": "{environment}の「{name}」は読み取り専用のため、上書きしませんでした。別の名前で保存してください。",
+    "office.said.unwritableFile": "{environment}では「{name}」に書き込めません。システムで許可されていません。別の名前か別のフォルダーに保存してください。",
     "office.part.Strict-Open-XML": "Strict Open XML",
     "office.part.equations": "数式",
     "office.part.ink": "インク",

@@ -32,7 +32,7 @@ afterAll(() => {
 
 /** A user's home with a video, an export folder, secret places (Mail closed to this process) and a MOSS home. */
 function world() {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "grants-home-")));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "grants-home-")));
   const t = { dir: home, locked: [] as string[] };
   temps.push(t);
   const moss = join(home, ".moss");

@@ -1128,6 +1128,8 @@
     "moss.kit.said.itTalksByItselfAndHands8": "It talks by itself and hands work to the agent. Billed by tokens on your own {name} account (as of 30 December 2026), beside what the agent costs. {maker} doesn't say how many a talk used, so MOSS can't say what one cost.",
     "moss.kit.said.itTalksByItselfAndHands9": "It talks by itself and hands work to the agent. {price} yuan a minute on your own {name} account (as of 30 December 2026), beside what the agent costs. MOSS counts in dollars, so Usage shows no price for it. It remembers about the last two minutes of a talk.",
     "moss.kit.said.noPriceKnown": "No price is known.",
-    "moss.kit.said.conversationNotSaved": "This conversation is no longer being saved: {why}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed."
+    "moss.kit.said.conversationNotSaved": "This conversation is no longer being saved: {why}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed.",
+    "moss.kit.said.readOnlyFile": "{name} is read-only on {environment}, so it wasn't written over. Save it under another name.",
+    "moss.kit.said.unwritableFile": "{name} can't be written on {environment}: the system doesn't allow it there. Save it under another name or in another folder."
   }
 }
