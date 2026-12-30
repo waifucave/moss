@@ -40,7 +40,7 @@ A few background jobs use the same provider, without a message from you:
 
 - **Titles** for your sessions, and up to three **suggested messages** after an answer in MOSS Code ([where to turn them off](/docs/moss-code/#suggested-messages)).
 - **First ideas for a new [project](/docs/projects/)**: its name and goal, the names of up to 80 files and folders in its folder, and the start of its readme. Hidden files, and what your read rules cover, are left out.
-- **The safety check**: at the two levels that ask before risky actions, a command a bot runs that isn't plainly harmless, or a tool from a plugin that isn't MOSS's own, can go to the provider for a review before it runs.
+- **The safety check**: at **Ask if risky**, a command a bot runs that isn't plainly harmless, or a tool from a plugin that isn't MOSS's own, can go to the provider for a review before it runs.
 - **Clearing old empty sessions**: this is about the sessions in `~/.moss/sessions/`, which you start in a terminal with the options `-p`, `--auto` or `--plan`. One idle for a day or more is read, up to 4,000 characters of it, and deleted if the model judges there is nothing in it worth keeping. Each pass judges at most 10. One with nothing in it at all is deleted after a while without asking the model. Your bots' conversations, also when you talk with them in the terminal, and the sessions and chats in MOSS Code are not part of this.
 - **Notes from a dispatch session**: neither app starts one today. If an older one still lies in `~/.moss/sessions/`, MOSS reads what is new in it at most every two hours, up to 200,000 characters at a time, and keeps notes from it.
 
@@ -87,7 +87,7 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 A [service you connect](/docs/connectors/) gets what your bots and agents look up or write there, under your account with it. MOSS's servers are not in between.
 
-When a bot looks for a connector you could add, the words it looks for can go to the official MCP registry, a public list at `registry.modelcontextprotocol.io`. It sees your IP address.
+Bots search MOSS’s connector list on your environment. If nothing fits, they suggest nothing.
 
 ## Watched web pages
 

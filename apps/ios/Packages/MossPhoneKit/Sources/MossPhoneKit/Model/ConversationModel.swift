@@ -795,6 +795,18 @@ public final class ConversationModel {
         errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }
 
+    /// The side sheet can close during a send. Its live composer owns the result and all staged copies.
+    var hasSideDraft: Bool {
+        submitting || failed != nil || !draft.isEmpty || reply != nil || !staged.isEmpty || !stagedFiles.isEmpty || !uploading.isEmpty || !coming.isEmpty
+    }
+
+    /// The first question was sent directly, before this conversation had a composer.
+    func restoreQuestion(_ question: SideAsk.Pending) {
+        let message = Submission(session: sessionID, text: question.words, images: [], files: [], replyTo: nil, on: nil)
+        failed = (message, question.id, false)
+        putBack(question.words)
+    }
+
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
     /// `queue`: it waits for the running turn's end, also where the agent would take it now.
     @discardableResult
@@ -803,7 +815,8 @@ public final class ConversationModel {
         guard canSend, !gone else { return false }
         if let anew { return await send(body, inPlaceOf: anew) }
         var waits = queue && isRunning && box != nil
-        if reply == nil, let (command, rest) = SlashCommands.meant(body, in: commands) {
+        // An unchanged first question such as "/compact" was sent as text, even if it looks like a command.
+        if reply == nil, failed?.message.text != body, let (command, rest) = SlashCommands.meant(body, in: commands) {
             switch command.does {
             // A command of the agent's own is only ever a message of its own.
             case .agent(let own): waits = waits || (own && isRunning)
@@ -943,7 +956,7 @@ public final class ConversationModel {
     @ObservationIgnored private var hintsSeen: [BoxHint] = []
     /// What a command opens: the composer's sheets, or a panel of the session's.
     /// `version`: another version of this chat, at the message with this place, and words that didn't go there.
-    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: String?), ask(about: String?), version(String, at: Int64?, unsent: String?) }
+    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: SideAsk.Pending?), ask(about: String?), version(String, at: Int64?, unsent: String?) }
     var opens: BoxPanel?
     /// The read on its way, if any (tests wait for it).
     @ObservationIgnored private(set) var boxTask: Task<Void, Never>?

@@ -102,9 +102,8 @@ export function sunrise(host: HTMLElement, product: Product, reaction: Reaction,
 }
 
 export const levels = [
-  ["ask-risky", "Ask before risky actions", "Routine reads can run freely"],
-  ["ask", "Ask every time", "Check with you before each action"],
-  ["read-only", "Read only", "No changes allowed"],
+  ["ask-risky", "Ask if risky", "Ask only about risky actions"],
+  ["automatic", "Fully automatic", "Run without asking"],
 ] as const;
 
 export const paths = [

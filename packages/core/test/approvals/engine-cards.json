@@ -7998,7 +7998,7 @@
       "type": "list",
       "items": [
        "Its address: mcp.tracker.example",
-       "MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example.",
+       "MOSS doesn't know this service or who runs it.",
        "If you say yes, all your bots and sessions can use its tools. If it needs a sign-in, that comes next.",
        "Its tools talk to mcp.tracker.example and to no other address. Nothing of it runs on your environments."
       ]
@@ -8082,7 +8082,7 @@
       "type": "list",
       "items": [
        "Its address: mcp.tracker.example",
-       "MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example.",
+       "MOSS doesn't know this service or who runs it.",
        "If you say yes, all your bots and sessions can use its tools. If it needs a sign-in, that comes next.",
        "Its tools talk to mcp.tracker.example and to no other address. Nothing of it runs on your environments."
       ]

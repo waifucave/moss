@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { fakeApi, fakeApprovals, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { emitLayerMessage, fakeApi, fakeApprovals, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { ComposerEntry } from "../client/entry";
 import { forgetUnsent } from "../client/unsent";
 
@@ -224,6 +224,35 @@ function savedBoxes() {
   };
   return { boxes, kept };
 }
+
+test("a send in another window clears the matching open draft and cancels its pending save", async () => {
+  const { kept, boxes } = savedBoxes();
+  const b = await box({ kept });
+  await type("Sent there");
+  await tick(() => emitLayerMessage({ type: "draft-sent", session: "code-b", words: "Sent there", files: [] }));
+  expect(field().value).toBe("Sent there");
+  boxes["code-a"] = { words: "Other window's next draft", files: 0 };
+  await tick(() => emitLayerMessage({ type: "draft-sent", session: "code-a", words: "Sent there", files: [] }));
+  await tick(() => { globalThis.dispatchEvent(new Event("blur")); });
+  expect([field().value, b.sends.length, boxes["code-a"]?.words]).toEqual(["", 0, "Other window's next draft"]);
+  await type("Keep this");
+  await tick(() => emitLayerMessage({ type: "draft-sent", session: "code-a", words: "Sent there", files: [] }));
+  expect(field().value).toBe("Keep this");
+});
+
+test("only an accepted send tells the other window, with the original attachments", async () => {
+  const { kept } = savedBoxes();
+  let refuse: string | undefined = "no";
+  const sent: unknown[] = [];
+  await box({ kept: { ...kept, sent: (...args) => { sent.push(args); } }, refuse: () => refuse });
+  await type("The notes");
+  await paste("notes.txt");
+  await tick(() => { fireEvent.click(button("Send")!); });
+  expect(sent).toEqual([]);
+  refuse = undefined;
+  await tick(() => { fireEvent.click(button("Send")!); });
+  expect(sent).toEqual([["code-a", "The notes", ["place"]]]);
+});
 
 test("a send that lands in the background clears its saved box too, without clearing the next draft", async () => {
   const { boxes, kept } = savedBoxes();

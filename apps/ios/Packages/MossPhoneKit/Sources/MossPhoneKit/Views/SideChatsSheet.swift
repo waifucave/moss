@@ -10,7 +10,6 @@ struct SideChatsSheet: View {
     @Environment(SessionsListModel.self) private var sessions
     @Environment(\.dismiss) private var dismiss
     @State private var open: ConversationModel?
-
     private var chats: [SessionRow] { sessions.beside.of(session) }
     private var shown: SessionRow? { chats.first { $0.id == chat } }
 
@@ -34,7 +33,7 @@ struct SideChatsSheet: View {
             } else {
                 list
                 if let ask { AskBeside(ask: ask) { begun in
-                    sessions.unsent[begun.chat] = begun.unsent
+                    sessions.keepQuestion(begun.unsent, in: begun.chat)
                     if !sessions.beside.of(session).contains(where: { $0.id == begun.chat }) { await sessions.load() }
                     chat = begun.chat
                 } }
@@ -43,7 +42,12 @@ struct SideChatsSheet: View {
         .tint(.primary)
         // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).
         .presentationBackground(Color(uiColor: .systemBackground))
-        .onChange(of: shown?.id, initial: true) { _, id in open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation) }
+        .onChange(of: shown?.id, initial: true) { _, id in
+            if let open { sessions.keepSideDraft(open) }
+            open = id.flatMap { id in chats.first { $0.id == id } }.map(sessions.conversation)
+        }
+        .onAppear { ask?.restore(from: sessions) }
+        .onDisappear { if let open { sessions.keepSideDraft(open) }; ask?.keep(in: sessions) }
     }
 
     @ViewBuilder private var list: some View {
@@ -59,13 +63,13 @@ struct SideChatsSheet: View {
                     HStack(spacing: 10) {
                         FadingLabel(row.sideTitle, moss: .chat, wrapLines: 2)
                         Spacer(minLength: 0)
-                        if row.badge == .needsYou { NeedsYouTag() } else if row.badge != .none { Text(row.badge.rawValue).font(.caption).foregroundStyle(Theme.subtle) }
+                        if row.badge == .needsYou { NeedsYouTag() } else if row.badge != .none { Text(phoneText(row.badge.rawValue)).font(.caption).foregroundStyle(Theme.subtle) }
                     }
                     .frame(minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                .accessibilityLabel(row.sideTitle).accessibilityValue(row.badge.rawValue)
+                .accessibilityLabel(row.sideTitle).accessibilityValue(phoneText(row.badge.rawValue))
                 .accessibilityIdentifier("side-chat-" + row.id)
             } } header: { if ask != nil { Text(phoneText(SideAsk.earlier)) } } }
             .listStyle(.plain)
@@ -77,7 +81,7 @@ struct SideChatsSheet: View {
 struct AskBeside: View {
     @Bindable var ask: SideAsk
     /// The chat is there.
-    let begun: ((chat: String, unsent: String?)) async -> Void
+    let begun: ((chat: String, unsent: SideAsk.Pending?)) async -> Void
     @FocusState private var focused: Bool
 
     var body: some View {

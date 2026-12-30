@@ -32,6 +32,9 @@ test("each command group speaks Japanese under MOSS_LANG=ja, and English otherwi
   for (const g of stays) expect(ja[g]).toBe(en[g]!);
   expect(ja["a card of a bot named like a sentence"]).toContain("wants to delete this file on Beta.");
   expect(ja["cards of the chat"]).toContain("未検証のCodexを開始しますか？");
+  expect(ja.pairing).toContain("相手のデバイスにこのペアリングが表示されていません");
+  expect(ja.pairing).toContain("相手のデバイスがペアリングをキャンセルしました");
+  expect(en.pairing).toContain("the other device cancelled");
   expect(ja.settings).toContain("外観");
   // A bot named like a title of the settings keeps its name.
   expect(ja.settings).toContain("bot:look.name  Appearance: name:");

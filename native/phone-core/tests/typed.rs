@@ -86,7 +86,7 @@ fn the_protocols_fixtures_decode() {
     assert_eq!((m.id.as_str(), m.session.as_str(), m.seq, m.at), ("s_alpha#12", "s_alpha", 12, 1781270000000));
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
-    // What a bot can't say itself is a kind of its own, the engine's note about the person's plan too; a warning of another kind is no message.
+    // What a bot can't say itself is a kind of its own, the engine's note about the person's plan too; a warning of another kind keeps its plain text.
     let warns = |warning: &str| engine::session_item(&json!({ "type": "continuity_warning", "warning": warning, "seq": 5, "sessionId": "s1", "ts": 1, "text": "Said." })).unwrap().kind;
     for (name, warning) in [
         ("waiting_for_internet", WarningKind::WaitingForInternet), ("local_model", WarningKind::LocalModel),
@@ -94,7 +94,7 @@ fn the_protocols_fixtures_decode() {
     ] {
         assert_eq!(warns(name), ItemKind::Warning { warning, text: "Said.".into() });
     }
-    assert!(!matches!(warns("cross_domain_replay_dropped"), ItemKind::Warning { .. }));
+    assert_eq!(warns("cross_domain_replay_dropped"), ItemKind::Note { label: None, text: "Said.".into(), approval: None });
     let note = |from: Value| engine::session_item(&json!({ "type": "note", "from": from, "label": "Paused by itself", "seq": 5, "sessionId": "s1", "ts": 1, "text": "95 % is used." })).unwrap().kind;
     assert_eq!(note(json!({ "kind": "core" })), ItemKind::Warning { warning: WarningKind::Plan, text: "95 % is used.".into() });
     assert!(matches!(note(json!({ "kind": "plugin", "pluginId": "pack" })), ItemKind::Note { .. }));

@@ -57,6 +57,9 @@ struct CodeSessionHeader: View {
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: phoneText("Move to top level"), icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: phoneText("Nest under"), icon: .indent) { nesting = true }) }
         own.append(Entry(title: phoneText("Copy session ID"), icon: .copy) { UIPasteboard.general.string = row.id })
+        if let branch = row.branch, !branch.isEmpty {
+            own.append(Entry(title: phoneText("Copy branch"), icon: .copy) { UIPasteboard.general.string = branch })
+        }
         if let board, board.offersPanels { own.append(Entry(title: phoneText("Export session"), icon: .share) { board.showing = .export }) }
         if row.isProjectLead { own.append(Entry(title: phoneText("Finish project"), icon: .checkCircle, off: finishing) { finish = true }) }
         // What moves a session about stands together, one press further: all of it in the one menu went on under the message box.

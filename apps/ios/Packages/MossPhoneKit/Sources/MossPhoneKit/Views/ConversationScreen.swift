@@ -263,7 +263,7 @@ public struct ConversationScreen: View {
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
                                     // The words are the one element there is: they are read with the bot's name.
-                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? "Thinking")")
+                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? phoneText("Thinking"))")
                                     .accessibilityAddTraits(.updatesFrequently)
                                     .accessibilityIdentifier("bot-turn-dots")
                             } else {
@@ -1506,7 +1506,7 @@ struct AskedQuestionRow: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
         .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(phoneText("{0} asked: {1}. {2}", asker, question.parts.map(\.text).joined(separator: " "), question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer"))
+        .accessibilityLabel(phoneText("{0} asked: {1}. {2}", asker, question.parts.map(\.text).joined(separator: " "), question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? phoneText("Waiting for your answer")))
     }
 }
 

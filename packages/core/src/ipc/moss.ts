@@ -63,6 +63,8 @@ export class MossRpcError extends Error {
 /** One MOSS connection, after its hello. */
 export interface MossConn {
   readonly connId: number;
+  /** Lifetime of a local command, including requests still awaiting their first reply. */
+  readonly terminal?: AbortController;
   readonly role: MossRole;
   readonly caller: Caller;
   readonly features: readonly string[];
@@ -116,6 +118,7 @@ export type MossHandler = (conn: MossConn, params: unknown) => Promise<unknown> 
  *  params and who calls, with the connection's event stream for a method that follows a session. */
 export type LaneMethodHandler = (params: unknown, ctx: {
   caller: Caller;
+  terminalClosed?: AbortSignal;
   /** What the connection's client said it can do (`MossHelloParams.features`). */
   features?: readonly string[];
   /** The person made it on another of their environments (`MethodContext.from`). */
@@ -137,7 +140,7 @@ const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
 export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodHandler>>): Record<string, MossHandler> {
   return Object.fromEntries(Object.entries(handlers).map(([name, h]) => [name, (conn: MossConn, params: unknown) =>
-    h(params, { caller: conn.caller, features: conn.features, ...(isCodeWindow(conn) ? { window: true as const } : {}), ...(showsToolPages(conn) ? { pages: true as const } : {}), ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
+    h(params, { caller: conn.caller, features: conn.features, ...(conn.terminal ? { terminalClosed: conn.terminal.signal } : {}), ...(isCodeWindow(conn) ? { window: true as const } : {}), ...(showsToolPages(conn) ? { pages: true as const } : {}), ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
 /** The same methods for the person's call that came from another of their environments (sessions/kept-there.ts): the handler this server runs for
@@ -629,6 +632,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     if (!admitted.ok) throw new MossRpcError(MOSS_ERR.SURFACE_REFUSED, SURFACE_WHY[admitted.refusal.reason], admitted.refusal);
     const surface = admitted.surface;
     const conn: MossConn = {
+      ...(h.role === "cli" ? { terminal: new AbortController() } : {}),
       connId, role: h.role, caller, features: h.features ?? [], clientName: h.clientName, areas: new Set(), ...extra,
       ...(admitted.surface !== undefined ? { surface: admitted.surface, program: admitted.program } : {}),
       ...(verdict.kind === "door" ? { releaseDoor: { engine: verdict.release.engine } } : {}),
@@ -970,6 +974,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // An app's outbound queue over its connection's life, said once at its close (the acceptance run counts these lines).
       const out = conn.role === "app" ? conn.outbound?.() : undefined;
       if (out !== undefined) deps.log?.(`[moss] app connection ${conn.connId}: its outbound queue peaked at ${out.peakBytes} bytes; its longest backlog ${out.longestBacklogMs} ms over ${out.drains} drain(s)`);
+      conn.terminal?.abort();
       stopBeat(conn.connId);
       inflight.delete(conn.connId);
       conns.delete(conn.connId);

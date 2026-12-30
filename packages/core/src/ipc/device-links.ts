@@ -146,8 +146,9 @@ export interface DaemonLinksInput {
    *  memory reaches a computer that was off only over its link once it's back. */
   memoryMailbox?: SyncMailbox;
   answerKeyServed?: true;
-  /** Lane XC: whether one of the person's apps or phones is connected to this engine now (`devicesMethods`' `personAt`):
-   *  then a pairing or a removal made in a terminal also needs the engine's own card. */
+  /** Local apps that can answer a pairing card. */
+  pairingApp?: () => boolean;
+  /** A removal still needs a card while an app or phone is connected. */
   personAt?: () => boolean;
   /** The daemon's update gate (`RunningDaemon.updateGate`, lane M): the lease renews just before an update's restart. */
   updateGate?: UpdateRestartGate;
@@ -248,6 +249,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
       revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}), ...(links.oneGroup ? { oneGroup: links.oneGroup } : {}), whereIs: links.whereIs, ...(signedAccount ? { account: signedAccount } : {}),
       ...(input.answerKeyRotation ? { answerKeyRotation: input.answerKeyRotation } : {}),
       ...(input.answerKeyServed ? { answerKey: false as const } : {}),
+      ...(input.pairingApp ? { pairingApp: input.pairingApp } : {}),
       ...(input.personAt ? { personAt: input.personAt } : {}), ...(input.carry ? { carry: input.carry } : {}),
       terminalChanges: new TerminalChanges(input.home), log,
       ...(input.programKeys ? { programKeys: input.programKeys } : {}),

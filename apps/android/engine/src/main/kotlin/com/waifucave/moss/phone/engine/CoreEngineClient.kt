@@ -191,6 +191,8 @@ class CoreEngineClient(
 
     // What the client keeps, guarded by `this`.
     private val pairings = HashMap<String, PendingPairing>()
+    /** The pairings whose environment is being asked. */
+    private val asking = HashMap<String, PendingPairing>()
     /** The cards the core issued and that are still pending, by id, in arrival order. */
     private val issued = LinkedHashMap<String, CardView>()
     private val bots = HashMap<String, Bot>()                // by id
@@ -943,7 +945,9 @@ class CoreEngineClient(
             is CoreException.Refused -> {
                 val r = e.reason.lowercase()
                 when {
-                    "words" in r || "cancel" in r || "said no" in r -> PairingError.wordsDoNotMatch
+                    r == "the environment declined pairing" -> PairingError.computerDeclined
+                    r == "the environment cancelled pairing" -> PairingError.cancelledThere
+                    r == "the words don't match" -> PairingError.wordsDoNotMatch
                     else -> PairingError.expired
                 }
             }
@@ -1103,7 +1107,7 @@ class CoreEngineClient(
             throw pairingError(e)
         }
         val id = UUID.randomUUID().toString()
-        synchronized(this) { pairings[id] = PendingPairing(pairing, pairingCore, slotId, prefix, wasEmpty) }
+        synchronized(this@CoreEngineClient) { pairings[id] = PendingPairing(pairing, pairingCore, slotId, prefix, wasEmpty) }
         PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
@@ -1117,7 +1121,7 @@ class CoreEngineClient(
             throw if (e is CancellationException) e else pairingError(e)
         }
         val id = UUID.randomUUID().toString()
-        synchronized(this) { pairings[id] = PendingPairing(pairing, own, slot.id, slot.prefix, wasEmpty = false, kept = true) }
+        synchronized(this@CoreEngineClient) { pairings[id] = PendingPairing(pairing, own, slot.id, slot.prefix, wasEmpty = false, kept = true) }
         return PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
@@ -1190,14 +1194,15 @@ class CoreEngineClient(
     }
 
     override suspend fun confirmPairing(proposal: PairingProposal): PairedComputer = withContext(Dispatchers.IO + NonCancellable) {
-        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: throw PairingException(PairingError.expired)
+        val pending = synchronized(this@CoreEngineClient) { pairings.remove(proposal.pairingId)?.also { asking[proposal.pairingId] = it } } ?: throw PairingException(PairingError.expired)
         try {
-            pending.pairing.confirm()
+            try { pending.pairing.confirm() } finally { synchronized(this@CoreEngineClient) { asking.remove(proposal.pairingId) } }
         } catch (e: CancellationException) {
             drop(pending)
             throw e
         } catch (e: Exception) {
             drop(pending)
+            if (e is CoreException.Offline || e is CoreException.Timeout) throw PairingException(PairingError.connectionLost)
             throw pairingError(e)
         }
         val mine = withContext(Dispatchers.IO) { pending.core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
@@ -1241,7 +1246,12 @@ class CoreEngineClient(
     }
 
     override suspend fun cancelPairing(proposal: PairingProposal): Unit = io {
-        val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: return@io
+        val pending = synchronized(this@CoreEngineClient) { pairings.remove(proposal.pairingId) }
+        if (pending == null) {
+            // Its environment is being asked: it is told, and `confirmPairing` ends (paired, when the yes there came first).
+            synchronized(this@CoreEngineClient) { asking[proposal.pairingId] }?.let { runCatching { it.pairing.reject() } }
+            return@io
+        }
         runCatching { pending.pairing.reject() }
         drop(pending)
     }
@@ -1785,7 +1795,7 @@ class CoreEngineClient(
         }
         runCatching { PhonePush.remove(ctx, "", true) }
         // Fallback when unpaired or legacy leftovers exist: wipe the store completely.
-        val open = synchronized(this) { pairings.values.toList().also { pairings.clear() } }
+        val open = synchronized(this@CoreEngineClient) { pairings.values.toList().also { pairings.clear() } }
         for (p in open) {
             runCatching { p.pairing.reject() }
             runCatching { p.core.shutdown() }

@@ -64,9 +64,11 @@ internal fun List<TokenAmount>.drawn(by: UsageMeasure, models: List<TokenAmount>
 
 /** All together in the words of what is asked for: large, beside it, and what the cost leaves out. Told from [models], the same use by model, whatever
  *  the lines are by: a model has a price or none, so only these say whether the sum is all of it. */
-internal fun List<TokenAmount>.headline(by: UsageMeasure, models: List<TokenAmount> = this): Triple<String, String, String?> {
-    val (all, partly) = models.sum()
-    val note = phoneText("Some of it is not priced: the cost is at least this").takeIf { partly }
+internal fun List<TokenAmount>.headline(by: UsageMeasure, models: List<TokenAmount>? = this): Triple<String, String, String?> {
+    val missing = models.isNullOrEmpty() && isNotEmpty()
+    val (sum, partly) = (if (missing) this else models.orEmpty()).sum()
+    val all = if (missing && sum.usd == 0.0) sum.copy(usd = null) else sum
+    val note = if (missing) phoneText("Cost is incomplete. Usage by model couldn’t be loaded.") else phoneText("Some of it is not priced: the cost is at least this").takeIf { partly }
     if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, note)
     return Triple(all.costWords, all.tokenWords, note)
 }

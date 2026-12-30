@@ -231,7 +231,7 @@ fun SettingsScreen(
                 val q = query.trim()
                 Spacer(Modifier.height(8.dp))
                 if (q.isEmpty()) SettingsGroup {
-                    TabLink("", phoneText("This phone"), model.computer?.name ?: phoneText("Not paired")) { page = "" }
+                    TabLink("", phoneText("This phone"), model.computer?.let { phoneText("Paired with {0}", it.name) } ?: phoneText("Not paired")) { page = "" }
                     if (model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
                     if (!model.olderMoss && model.environments.size > 1) { RowLine(60.dp); EnvironmentPicker(model) }
                 } else {
@@ -1001,7 +1001,7 @@ internal fun SettingEntryRow(
             null -> {}
         }
 
-        if (entry.section == "telemetry") entry.help?.let {
+        if (entry.helpInline) entry.help?.let {
             Text(phoneText(it), style = MossType.footnote, color = c.secondary)
         }
         if (hereLine != null) {
@@ -1083,7 +1083,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
             color = c.text,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (entry.help != null && entry.section != "telemetry") {
+        if (entry.help != null && !entry.helpInline) {
             IconButton(
                 onClick = onHelp,
                 modifier = Modifier.size(40.dp),

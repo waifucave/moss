@@ -1,3 +1,4 @@
+import { actorField, targetLevel } from "../tree/session-level";
 import { attachFirst } from "../tree/attach-first";
 // MCP tools across computers (spec §9.1 "MCP tools across computers", the owner's design of November 3; plan §4 J,
 // M2, with lane B). The MCP host itself (servers, sign-ins, the MCP block in the prompt) is lanes B's and D's; this
@@ -566,7 +567,8 @@ export class McpRouter {
     // Another computer: `tool.run`, at this computer's level for it; it saves the files on its own disk.
     const device = this.#o.deviceOf(c.name);
     if (!device) throw new ContractError("computer_offline", `${c.name} can't be reached`, { computer: c.name });
-    const level = ctx.level ?? c.level;
+    const actor = actorField(ctx.as);
+    const level = ctx.level ?? targetLevel(c, actor.actor);
     // The folder rides under the tool's own field name (`saveTo`, or `mossSaveTo` when the tool has a `saveTo` of
     // its own), so the holder never takes a tool's own argument for it.
     const carried = { ...input, ...(saveTo && fields.saveTo ? { [fields.saveTo]: saveTo } : {}) };
@@ -578,7 +580,7 @@ export class McpRouter {
       // Ended here (the person's stop, the pause), it ends there too, as a command does.
       if (ctx.signal !== undefined) off = onAbort(ctx.signal, () => { void link.request("tool.cancel", { session: ctx.session, callId: ctx.callId, ...fenceParam(this.#o.fence) }).catch(() => {}); });
       const r = await withAnswer(ctx.answer ? undefined : this.#o.ask, askContextOf(ctx), (answer) => link.request<{ output: McpResult; isError: boolean }>("tool.run", {
-        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
+        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...actor, ...askedParam(this.#o.asked, ctx.as), ...fenceParam(this.#o.fence),
         // The pictures back as pictures (an older holder ignores it and answers saved-file lines, as before).
         ...(ctx.inlineImages === true ? { images: "inline" } : {}),
         // (An older one doesn't know the word: its server does the work itself, as before.)

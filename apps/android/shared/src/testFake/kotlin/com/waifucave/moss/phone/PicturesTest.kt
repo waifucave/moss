@@ -380,6 +380,7 @@ val PICTURES = listOf(
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
     moss("16-pair-scan", FakeLaunch.of(Screen.pairScan)),
     moss("17-pair-words", FakeLaunch.of(Screen.pairWords)),
+    moss("17-pair-words-largest", FakeLaunch.of(Screen.pairWords), fontScale = 2f),
     moss("18-unreachable", FakeLaunch.of(scenario = Scenario.unreachable)),
     moss("19-loading", FakeLaunch.of(scenario = Scenario.loading)),
     moss("20-empty", FakeLaunch.of(scenario = Scenario.empty)),
@@ -388,7 +389,7 @@ val PICTURES = listOf(
     moss("23-file-chip", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(file = true))),
     moss("24-files-row", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
     moss("26-new-bot-refused", FakeLaunch.of(Screen.newBot, scenario = Scenario.botLimit, newBotName = "Hazel"), press = "Create"),
-    // The app opened by the phone's own Camera link (the screen that asks first), and the other app's link (told to open there).
+    // The app opened by the phone's own Camera link (the words, as after a scan), and the other app's link (told to open there).
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
@@ -442,6 +443,10 @@ val PICTURES = listOf(
     moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Notifications"),
     moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
     moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
+    host("coding-levels", "tab-levels", code = true),
+    host("coding-levels-largest", "tab-levels", code = true).copy(fontScale = 2f),
+    host("bot-levels", "tab-levels"),
+    host("bot-levels-largest", "tab-levels").copy(fontScale = 2f),
     moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     code("notices-largest", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), fontScale = 2f, waitFor = "Dismiss all"),
@@ -1035,10 +1040,25 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
                 // (What isn't in anything that scrolls is where it is.)
                 if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
+                // The last row can be behind the floating search field at either text size.
+                if (tag == "settings-tab-levels") {
+                    compose.onRoot().performTouchInput { swipeUp(startY = bottom * 0.75f, endY = bottom * 0.35f) }
+                    compose.waitForIdle()
+                }
                 if (making) compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
                 else if (!picture.show || tag != picture.path.last()) compose.onNodeWithTag(tag).performClick()
             }
             compose.waitForIdle()
+        }
+        if (picture.name.startsWith("code-host-coding-levels")) {
+            compose.onNodeWithText("New coding sessions start at").assertIsDisplayed()
+        }
+        if (picture.name.startsWith("moss-host-bot-levels")) {
+            compose.onNodeWithContentDescription("Approval level: Fully automatic").assertIsDisplayed().performClick()
+            compose.waitForIdle()
+            for (choice in listOf("Ask if risky", "Fully automatic")) {
+                compose.onNode(hasText(choice) and hasAnyAncestor(isPopup())).assertIsDisplayed()
+            }
         }
         if (picture.name.startsWith("moss-65-routine-trigger")) {
             val typed = when { "-asks" in picture.name -> "words" to "parcel"; "-refused" in picture.name -> "in" to "Anna"; else -> null }

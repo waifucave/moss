@@ -235,6 +235,9 @@ export const S = {
   get pairQrNote() { return t("moss.settings.pairQrNote"); },
   get pairAppLabel() { return t("moss.settings.pairAppLabel"); },
   get pairPhoneNote() { return t("moss.settings.pairPhoneNote"); },
+  get copyPairingText() { return t("moss.settings.copyPairingText"); },
+  get pairCopyFailed() { return t("moss.settings.pairCopyFailed"); },
+  get pairCopied() { return t("moss.settings.pairCopied"); },
   get pairTextNote() { return t("moss.settings.pairTextNote"); },
   pairExpires: (at: string) => t("moss.settings.pairExpires", { at }),
   get pairLapsed() { return t("moss.settings.pairLapsed"); },
@@ -371,6 +374,7 @@ export const S = {
   get appsNone() { return t("moss.settings.appsNone"); },
   get appsHelp() { return t("moss.settings.appsHelp"); },
   get levels() { return t("moss.settings.levels"); },
+  get previousLevel() { return t("moss.settings.previousLevel"); },
   get levelsDetail() { return t("moss.settings.levelsDetail"); },
   /** MOSS Code: a change applies at once, and Fully automatic asks once more. */
   get levelsDetailCode() { return t("moss.settings.levelsDetailCode"); },

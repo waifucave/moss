@@ -88,6 +88,74 @@ final class TypedPlacesTests: XCTestCase {
         XCTAssertEqual(model.host.notes["plugin:moss/github"], "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
     }
 
+    /// The environment's sentences are read from where it says them: one that is reworded there fails here.
+    func testTheEnginesOwnSentencesAreTheOnesThePhoneKnows() throws {
+        func source(_ path: String) throws -> String { try String(contentsOf: repoRoot().appendingPathComponent("packages/core/src/" + path), encoding: .utf8) }
+        let methods = try source("plugin-host/registry-methods.ts")
+        let said = try XCTUnwrap(methods.split(separator: "`").first { $0.hasPrefix("Fill in ${") && $0.contains(" first: ") })
+        let lacking = String(said).replacing(#/\$\{held\.name\}/#, with: "GitHub").replacing(#/\$\{[^}]*\}/#, with: "Token")
+        let badPlace = "Type a folder or file, like ~/Private"
+        let reads = try source("settings-list/reads.ts")
+        XCTAssertTrue(reads.contains("\"" + badPlace + "\""))
+        japanese()
+        XCTAssertEqual(engineWords(lacking), "先にTokenを入力してください。取得方法はGitHubのページの手順にあります。")
+        XCTAssertEqual(engineWords(badPlace), "~/Privateのようにフォルダやファイルを入力してください。")
+    }
+
+    /// The card's line stands on the row too, where the setting was changed; both go with its answer.
+    func testAnAnsweredCardTakesItsLineFromTheSettingsRow() async throws {
+        let (_, model) = await settings()
+        let severe = try XCTUnwrap(model.entry(id: "plugin:weather.severeOnly"))
+        await model.setToggle(severe, to: true)
+        XCTAssertEqual(model.error(for: severe), "Look for the card to confirm.")
+        await model.cardSettled()
+        XCTAssertNil(model.error(for: severe))
+    }
+
+    /// A time-out comes after the key may have been kept: no line says it wasn't.
+    func testAKeyThatCouldNotBeConfirmedIsNotSaidToBeUnsaved() async throws {
+        let client = FakeEngineClient(scenario: .connectToken)
+        let model = SettingsModel(client: client, app: .moss, version: "1.0 (1)")
+        await model.load()
+        await model.host.refresh()
+        let token = try XCTUnwrap(model.entry(id: "plugin:moss/github.token"))
+        await client.setFail(FakeEngineClient.Failure("timed out"))
+        await model.setSecret(token, value: "made-up-token")
+        XCTAssertEqual(model.error(for: token), "That may not have been saved. Look before you try again.")
+        await model.host.loadProviders()
+        let provider = try XCTUnwrap(model.host.providers?.first { !$0.onComputer })
+        await client.setHostPagesOffered(false)
+        let taken = await model.host.saveKey(provider, key: "made-up-key")
+        XCTAssertFalse(taken)
+        XCTAssertEqual(model.host.notes["key"], "The key may not have been saved. Look before you try again.")
+    }
+
+    func testSaveASecretPressedTwiceSaysNothingAgainstTheOneOnItsWay() async {
+        let (client, model) = await settings()
+        let host = model.host
+        await client.holdHost(true)
+        let first = Task { await host.saveSecret(name: "mail", purpose: "Send", value: "made-up-value") }
+        while !host.busy.contains("secret") { await Task.yield() }
+        let second = await host.saveSecret(name: "mail", purpose: "Send", value: "made-up-value")
+        XCTAssertFalse(second)
+        XCTAssertNil(host.notes["secret"])
+        await client.holdHost(false)
+        let kept = await first.value
+        XCTAssertTrue(kept)
+    }
+
+    // MARK: Lines said outside Settings
+
+    func testPairingDictationSiriAndAFilesSizeAreSaidInJapanese() {
+        japanese()
+        XCTAssertEqual(PairingError.openInOtherApp(.code).message, "これはMOSS Codeのコードです。この端末でMOSS Codeを開いてペアリングしてください。")
+        XCTAssertEqual(PairingError.expired.message, "コードの期限が切れました。環境で新しいコードを表示してください。")
+        XCTAssertEqual(DictationRefusal.language("Deutsch").title, "Deutschの音声入力は使えません")
+        XCTAssertEqual(DoorRefusal.unreachable("Studio").words, "Studioに接続できません。電源は入っていますか。")
+        XCTAssertEqual(PhoneAsk.Outcome.asks.words("Juniper"), "Juniperがあなたを待っています。MOSSを開いてください。")
+        XCTAssertTrue(KeptFiles.words(61_000_000, of: 96_000_000).contains(" / "))
+    }
+
     // MARK: Routines
 
     /// At the largest letters the name wraps, and Return starts a new line in it.

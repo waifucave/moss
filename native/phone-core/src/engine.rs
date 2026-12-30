@@ -1573,6 +1573,12 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
         "continuity_warning" if raw_str(v, "warning") == Some("connection_problem") => ItemKind::ConnectionProblem,
         "continuity_warning" if raw_str(v, "warning") == Some("compacted") => ItemKind::Compacted { tokens: int(v, "preTokens").filter(|n| *n > 0).map(|n| n as u64) },
+        // Older phones can show the engine's exact words without knowing its warning code.
+        // This includes project_rules_unfinished and the path of the project settings file.
+        "continuity_warning" => match msg("text").filter(|s| !s.trim().is_empty()) {
+            Some(text) => ItemKind::Note { label: None, text, approval: None },
+            None => return other_item(v, kind_name, session, seq),
+        },
         "bg_task_exited" => match task_ended(v) {
             Some(k) => k,
             None => return other_item(v, kind_name, session, seq),

@@ -47,9 +47,6 @@ export interface RecordToolsDeps {
   refreshModels?(): Promise<void>;
   /** Why a model can't be used now though it is set up (a local server that isn't running), or undefined. */
   unavailable?(model: string): string | undefined;
-  /** Whether the session's computer is at the read-only level: then no bot is made and no instructions are written (read-only
-   *  is absolute, as it is for the bot's own Write of its instructions). */
-  readOnly?(): boolean;
 }
 
 export const nameOf = (t: Text): string => (typeof t === "string" ? t : t.en);
@@ -191,7 +188,6 @@ export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: ()
       const parsed = Input.safeParse(raw);
       if (!parsed.success) return fail(`EditBot takes a bot and what to change of it: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`);
       const p = parsed.data;
-      if (p.instructions !== undefined && deps.readOnly?.() === true) return fail("EditBot was refused: this environment's level is read-only, so instructions aren't changed.");
       if (p.name?.trim() === "") return fail("A bot needs a name.");
       const same = store.list().filter((b) => nameOf(b.name).toLowerCase() === p.bot.toLowerCase());
       const target = store.get(p.bot) ?? (same.length === 1 ? same[0] : undefined);
