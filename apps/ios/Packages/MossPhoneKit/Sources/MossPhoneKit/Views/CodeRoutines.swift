@@ -242,7 +242,7 @@ private struct ScheduleEditor: View {
             }
             Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }
                 .disabled(form.draft.computer.isEmpty)
-            TextField("Working folder", text: $form.draft.root).accessibilityLabel("Working folder").fadesWhenLong(form.draft.root, keepsEnd: true).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).accessibilityLabel("Working folder").autocorrectionDisabled().textInputAutocapitalization(.never)
                 .accessibilityIdentifier("code-routine-folder")
         } header: { Text("Folder") } footer: { Text("Each run starts a session in this folder, with the environment’s time and approval level.") }
     }
