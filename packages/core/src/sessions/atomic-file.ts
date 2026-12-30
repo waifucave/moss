@@ -4,7 +4,9 @@
 import { randomBytes } from "node:crypto";
 import { accessSync, closeSync, constants, existsSync, fchmodSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { below, pending, restrictionsOf, spelling, type PendingRules } from "./recovery-rules";
+export { cutSaveNotes } from "./recovery-rules";
 import { queuedText } from "../file-writes";
 import { askWorker } from "../runtime-sdk/project-thread";
 import type { ProjectRecovery } from "../runtime-sdk/project-keys-worker";
@@ -76,9 +78,6 @@ export function removeCutSaves(path: string): void {
 
 /** A save into a file itself, noted before the file is touched: what it held and what it is to hold (base64). */
 interface Note { target: string; before: string; after: string; waitingSince?: number }
-
-/** The folder of the notes of saves into files inside projects, in the MOSS home. */
-export const cutSaveNotes = (mossHome: string): string => join(mossHome, "run", "cut-saves");
 
 /** Writes `bytes` over the open file from its start, then cuts what is left of a longer old text. */
 function overwrite(fd: number, bytes: Buffer): void {
@@ -189,9 +188,6 @@ function placeOf(path: string): string {
   try { return join(realpathSync(dirname(target)), basename(target)); } catch { return target; }
 }
 
-/** A path as two spellings of it compare: a Mac's disk and Windows' take `Proj` and `proj` for one folder. */
-const spelling = (path: string): string => (process.platform === "linux" ? path : path.normalize("NFC").toLowerCase());
-
 /** Writes a note whole: under another name first, so what is read as a note is never one half written. */
 function writeNote(note: string, kept: Note): void {
   const part = `${note}.part`;
@@ -236,7 +232,7 @@ function finishNote(folder: string, name: string, o: { only?: string; mayForget?
     if (kept?.waitingSince === undefined && pid !== process.pid && running(pid) && Date.now() - statSync(note).mtimeMs < LIVE_SAVE_MS) return;
     if (kept === undefined) rmSync(note, { force: true });
     else if (o.only !== undefined && spelling(kept.target) !== o.only) return;
-    else if (finishFrom(kept)) rmSync(note, { force: true });
+    else if (finishFrom(kept)) { rmSync(note, { force: true }); pending.delete(note); }
     else notYet(note, kept, o.mayForget !== false);
   } catch (err) {
     console.error(`a save that was cut couldn't be finished yet (${(err as NodeJS.ErrnoException).code ?? "error"}): ${note} is kept`);
@@ -288,7 +284,7 @@ async function repair(note: string, kept: Note, mayForget = false): Promise<bool
   const work = askWorker({ note }, { loaded: false, stop: () => {} }).then(({ finished, message, readOnly }) => {
     if (message && !(readOnly && saidReadOnly.has(kept.target))) console.error(message);
     if (readOnly) saidReadOnly.add(kept.target);
-    if (finished) rmSync(note, { force: true });
+    if (finished) { rmSync(note, { force: true }); pending.delete(note); }
     else if (!message || readOnly) notYet(note, kept, mayForget);
   }).finally(() => { recovering.delete(key); });
   recovering.set(key, work);
@@ -318,32 +314,82 @@ export async function finishCutSavesLater(folder: string, o: { waitMs?: number; 
   await Promise.all(names.map((name) => tryNote(folder, name, o.waitMs ?? 2_000, o.again ?? TRY_AGAIN_MS)));
 }
 
-/** Files whose folder didn't answer, and until when a session isn't made to wait for them again. */
-const silent = new Map<string, number>();
-const SILENT_MS = 60_000;
+// A failed path lookup must not be repeated on every turn. Only aliases need realpath:
+// the ordinary spelling of a project and folders below it match the local journal directly.
+const looking = new Map<string, Promise<string | undefined>>();
+const pendingChecks = new Map<string, Promise<string | undefined>>();
+const RETRY_RULES_MS = 10_000;
 
-/** For a session about to read a project's rules, at `root` or in a folder under it: a cut save of its local settings is finished first,
- *  waiting `waitMs` for a slow drive. The file, where it may still be as the cut left it (so its rules may be missing), else undefined. */
-export async function finishCutRulesFirst(folder: string, root: string, waitMs = 10_000): Promise<string | undefined> {
-  let names: string[];
-  try { names = await readdir(folder); } catch { return undefined; }
-  if (names.length === 0) return undefined;
-  const real = await within(realpath(root), waitMs);
-  const under = [root, ...(real === undefined ? [] : [real])].map(spelling);
-  for (const name of names) {
-    const made = NOTE.exec(name);
-    if (made === null || made[2] !== undefined) continue;
-    const note = join(folder, name);
-    const kept = await noteOf(note);
-    if (kept === undefined || basename(kept.target) !== "settings.local.json") continue;
-    const project = spelling(dirname(dirname(kept.target)));
-    if (!under.some((at) => at === project || at.startsWith(project + sep))) continue;
-    if ((silent.get(kept.target) ?? 0) > Date.now()) return kept.target;
-    const answered = await within(repair(note, kept), waitMs);
-    if (answered === undefined) silent.set(kept.target, Date.now() + SILENT_MS);
-    if (existsSync(note)) return kept.target;
+function retryRules(note: string, kept: Note, state: PendingRules, delay = RETRY_RULES_MS): void {
+  const again = () => retryRules(note, kept, state, Math.min(300_000, delay * 6));
+  setTimeout(() => {
+    if (pending.get(note) !== state) return;
+    void (async () => {
+      if (!(await stat(note).then(() => true, (e: NodeJS.ErrnoException) => e.code !== "ENOENT"))) {
+        pending.delete(note);
+        return;
+      }
+      await within(repair(note, kept), RETRY_RULES_MS);
+      if (pending.get(note) === state) again();
+    })().catch(() => { if (pending.get(note) === state) again(); });
+  }, delay).unref();
+}
+
+/** One short budget across finding a project's path and repairing the file. The journal lives
+ *  in the engine home. Once a drive is silent only the background reader asks it again. */
+export function finishCutRulesFirst(folder: string, root: string, waitMs = 750): Promise<string | undefined> {
+  const key = folder + "\n" + spelling(resolve(root));
+  const existing = pendingChecks.get(key);
+  if (existing) return existing;
+  const check = checkRules(folder, root, waitMs).finally(() => pendingChecks.delete(key));
+  pendingChecks.set(key, check);
+  return check;
+}
+
+async function checkRules(folder: string, root: string, waitMs: number): Promise<string | undefined> {
+  const at = spelling(resolve(root));
+  const names = await readdir(folder).catch(() => undefined);
+  for (const [note, state] of pending) {
+    if (dirname(note) !== folder) continue;
+    if (names && !names.includes(basename(note))) { pending.delete(note); continue; }
+    if (below(at, spelling(state.root)) || state.aliases.has(at)) return state.file;
   }
-  return undefined;
+  if (!names?.length) return undefined;
+  const candidates = await Promise.all(names.map(async (name) => {
+    const made = NOTE.exec(name);
+    if (!made || made[2] !== undefined) return undefined;
+    const note = join(folder, name), kept = await noteOf(note);
+    if (!kept || typeof kept.target !== "string" || basename(kept.target) !== "settings.local.json") return undefined;
+    return { note, kept, project: dirname(dirname(kept.target)) };
+  }));
+  if (!candidates.some(Boolean)) return undefined;
+  const deadline = Date.now() + waitMs;
+  const find = (path: string) => candidates.find((c) => c && below(path, spelling(c.project)));
+  let match = find(at);
+  if (!match) {
+    const key = folder + "\n" + at;
+    const cached = looking.get(key);
+    if (!cached) {
+      const probe = realpath(root).then(spelling, () => undefined);
+      looking.set(key, probe);
+      setTimeout(() => { if (looking.get(key) === probe) looking.delete(key); }, 60_000).unref();
+    }
+    const real = await within(looking.get(key)!, cached ? 0 : waitMs);
+    if (!real) return undefined;
+    match = find(real);
+  }
+  if (!match) return undefined;
+  const { note, kept, project } = match;
+  const known = pending.get(note);
+  if (known) { known.aliases.add(at); return known.file; }
+  const answered = await within(repair(note, kept), Math.max(0, deadline - Date.now()));
+  if (!existsSync(note)) return undefined;
+  let previous: unknown;
+  try { previous = JSON.parse(Buffer.from(kept.before, "base64").toString("utf8")); } catch { /* the warning still names the file */ }
+  const state: PendingRules = { file: kept.target, root: project, aliases: new Set([at]), restrictions: restrictionsOf(previous), slow: answered !== true };
+  pending.set(note, state);
+  retryRules(note, kept, state);
+  return kept.target;
 }
 
 /** What a session is told of the file `finishCutRulesFirst` names. */

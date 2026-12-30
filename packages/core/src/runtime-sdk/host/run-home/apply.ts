@@ -73,7 +73,8 @@ export function assertRunHomeApplicable(runHome: unknown, target: RunHomeApplyTa
   // its `/private/var/…` real path, is the SAME working directory — the daemon's cold resume builds the
   // run home for the realpath while a directory row may carry another spelling. Two genuinely different
   // directories still differ after canonicalisation, so the check is not loosened.
-  if (target.cwd === undefined || canonicalPath(target.cwd) !== canonicalPath(runHome.input.cwd)) {
+  // Identical absolute spellings need no disk lookup, including while a network drive is asleep.
+  if (target.cwd === undefined || (target.cwd !== runHome.input.cwd && canonicalPath(target.cwd) !== canonicalPath(runHome.input.cwd))) {
     throw new RunHomeError(
       "run_home_cwd_mismatch",
       `this run home was built for ${runHome.input.cwd} and the generation's cwd is ${target.cwd === undefined ? "unset" : target.cwd}; its project walk, trust and path anchors belong to one working directory`,

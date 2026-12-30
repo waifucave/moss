@@ -798,6 +798,12 @@ async function ready(): Promise<void> {
       here: (id, offer) => { keptReads.get(id)?.(); return keptWindows().here(keptNameOf(id), offer); },
       window: (id, state) => keptWindows().keepWindow(keptNameOf(id), state),
       box: (box, words, files, folder) => keptWindows().keepBox(box, words, files, folder),
+      sent: (from, session, words, files) => {
+        keptWindows().sentBox(session, words, files);
+        for (const win of [mainWindow, sessionWindows.windowOf(session)]) {
+          if (liveWin(win) && win.id !== from) runtime.shellMessage(win.id, { type: "draft-sent", session, words, files });
+        }
+      },
       file: (at) => { const path = "path" in at ? at.path : fileGrants.get(at.pluginId, at.token)?.path; return path === undefined ? undefined : keptWindows().placed(path); },
       files: (box) => keptWindows().files(box),
     },

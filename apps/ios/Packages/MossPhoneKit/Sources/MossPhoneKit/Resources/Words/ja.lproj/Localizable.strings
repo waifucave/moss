@@ -683,6 +683,7 @@
 "Copying to %lld" = "%1$lldにコピー中";
 "Correct" = "正解";
 "Cost" = "費用";
+"Cost is incomplete. Usage by model couldn’t be loaded." = "モデル別の使用量を読み込めなかったため、費用は一部のみです。";
 "Cost per day" = "日別の費用";
 "Couldn't change the mode." = "モードを変更できませんでした。";
 "Couldn't change the page's size." = "ページのサイズを変更できませんでした。";
@@ -730,6 +731,7 @@
 "Couldn’t load the options" = "選択肢を読み込めませんでした";
 "Couldn’t load the recorded changes." = "記録された変更を読み込めませんでした。";
 "Couldn’t load the request. Try again." = "リクエストを読み込めませんでした。もう一度お試しください。";
+"Couldn’t load the rest of the files." = "残りのファイルを読み込めませんでした。";
 "Couldn’t load the simulators on {0}." = "{0}のシミュレータを読み込めませんでした。";
 "Couldn’t load the simulators on %@." = "%1$@のシミュレータを読み込めませんでした。";
 "Couldn’t load the simulators on %lld." = "%1$lldのシミュレータを読み込めませんでした。";

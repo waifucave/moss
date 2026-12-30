@@ -683,6 +683,7 @@
 "Copying to %lld" = "Copying to %1$lld";
 "Correct" = "Correct";
 "Cost" = "Cost";
+"Cost is incomplete. Usage by model couldn’t be loaded." = "Cost is incomplete. Usage by model couldn’t be loaded.";
 "Cost per day" = "Cost per day";
 "Couldn't change the mode." = "Couldn't change the mode.";
 "Couldn't change the page's size." = "Couldn't change the page's size.";
@@ -730,6 +731,7 @@
 "Couldn’t load the options" = "Couldn’t load the options";
 "Couldn’t load the recorded changes." = "Couldn’t load the recorded changes.";
 "Couldn’t load the request. Try again." = "Couldn’t load the request. Try again.";
+"Couldn’t load the rest of the files." = "Couldn’t load the rest of the files.";
 "Couldn’t load the simulators on {0}." = "Couldn’t load the simulators on {0}.";
 "Couldn’t load the simulators on %@." = "Couldn’t load the simulators on %1$@.";
 "Couldn’t load the simulators on %lld." = "Couldn’t load the simulators on %1$lld.";

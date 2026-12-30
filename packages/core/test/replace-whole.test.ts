@@ -11,6 +11,10 @@ import { TrustStore } from "../src/agent/trust";
 import { authorityRevision } from "../src/authority-revision";
 import { bootstrapMossDir, bootstrapMossDirLater } from "../src/moss-dir";
 import { coldResumeRunHomeFor } from "../src/runtime-sdk/session-driver";
+import { buildRunHome } from "../src/runtime-sdk/host";
+import { CORE_BRAND } from "../src/runtime-sdk/brand";
+import { projectDenyRules } from "../src/fence/win-project-rules";
+import { pendingProjectRules } from "../src/sessions/recovery-rules";
 import { cutSaveNotes, finishCutRulesFirst, finishCutSaves, finishCutSavesLater, saveJsonFile } from "../src/sessions/atomic-file";
 import { addLocalDir, loadSettings, saveSettings, setProviderModel } from "../src/settings";
 import { settingsSource } from "../src/sync/settings";
@@ -607,6 +611,45 @@ test("where the cut save can't be finished before a session reads the rules, the
     spy.mockRestore();
   }
   expect(await finishCutRulesFirst(cutSaveNotes(at), join(dir(), "elsewhere"))).toBeUndefined();
+});
+
+test("a silent project costs one wait, keeps its old rules and finishes in the background", async () => {
+  const at = home(), p = project(), folder = cutSaveNotes(at);
+  const input = {
+    home: at, cwd: p.at, trustedProjectRoot: p.at, gitRoot: null, brand: CORE_BRAND,
+    mode: "code" as const, leg: "winter" as const, dispatchChild: false, mcpDisabled: [],
+    reservedMcpServerNames: [], memoryDir: join(at, "sdk", "memory"),
+  };
+  writeFileSync(join(p.at, ".moss", "settings.json"), JSON.stringify({ permissions: { deny: ["Read(./private)"] } }));
+  writeFileSync(p.path, JSON.stringify({ permissions: { deny: ["Edit(./notes)"], ask: ["Bash(git:*)"], additionalDirectories: ["/kept"] } }));
+  const first = await buildRunHome(input);
+  await first.dispose();
+  powerCut(() => addLocalDir(p.at, "/more", at));
+  const wake = Promise.withResolvers<void>();
+  let asked = 0, paths = 0;
+  const slow = statOf(join(p.at, ".moss"), async (real) => { asked++; await wake.promise; return real(); });
+  const realpath = fsp.realpath;
+  const path = spyOn(fsp, "realpath").mockImplementation(((name: string) => {
+    if (name === p.at) { paths++; return new Promise(() => {}); }
+    return realpath(name);
+  }) as typeof fsp.realpath);
+  try {
+    expect(await finishCutRulesFirst(folder, p.at, 30)).toBe(p.path);
+    expect(await finishCutRulesFirst(folder, p.at, 30)).toBe(p.path);
+    expect(await finishCutRulesFirst(folder, join(p.at, "sub"), 30)).toBe(p.path);
+    expect([paths, asked]).toEqual([0, 1]);
+    expect(pendingProjectRules(at, p.at)?.slow).toBe(true);
+    const next = await buildRunHome(input);
+    try {
+      expect(next.effectiveSettings.permissions).toMatchObject({ deny: ["Read(./private)", "Edit(./notes)"], ask: ["Bash(git:*)"] });
+      expect(projectDenyRules(p.at, { trusted: true, userHome: at, mossHome: at })).toEqual(["Read(./private)", "Edit(./notes)"]);
+      expect(projectDenyRules(p.at, { trusted: false, userHome: at, mossHome: at })).toEqual([]);
+    } finally { await next.dispose(); }
+  } finally { path.mockRestore(); slow.mockRestore(); wake.resolve(); }
+  await until(() => notes(at).length === 0);
+  expect(await finishCutRulesFirst(folder, p.at)).toBeUndefined();
+  expect(pendingProjectRules(at, p.at)).toBeUndefined();
+  expect(folders(p.path)).toEqual(["/kept", "/more"]);
 });
 
 test("the router's own resume finishes a project's cut save before its run folder is built", async () => {

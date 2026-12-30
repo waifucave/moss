@@ -175,6 +175,9 @@ internal fun LibraryPage(client: EngineClient, bots: List<Bot>, ways: LibraryWay
                         repeat(beside - line.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+                if (model.failed && model.items.isNotEmpty()) item("missing-files") {
+                    Text(phoneText("Couldn’t load the rest of the files."), Modifier.padding(vertical = 10.dp), color = c.destructive, style = MossType.footnote)
+                }
                 if (model.items.isNotEmpty() && !narrowed) model.foot?.let { item("foot") { Text(it, Modifier.padding(horizontal = 18.dp, vertical = 12.dp), color = c.quiet, style = MossType.footnote) } }
             }
         }
