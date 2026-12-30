@@ -32,6 +32,10 @@ on:
         description: "Take only the README's pictures"
         type: boolean
         default: false
+      review_only:
+        description: "Only the review's scenes, every one of MOSS Code's pages and cards (one Mac)"
+        type: boolean
+        default: false
       glass_only:
         description: "Only the glass: MOSS Code in a real window over a red and a bright desktop picture"
         type: boolean
@@ -126,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.full_window_only && '["full-window"]' || inputs.page_only && '["page"]' || inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
+        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.full_window_only && '["full-window"]' || inputs.page_only && '["page"]' || inputs.glass_only && '["glass"]' || inputs.review_only && '["review"]' || '["review","readme","glass"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"

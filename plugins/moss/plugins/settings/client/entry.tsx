@@ -44,11 +44,15 @@ export interface SettingsEntryProps {
    *  in it to bring into view and mark (lane E's `useOpen`: a device's id on Devices, a plugin's id on Plugins, a
    *  computer's name on Levels, a bot's id on Bots). `key` is one plugin's key (`item`: its id, and the time of the press, so that
    *  a second press is another place): its row on the keys' page, where a press of its own opens the app's key dialog. */
-  params?: { section?: string; item?: string };
+  params?: { section?: string; item?: string; /** A card whose row behind the bell was pressed. */ card?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
   /** The shell asks for the settings as rows (SettingsRows.tsx) instead of their page. */
   onActions?: (actions: WindowAction[]) => void;
+  /** With no Settings open the shell asks for these cards alone (their ids), over its window: they look and answer as they do over Settings. */
+  ownCards?: readonly string[];
+  /** The person's cards placed in this window (the shell says them): the only ones asked here. */
+  cardsHere?: readonly string[];
   /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
   accountTimers?: { waitMs?: number; pollMs?: number };
 }
@@ -135,8 +139,9 @@ async function load(core: CoreClient): Promise<Loaded> {
   };
 }
 
-/** Settings' page; or, for the window's search, only its rows. */
+/** Settings' page; or, for the window's search, only its rows; or, with neither open, only the cards about what the person started. */
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
+  if (props.ownCards !== undefined) return <div className="cl-settings__alone" data-code-settings=""><SettingsCards only={props.ownCards} /></div>;
   return props.onActions !== undefined ? <SettingsRows navigate={props.navigate} onActions={props.onActions} /> : <SettingsPage props={props} />;
 }
 
@@ -585,7 +590,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
 
   return (
     <SettingsModal
-      cards={<SettingsCards />}
+      cards={<SettingsCards {...(props.params?.card === undefined ? {} : { asked: props.params.card })} {...(props.cardsHere === undefined ? {} : { here: props.cardsHere })} />}
       {...(failure !== undefined ? { failure } : {})}
       onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}

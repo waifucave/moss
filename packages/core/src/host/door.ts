@@ -76,6 +76,8 @@ export interface HostDoorDeps {
   midWork(): MidWork;
   /** Opens MOSS or MOSS Code: shows its window if it runs, else starts it through the OS. */
   openApp(program: "moss" | "code", target?: { session: string } | { newSession: true }): Promise<void>;
+  /** Which of the two are on this environment: installed, or running now. */
+  apps?(): ("moss" | "code")[];
   /** Stops the host, both apps and the engine (after the answer to the click has gone). */
   quitEverything(): void;
   /** Where the bots are shown now (lane BT's switch); default `moss`, the rule after the bots have left MOSS Code. */
@@ -251,7 +253,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     },
     [HOST_METHODS.hostStatus.name]: (_conn, raw) => {
       HOST_METHODS.hostStatus.params.parse(raw ?? {});
-      return statusNow(deps.supervisor.status());
+      return { ...statusNow(deps.supervisor.status()), ...(deps.apps === undefined ? {} : { apps: deps.apps() }) };
     },
     [HOST_METHODS.hostTabFrame.name]: (conn, raw) => {
       const p = HOST_METHODS.hostTabFrame.params.parse(raw);

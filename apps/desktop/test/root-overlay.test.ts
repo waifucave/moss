@@ -36,18 +36,20 @@ describe("what the root document draws beside the shell's frame", () => {
     expect(Number(bell)).toBeCloseTo(1 - Number(shows) / 100);
   });
 
-  test("every element the root document holds is in the flow, except the three that cannot cover a showing shell", () => {
+  test("every element the root document holds is in the flow, except the four that cannot cover a card in a showing shell", () => {
     expect(bodyIds).toContain("moss-stage");
     // Why each of these may be out of the flow; a new overlay is not on this list and fails here.
     const allowed: Record<string, string> = {
       "moss-page": "the core's own dialog: a modal over the window by design, and steps aside (display: none) while a card waits",
       "moss-drag": "the drag strip: off while the shell's frame shows with no page or with the page stepped aside for a card, on only while a page is open over the frame (root.ts syncDrag, checked below)",
       "moss-focus-stop": "no box at all",
+      "moss-dim": "what dims the window under the person's own card: off (display: none) while a session's card stands in a window (own-change.ts dimsUnderOwnCard)",
     };
     const loose = bodyIds.filter((id) => id !== "moss-stage" && OUT_OF_FLOW.test(declarations(`#${id}`).position ?? "")).filter((id) => allowed[id] === undefined);
     expect(loose).toEqual([]);
     expect(declarations("#moss-page").position).toMatch(OUT_OF_FLOW);
     expect(declarations("#moss-page[data-aside]").display ?? declarations("#moss-page[hidden], #moss-page[data-aside]").display).toBe("none");
+    expect(declarations("#moss-dim[hidden]").display).toBe("none");
     expect(declarations("#moss-focus-stop")).toMatchObject({ width: "0", height: "0" });
   });
 
@@ -55,7 +57,7 @@ describe("what the root document draws beside the shell's frame", () => {
     // Anything stacked in the root document can make the browser's occlusion test read the shell's sealed buttons as not visible
     // (the Notices strip with `position: relative; z-index: 11` did, on Windows). The banners are in the flow and show only when set.
     const stackers = ["position", "z-index", "transform", "filter", "backdrop-filter", "opacity", "isolation", "will-change", "mix-blend-mode", "contain"];
-    const allowedStacked = new Set(["moss-page", "moss-drag", "moss-focus-stop", "moss-banner", "moss-release"]);
+    const allowedStacked = new Set(["moss-page", "moss-drag", "moss-focus-stop", "moss-dim", "moss-banner", "moss-release"]);
     const found = bodyIds
       .filter((id) => !allowedStacked.has(id))
       .flatMap((id) => Object.entries(declarations(`#${id}`)).filter(([k, v]) => stackers.includes(k) && !(k === "position" && (v === "static" || v === "relative")) && !(k === "opacity" && v === "1")).map(([k, v]) => `#${id} ${k}: ${v}`));
@@ -180,6 +182,15 @@ describe("the drag strip, the one fixed element, is off wherever the shell's fra
     expect([strip.hasAttribute("data-floating"), strip.hasAttribute("data-in-shell")]).toEqual([false, false]);
     shell.dataset.mossLayer = "moss";
     onMessage!({ type: "core-notices-placement", floating: false });
+
+    // The person's own card stands over the window: it is dimmed under it, over the frame, and clear again when the card is gone.
+    const dim = document.getElementById("moss-dim")!;
+    expect(dim.hidden).toBe(true);
+    onMessage!({ type: "core-dim", on: true });
+    expect(dim.hidden).toBe(false);
+    expect(Number(declarations("#moss-dim")["z-index"])).toBeGreaterThan(Number(declarations("#moss-drag")["z-index"]));
+    onMessage!({ type: "core-dim", on: false });
+    expect(dim.hidden).toBe(true);
 
     onMessage!({ type: "core-page-aside", aside: true });
     await wait();

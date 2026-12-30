@@ -289,6 +289,9 @@ body:has(.seal-button.glyph) .state { display: none }
 .seal-own body, body:has(.own) { background: transparent }
 .own { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 0; background: var(--seal-surface); border: 1px solid var(--seal-hairline); border-radius: 18px; overflow: clip }
 .own-head { -webkit-app-region: drag }
+/* Placed in MOSS Code's window it is the inside of the card that holds it: that one has the rim, and nothing moves it. */
+.seal-own[data-framed] .own { min-height: 0; border: 0; border-radius: 0 }
+.seal-own[data-framed] .own-head { -webkit-app-region: no-drag }
 .own-head { display: flex; gap: 10px; align-items: flex-start }
 .own-head .shield { flex: none; margin-top: 2px; color: #C27C00 }
 @media (prefers-color-scheme: dark) { :root:not([data-scheme]) .own-head .shield { color: #ECD575 } }

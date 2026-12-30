@@ -83,7 +83,7 @@ export const notifier = {
   async notify(update: NotifierUpdate): Promise<void> {
     await current?.notify(update);
   },
-  async clear(): Promise<void> {
-    await current?.clear();
+  async clear(who?: { bot?: string; session?: string } | null): Promise<void> {
+    await current?.clear(who);
   },
 };

@@ -90,8 +90,9 @@ export type HandlerExport = Handler<any, any> | HandlerObject;
  *  Provisional for lanes D and I. */
 export interface NotifierHandler {
   notify(update: NotifierUpdate, ctx: NotifierContext): void | Promise<void>;
-  /** The user caught up: everything is seen. */
-  clear(args: undefined, ctx: NotifierContext): void | Promise<void>;
+  /** The user caught up. `args` says with whom, as the update named it: a bot, or a coding session or an agent; what the others
+   *  wait for is not seen. With none of the two, everything is. */
+  clear(args: { bot?: string; session?: string } | undefined, ctx: NotifierContext): void | Promise<void>;
 }
 
 /** A notifier's context. `desktop` is the local app's notifications on the computer the notifier runs on (lane G's
@@ -124,7 +125,8 @@ export interface PillTargetHandler {
  *  computers sends that service no content at all: waifucave push sends `{ badge: unseen }` alone. */
 export interface NotifierUpdate {
   /** One more for each update on this computer. The core coalesces: while a `notify` call runs, a newer update
-   *  replaces the one waiting, so a notifier may see gaps and always ends on the latest (lane D's review). */
+   *  replaces the waiting one about the same thing (the same bot or session and kind, the same plugin), so a notifier may
+   *  see gaps and always ends on the latest of each (lane D's review). */
   seq: number;
   kind: "message" | "card" | "question" | "routine-result" | "agent-finished" | "notification";
   /** How many updates the user hasn't seen, as the core counts them; always sent. */
