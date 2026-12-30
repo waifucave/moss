@@ -152,13 +152,18 @@ export function servePanel(channel: ChannelHandlerLike): void {
     const project = new ProjectChannel(files);
     saves.add(project);
     channel.onClose?.(() => { saves.delete(project); void project.close().catch(() => {}); });
-    handlers.projectStamp = (a) => project.stamp(rec(a).token);
+    handlers.projectStamp = (a) => project.stamp(rec(a).token, rec(a).writing === true);
     handlers.beginSave = (a) => project.begin(rec(a).token);
     handlers.endSave = (a) => project.end(rec(a).token);
-    handlers.projectPart = (a, bytes) => project.part(str(rec(a).path, 4096), Number(rec(a).offset), rec(a).last === true, bytes);
-    handlers.removeProjectFile = (a) => project.remove(str(rec(a).path, 4096), str(rec(a).journalHash, 64));
+    const expected = (a: unknown) => rec(a).expectedHash === null ? null : str(rec(a).expectedHash, 64);
+    const published = async (result: Promise<unknown>) => {
+      try { await result; return { ok: true }; }
+      catch (e) { return { ok: false, code: (e as { code?: string })?.code ?? "failed" }; }
+    };
+    handlers.projectPart = (a, bytes) => published(project.part(str(rec(a).path, 4096), Number(rec(a).offset), rec(a).last === true, expected(a), bytes));
+    handlers.removeProjectFile = (a) => published(project.remove(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));
     handlers.writeFile = (a, bytes) => rec(a).project === true
-      ? project.whole(str(rec(a).path, 4096), bytes) : ui.writeFile(a, bytes);
+      ? published(project.whole(str(rec(a).path, 4096), expected(a), bytes)) : ui.writeFile(a, bytes);
   }
   serveChannel(handlers)(channel);
 }

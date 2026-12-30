@@ -200,7 +200,7 @@ export interface Hub {
 }
 
 /** Starts the real host half on a fake API and returns a hub to open fake panels on. */
-export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles, older = false): Hub {
+export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles, older: boolean | 'refused' = false): Hub {
   const files = o !== undefined && "tree" in o ? o : files2;
   const editorFolder = o !== undefined && "editorFolder" in o ? o.editorFolder : undefined;
   const hub: Hub = { ...(files ? { files } : {}), callSession: "s1", panels: [], sent: [], dataFolder: tmp() };
@@ -213,9 +213,9 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
     resolve(_plugin, ref, access) {
       const token = ref.split("/")[0]!;
       if (!files || (access === "write" && !files.writable.has(token))) throw new Error("picked to open, not to save");
-      const root = files.diskPath(token);
+      const root = access === "read" ? dirname(files.diskPath(token + "/member")) : files.diskPath(token);
       mkdirSync(root, { recursive: true });
-      return { path: files.diskPath(ref), grant: { path: root, kind: "folder" } };
+      return { path: ref === token ? root : files.diskPath(ref), grant: { path: root, kind: "folder" } };
     },
   });
   host.start({
@@ -231,11 +231,16 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
       async readBytes(ref: string, opts?: { offset?: number; length?: number }) {
         return ref.endsWith("/.mochi-save.lock") ? readFileSync(files.diskPath(ref)) : files.readBytes(ref, opts);
       },
-      async writeBegin(path: string) {
+      async writeBegin(path: string, options?: { expectedHash?: string | null }) {
         if (!files.writable.has(path.split("/")[0]!)) throw new Error("that file was picked to open, not to save");
+        if (options?.expectedHash !== undefined) {
+          const data = files.tree.get(path);
+          const hash = data ? new Bun.CryptoHasher("sha256").update(data).digest("hex") : null;
+          if (hash !== options.expectedHash) throw Object.assign(new Error("replaced"), { code: "conflict" });
+        }
         return pieced.writeBegin(path);
       },
-      ...(older ? {} : { folderSave: (token: string, op: FolderSaveOperation) => saves.run("editor", token, op) }),
+      ...(older === "refused" ? { folderSave: async () => { throw Object.assign(new Error("old"), { code: "refused" }); } } : older ? {} : { folderSave: (token: string, op: FolderSaveOperation) => saves.run("editor", token, op) }),
     } }),
   });
   return hub;

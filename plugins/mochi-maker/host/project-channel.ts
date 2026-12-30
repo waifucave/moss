@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { writeLarge } from "@waifucave/moss-plugin-sdk";
 import type { FilesApi } from "@waifucave/moss-plugin-sdk";
 import { PIECE } from "../shared/blobs";
-import { CAPS, isOwnFile, JOURNAL, LOCK } from "../shared/project-files";
+import { CAPS, isOwnFile, JOURNAL, LOCK, objectFolders, memberName, type Observation } from "../shared/project-files";
 
 export type PickedFiles = Pick<FilesApi, "list" | "stat" | "readBytes" | "folderSave" | "writeBegin" | "writeEnd" | "writePiece">;
 type Held = { handle: string; token: string };
@@ -15,13 +15,24 @@ const grant = (value: unknown) => {
 // Opening needs only the engine's read grant, even when the host cannot
 // open paths directly. Hash the text itself: two saves can fall within the
 // same millisecond. Pictures and sound already have content-derived names.
-async function stamp(token: string, files: PickedFiles): Promise<string | null> {
+const errorCode = (error: unknown) => (error as { code?: string })?.code;
+const unavailable = (error: unknown) => ["refused", "unsupported", "not_found", "not_implemented", "method_not_found"].includes(errorCode(error) ?? "");
+
+async function stamp(token: string, files: PickedFiles, own: boolean): Promise<Observation | null> {
+  const fold = process.platform === "win32" || process.platform === "darwin";
+  // Older plugin hosts throw on lookup of an unknown member, but support "in".
+  let unsupported = !("folderSave" in files);
   const busy = async () => {
-    if (!await files.stat(token + "/" + LOCK)) return false;
-    if (typeof files.folderSave !== "function") return true;
-    return (await files.folderSave(token, { action: "status", name: "mochi" })).busy !== false;
+    if (own) return false;
+    if (!unsupported) {
+      try { return (await files.folderSave!(token, { action: "status", name: "mochi" })).busy !== false; }
+      catch (e) { if (!unavailable(e)) throw e; unsupported = true; }
+    }
+    return !!await files.stat(token + "/" + LOCK);
   };
-  if (await busy()) return null;
+  if (await busy()) return unsupported ? { stamp: "", fold, unsupported } : null;
+  let linked: string | undefined;
+  const members: string[] = [];
   const h = createHash("sha256");
   const dirs = [token];
   let total = 0, count = 0;
@@ -29,9 +40,11 @@ async function stamp(token: string, files: PickedFiles): Promise<string | null> 
     const dir = dirs.pop()!;
     const entries = await files.list(dir);
     for (const f of entries.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) {
-      const rel = f.path.slice(token.length + 1);
-      if (f.type === "dir" && ["assets", "meshes", "deformers", "expressions", "motions"].includes(rel)) dirs.push(f.path);
+      const rel = memberName(f.path.slice(token.length + 1), fold);
+      if (f.type === "symlink" && (isOwnFile(rel) || objectFolders.includes(rel) || rel === JOURNAL)) linked ??= rel;
+      if (f.type === "dir" && objectFolders.includes(rel)) dirs.push(f.path);
       if (f.type !== "file" || (rel !== JOURNAL && !isOwnFile(rel))) continue;
+      members.push(rel);
       h.update(JSON.stringify([rel, f.size, f.modifiedAt]));
       if (rel.startsWith("assets/")) continue;
       // readFolder and journalAt report the size error before opening these.
@@ -50,7 +63,12 @@ async function stamp(token: string, files: PickedFiles): Promise<string | null> 
       }
     }
   }
-  return await busy() ? null : h.digest("hex");
+  for (let i = 0; !unsupported && !linked && i < members.length; i += 128) {
+    try { linked = (await files.folderSave!(token, { action: "inspect", members: members.slice(i, i + 128) })).linked; }
+    catch (e) { if (!unavailable(e)) throw e; unsupported = true; }
+  }
+  if (await busy()) return unsupported ? { stamp: "", fold, unsupported } : null;
+  return { stamp: h.digest("hex"), fold, ...(linked ? { linked } : {}), unsupported };
 }
 
 export class ProjectChannel {
@@ -82,25 +100,24 @@ export class ProjectChannel {
     return this.serial(() => this.release());
   }
 
-  stamp(token: unknown): Promise<string | null> {
-    return stamp(grant(token), this.files);
+  stamp(token: unknown, writing: boolean): Promise<Observation | null> {
+    const key = grant(token);
+    return stamp(key, this.files, writing && this.held?.token === key);
   }
 
   begin(token: unknown): Promise<boolean | "readOnly" | "unsupported"> {
     return this.serial(async () => {
       if (this.closed || this.held) return false;
       const key = grant(token);
-      if (typeof this.files.folderSave !== "function") return "unsupported";
+      if (!("folderSave" in this.files) || !this.files.folderSave) return "unsupported";
       try {
         const answer = await this.files.folderSave(key, { action: "begin", name: "mochi" });
         if (answer?.busy) return false;
         if (!answer?.handle) return "unsupported";
         this.held = { token: key, handle: answer.handle };
       } catch (e) {
-        const message = e instanceof Error ? e.message : String(e);
-        if (/unknown.*(api|call)|not served|unsupported|folderSave/i.test(message)) return "unsupported";
-        if (/EACCES|EPERM|EROFS|permission denied|read.only|not to save/i.test(message) ||
-            ["EACCES", "EROFS", "EPERM"].includes((e as NodeJS.ErrnoException).code ?? "")) return "readOnly";
+        if (unavailable(e)) return "unsupported";
+        if (["EACCES", "EROFS", "EPERM"].includes(errorCode(e) ?? "")) return "readOnly";
         throw e;
       }
       if (this.closed) await this.release();
@@ -121,22 +138,22 @@ export class ProjectChannel {
     });
   }
 
-  whole(path: string, bytes?: Uint8Array): Promise<unknown> {
+  whole(path: string, expectedHash: string | null, bytes?: Uint8Array): Promise<unknown> {
     return this.write(path, async ({ handle }) => {
       const rel = path.slice(path.indexOf("/") + 1);
       if (!bytes || !(isOwnFile(rel) || rel === JOURNAL)) throw new Error("Missing project member.");
-      return writeLarge(this.files, path, bytes, { createDirs: true, saveHandle: handle });
+      return writeLarge(this.files, path, bytes, { createDirs: true, saveHandle: handle, expectedHash });
     });
   }
 
   /** Larger members cross the channel in order. Only the final piece
    * publishes the engine's temporary file. Closing the channel aborts it. */
-  part(path: string, offset: number, last: boolean, bytes?: Uint8Array): Promise<void> {
+  part(path: string, offset: number, last: boolean, expectedHash: string | null, bytes?: Uint8Array): Promise<void> {
     return this.write(path, async ({ handle: saveHandle }) => {
       const rel = path.slice(path.indexOf("/") + 1);
       if (!bytes || !(isOwnFile(rel) || rel === JOURNAL)) throw new Error("Missing project member.");
       if (!this.staged && offset === 0) {
-        const { handle } = await this.files.writeBegin!(path, { createDirs: true, saveHandle });
+        const { handle } = await this.files.writeBegin!(path, { createDirs: true, saveHandle, expectedHash });
         this.staged = { handle, at: 0, path };
       }
       const part = this.staged;

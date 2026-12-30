@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { hostname } from "node:os";
 import { performance } from "node:perf_hooks";
 import { stop } from "../host/index";
-import { readFileSync, chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { memberName } from "../shared/project-files";
+import { linkSync, readFileSync, chmodSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
@@ -658,19 +659,87 @@ describe("two editors in one picked folder", () => {
     expect(files.tree.has(marker)).toBe(false);
   });
 
+  test("a missing journal picture stops opening with its name", async () => {
+    const name = assetName("d");
+    files.tree.set(marker, bytes(JSON.stringify({ version: 1, files: [], unchanged: { [name]: "a".repeat(64) } })));
+    await expect(desktop.openProject()).rejects.toThrow(name);
+    expect(files.tree.has(marker)).toBe(true);
+    expect(files.removes).toEqual([]);
+  });
+
+  test("a hard-linked member is reported before saving and a fresh copy is possible", async () => {
+    const notes: string[] = [];
+    desktop = new MossDesktop({ files, channel, onNote: t => notes.push(t) });
+    linkSync(files.diskPath("grant:g1/meshes/a.json"), files.diskPath("grant:g1/spare"));
+    const opened = await desktop.openProject();
+    expect(notes[0]).toContain("meshes/a.json is linked");
+    await expect(save()).rejects.toThrow("save a copy in another folder");
+    expect(files.tree.has(marker)).toBe(false);
+    files.picks.folder.push({ token: "grant:other", name: "Other" });
+    await desktop.saveProject(null, "New", opened!.files.filter(([p]) => p !== "notes.txt"), "key");
+    expect(files.tree.has("grant:other/meshes/a.json")).toBe(true);
+  });
+
+  test("a linked folder the grant cannot read never opens as an empty one", async () => {
+    const list = files.list;
+    files.list = async path => (await list(path)).map(f => f.path.endsWith("/meshes") ? { ...f, type: "symlink" as const } : f);
+    await expect(desktop.openProject()).rejects.toThrow("meshes is linked");
+    expect(files.tree.has(marker)).toBe(false);
+  });
+
+  test("an old engine's refusal is recognized by code regardless of its words", async () => {
+    hub = startHost(files, undefined, "refused");
+    make();
+    await desktop.openProject();
+    await expect(save()).rejects.toThrow("Update MOSS");
+    expect(files.tree.has(marker)).toBe(false);
+    files.tree.set(lock, bytes("busy"));
+    await expect(desktop.openRecent("Hana")).rejects.toThrow("Update MOSS");
+  });
+
+  test("an edit between the panel check and the write is named and kept, also in Japanese", async () => {
+    await desktop.openProject();
+    const { request } = channel;
+    channel.request = (async (...a: Parameters<typeof request>) => {
+      if (a[0] === "writeFile" && (a[1] as { path: string }).path === "grant:g1/mochi-project.json")
+        files.tree.set("grant:g1/mochi-project.json", bytes("external"));
+      return request.apply(channel, a);
+    }) as typeof request;
+    setWindowStrings(jaTable);
+    try {
+      const error = await save().catch((e: Error) => e.message);
+      expect(error).toContain("mochi-project.json が変更");
+      expect(error).toContain("別のフォルダ");
+      expect(error).not.toContain("replaced");
+      await expect(desktop.saveProject(null, "new", [["notes.txt", bytes("x")]], "key")).rejects.toThrow("プロジェクトファイル");
+      await expect(desktop.readFolder("grant:g1", { maxEntries: 100, maxEntryBytes: 1, maxTotalBytes: 1000 })).rejects.toThrow("大きすぎます");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
+    expect(text(files.tree.get("grant:g1/mochi-project.json"))).toBe("external");
+    expect(files.tree.has(marker)).toBe(true);
+  });
+
+  test("disk spelling is normalized only on a folded volume", () => {
+    expect(memberName("Meshes", true)).toBe("meshes");
+    expect(memberName("Meshes/MESH_0001.JSON", true)).toBe("meshes/mesh_0001.json");
+    expect(memberName("MOCHI-PROJECT.JSON", true)).toBe("mochi-project.json");
+    expect(memberName("MOCHI-PROJECT.JSON", false)).toBe("MOCHI-PROJECT.JSON");
+    expect(memberName("My notes.TXT", true)).toBe("My notes.TXT");
+  });
+
   test("a large member stays staged until its final piece, and a closed panel discards the partial write", async () => {
     await desktop.openProject();
     const first = channelFor(hub);
     const path = "grant:g1/mochi-project.json";
+    const expectedHash = new Bun.CryptoHasher("sha256").update(files.tree.get(path)!).digest("hex");
     expect(await first.channel.request("beginSave", { token: "grant:g1" })).toBe(true);
-    await first.channel.request("projectPart", { path, offset: 0, last: false }, { bytes: bytes("one") });
+    await first.channel.request("projectPart", { path, expectedHash, offset: 0, last: false }, { bytes: bytes("one") });
     expect(text(files.tree.get(path))).toBe('{"v":1}');
     first.close();
     await waitForLockRelease(files.diskPath(lock));
     expect(text(files.tree.get(path))).toBe('{"v":1}');
     expect(await channel.request("beginSave", { token: "grant:g1" })).toBe(true);
-    await channel.request("projectPart", { path, offset: 0, last: false }, { bytes: bytes("one") });
-    await channel.request("projectPart", { path, offset: 3, last: true }, { bytes: bytes("two") });
+    await channel.request("projectPart", { path, expectedHash, offset: 0, last: false }, { bytes: bytes("one") });
+    await channel.request("projectPart", { path, expectedHash, offset: 3, last: true }, { bytes: bytes("two") });
     await channel.request("endSave", { token: "grant:g1" });
     expect(text(files.tree.get(path))).toBe("onetwo");
   });

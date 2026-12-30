@@ -27,3 +27,13 @@ export type FolderCaps = { maxEntryBytes: number; maxTotalBytes: number; maxEntr
 export const KEEP = 5;
 /** An autosave key, as the editor makes them. */
 export const isAutosaveKey = (key: string): boolean => /^[A-Za-z0-9._-]{1,80}$/.test(key);
+
+export const objectFolders = ["assets", "meshes", "deformers", "expressions", "motions"];
+/** The project layout has one spelling in memory on a case-insensitive disk. */
+export function memberName(path: string, fold: boolean): string {
+  if (!fold) return path;
+  const lower = path.toLowerCase();
+  return isOwnFile(lower) || isSaveFile(lower) || objectFolders.includes(lower) ? lower : path;
+}
+
+export type Observation = { stamp: string; fold: boolean; linked?: string; unsupported?: boolean };

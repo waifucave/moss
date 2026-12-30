@@ -14,6 +14,7 @@ const FILE_MAX = 64 * MiB, PROJECT_JSON_MAX = 512 * MiB;
 /** How many changes a journal may tell (twice the files a project may have, and its own few). */
 const CHANGES_MAX = 100_010;
 
+export class ProjectIssue extends Error {}
 export interface Change { path: string; oldHash: string | null; newHash: string | null; text: string | null }
 
 /** A file's hash, in a page that has no `crypto.subtle` too (one that isn't served over HTTPS). */
@@ -80,7 +81,7 @@ export async function readJournal(bytes: Uint8Array): Promise<Change[] | undefin
 }
 
 /** The folder's files with an interrupted save finished and the ones that save removes, or the file (`changed`) or the record (`damaged`) for which it can't be. */
-export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][]; removed: string[]; kept: string[] } | { changed: string } | { damaged: true }> {
+export async function finished(files: readonly (readonly [string, Uint8Array])[], journal: Uint8Array): Promise<{ files: [string, Uint8Array][]; removed: string[]; kept: string[] } | { changed: string } | { damaged: true } | { missing: string }> {
   const record = await parseJournal(journal), out = new Map(files.map(([p, b]) => [p, b] as const));
   if (!record) return { damaged: true };
   const { changes, unchanged } = record;
@@ -90,6 +91,7 @@ export async function finished(files: readonly (readonly [string, Uint8Array])[]
     for (const name of new Set([...Object.keys(unchanged), ...out.keys()])) {
       if (!isOwnFile(name) || listed.has(name)) continue;
       const data = out.get(name);
+      if (!data && name.startsWith("assets/")) return { missing: name };
       if (!data || unchanged[name] !== await hashOf(data)) kept.push(name);
     }
   }
@@ -109,8 +111,8 @@ export async function journalOf(files: readonly (readonly [string, Uint8Array])[
   let projectBytes = 0;
   for (const [path, bytes] of files) {
     projectBytes += bytes.length;
-    if (projectBytes > PROJECT_JSON_MAX || bytes.length > FILE_MAX) throw new Error(kitText("moss.kit.mochi.largeRecord"));
-    if (!isOwnFile(path)) throw new Error(kitText("moss.kit.mochi.invalidSave"));
+    if (projectBytes > PROJECT_JSON_MAX || bytes.length > FILE_MAX) throw new ProjectIssue(kitText("moss.kit.mochi.largeRecord"));
+    if (!isOwnFile(path)) throw new ProjectIssue(kitText("moss.kit.mochi.invalidSave"));
     const oldHash = hashes.get(path) ?? null, newHash = await hashOf(bytes);
     if (oldHash !== newHash) changes.push({ path, oldHash, newHash, text: textOf(bytes) });
   }
@@ -125,10 +127,10 @@ export async function journalOf(files: readonly (readonly [string, Uint8Array])[
     const row = enc.encode((i === 0 ? "" : ",") + JSON.stringify(change) + "\n");
     chunks.push(row);
     total += row.length;
-    if (total > CAPS.project.maxTotalBytes) throw new Error(kitText("moss.kit.mochi.largeRecord"));
+    if (total > CAPS.project.maxTotalBytes) throw new ProjectIssue(kitText("moss.kit.mochi.largeRecord"));
   }
   const last = enc.encode('],"unchanged":' + JSON.stringify(Object.fromEntries(unchanged)) + "}");
-  if (total + last.length > CAPS.project.maxTotalBytes || changes.length > CHANGES_MAX) throw new Error(kitText("moss.kit.mochi.largeRecord"));
+  if (total + last.length > CAPS.project.maxTotalBytes || changes.length > CHANGES_MAX) throw new ProjectIssue(kitText("moss.kit.mochi.largeRecord"));
   const bytes = new Uint8Array(total + last.length);
   let at = 0;
   for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.length; }
