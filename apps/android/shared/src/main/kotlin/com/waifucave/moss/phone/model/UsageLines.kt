@@ -77,7 +77,7 @@ internal fun List<TokenAmount>.days(from: Long, to: Long, by: UsageMeasure, zone
     fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
     val first = day(from)
     return generateSequence(day(to)) { it.minusDays(1) }.takeWhile { it >= first }.take(most).map { d ->
-        val total = used[d.toString()] ?: TokenAmount(d.toString(), 0, 0, null)
+        val total = used[d.toString()] ?: TokenAmount(d.toString(), 0, 0, 0.0)
         UsageDay(d.toString(), d.format(words), total.value(by), total.amount(by))
     }.toList().asReversed()
 }

@@ -85,7 +85,7 @@ extension UsageTotals {
         while day >= first, found.count < most {
             let part = calendar.dateComponents([.year, .month, .day], from: day)
             let key = String(format: "%04d-%02d-%02d", part.year ?? 0, part.month ?? 0, part.day ?? 0)
-            let total = used[key] ?? Total(key: key, inputTokens: 0, outputTokens: 0, costUsd: nil)
+            let total = used[key] ?? Total(key: key, inputTokens: 0, outputTokens: 0, costUsd: 0)
             found.append(UsageDay(key: key, date: day.formatted(words), value: total.value(measure), amount: total.amount(measure)))
             guard let before = calendar.date(byAdding: .day, value: -1, to: day) else { break }
             day = calendar.startOfDay(for: before)

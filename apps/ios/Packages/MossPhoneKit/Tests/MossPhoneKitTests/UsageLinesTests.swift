@@ -62,6 +62,8 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(used.days(from: to - 3 * day, to: to, by: .cost, zone: utc).map(\.words), ["Nov 2: Free of charge", "Nov 3: Not priced", "Nov 4: $0", "Nov 5: $1.20"])
         XCTAssertEqual(used.days(from: to - 3 * day, to: to, by: .tokens, zone: utc).map(\.value), [10, 10, 0, 1500])
         XCTAssertEqual(used.days(from: to, to: to, by: .tokens, zone: utc).map(\.words), ["Nov 5: 1.5k tokens"])
+        // Money spent with no token counted and no sum known (a picture): not zero.
+        XCTAssertEqual(UsageTotals(groups: [of("2026-11-05", 0, 0, nil)]).days(from: to, to: to, by: .cost, zone: utc).map(\.words), ["Nov 5: Not priced"])
         // All time: the latest sixty.
         let all = used.days(from: 0, to: to, by: .cost, zone: utc)
         XCTAssertEqual(all.count, 60)
