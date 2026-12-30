@@ -844,7 +844,7 @@ const STANDS_CSS = `
 .always { margin: 0; font-size: 13px }
 .own:has(> .own-read) { max-height: 100vh }
 .own:has(> .own-read)[data-low="yes"] { max-height: none }
-.own-read { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin }
+.own-read { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
 .own[data-more="yes"] > .own-read { mask-image: linear-gradient(to top, transparent, #000 18px) }
 .own-all { display: flex; flex-direction: column; gap: 12px }
 .own:has(> .own-read) > .own-foot { flex: none }
