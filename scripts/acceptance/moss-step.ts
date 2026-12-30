@@ -689,10 +689,21 @@ async function messageRow(s: UnitState): Promise<string> {
  *  (reading the clipboard stays refused, to this walk too). */
 async function copyFromMenu(s: UnitState, holds: string): Promise<string> {
   await s.w.eval("(() => { window.__walkWrote = []; const real = navigator.clipboard.writeText.bind(navigator.clipboard); navigator.clipboard.writeText = (t) => { const p = real(t); p.then(() => window.__walkWrote.push('written: ' + t), (e) => window.__walkWrote.push('refused: ' + String(e))); return p; }; return true; })()");
-  const at = await s.w.waitFor<{ x: number; y: number }>("her reply's place", `(() => { const b = [...document.querySelectorAll('.messages [data-bubble=bot]')].find((x) => x.textContent.includes(${JSON.stringify(holds)})); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  // A streaming bubble can be replaced as its final text is laid out. Right-click the settled
+  // reply only when the point under the pointer belongs to it.
+  const at = await s.w.waitFor<{ x: number; y: number }>("her reply's place", `(() => {
+    const b = [...document.querySelectorAll('.messages [data-message]:not([data-live]) [data-bubble=bot]')].find((x) => x.textContent.includes(${JSON.stringify(holds)}));
+    if (!b) return null;
+    b.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const was = window.__walkBubble;
+    window.__walkBubble = { b, x, y };
+    return was?.b === b && Math.abs(was.x - x) < 1 && Math.abs(was.y - y) < 1 && b.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  })()`);
   const main = await s.w.main();
+  await s.w.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }, main);
   for (const type of ["mousePressed", "mouseReleased"]) await s.w.cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "right", buttons: type === "mousePressed" ? 2 : 0, clickCount: 1 }, main);
-  await s.w.click(".held__menu [role=menuitem]", "Copy");
+  await s.w.click(".held:popover-open .held__menu [role=menuitem]", "Copy");
   const wrote = await s.w.waitFor<string>("what her reply's Copy wrote", "window.__walkWrote[0] ?? null", 15_000);
   if (!wrote.startsWith("written") || !wrote.includes(holds)) s.x.fail(`her reply's Copy wrote nothing: ${wrote.slice(0, 200)}`);
   return "her reply's Copy, from its menu, wrote its words";
