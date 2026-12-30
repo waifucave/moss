@@ -1,12 +1,17 @@
 import { fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AGAIN, LibraryEntry } from "../client/library/entry";
 import { sizeOf, when } from "../client/library/strings";
 import { useEffect, useState } from "react";
 import type { LibraryItem } from "../client/library/types";
 
-afterEach(cleanup);
+// Unmount while the page still owns its clock, also after a failed assertion.
+afterEach(() => {
+  try { cleanup(); } finally { jest.useRealTimers(); }
+});
+
+const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
 
 const item = (n: number, name: string, more: Partial<LibraryItem> = {}): LibraryItem => ({ id: `o.s${n}.${name}`, name, kind: "document", at: 10_000 - n, session: `s${n}`, title: `Session ${n}`, computer: "Studio", ...more });
 const ALL = [item(1, "plan.md"), item(2, "tree.png", { kind: "picture" }), item(3, "film.mp4", { kind: "video", computer: "Laptop", off: true })];
@@ -505,21 +510,19 @@ describe("the library", () => {
   });
 
   test("while the environment that keeps the files is off, what lies here isn't called what is kept there", async () => {
+    jest.useFakeTimers();
     let away = true;
-    const real = AGAIN.open;
-    AGAIN.open = 5;
-    try {
+    await act(async () => {
       mount({ "library.space": () => (away ? { on: "Studio", bytes: 3_000_000, files: 1, waiting: [], away: true } : { on: "Studio", bytes: 1_240_000_000, files: 2, waiting: [] }) });
-      await ready();
-      expect(document.querySelector(".cl-library__space")).toBeNull();
-      away = false;
-      await act(() => settle(40));
-      expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
-      // What it said last stands while it is off again.
-      away = true;
-      await act(() => settle(40));
-      expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
-    } finally { AGAIN.open = real; }
+    });
+    expect(document.querySelector(".cl-library__space")).toBeNull();
+    away = false;
+    await advance(3 * AGAIN.open);
+    expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
+    // What it said last stands while it is off again.
+    away = true;
+    await advance(3 * AGAIN.open);
+    expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
   });
 
   test("after a word was searched and taken out again, the rest of the files still come", async () => {
@@ -545,21 +548,27 @@ describe("the library", () => {
   });
 
   test("files deleted elsewhere leave the list also where the person had scrolled further", async () => {
+    // One refresh after paging. A short real timer can redraw the list faster than act can settle.
+    jest.useFakeTimers();
     let all = Array.from({ length: 80 }, (_, n) => item(n, `file ${n}.txt`));
-    const real = AGAIN.open;
-    AGAIN.open = 5;
-    try {
+    const reads: (string | undefined)[] = [];
+    await act(async () => {
       mount({ "library.list": (p: { limit: number; cursor?: string }) => {
+        reads.push(p.cursor);
         const from = p.cursor === undefined ? 0 : Number(p.cursor), more = from + p.limit < all.length;
         return { items: all.slice(from, from + p.limit), more, ...(more ? { cursor: String(from + p.limit) } : {}), asking: false };
       } });
-      await ready();
-      await press("Show more");
-      expect(names()).toHaveLength(80);
-      all = all.slice(0, 50);
-      await act(() => settle(40));
-      expect(names()).toHaveLength(50);
-    } finally { AGAIN.open = real; }
+    });
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Show more" })));
+    expect(names()).toHaveLength(80);
+    all = all.slice(0, 50);
+    await advance(AGAIN.open);
+    expect(names()).toHaveLength(50);
+    expect(names()).toEqual(all.map((file) => file.name));
+    expect(reads).toEqual([undefined, "60", undefined]);
+    cleanup();
+    await advance(AGAIN.open);
+    expect(reads).toHaveLength(3);
   });
 
   test("an engine that keeps no files: no line, no Delete", async () => {
