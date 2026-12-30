@@ -11,6 +11,8 @@ extension EnvironmentValues {
     @Entry var drawerDocked = false
     /// The room the window's own buttons take at its top left (an iPad's window that isn't the whole screen); nothing otherwise.
     @Entry var windowControls = CGSize.zero
+    /// What the window's top edge takes (the clock's row): the drawer lays its page out up to the edge, and only the system's own pages keep clear of it.
+    @Entry var windowTop: CGFloat = 0
 }
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
@@ -284,6 +286,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 content
                     .environment(\.drawerCoversPage, covers)
                     .environment(\.drawerDocked, docked)
+                    .environment(\.windowTop, insets.top)
                     .allowsHitTesting(!covers && !(swapped && side?.full == true))
                     .accessibilityHidden(true, isEnabled: covers || (swapped && side?.full == true))
                     .background(Theme.panel)

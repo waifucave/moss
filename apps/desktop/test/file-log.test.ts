@@ -131,8 +131,8 @@ const KEPT: string[] = [
   "window: the test seam reads the main window: shown no, minimized no, focused no, offscreen yes, painting yes, frame rate 60, throttled no, bounds 236,77 1032x775, display 1512x982 at 0,0 scale 2",
   "window: the test seam reads the main window: shown yes, minimized no, focused yes, offscreen no, painting n/a, frame rate n/a, throttled yes, bounds -1440,-120 800x600, display 2560x1440 at -2560,0 scale 1.5",
   "window: the test seam reads the main window: none",
-  "host: the installed MOSS runs: this one keeps its island and pill away",
-  "host: the installed MOSS doesn't run: this one shows its island and pill",
+  "host: the installed MOSS runs: this one keeps its pill away",
+  "host: the installed MOSS doesn't run: this one shows its pill",
   "surface: the test seam reads a window: shown yes, held back no, can take the keyboard no, has it no, a window of this program has it no",
   "window: moved by its title area, from (10, 20) to (-4, 8)",
   "window: a session window was not opened (12 are open)",
@@ -159,8 +159,8 @@ const KEPT: string[] = [
   "window 4 went unresponsive; not answering: moss/shell, moss/sidebar",
   "window 4: every document answers; it has 20 s to come back",
   "audio: muted (a headless run or a test build)",
-  "layers: moss/island's layer connected to the core",
-  "layers: moss/island's layer couldn't connect (the endpoint isn't this user's daemon (no proof))",
+  "layers: moss/pill's layer connected to the core",
+  "layers: moss/pill's layer couldn't connect (the endpoint isn't this user's daemon (no proof))",
   "layers: acc-extra's layer connection closed (it no longer shows UI)",
   "files: acc-files: the core keeps no grants yet; the page's token works for the media URL only",
   "ipc: 5 s in 58.2/s (entries 95, resolve 63, api 40, sealed-visible 19, sealed-frame 18, root-call 18) out 12.2/s (respot 36, api-event 8, child-size 7, shell-provides-changed 5, plugin-frame-ready:1 4, ui.set 2) cpu Browser 4.1% Tab 2.0% GPU 0.3% Sandbox helper 0.0%",
@@ -171,7 +171,7 @@ const KEPT: string[] = [
   "files: acceptance-media: a drop gave 2 grant(s), some refused",
   "files: acc-files: files.pickOpen refused (no key press or click of the user's just before)",
   "surface: moss/pill put away from the tray",
-  "surface: moss/island summoned over the main window by the four-finger tap",
+  "surface: moss/pill summoned over the main window by the four-finger tap",
   "surface: moss/pill back to its usual place (not shown: the main window is in front) from the tray",
   "surface: moss/pill shown by the four-finger tap",
   "surface: on-screen put away by the person, on it",
@@ -179,6 +179,7 @@ const KEPT: string[] = [
   "browser: view browser has a place in the window",
   "browser: view browser has no place in the window now",
   "browser: the panel drew the host's tab (800x600)",
+  "panel: mcp-board#board drawn for another device, 780x1200",
   "audio: all plugin sound muted from the tray",
   "smoke: the restart is left out",
   "smoke click: sent to a surface window (visible=true)",
@@ -198,11 +199,10 @@ const KEPT: string[] = [
   "sealed: answer refused (the button was covered or not shown at the press)",
   "sealed: answer refused (no visibility report came with the press (another press))",
   "sealed: answer refused (no visibility report came with the press)",
-  "sealed: answer refused (a press from MOSS Code's window for a card the router placed on the island)",
-  "sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is in front))",
-  "sealed: answer refused (a press from the island for a card the router placed in MOSS Code's window, its conversation)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed nowhere on this environment (no window of MOSS's is open))",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router placed in MOSS Code's window, its conversation)",
   "sealed: answer refused (a press from MOSS Code's own card for a card the router placed in MOSS's window, its own card)",
-  "sealed: answer refused (a press from the island for a card the router has not placed yet)",
+  "sealed: answer refused (a press from MOSS Code's window for a card the router has not placed yet)",
   "sealed: answer refused (a press from a window that has closed)",
   "sealed: answer refused (computer use acting)",
   "sealed: refusing a sealed load (no channel)",
@@ -252,8 +252,6 @@ const KEPT: string[] = [
   "surface: moss/pill#main hidden while a card is pending (a plugin's on-screen part)",
   "background: moss/voice#player started (may play sound)",
   "focus: moss/pill folded while key: key back to the window it took it from",
-  "focus: moss/island shrank while key with no card: key handed back (to our window)",
-  "focus: moss/island shrank while key with no card: key handed back (to the window under it)",
   "tray: moss/pill names a command moss/pill doesn't have",
   "keys: 3 command key(s) bound",
   "press: a mouse down was recorded in window 4 at 120,33",
@@ -264,6 +262,7 @@ const KEPT: string[] = [
   "touches: the trackpad is heard",
   "touches: a tap of four fingers: 1 surface(s) put away or shown",
   "touches: a tap of four fingers: nothing here answers it",
+  "touches: a tap of four fingers: the window of the card that waits comes to the front (MOSS Code)",
   "touches: four fingers, no tap: 240 ms, moved 0.012",
   "menu: 3 item(s) at 10,20 (not shown: headless)",
   "open: settings network for moss/shell",
@@ -359,6 +358,7 @@ const REDUCED: [string, string][] = [
   [`card: a note for ${CARD} wasn't kept (the card asks no more, or no session asks it)`, "card: a note wasn't kept (the card asks no more, or no session asks it)"],
   [`card: ${CARD} is over and its note didn't go`, "card: a card is over and its note didn't go"],
   [`card: the session of ${CARD} is at accept-edits`, "card: an answer raised its session's level"],
+  [`card: the window of ${CARD} couldn't be brought forward: ${SECRET}`, "card: the window of a card that waits couldn't be brought forward"],
   [`card: the session of ${CARD} keeps its level (refused)`, "card: an answer didn't raise its session's level"],
   [`sealed: review opened for ${CARD}`, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [`sealed: ${CARD} own visible in the main window`, "sealed: a card's button is visible in the main window"],
@@ -384,17 +384,17 @@ const REDUCED: [string, string][] = [
   [`card: ${CARD} waits for the window to draw it`, "card: a card waits for the window to draw it"],
   [`card: ${CARD} waits behind what is open over its window`, "card: a card waits behind what is open over its window"],
   [`card: the window's strip for ${CARD} waits until the window is in front`, "card: the window's strip waits until the window is in front"],
-  [`card: the window's strip for ${CARD} is another program's to draw (island)`, "card: the window's strip is another program's to draw (island)"],
+  [`card: the window's strip for ${CARD} is another program's to draw (elsewhere)`, "card: the window's strip is another program's to draw (elsewhere)"],
   [`card: the fallback card for ${CARD} was not shown (headless)`, "card: the fallback card was not shown (headless)"],
   [`card: the fallback card for ${CARD} (tool) is shown`, "card: the fallback card (tool) is shown"],
-  [placeLine(CARD, "island"), "card: a card shown on the island (window not foreground)"],
-  [placeLine(CARD, "island", "conversation"), "card: a card moved to the island (window not foreground) from the conversation"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification shown`, "card: a card (a change the person made) left the window as it was; notification shown"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (switched off)`, "card: a card (a change the person made) left the window as it was; notification not shown (switched off)"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (headless)`, "card: a card (a change the person made) left the window as it was; notification not shown (headless)"],
-  [`card: ${CARD} (a change the person made) left the window as it was; notification not shown (no notifications)`, "card: a card (a change the person made) left the window as it was; notification not shown (no notifications)"],
+  [placeLine(CARD, "waits"), "card: a card waits for a window (none is open)"],
+  [placeLine(CARD, "waits", "conversation"), "card: a card moved to waiting for a window from the conversation"],
+  [`card: ${CARD} left the window as it was; notification shown`, "card: a card left the window as it was; notification shown"],
+  [`card: ${CARD} left the window as it was; notification not shown (switched off)`, "card: a card left the window as it was; notification not shown (switched off)"],
+  [`card: ${CARD} left the window as it was; notification not shown (headless)`, "card: a card left the window as it was; notification not shown (headless)"],
+  [`card: ${CARD} left the window as it was; notification not shown (no notifications)`, "card: a card left the window as it was; notification not shown (no notifications)"],
   [`card: ${CARD} ${BOT} wants ${SECRET}`, "card: a card (text not kept)"],
-  [`router: ${CARD} placed window (moss ${SECRET}) from island`, "router: a card was placed (window)"],
+  [`router: ${CARD} placed window (moss ${SECRET}) from elsewhere`, "router: a card was placed (window)"],
   [`notify: closed (${CARD})`, "notify: closed"],
   [`notify: a click opened nothing: ${SECRET}`, "notify: a click opened nothing"],
   [`test: notification ${CARD} pressed`, "test: a notification pressed"],
@@ -507,18 +507,18 @@ describe("what MOSS Code writes to its log file", () => {
   });
 
   test("the lines other code builds are classed too: a card's place (card-place.ts) never carries its id, the ipc counter's line is kept", () => {
-    const places = ["conversation", "window", "island"] as const;
+    const places = ["conversation", "window", "waits"] as const;
     for (const now of places) {
       const first = fileLine(placeLine(CARD, now));
-      expect([first.startsWith("card: a card shown "), first.includes(CARD)]).toEqual([true, false]);
+      expect([/^card: a card (?:shown in the |waits for a window)/.test(first), first.includes(CARD)]).toEqual([true, false]);
       for (const before of places.filter((p) => p !== now)) {
         const moved = fileLine(placeLine(CARD, now, before));
-        expect([moved.startsWith("card: a card moved to the "), moved.includes(CARD)]).toEqual([true, false]);
+        expect([moved.startsWith("card: a card moved to "), moved.includes(CARD)]).toEqual([true, false]);
       }
     }
     // A refused press names the card's real place (`pressRefusal`): every line it can build is kept whole, so the file says where the card was.
-    const placements = [undefined, { kind: "island" }, { kind: "elsewhere" }, ...(["code", "moss"] as const).flatMap((program) => (["conversation", "strip"] as const).map((kind) => ({ kind, program, window: "main" })))] as const;
-    for (const from of ["island", "window", "fallback"] as const) {
+    const placements = [undefined, { kind: "elsewhere" }, ...(["code", "moss"] as const).flatMap((program) => (["conversation", "strip"] as const).map((kind) => ({ kind, program, window: "main" })))] as const;
+    for (const from of ["window", "fallback"] as const) {
       for (const placed of placements) {
         const { log } = pressRefusal(from, placed as never);
         expect(fileLine(log)).toBe(log);
@@ -558,7 +558,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 237, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 240, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 19, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

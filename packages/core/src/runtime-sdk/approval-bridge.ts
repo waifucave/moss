@@ -198,7 +198,7 @@ function deniedByPolicyMessage(policy: SessionApprovalPolicy): string {
  *
  * **DISPATCH RESPECTS ITS POLICY (user ruling 2026-10-17, reversing P8b-7 for dispatch).** A dispatch
  * session's OWN "ask" raises a card on its own log exactly as code does — `approval_requested`,
- * answered with `approval.respond`, shown in the Dispatch pill, on the island and on the phone — and a
+ * answered with `approval.respond`, shown in the Dispatch pill and on the phone — and a
  * card raised in a turn the daemon started on someone else's behalf is bounded like a relayed child's
  * (`dispatchCardTimeoutMs`). A dispatch CHILD's card is raised on its own log and relayed onto the
  * coordinator's (`cardsRelayedToDispatch`), as before.

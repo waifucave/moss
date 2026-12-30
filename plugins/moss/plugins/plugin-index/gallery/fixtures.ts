@@ -31,10 +31,10 @@ const summary = (id: string, name: string, o: Partial<PluginSummary> = {}): Plug
 });
 
 export const INSTALLED: PluginSummary[] = [
-  summary("moss", "MOSS", { labels: ["Tools", "Skills", "Island tab", "Settings section", "Theme", "Avatar renderer"], source: "bundled", version: "0.4.0", children: ["moss/shell", "moss/settings"] }),
+  summary("moss", "MOSS", { labels: ["Tools", "Skills", "Settings section", "Theme", "Avatar renderer"], source: "bundled", version: "0.4.0", children: ["moss/shell", "moss/settings"] }),
   summary("moss/shell", "Shell", { parent: "moss", source: "bundled" }),
   summary("moss/settings", "Settings", { parent: "moss", source: "bundled" }),
-  summary("tarot-panel", "Tarot panel", { labels: ["Tools", "Island tab", "App page"], parts: { app: { enabled: true, has: ["island.tab", "mcpServers"], bot: "Tarot" } }, version: "1.2.0", description: "Draws a card each morning and keeps a reading journal beside the conversation." }),
+  summary("tarot-panel", "Tarot panel", { labels: ["Tools", "Pill target", "App page"], parts: { app: { enabled: true, has: ["pill.target", "mcpServers"], bot: "Tarot" } }, version: "1.2.0", description: "Draws a card each morning and keeps a reading journal beside the conversation." }),
   summary("weather-routine", "Weather routine", { version: "0.3.1", state: "found", enabled: false, reason: "waiting for your OK" }),
   summary("mcp-linear", "linear", { source: "wrapped", version: "0.0.0" }),
   summary("story-mode", "Story mode", { source: "index", state: "invalid", enabled: false, reason: "needs a newer MOSS (plugin API ^2.0.0)" }),

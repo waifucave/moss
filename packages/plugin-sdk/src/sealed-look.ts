@@ -161,7 +161,7 @@ export const shellLinesHtml = (lines: readonly string[]): string => commandLines
 
 /** The sealed pages' look: the card's own tokens first (a part's), then MOSS's own base theme (light and dark) where
  *  a token is not given, so a frame or the fallback card reads like the rest of the app. A diff's colours are the text
- *  colour mixed toward the mark's own, so they hold on the island's black as on a window's white. */
+ *  colour mixed toward the mark's own, so they hold on black as on a window's white. */
 export const PAGE_CSS = `
 :root {
   color-scheme: light;
@@ -284,7 +284,7 @@ body:has(.seal-button.glyph) .state { display: none }
 .state { margin: 0; font-size: 0.85em; color: var(--moss-card-muted, var(--seal-muted)); min-height: 1.2em }
 .hidden { visibility: hidden }
 /* The app's own card. */
-/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, as the island's card is, in the
+/* The card is the window: a frameless transparent window holds one rounded card with a hairline rim, in the
    same words and tokens; there is no bare window chrome around it. The header is where a hand takes it to move it. */
 .seal-own body, body:has(.own) { background: transparent }
 .own { box-sizing: border-box; min-height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 0; background: var(--seal-surface); border: 1px solid var(--seal-hairline); border-radius: 18px; overflow: clip }

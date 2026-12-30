@@ -7,7 +7,7 @@ export interface CoalescedHost {
   dispose(): void;
 }
 
-/* A surface's window and regions are one request to the broker, not two: what the island asks in a render (its bounds
+/* A surface's window and regions are one request to the broker, not two: what the pill asks in a render (its bounds
  * and its regions) is merged and sent once per frame's time (16 ms, a timer: a hidden window's animation frames don't
  * run, and a surface starts hidden), so the window moves once however many changes an animation makes. */
 const COALESCE_MS = 16;

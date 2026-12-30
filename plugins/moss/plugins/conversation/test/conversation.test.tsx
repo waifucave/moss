@@ -320,7 +320,7 @@ describe("user and bot messages", () => {
     const { container } = renderView({ items: [...ATTACHMENTS, ...DEVICES] });
     expect(container.querySelectorAll(".cl-conv-user__thumb").length).toBe(2);
     const chips = [...container.querySelectorAll(".cl-conv-user__bubble .cl-conv-user__chip")].map((c) => c.textContent);
-    expect(chips).toEqual(["island-a.png", "island-b.png", "notes.md"]);
+    expect(chips).toEqual(["sketch-a.png", "sketch-b.png", "notes.md"]);
     expect(screen.getByText("arrived late")).toBeTruthy();
     expect([...container.querySelectorAll(".cl-conv-user__meta")].filter((m) => /from /.test(m.textContent ?? ""))).toEqual([]);
   });
@@ -897,7 +897,7 @@ describe("tool runs", () => {
     expect(container).toBeTruthy();
     expect(screen.getByText("custom render view")).toBeTruthy();
     // The custom view replaces that call's default output.
-    expect(screen.queryByText("home/Laptop/renders/island-preview.png")).toBeNull();
+    expect(screen.queryByText("home/Laptop/renders/pill-preview.png")).toBeNull();
     expect(blender).toBeTruthy();
   });
 });
@@ -1541,9 +1541,9 @@ describe("events and notes", () => {
     expect(screen.getByText("Background command failed")).toBeTruthy();
     // The name alone leads to the agent; the row folds.
     fireEvent.click(screen.getAllByRole("button", { name: "Open OpenCode" })[0]!);
-    expect(onOpenAgent).toHaveBeenCalledWith("agent-island");
+    expect(onOpenAgent).toHaveBeenCalledWith("agent-pill");
     fireEvent.click(screen.getAllByRole("button", { name: "Open transcript" })[0]!);
-    expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
+    expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-pill.jsonl");
   });
 
   test("a bot reply that writes up a routine carries the quiet way to open its run, with no other text", () => {

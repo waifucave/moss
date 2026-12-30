@@ -50,9 +50,9 @@ function world(phones: PairedPhone[] = PHONES) {
     grants: () => ["devices.read"],
   });
   const host = new DurableSessionHost({ home, clock, approvals, warn: () => {} });
-  const previews: { kind: string; text?: string; title?: string }[] = [];
+  const previews: { kind: string; text?: string; title?: string; failed?: true }[] = [];
   const phone: { standing: PhoneStanding } = { standing: "ready" };
-  const notices = new CoreNotices({ host, sink: service, phone: (update, text, title) => previews.push({ kind: update.kind, text, ...(title === undefined ? {} : { title }) }), standing: () => phone.standing, now: () => clock.now() });
+  const notices = new CoreNotices({ host, sink: service, phone: (update, text, { title }) => previews.push({ kind: update.kind, text, ...(title === undefined ? {} : { title }), ...(update.failed === true ? { failed: true } : {}) }), standing: () => phone.standing, now: () => clock.now() });
   cleanups.push(() => { notices.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
   const open = (spec: SessionSpec) => { const driver = new FakeSessionDriver(); host.open(spec, driver); return driver; };
   const user = (id: string, text = "go") => host.sendUser(id, { text, device: "phone0000000000000", sentAt: clock.now(), clientMessageId: `m-${text}-${clock.now()}` });
@@ -195,6 +195,21 @@ describe("a coding session's pushes go to the MOSS Code phones", () => {
       await w.settle();
     }
     expect(w.heard.map((u) => u.kind)).toEqual(["agent-finished", "agent-finished"]);
+  });
+
+  test("one that fails is told however soon, with that it failed and which session; a bot that can't answer the person says so to their phone alone", async () => {
+    const w = world(), code = w.open({ ...CODING, title: "Panel host split" }), luna = w.open({ id: "b_luna", kind: "bot", bot: "luna", computer: "Studio" });
+    await w.user("s_code");
+    await w.settle();
+    code.end({ reason: "failed", failure: "error", text: "no key" });
+    await w.settle();
+    expect(w.heard.map((u) => [u.kind, u.failed])).toEqual([["agent-finished", true]]);
+    await w.user("b_luna");
+    await w.settle();
+    luna.end({ reason: "failed", failure: "error", text: "no key" });
+    await w.settle();
+    expect(w.heard).toHaveLength(1);
+    expect(w.previews).toEqual([{ kind: "agent-finished", text: undefined, title: "Panel host split", failed: true }, { kind: "message", text: undefined, failed: true }]);
   });
 
   test("nothing for progress: tool calls, text, a status change or a note", async () => {

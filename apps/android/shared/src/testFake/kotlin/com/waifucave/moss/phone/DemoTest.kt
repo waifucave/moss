@@ -253,6 +253,10 @@ class DemoTest {
         write("Set up the weather forecast")
         says("Save Weather service key?")
         picture("demo-moss-android-key-light")
+        compose.onNodeWithContentDescription("Where it is kept").performClick()
+        says("Nothing you type here is kept.")
+        compose.onNodeWithText("Kept in your keychain, not in the chat.").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Where it is kept").performClick()
         compose.runOnIdle { requireNotNull(input(compose.activity.window.decorView)).setText("made-up-word") }
         compose.onNodeWithText("Save").performClick()
         says("the forecast is set up")

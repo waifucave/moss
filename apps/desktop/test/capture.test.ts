@@ -69,11 +69,11 @@ describe("app.window.capture", () => {
     const hidden = contents(image({ width: 8, height: 4 }, [1, 1, 1, 255]));
     const small = contents(image({ width: 8, height: 4 }, [1, 1, 1, 255]));
     const off = contents(image({ width: 8, height: 4 }, [1, 2, 3, 255]), [], true);
-    const d = deps([{ name: "main", win: window({ visible: false, page: hidden }) }, { name: "island", win: window({ minimized: true, page: small }) }, { name: "pill", win: window({ visible: false, page: off }) }]);
+    const d = deps([{ name: "main", win: window({ visible: false, page: hidden }) }, { name: "dock", win: window({ minimized: true, page: small }) }, { name: "pill", win: window({ visible: false, page: off }) }]);
     const main = (await captureWindows(d, { window: "main" })).windows[0]!;
-    const island = (await captureWindows(d, { window: "island" })).windows[0]!;
+    const dock = (await captureWindows(d, { window: "dock" })).windows[0]!;
     const pill = (await captureWindows(d, { window: "pill" })).windows[0]!;
-    expect([main, island].map((w) => ({ drawn: w.drawn, visible: w.visible, png: w.png, note: w.note }))).toEqual([
+    expect([main, dock].map((w) => ({ drawn: w.drawn, visible: w.visible, png: w.png, note: w.note }))).toEqual([
       { drawn: false, visible: false, png: undefined, note: "hidden: not drawn" },
       { drawn: false, visible: false, png: undefined, note: "minimised: not drawn" },
     ]);
@@ -118,11 +118,11 @@ describe("app.window.capture", () => {
   test("all: every window, no pictures; an unknown name lists the ones there are", async () => {
     const a = contents(image({ width: 8, height: 4 }, [0, 0, 0, 255]));
     const b = contents(image({ width: 8, height: 4 }, [0, 0, 0, 255]));
-    const d = deps([{ name: "main", win: window({ page: a }) }, { name: surfaceName("moss/island#island"), win: window({ visible: false, page: b }) }]);
+    const d = deps([{ name: "main", win: window({ page: a }) }, { name: surfaceName("acme#dock"), win: window({ visible: false, page: b }) }]);
     const all = await captureWindows(d, { window: "all" });
-    expect(all.windows.map((w) => ({ name: w.name, drawn: w.drawn, png: w.png }))).toEqual([{ name: "main", drawn: true, png: undefined }, { name: "island", drawn: false, png: undefined }]);
+    expect(all.windows.map((w) => ({ name: w.name, drawn: w.drawn, png: w.png }))).toEqual([{ name: "main", drawn: true, png: undefined }, { name: "dock", drawn: false, png: undefined }]);
     expect([a.captured, b.captured]).toEqual([[], []]);
-    await expect(captureWindows(d, { window: "pill" })).rejects.toThrow("no window named pill (there are: main, island)");
+    await expect(captureWindows(d, { window: "pill" })).rejects.toThrow("no window named pill (there are: main, dock)");
   });
 
   test("blit clips a view that runs past the page's edge", () => {

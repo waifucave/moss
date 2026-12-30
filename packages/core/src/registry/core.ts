@@ -62,7 +62,7 @@ export function idleOkCards(): OkCardRaiser {
 }
 
 export interface RegistryCoreOptions {
-  catalog: (name: string) => (PointDecl & { platform?: boolean }) | undefined;
+  catalog: (name: string) => (PointDecl & { platform?: boolean; unshown?: boolean }) | undefined;
   store: RegistryStore;
   cards?: OkCardRaiser;
   now?: () => number;

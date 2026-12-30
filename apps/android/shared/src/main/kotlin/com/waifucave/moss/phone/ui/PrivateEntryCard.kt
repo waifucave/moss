@@ -177,7 +177,7 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: Eng
                 Icon(MossIcon.Help.vector, phoneText("Where it is kept"), tint = c.secondary)
             }
         }
-        if (help) Text(phoneText("Kept in your keychain, not in the chat."), style = MossType.footnote, color = c.secondary)
+        if (help) Text(if (LocalDemoExamples.current == null) phoneText("Kept in your keychain, not in the chat.") else phoneText("This is a demo. Nothing you type here is kept."), style = MossType.footnote, color = c.secondary)
         Text(prompt.purpose, style = MossType.chat, color = c.text)
         Box(Modifier.fillMaxWidth().heightIn(min = 42.dp).background(c.text.copy(alpha = optionFill(c.dark)), OPTION),
             contentAlignment = Alignment.CenterStart) {

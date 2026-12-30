@@ -15,7 +15,7 @@
 //   open (`restore` raises it again at the start, from the log), and it never expires. It is withdrawn only when the bot
 //   is removed or archived (`forgetBot`) or its conversation deleted (`forgetSession`). An ordinary command's card shows
 //   its working folder (a `detail` row) and says the command runs by itself once allowed (`CARD_SENTENCE`).
-// * **The answer** (the app, a phone, the island: any card answer the broker accepts, `d.by === "card"`) is recorded
+// * **The answer** (the app, a phone: any card answer the broker accepts, `d.by === "card"`) is recorded
 //   first (`command_approval_answered`: allowed or not, the option, the answering device). A decline sends ONE message
 //   (`from: "notice"`, delivery id `approval:<callId>`): it did not run.
 // * **An allowed ordinary command runs by itself (M16).** The person's answer, given at that moment, is the ONLY thing

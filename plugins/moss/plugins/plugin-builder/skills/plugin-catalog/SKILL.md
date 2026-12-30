@@ -47,6 +47,7 @@ How to read it:
 | `relays` | list | code | Carries encrypted traffic when two devices can't connect directly, or holds encrypted sync mail (§8.3). |
 | `notifiers` | list | code | Told when a bot needs the user or has answered (which bot and session, and whether a message, a card or a question waits; never the words), so it can notify th… |
 | `companions` | list | code | Serves a remote client within the fixed list of remote calls (§10). |
+| `figures` | list | code | A bot's character on the person's phones: the engine asks its `handler` which character a bot has, and gives a paired phone the entry's one `page` and that cha… |
 | `themes` | list | data | Applies the base theme, the user's global theme and each bot's theme in its tab (§5.5). |
 | `locales` | keyed | data | Supplies strings for the core's own text and each plugin's keys, in the user's language (§5.5). |
 
@@ -56,7 +57,7 @@ How to read it:
 | :- | :- | :- | :- | :- |
 | `app.root` | single | app | — | A window's root: the shell, which declares every other spot. `session`: set in a window given to one session (a session window). |
 | `bot.head` | list | app | — | What stands in MOSS at the top of a bot's chat, in a circle in the place of its face, such as a character: the first entry whose bot has something. `size` names the plugin's `bot` setting that says how large it stands t… |
-| `app.surface` | list | app | — | Top-level floating windows, such as the island and the Dispatch pill; `window` says how they float. |
+| `app.surface` | list | app | — | Top-level floating windows, such as the Dispatch pill; `window` says how they float. |
 | `app.background` | list | app | — | A part with no place in the window: it runs in a hidden window of its own while MOSS is open and the plugin runs, outlives the main window, is never slept or slowed, and may play sound when the plugin holds `audio`. At… |
 | `app.tray` | list | app | `tray` | A line in the menu-bar (tray) menu, with the `tray` capability: `toggles` names one of the plugin's own `app.surface` entries (the line hides and shows it, and the choice is kept), or `command` names a command of the pl… |
 | `sidebar` | single | shell | — | The sidebar: the app's own, the same on every tab. A plugin may fill it for the whole app (its own component, in its own frame, reading and acting through `shell.*`); an entry tied to a bot's tab (`when.bot`, or inside… |
@@ -80,14 +81,14 @@ How to read it:
 | `file.open` | list | file-view | — | A way to open a file in a plugin's own panel, for the file extensions it names (`extensions`: lower case, no dot, such as `ai` or `docx`). A list, not keyed: several plugins may open one extension and the Files panel of… |
 | `file.view` | list | file-view | `files` | A file shown where it is only looked at, for the file extensions the entry names (the library, beside its list): the first entry that names the extension draws it. It gets the file's bytes, never a path: `onNeed(id, ask… |
 | `file.edit` | list | file-view | `files` | An editor for a file of the person's own outside a session (the library's New, and a file made there): `extensions` are the ones it opens, `makes` the one a new file gets, `title` its name in the New menu. `path` is the… |
-| `island.tab` | list | island | — | A tab of the island, such as Needs you, Devices or Usage. The island labels a third-party tab with its plugin's name, and only the `moss` tree's tabs raise the strip's attention. |
+| `island.tab` | list | island | — | Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before. |
 | `pill.target` | list | pill | — | Something the Dispatch pill can message besides the bots: `handler` (a `PillTargetHandler`) gets the user's words. The pill names it with its plugin's name, and leaves out one titled as a bot. |
 
 ## Data points other plugins declared (a top-level `contributes` key each)
 
 - `webhook.ingress` (list, code, declared by moss/trigger-webhook): Ways for webhooks to reach a device: the waifucave forwarder, the user's cloud environment, a tunnel (§7).
 - `usage.sources` (list, code, declared by moss/usage): A tool of the user's installed on this environment whose usage MOSS reads: its plan windows (`plan`) and the token counts its own session files hold (`ingest`), through its own program and its own folders (`host.outside…
-- `island.line` (list, code, declared by island): A line a plugin puts on the island: one line of plain text, an optional icon from the island's small named set and an optional progress bar, drawn in the island's own style with the plugin's name beside it. The island c…
+- `island.line` (list, code, declared by island): Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before.
 
 ## Capabilities (`capabilities` in the manifest; each is a line on the OK card)
 
@@ -206,7 +207,6 @@ Each token is the CSS variable `--moss-color-accent` for `color.accent`: its dot
 - **icon**: `icon.size` (dimension), `icon.stroke` (number), `icon.size.bar` (dimension), `icon.stroke.bar` (number), `icon.size.small` (dimension)
 - **appearance**: `appearance` (keyword)
 - **motion**: `motion.fast` (duration), `motion.medium` (duration), `motion.slow` (duration), `motion.easing` (easing), `motion.spring.response` (number), `motion.spring.damping` (number)
-- **island**: `island.surface` (color), `island.rim` (color), `island.text` (color), `island.muted` (color), `island.faint` (color), `island.attention` (color), `island.accept` (color), `island.accept.text` (color), `island.refuse` (color), `island.refuse.text` (color), `island.working` (color), `island.success` (color), `island.danger` (color), `island.option` (color), `island.option.hover` (color), `island.card` (color), `island.card.rim` (color), `island.shadow` (shadow)
 - **pill**: `pill.surface` (color), `pill.rim` (color), `pill.text` (color), `pill.muted` (color), `pill.placeholder` (color), `pill.placeholder.typing` (color), `pill.send` (color), `pill.send.glyph` (color), `pill.accessory` (color), `pill.attention` (color), `pill.accept` (color), `pill.accept.text` (color), `pill.success` (color), `pill.danger` (color), `pill.option` (color), `pill.option.hover` (color), `pill.shadow` (shadow), `pill.plume.tail` (color), `pill.plume.body` (color), `pill.plume.hot` (color)
 
 <!-- end generated -->

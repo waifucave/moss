@@ -4,7 +4,6 @@
 
 /** A `ui` spot's label, or none for spots a person wouldn't name (a composer button is not a thing to list). */
 const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
-  "island.tab": "Island tab",
   "settings.section": "Settings section",
   "sidebar.app": "App page",
   "pill.target": "Pill target",
@@ -26,9 +25,9 @@ const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser
 
 /** The order the labels appear in, so a row reads the same everywhere. */
 export const CONTRIBUTION_LABEL_ORDER = [
-  "Bot", "Tools", "Skills", "Agent", "Agent backend", "Model", "Theme", "Panel", "Island tab", "App page", "Background", "Pill target", "Settings section",
+  "Bot", "Tools", "Skills", "Agent", "Agent backend", "Model", "Theme", "Panel", "App page", "Background", "Pill target", "Settings section",
   "Editor section", "Status line", "File preview", "Message look", "Message action", "Tool result look", "Commands", "Hooks",
-  "Trigger", "Notifier", "Relay", "Companion", "Computer", "Open files", "Show files", "Edit files", "Translation",
+  "Trigger", "Notifier", "Relay", "Companion", "Character", "Computer", "Open files", "Show files", "Edit files", "Translation",
 ] as const;
 
 const nonEmpty = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : v !== null && typeof v === "object" ? Object.keys(v).length > 0 : v !== undefined && v !== null && v !== false);
@@ -92,6 +91,7 @@ export function contributionLabels(manifests: readonly unknown[], points: Readon
     if (nonEmpty(c.notifiers)) found.add("Notifier");
     if (nonEmpty(c.relays)) found.add("Relay");
     if (nonEmpty(c.companions)) found.add("Companion");
+    if (nonEmpty(c.figures)) found.add("Character");
     if (nonEmpty(c.computerProviders) || nonEmpty(c.computer)) found.add("Computer");
     for (const [name, value] of Object.entries(c)) if (name.includes(".") && nonEmpty(value)) include(name);
     if (nonEmpty(c.locales)) found.add("Translation");

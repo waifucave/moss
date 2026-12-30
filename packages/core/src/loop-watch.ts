@@ -63,8 +63,9 @@ const MODULE_PACKAGES_SAID = 3;
 interface Point { name: string; at: number }
 interface Span { name: string; from: number; to: number; cpu: number; async: boolean; /** The main thread's own CPU in a step with no await. */ main?: number }
 /** What the system says of this process since it started: the pages it had to read from the disk, and the times it was taken off a
- *  processor while it still had work. */
-export interface Waits { diskPages: number; takenOff: number }
+ *  processor while it still had work. Windows counts neither: with `memory` (what the process holds, in bytes), `diskPages` is every page
+ *  fault, those met from memory too. */
+export interface Waits { diskPages: number; takenOff: number; memory?: number }
 interface Tally { n: number; wall: number; cpu: number; max: number }
 interface OpenSpan { name: string; from: number; cpu0: number; /** How many of `STILL_AFTER_MS` were said. */ said: number }
 
@@ -499,7 +500,7 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         const call = syncIn(lastAt, at);
         const mods = modulesIn(lastAt, at);
         say(`[loop] the event loop was blocked ${seconds(late)} from ${wall(lastAt + TICK_MS)}; this process used ${seconds(Math.max(0, total - lastCpu))} of CPU in the time; ${named}${call === undefined ? "" : `; ${call}`}${mods === undefined ? "" : `; ${mods}`}${sync.length === 0 ? "" : `; unnamed in it: ${seconds(Math.max(0, late - namedMs))}`}`);
-        if (worked !== undefined) say(`[loop] in it the main thread worked ${seconds(worked)} and waited ${seconds(at - lastAt - worked)}${waitsNow === undefined || lastWaits === undefined ? "" : `; this process read ${waitsNow.diskPages - lastWaits.diskPages} pages from the disk and was taken off a processor ${waitsNow.takenOff - lastWaits.takenOff} times`}`);
+        if (worked !== undefined) say(`[loop] in it the main thread worked ${seconds(worked)} and waited ${seconds(at - lastAt - worked)}${waitsNow === undefined || lastWaits === undefined ? "" : waitsNow.memory !== undefined && lastWaits.memory !== undefined ? `; this process took ${waitsNow.diskPages - lastWaits.diskPages} page faults and its memory went from ${Math.round(lastWaits.memory / 1e6)} to ${Math.round(waitsNow.memory / 1e6)} MB` : `; this process read ${waitsNow.diskPages - lastWaits.diskPages} pages from the disk and was taken off a processor ${waitsNow.takenOff - lastWaits.takenOff} times`}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
         if (late - namedMs >= SAY_MS) {
           const seen = o.witness?.(lastAt + TICK_MS, at);
@@ -554,12 +555,12 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   };
 }
 
-/** This process's own readings, those this system has: a reading that fails here is left out for the run, and Windows doesn't count the waits. */
+/** This process's own readings, those this system has: a reading that fails here is left out for the run. Windows counts other things (`Waits`). */
 function mainReadings(): Pick<LoopWatchOptions, "main" | "waits"> {
   const main = (): number => { const t = process.threadCpuUsage(); return (t.user + t.system) / 1000; };
-  const waits = (): Waits => { const r = process.resourceUsage(); return { diskPages: r.majorPageFault, takenOff: r.involuntaryContextSwitches }; };
+  const waits = (): Waits => { const r = process.resourceUsage(); return { diskPages: r.majorPageFault, takenOff: r.involuntaryContextSwitches, ...(process.platform === "win32" ? { memory: process.memoryUsage.rss() } : {}) }; };
   const works = (f: () => unknown): boolean => { try { f(); return true; } catch { return false; } };
-  return { ...(works(main) ? { main } : {}), ...(process.platform !== "win32" && works(waits) ? { waits } : {}) };
+  return { ...(works(main) ? { main } : {}), ...(works(waits) ? { waits } : {}) };
 }
 const listeners = new Set<(name: string) => void>();
 const countListeners = new Set<(name: string) => void>();

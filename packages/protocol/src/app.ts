@@ -107,7 +107,7 @@ export type UiSettings = z.infer<typeof UiSettings>;
 /** A rectangle in screen points (a window's bounds, a view's within its window). */
 const Bounds = z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite().nonnegative(), height: z.number().finite().nonnegative() });
 
-/** What `app.capture` asks for: one window by name (`main`, or a surface's own name such as `island` or `pill`), or
+/** What `app.capture` asks for: one window by name (`main`, or a surface's own name such as `pill`), or
  *  `all` for the list of windows with no picture (the CLI then asks for each). `image: false` leaves the picture out;
  *  `frames` adds each window's frame list. */
 export const AppCaptureParams = z.object({

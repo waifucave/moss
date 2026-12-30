@@ -167,7 +167,7 @@ raises that card through its broker for the asking session (`brokerAsker`, `comp
 comes back signed by the program they pressed it in:
 - MOSS, with its own program key;
 - MOSS Code, with the device's single answer key;
-- the host's island or fallback card, with the host's own key;
+- a card the host draws itself, with the host's own key (none today: cards are drawn in the apps' windows);
 - a phone, with its answer key.
 
 The call then goes again with that answer, and the holder checks it itself (`verifySignedAnswer`). A program-signed

@@ -124,7 +124,7 @@ final class DemoTests: XCTestCase {
         }
     }
 
-    private func settled(_ done: () async throws -> Bool) async rethrows -> Bool {
+    @MainActor private func settled(_ done: @MainActor () async throws -> Bool) async rethrows -> Bool {
         for _ in 0..<400 { if try await done() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
         return false
     }
@@ -202,6 +202,31 @@ final class DemoTests: XCTestCase {
         do { _ = try await client.beginPairing(code: "anything"); XCTFail("paired") } catch { XCTAssertTrue(error is PairingError) }
         await client.unpair()
         await fulfillment(of: [left], timeout: 2)
+    }
+
+    /// The one question of a pairing is the environment's: a link that arrives closes the demo and goes on by itself. The demo lies over the first screen,
+    /// which hears the link (`PairingLinkOpening`) and closes it.
+    @MainActor func testAPairingLinkClosesTheDemoAndIsNotAskedAbout() async throws {
+        for app in [PhoneApp.moss, .code] {
+            let engine = FakeEngineClient(scenario: .unpaired), pairing = PairingModel(client: engine, app: app), door = DemoDoor()
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+            window.rootViewController = UIHostingController(rootView: PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: true, welcome: true) { _ in }.environment(\.demoDoor, door))
+            window.isHidden = false
+            window.layoutIfNeeded()
+            door.isOpen = true
+            try await Task.sleep(for: .milliseconds(300))
+            let before = await engine.pairingDials
+            XCTAssertTrue(door.isOpen)
+            XCTAssertEqual(before, 0)
+            let taken = await pairing.opened(PairingAddress.sample(for: app))
+            XCTAssertTrue(taken)
+            let closed = await settled { !door.isOpen }
+            XCTAssertTrue(closed, "the demo is left")
+            let dials = await engine.pairingDials
+            XCTAssertEqual(dials, 1, "its environment is dialled once, with nothing asked here")
+            XCTAssertNil(door.visit)
+            window.isHidden = true
+        }
     }
 
     /// The blocks under More, moved in the demo, stand in the real app as they were; the real app's own order is kept.

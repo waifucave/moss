@@ -201,10 +201,10 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
           outFile: join(out, ...outRel.split("/")),
           side,
           forbid,
-          keepExternal: side === "client" ? undefined : (spec, importer) => natives.keep(spec, importer, unit.base),
+          keepExternal: side === "client" || side === "page" ? undefined : (spec, importer) => natives.keep(spec, importer, unit.base),
         });
         written.add(outRel);
-        modules.push({ file: outRel, kind: side === "client" ? "client" : "host", source: built.source, inputs: built.inputs });
+        modules.push({ file: outRel, kind: side === "client" || side === "page" ? "client" : "host", source: built.source, inputs: built.inputs });
         const extra = [...built.css, ...built.assets].map((p) => relative(out, p).split(sep).join("/"));
         for (const x of extra) written.add(x);
         return { rel: outRel, css: built.css.map((p) => relative(join(out, ...unit.base.split("/").filter(Boolean)), p).split(sep).join("/")) };
@@ -225,6 +225,13 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
         const css = Array.isArray(m.client.css) ? (m.client.css as unknown[]).filter((c): c is string => typeof c === "string") : [];
         m.client = { ...m.client, entry: r.rel.slice(unit.base.length), ...(css.length + r.css.length > 0 ? { css: [...css, ...r.css.filter((c) => !css.includes(c))] } : {}) };
       }
+    }
+    // A `figures` entry's page: one module that stands alone.
+    const figures = isObject(m.contributes) && Array.isArray(m.contributes.figures) ? (m.contributes.figures as unknown[]).filter(isObject) : [];
+    for (const f of figures) {
+      if (typeof f.page !== "string") continue;
+      const r = await build(f.page, "page");
+      if (r) f.page = r.rel.slice(unit.base.length);
     }
     for (const prog of programs(m, unit.base, (rel) => existsSync(join(src, ...rel.split("/"))), problems)) {
       const arg = prog.args[prog.at]!;

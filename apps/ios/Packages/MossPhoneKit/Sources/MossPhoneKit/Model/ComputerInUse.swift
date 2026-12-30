@@ -1,5 +1,8 @@
 import Observation
+import OSLog
 import UIKit
+
+private let steps = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "screen")
 
 /// The computer a bot or a coding session uses now, for the card in its conversation (`ComputerCard`): what the environments tell of it (`screen.works`,
 /// `screen_work_changed`), and the newest picture it took there, asked for only while the card is looked at.
@@ -19,6 +22,10 @@ final class ComputerInUse {
     @ObservationIgnored private var works: [ScreenWork] = []
     @ObservationIgnored private var number: UInt64?
     @ObservationIgnored private var heard = 0
+    /// For the log: since when there is a picture to ask for while the card has none, when it was asked for first, and how often that failed.
+    @ObservationIgnored private var first: (told: ContinuousClock.Instant, asked: ContinuousClock.Instant?, failed: Int)?
+    /// Between two looks: the first picture ends it at once.
+    @ObservationIgnored private var pause: Task<Void, Never>?
 
     init(worker: ScreenWorker, client: any EngineClient) { self.worker = worker; self.client = client }
 
@@ -47,21 +54,32 @@ final class ComputerInUse {
         // Another environment's pictures have numbers of their own. One that isn't there any more has none.
         if next?.computer != now?.computer || next?.picture == nil { image = nil; number = nil }
         if next != now { now = next }
+        if image != nil || now?.picture == nil { first = nil } else if first == nil { first = (.now, nil, 0); pause?.cancel() }
     }
 
-    /// One picture a second at most, and only a new one.
+    /// One picture a second at most, and only a new one; the first as soon as there is one.
     func look() async {
         while !Task.isCancelled {
             var wait = Duration.seconds(1)
             if let now, let newest = now.picture, newest != number {
-                do { try await picture(of: now) } catch { wait = .seconds(4) }
+                if first?.asked == nil { first?.asked = .now }
+                // A card without any picture asks again sooner than one that has one.
+                do { try await picture(of: now) } catch { if image != nil { wait = .seconds(4) }; first?.failed += 1 }
             }
-            try? await Task.sleep(for: wait)
+            let nap = Task { [wait] in _ = try? await Task.sleep(for: wait) }
+            pause = nap
+            await withTaskCancellationHandler { await nap.value } onCancel: { nap.cancel() }
         }
     }
     private func picture(of work: ScreenWork) async throws {
         guard let got = try await client.screenWork(worker, after: number, on: work.computer)?.picture, !Task.isCancelled, now?.computer == work.computer, now?.picture != nil else { return }
-        if let new = UIImage(data: got.jpeg) { image = new }
+        if let new = UIImage(data: got.jpeg) {
+            if let w = first, let asked = w.asked {
+                steps.notice("computer card: its first picture, asked for \(w.told.duration(to: asked).description, privacy: .public) after it was told, here \(asked.duration(to: .now).description, privacy: .public) later, \(w.failed) failed")
+            }
+            first = nil
+            image = new
+        }
         number = got.number
     }
 

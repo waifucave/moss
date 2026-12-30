@@ -264,6 +264,17 @@ title_pictures() {
   shoot "$look" code "$CODE" "title-$device-largest" -screen session -scenario longNames -open ln1 -scrollTop -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
 }
 
+# A bot with a character: at the top of its chat, and its still picture in the panel.
+character_pictures() {
+  local SIM="$1" device="$2" look="$3"
+  shoot "$look" moss "$MOSS" "character-$device" -screen conversation -scenario quiet -open alpha -character
+  shoot "$look" moss "$MOSS" "character-$device-panel" -screen conversation -scenario quiet -open alpha -character -rail
+  shoot "$look" moss "$MOSS" "character-$device-largest" -screen conversation -scenario quiet -open alpha -character -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # Her at the top and the card of the computer the bot uses at the foot.
+  shoot "$look" moss "$MOSS" "character-$device-card" -screen conversation -scenario computer -open ember -character
+  shoot "$look" moss "$MOSS" "character-$device-card-largest" -screen conversation -scenario computer -open ember -character -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+}
+
 reply_pictures() {
   local SIM="$1" suffix="$2" look="$3"
   shoot "$look" moss "$MOSS" "reply-read$suffix" -screen conversation -scenario quiet -open alpha -settingsTab basic-reply-read
@@ -415,6 +426,22 @@ for AP in light dark; do
   shoot $AP moss $MOSS chat-files-largest -screen conversation -scenario replyFiles -open alpha -settingsTab files -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS chat-keyboard -screen conversation -scenario quiet -focus
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
+  # The Account tab and what else the desktop's Settings has: after only, the pages are new.
+  if [ "$LABEL" = after ]; then
+    for page in "tab account" "setup account|setup" "file account|file" "others coding|others" "others-found coding|others|look" "plugins plugins" "relay devices" "about about"; do
+      set -- $page
+      shoot $AP code $CODE "own-$1" -screen settings -scenario work -settingsTab "$2"
+      shoot $AP code $CODE "own-$1-ja" -screen settings -scenario work -settingsTab "$2" -moss.phone.language ja
+      shoot $AP code $CODE "own-$1-largest" -screen settings -scenario work -settingsTab "$2" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    done
+    # The session's panels: several open side by side, one a plugin's; and their list.
+    for page in "plugin files,terminal,plugin" "files plugin,terminal,files" "list files,terminal,panels"; do
+      set -- $page
+      shoot $AP code $CODE "panels-$1" -screen session -open c3 -scenario work -panels "$2"
+      shoot $AP code $CODE "panels-$1-ja" -screen session -open c3 -scenario work -panels "$2" -moss.phone.language ja
+      shoot $AP code $CODE "panels-$1-largest" -screen session -open c3 -scenario work -panels "$2" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    done
+  fi
   shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
   if grep -q 'func testSendMotion(' UITests/MOSSCode/CodeLayoutPictures.swift; then
@@ -916,6 +943,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS composer-largest -screen conversation -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # Names longer than their rows fade out at their ends: the lists, a bot's conversation, a session's, and Edit bar.
   title_pictures "$SIM" phone "$AP"
+  if [ "$LABEL" = after ]; then character_pictures "$SIM" phone "$AP"; fi
   code_table_pictures "$SIM" phone "$AP"
   shoot $AP moss $MOSS names-home-largest -screen home -scenario longNames -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS names-home -screen home -scenario longNames
@@ -1113,7 +1141,7 @@ if [ "$readable" != none ]; then
   if [ "$readable" = all ]; then alone "$PAD" "$SIM"; fi
 fi
 
-if [[ "${PICTURES_ONLY:-}" == *private-entry* || "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* ]]; then
+if [[ "${PICTURES_ONLY:-}" == *private-entry* || "${PICTURES_ONLY:-}" == *title-pad* || "${PICTURES_ONLY:-}" == *table-pad* || "${PICTURES_ONLY:-}" == *reply-read* || "${PICTURES_ONLY:-}" == *moss-character* ]]; then
   PAD="$(Scripts/pick-sim.sh "iPad Pro 11-inch (M5)" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")" || exit 1
   alone "$SIM" "$PAD"
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
@@ -1122,10 +1150,21 @@ if [[ "${PICTURES_ONLY:-}" == *private-entry* || "${PICTURES_ONLY:-}" == *title-
   for AP in light dark; do
     xcrun simctl ui "$PAD" appearance "$AP" || exit 1
     title_pictures "$PAD" pad "$AP"
+    if [ "$LABEL" = after ]; then character_pictures "$PAD" pad "$AP"; fi
     code_table_pictures "$PAD" pad "$AP"
     reply_pictures "$PAD" -pad "$AP"
   done
   alone "$PAD" "$SIM"
+fi
+
+# A bot with a character on the smallest iPhone.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-character* ]]; then
+  SMALL="$(Scripts/pick-sim.sh smallest)" || exit 1
+  alone "$SIM" "$SMALL"
+  xcrun simctl status_bar "$SMALL" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcrun simctl install "$SMALL" "$PROD/MOSS.app" || exit 1
+  for AP in light dark; do xcrun simctl ui "$SMALL" appearance "$AP" || exit 1; character_pictures "$SMALL" small "$AP"; done
+  alone "$SMALL" "$SIM"
 fi
 
 # A routine's form on an iPad: a page starts it, and a service that isn't connected.
@@ -1346,12 +1385,16 @@ fi
 # MOSS Code on an iPad (the same way).
 if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; }; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  # (What the iPhone drew is in the log before the iPad begins: a job stopped at its limit keeps it.)
+  print_new
   alone "$SIM" "$PAD"
   # Only those asked for by name: the whole set takes half an hour.
   pad_tests=()
   [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents" "-only-testing:MOSSCodeUITests/CodePadPictures/testAgentSummary")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
+  [[ "$PICTURES_ONLY" == *code-ipad-panels* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPanelsBesideTheChat")
+  [[ "$PICTURES_ONLY" == *code-ipad-window* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testWindowOfASession")
   [[ "$PICTURES_ONLY" == *code-ipad-rest* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests")
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true

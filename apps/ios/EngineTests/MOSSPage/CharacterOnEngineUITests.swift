@@ -1,0 +1,212 @@
+import XCTest
+
+/// The app a person runs, on the runner's engine: a bot that has the repository's figure shows her at the top of its chat, a 2D one and a 3D one, drawn by
+/// the page the environment brings. The app was paired by `ConnectorPageOnEngineUITests`, which runs before.
+@MainActor
+final class CharacterOnEngineUITests: XCTestCase {
+    /// How many clearly different colours stand in the middle of the circle at the top of `title` (its first 64 points), each in more than a few pixels.
+    static func colours(in image: UIImage, circle title: CGRect) throws -> Int {
+        let picture = try XCTUnwrap(image.cgImage), scale = CGFloat(picture.width) / UIScreen.main.bounds.width
+        let middle = CGRect(x: title.midX - 20, y: title.minY + 8, width: 40, height: 40).applying(.init(scaleX: scale, y: scale)).integral
+        let part = try XCTUnwrap(picture.cropping(to: middle)), side = 80
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        try XCTUnwrap(drawn).draw(part, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var seen: [Int: Int] = [:]
+        for i in stride(from: 0, to: pixels.count, by: 4) { seen[Int(pixels[i] >> 5) << 6 | Int(pixels[i + 1] >> 5) << 3 | Int(pixels[i + 2] >> 5), default: 0] += 1 }
+        print("IW character: \(seen.values.filter { $0 > 20 }.count) colours in the circle")
+        return seen.values.filter { $0 > 20 }.count
+    }
+
+    /// The pixels of a place on the screen.
+    static func part(_ image: UIImage, _ place: CGRect) throws -> Data {
+        let picture = try XCTUnwrap(image.cgImage), scale = CGFloat(picture.width) / UIScreen.main.bounds.width
+        let cut = try XCTUnwrap(picture.cropping(to: place.applying(.init(scaleX: scale, y: scale)).integral))
+        return try XCTUnwrap(UIImage(cgImage: cut).pngData())
+    }
+    /// Whether the chat's ground is dark: the left edge, halfway down the picture's upper half.
+    static func isDark(_ image: UIImage) throws -> Bool {
+        let picture = try XCTUnwrap(image.cgImage), part = try XCTUnwrap(picture.cropping(to: CGRect(x: 4, y: picture.height / 4, width: 4, height: 4)))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let drawn = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        try XCTUnwrap(drawn).draw(part, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2]) < 200
+    }
+
+    func testABotsCharacterStandsAtTheTopOfItsChat() async throws {
+        guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
+        let harness = Harness()
+        try await harness.open()
+        defer { harness.close() }
+        let bot = try await harness.run("makeBot", ["name": "Alpha"]) as? [String: Any], id = try XCTUnwrap(bot?["id"] as? String)
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios"), top = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
+        func open(_ figure: String?, says: String, picture: String, dark: Bool = false, largest: Bool = false) async throws {
+            _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
+            app.terminate()
+            _ = try await harness.run("appearance", ["dark": dark])
+            app.launchArguments = largest ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+            app.launch()
+            XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
+            let stands = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", says), object: top)
+            if figure != nil { XCTAssertEqual(XCTWaiter().wait(for: [stands], timeout: 120), .completed, "she didn't come: \(String(describing: top.value))") }
+            else { try await Task.sleep(for: .seconds(4)); XCTAssertNotEqual(top.value as? String, says) }
+            try await Task.sleep(for: .seconds(1))
+            let screen = XCUIScreen.main.screenshot()
+            // What a person sees, not what the page says of itself: her picture in the circle, never the empty ground of it.
+            XCTAssertEqual(try Self.isDark(screen.image), dark, "\(picture) isn't in its colours")
+            if figure != nil { XCTAssertGreaterThanOrEqual(try Self.colours(in: screen.image, circle: top.frame), 4, "the circle of \(picture) is empty") }
+            try screen.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-character-\(picture).png"), options: .atomic)
+            print("IW character: \(picture)")
+        }
+        /// Her row in the side panel shows the same drawing, and it moves.
+        func inThePanel(_ picture: String) async throws {
+            app.buttons["drawer-open"].firstMatch.tap()
+            let row = app.descendants(matching: .any).matching(identifier: "rail-bot-" + id).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 20), app.debugDescription)
+            try await Task.sleep(for: .seconds(2))
+            let screen = XCUIScreen.main.screenshot(), circle = CGRect(x: row.frame.midX - 20, y: row.frame.midY - 20, width: 40, height: 40)
+            XCTAssertGreaterThanOrEqual(try Self.colours(in: screen.image, circle: row.frame), 4, "her circle in the panel is empty")
+            try screen.pngRepresentation.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-engine-character-\(picture).png"), options: .atomic)
+            let first = try Self.part(screen.image, circle)
+            var moved = false
+            for _ in 0..<30 where !moved { try await Task.sleep(for: .milliseconds(500)); moved = try Self.part(XCUIScreen.main.screenshot().image, circle) != first }
+            XCTAssertTrue(moved, "she doesn't move in the panel")
+            print("IW character: \(picture), moves: \(moved)")
+        }
+        try await open(nil, says: "MOSS", picture: "none-light")
+        try await open("alpha", says: "MOSS", picture: "2d-light")
+        try await inThePanel("2d-panel-light")
+        try await open("alpha", says: "MOSS", picture: "2d-dark", dark: true)
+        try await open("alpha-vrm", says: "MOSS (3D)", picture: "3d-light")
+        try await inThePanel("3d-panel-light")
+        try await open("alpha-vrm", says: "MOSS (3D)", picture: "3d-largest-dark", dark: true, largest: true)
+    }
+
+    /// What MOSS and its web view's programs used, as the runner's Mac counts them.
+    private struct Used { var app = 0.0, page = 0.0, memory = 0, pageMemory = 0, process = 0 }
+    private func used(_ harness: Harness) async throws -> Used {
+        var out = Used()
+        let said = try await harness.run("programs") as? [[String: Any]]
+        for p in try XCTUnwrap(said) {
+            let cpu = (p["cpu"] as? NSNumber)?.doubleValue ?? 0, mb = (p["mb"] as? NSNumber)?.intValue ?? 0
+            if p["name"] as? String == "app" { out.app += cpu; out.memory += mb; out.process = (p["pid"] as? NSNumber)?.intValue ?? 0 } else { out.page += cpu; out.pageMemory += mb }
+        }
+        return out
+    }
+    /// Seconds of processor her page's programs use in five seconds.
+    private func draws(_ harness: Harness) async throws -> Double {
+        let from = try await used(harness), began = Date()
+        try await Task.sleep(for: .seconds(5))
+        let to = try await used(harness)
+        return (to.page - from.page) / Date().timeIntervalSince(began) * 5
+    }
+
+    /// A long chat read back with her at its top, a 2D one and a 3D one, beside the same chat without her: the app stays up, its frames take no longer, and
+    /// she draws nothing while the chat is away or the app is behind another. What the app takes of the memory is said, for a page of the chat and for all of it.
+    func testALongChatIsReadBackUnderHer() async throws {
+        guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
+        let harness = Harness()
+        try await harness.open()
+        defer { harness.close() }
+        let bot = try await harness.run("longChat", ["name": "Fern", "messages": 240]) as? [String: Any], id = try XCTUnwrap(bot?["id"] as? String)
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        let top = element("bot-top-name"), page = app.scrollViews["conversation-transcript"], earlier = app.buttons["Show earlier messages"], report = app.staticTexts["read-back"]
+        func stands(_ says: String?, _ when: String) {
+            guard let says else { return }
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", says), object: top)], timeout: 120), .completed, "\(when): she isn't there: \(String(describing: top.value))")
+        }
+        // Its chat is opened once; every start after opens it again.
+        _ = try await harness.run("appearance", ["dark": false])
+        // (The Mac's keyboard counts as one at the phone: the message field would have the keys all the time, and the bar at the foot be away.)
+        let plain = ["-MossAttachedKeyboard", "none"]
+        app.terminate(); app.launchArguments = plain; app.launch()
+        XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
+        app.buttons["drawer-open"].firstMatch.tap()
+        XCTAssertTrue(element("rail-bot-" + id).waitForExistence(timeout: 30))
+        element("rail-bot-" + id).tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 240.'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
+
+        /// All of it is read: the way to earlier messages is pressed, once it stands clear of the bot's name and the chat has come to rest, until there is none.
+        func readsAll(_ name: String) async throws {
+            func clear() -> Bool { earlier.exists && earlier.frame.midY > top.frame.maxY + 24 }
+            var pages = 0
+            while pages < 8 {
+                for _ in 0..<40 where earlier.exists && !clear() { page.swipeDown(velocity: .fast) }
+                try await Task.sleep(for: .seconds(1.5))
+                guard earlier.exists else { break }
+                XCTAssertTrue(clear(), "\(name), page \(pages + 1): the way to earlier messages: \(earlier.frame) under \(top.frame)")
+                earlier.tap()
+                pages += 1
+                try await Task.sleep(for: .seconds(2))
+            }
+            let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 1. '")).firstMatch
+            for _ in 0..<30 where !first.exists { page.swipeDown(velocity: .fast) }
+            let there = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Message '")).allElementsBoundByIndex.prefix(4).map { String($0.label.prefix(30)) }
+            print("IW long chat, \(name): \(pages) pages were asked for; the first there: \(there)")
+            XCTAssertTrue(first.exists, "\(name): the chat's first message isn't there after \(pages) pages; there is \(there)")
+        }
+
+        func readsBack(_ figure: String?, says: String?, _ name: String) async throws -> Int {
+            _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
+            app.terminate()
+            app.launchArguments = plain + ["-readBack", "1000", "-readBackAfter", "30"]
+            app.launch()
+            XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
+            stands(says, "\(name), before")
+            let went = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'went '"), object: report)
+            XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: 120), .completed, "\(name): it says how it scrolled")
+            print("IW long chat, \(name): \(report.label)")
+            stands(says, "\(name), read back")
+            func number(_ after: String) -> Int { report.label.range(of: after).flatMap { Int(report.label[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
+            XCTAssertGreaterThan(number("went "), 500, "\(name): it scrolled")
+            XCTAssertGreaterThan(number("middle "), 0, "\(name): no frame was measured: \(report.label)")
+            return number("middle ")
+        }
+        // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
+        let kinds: [(figure: String?, says: String?, name: String)] = [(nil, nil, "without her"), ("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")]
+        var took: [String: [Int]] = [:]
+        for _ in 0..<3 { for k in kinds { let ms = try await readsBack(k.figure, says: k.says, k.name); took[k.name, default: []].append(ms) } }
+        func middle(_ name: String) -> Int { took[name, default: []].sorted()[1] }
+        for k in kinds { print("IW long chat, \(k.name): the middle frame of three reads back \(took[k.name, default: []].map(String.init).joined(separator: ", ")) ms, judged by \(middle(k.name)) ms") }
+        for k in kinds.dropFirst() { XCTAssertLessThanOrEqual(middle(k.name), middle("without her") + 17, "\(k.name): the chat's frames take longer while she draws: \(took)") }
+
+        for (figure, says, name) in [("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")] {
+            _ = try await readsBack(figure, says: says, name)
+            // All of the chat, and what it takes.
+            let short = try await used(harness)
+            try await readsAll(name)
+            stands(says, "\(name), at the chat's beginning")
+            let long = try await used(harness)
+            XCTAssertEqual(long.process, short.process, "\(name): the app ended")
+            print("IW long chat, \(name): the app \(short.memory) MB with 60 messages, \(long.memory) MB with 240; her page's programs \(short.pageMemory) and \(long.pageMemory) MB")
+
+            // Away: another tab, then another app.
+            let front = try await draws(harness)
+            XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Routines"].waitForExistence(timeout: 20), "the bar at the foot isn't there; the keyboard is up: \(app.keyboards.firstMatch.exists)")
+            app.otherElements["phone-tabs"].buttons["Routines"].tap()
+            XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 20))
+            try await Task.sleep(for: .seconds(2))
+            let tab = try await draws(harness)
+            app.otherElements["phone-tabs"].buttons["Chat"].tap()
+            stands(says, "\(name), back from another tab")
+            XCUIDevice.shared.press(.home)
+            // (Followed for a while: what the system does once as it puts an app away isn't drawing, and drawing would go on.)
+            var away: [Double] = []
+            for _ in 0..<4 { away.append(try await draws(harness)) }
+            let behind = away[3]
+            app.activate()
+            stands(says, "\(name), back in front")
+            print("IW long chat, \(name): her page used \(front) s of processor in 5 s in front, \(tab) s behind another tab, and behind another app \(away.map { String(format: "%.3f", $0) }.joined(separator: ", ")) s in four times 5 s one after the other")
+            XCTAssertGreaterThan(front, 0.05, "\(name): she draws in front")
+            XCTAssertLessThan(tab, front / 4, "\(name): she draws behind another tab")
+            XCTAssertLessThan(behind, front / 4, "\(name): she still draws behind another app after 15 s: \(away)")
+        }
+        // The same measure of the chat alone, to know what is the chat's and what is hers.
+        _ = try await readsBack(nil, says: nil, "without her")
+        let short = try await used(harness)
+        try await readsAll("without her")
+        let long = try await used(harness)
+        print("IW long chat, without her: the app \(short.memory) MB with 60 messages, \(long.memory) MB with 240")
+    }
+}

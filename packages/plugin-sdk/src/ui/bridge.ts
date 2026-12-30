@@ -331,11 +331,11 @@ export interface Rect {
   height: number;
 }
 
-/** What a surface window (the island, the pill) asks of the core: to show or hide, its size or its whole place on
+/** What a surface window (the pill) asks of the core: to show or hide, its size or its whole place on
  *  the screen, and where it takes clicks (elsewhere clicks pass through to whatever is under it). `bounds` is in screen
  *  CSS pixels and wins over `width` and `height`; the core keeps it on the surface's display (a plugin outside the
  *  `moss` tree, inside the work area and 800 × 600). With neither, the core places the window by its surface (the
- *  island at the top centre, the pill at the bottom centre). */
+ *  pill at the bottom centre). */
 export interface SurfaceRequest {
   visible?: boolean;
   width?: number;
@@ -343,6 +343,9 @@ export interface SurfaceRequest {
   bounds?: Rect;
   /** In the window's own space. */
   regions?: readonly Rect[];
+  /** It rests off the screen: it shows only once the person calls it (its tray line, a tap its manifest asks for), until they put
+   *  it away again or it asks for that itself (`away`). Its environment says when it was called (`called`). */
+  rests?: boolean;
   /** Where it takes clicks, as a shape: the window cut in `columns` by `rows` equal cells, `cells` one character for each, row by row
    *  from the top left (`1` takes clicks, `0` lets them through). At most 128 a side. Wins over `regions`; null takes it back. */
   mask?: SurfaceMask | null;
@@ -353,7 +356,8 @@ export interface SurfaceRequest {
   /** It stands on the display's lower edge (on a taskbar or panel; on a Mac behind the Dock): the person slides it along that, and it grows
    *  upward (a surface with `window.moves`). */
   stands?: boolean;
-  /** Put away until the person calls it back (its line in the tray), or called back. */
+  /** Put away until the person calls it back (its line in the tray), or called back. One that rests off the screen says so when the person is done
+   *  with it. */
   away?: boolean;
   /** Also over another app's full screen, and also in pictures and recordings of the screen (a surface with `window.moves`; both off
    *  until asked). */
@@ -376,11 +380,13 @@ export interface SurfaceEnvironment {
   os: "macos" | "windows" | "linux";
   session?: "wayland" | "x11";
   display: { bounds: Rect; workArea: Rect; notch: Rect | null };
+  /** The person called up a surface that rests off the screen, and hasn't put it away again. */
+  called?: boolean;
   /** A surface with `window.moves`: its size on the display it stands on (`SurfaceRequest.zoom`). */
   zoom?: number;
 }
 
-/** A place in the app the core opens on a part's request (the island's Usage and Devices tabs open Settings there). */
+/** A place in the app the core opens on a part's request. */
 export type OpenTarget =
   | { kind: "settings"; section?: string; item?: string }
   | { kind: "bot"; bot: string };

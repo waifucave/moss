@@ -29,8 +29,9 @@ import { mkdirSync, readFileSync, renameSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { basename, dirname, extname, resolve } from "node:path";
 
-/** Who runs the module: the app's layers (a browser), the plugin Bun, or Node (a `runtime: "node"` host). */
-export type BuildSide = "client" | "bun" | "node";
+/** Who runs the module: the app's layers (a browser), a page of its own that brings everything it needs (`page`, a `figures` entry's), the
+ *  plugin Bun, or Node (a `runtime: "node"` host). */
+export type BuildSide = "client" | "page" | "bun" | "node";
 
 /** A build that failed, or whose output imports what it may not. Each problem names the file. */
 export class PluginBuildError extends Error {
@@ -124,7 +125,7 @@ export async function buildPluginModule(o: BuildModuleOptions): Promise<BuiltPlu
   const outdir = dirname(o.outFile);
   mkdirSync(outdir, { recursive: true });
   const kept = new Set<string>();
-  const client = o.side === "client";
+  const page = o.side === "page", client = page || o.side === "client";
   const keepExternal = o.keepExternal;
   let result: Awaited<ReturnType<typeof Bun.build>>;
   try {
@@ -136,13 +137,13 @@ export async function buildPluginModule(o: BuildModuleOptions): Promise<BuiltPlu
       target: client ? "browser" : o.side === "node" ? "node" : "bun",
       format: "esm",
       splitting: false,
-      minify: false,
+      minify: page,
       sourcemap: "none",
       throw: false,
       naming: { entry: "[name].[ext]", asset: "[name]-[hash].[ext]", chunk: "[name]-[hash].[ext]" },
-      define: { __dirname: DIRNAME, __filename: FILENAME, ...(client ? { "process.env.NODE_ENV": JSON.stringify("production") } : {}) },
+      define: { __dirname: DIRNAME, __filename: FILENAME, ...(client ? { "process.env.NODE_ENV": JSON.stringify("production") } : {}), ...(page ? { __MOSS_PAGE__: "true" } : {}) },
       banner: client ? `const ${DIRNAME} = "/", ${FILENAME} = "/index.js";` : `const ${DIRNAME} = import.meta.dirname, ${FILENAME} = import.meta.filename;`,
-      ...(client ? { external: [...CLIENT_BARE_IMPORTS] } : {}),
+      ...(client && !page ? { external: [...CLIENT_BARE_IMPORTS] } : {}),
       plugins: [oldSdkNames(client), ...(client || keepExternal === undefined ? [] : [<Bun.BunPlugin>{
         name: "moss-keep-external",
         setup(build) {
@@ -200,7 +201,8 @@ export async function buildPluginModule(o: BuildModuleOptions): Promise<BuiltPlu
     if (!client && isRuntimeBuiltin(spec)) continue;
     if (!isBare(spec)) problems.push(`${name}: imports ${spec}; a built module imports no file and no URL`);
     else if (client) {
-      if (!(CLIENT_BARE_IMPORTS as readonly string[]).includes(spec)) problems.push(`${name}: a client module imports ${spec}; only ${CLIENT_BARE_IMPORTS.join(", ")} come from the layer, everything else is bundled`);
+      if (page) problems.push(`${name}: a page imports ${spec}; everything it needs is bundled`);
+      else if (!(CLIENT_BARE_IMPORTS as readonly string[]).includes(spec)) problems.push(`${name}: a client module imports ${spec}; only ${CLIENT_BARE_IMPORTS.join(", ")} come from the layer, everything else is bundled`);
     } else if (!kept.has(packageOfSpecifier(spec))) {
       problems.push(`${name}: imports ${spec}, which the build neither bundled nor ships`);
     }

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 internal enum class ScreenFanAct { search, windows, copy, keyboard, paste, undo, screenshot }
 
 /** The displays of the person's computer this phone may watch and drive (`screen.displays`). */
-class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ private val on: String? = null, /** Whom the screen is taken over from, a bot or a coding session; null: it is a computer's own. */ private val from: ScreenWorker? = null) {
+class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ internal val on: String? = null, /** Whom the screen is taken over from, a bot or a coding session; null: it is a computer's own. */ private val from: ScreenWorker? = null) {
     sealed class State {
         data object Loading : State()
         data class Loaded(val displays: List<ComputerDisplay>) : State()

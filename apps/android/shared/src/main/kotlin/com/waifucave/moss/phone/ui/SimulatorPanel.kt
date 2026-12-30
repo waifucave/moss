@@ -42,6 +42,7 @@ internal fun SimulatorPanel(client: EngineClient, row: SessionRow, close: () -> 
             if (device == null) TextButton({ revision++ }) { Text(phoneText("Refresh")) }
             TextButton(close) { Text(phoneText("Done")) }
         }
+        PanelTabs(com.waifucave.moss.phone.vm.PanelTab.Own(com.waifucave.moss.phone.model.CodePage.Simulator), Modifier.padding(horizontal = 12.dp))
         if (device == null) CodeRead(row.id to revision, {
             client.host(HostRequest("session.simulators", JSONObject().put("id", row.id)) { reply, visible ->
                 val devices = reply.getJSONArray("devices")

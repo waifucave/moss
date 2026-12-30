@@ -16,7 +16,7 @@ export interface ClickableWindow {
 }
 
 /** Whether a card is about what the person started themselves (a plugin, a setting, a device: `personsCard`). It shows in a window of the app that is
- *  open, or waits: never on the island, never in a window of its own over other apps. */
+ *  open, or waits: never in a window of its own over other apps. */
 export function isOwnChangeCard(card: { kind: string; origin?: string; change?: string; session?: string; bot?: string } | undefined): boolean {
   return card !== undefined && personsCard(card);
 }
@@ -35,6 +35,19 @@ export function ownChangeMayDock(program: "code" | "host", card: { kind: string;
 /** The app a press opens: the one meant, or the other where that one isn't on this environment. An older engine doesn't say which are there. */
 export function appThere(meant: "moss" | "code", there: readonly ("moss" | "code")[] | undefined): "moss" | "code" {
   return there === undefined || there.length === 0 || there.includes(meant) ? meant : there[0]!;
+}
+
+/** The card asked now, of those that wait: the newest. */
+export function newestWaiting<C extends { id: string; issuedAt: number }>(cards: readonly (C | undefined)[]): C | undefined {
+  return cards.reduce<C | undefined>((top, c) => (c !== undefined && (top === undefined || c.issuedAt >= top.issuedAt) ? c : top), undefined);
+}
+
+/** Which app shows a card that waits, and at which session: the one whose window it is in; with no window, a coding session's in MOSS Code and any other
+ *  in MOSS. A bot's session is MOSS's to open, any other MOSS Code's. */
+export function whereCardShows(card: { session?: string; bot?: string }, place: { kind: string; program?: string } | undefined): { app: "moss" | "code"; session?: string; bot?: string } {
+  const own = card.session !== undefined && card.bot === undefined ? "code" as const : "moss" as const;
+  const app = (place?.kind === "strip" || place?.kind === "conversation") && (place.program === "moss" || place.program === "code") ? place.program : own;
+  return { app, ...(app === own && card.session !== undefined ? { session: card.session } : {}), ...(app === "moss" && card.bot !== undefined ? { bot: card.bot } : {}) };
 }
 
 /** Where the person's own card stands in the window it is docked in: in the middle, as over Settings; one more at the same time a little lower. In a window
@@ -182,7 +195,7 @@ export class OwnChangeNotifier {
       : undefined;
 
     if (reason !== undefined) {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (${reason})`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (${reason})`);
       return false;
     }
     if (this.deps.isFront() || this.deps.tells?.(card.id) === false) {
@@ -197,10 +210,10 @@ export class OwnChangeNotifier {
 
     try {
       this.deps.showNotification(payload, () => this.deps.bringForward(card.id, card.app), card.id);
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification shown`);
+      this.log(`card: ${card.id} left the window as it was; notification shown`);
       return true;
     } catch {
-      this.log(`card: ${card.id} (a change the person made) left the window as it was; notification not shown (no notifications)`);
+      this.log(`card: ${card.id} left the window as it was; notification not shown (no notifications)`);
       return false;
     }
   }

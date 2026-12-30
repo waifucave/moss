@@ -12,7 +12,7 @@ function neverAnswered(said: string, why: string): boolean {
 const address = (url: string): string => (URL.canParse(url) ? new URL(url).href : url);
 
 export class PageLoads {
-  /** The address the tab was sent to, while it is loaded for the first time. */
+  /** The address the tab was sent to, until a page is there. */
   private first: string | undefined;
 
   constructor(private readonly why: (url: string, said: string) => string, private readonly log?: (line: string) => void) {}
@@ -22,6 +22,9 @@ export class PageLoads {
     const mine = (this.first = address(url));
     return () => { if (this.first === mine) this.first = undefined; };
   }
+
+  /** A page has come. What fails from now on is something done in it (a form sent to the page's own address, say): that is the tab's to say, never made again. */
+  reached(): void { this.first = undefined; }
 
   /** Asked at a page's failure, `said` in Chromium's word: whether to load it once more. Then the failure isn't the tab's. */
   again(url: string, said: string): boolean {

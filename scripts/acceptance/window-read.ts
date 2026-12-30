@@ -1,5 +1,5 @@
 // The main window's own state, read when a press in it waits on a page that never says it is ready (the card row, step 58 of
-// try 30: the sealed buttons in the main window never read themselves visible, while the island's did). Two views, both read
+// try 30: the sealed buttons in the main window never read themselves visible, while a surface's did). Two views, both read
 // only: what the window's page says of itself (its visibility, focus, place, display, and whether it draws frames: an offscreen
 // window that stopped painting draws none), and what Electron says of the window (the test build's window seam, `state`: shown,
 // minimized, focused, offscreen, painting, frame rate, throttled, bounds, display). Nothing here changes the window.

@@ -116,7 +116,7 @@ export const ui = {
     const data = bytes ?? (typeof r.data === "string" ? fromBase64(r.data) : undefined);
     if (data === undefined) throw new Error("writeFile takes the file's bytes.");
     // One call to the engine carries about 17 MB, and a project's pictures may be far larger: it goes in pieces.
-    await writeLarge(files, path, data, { createDirs: true });
+    await writeLarge(files, path, data, { createDirs: true, pieceSize: PIECE });
   },
   recentList: async () => (await store().recent()),
   recentAdd: async (a: unknown) => (await store().addRecent(str(rec(a).label), str(rec(a).token, 512))),

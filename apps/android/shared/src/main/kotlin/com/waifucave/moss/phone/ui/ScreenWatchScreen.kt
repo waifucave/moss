@@ -149,9 +149,11 @@ internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, lea
     var watching by remember(displays) { mutableStateOf<ScreenWatchModel?>(null) }
     var attempt by remember(displays) { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val kept = LocalOpenScreens.current
+    Stands(kept, displays, put = {}, gone = { display = null })
     LaunchedEffect(displays, attempt) {
         displays.load()
-        displays.displays.firstOrNull()?.let { main -> watching = displays.watchModel(main).also { it.useDirectTouch(ScreenTouch.chosen(context) ?: it.directTouch) } }
+        (displays.displays.firstOrNull { it.id == kept?.display } ?: displays.displays.firstOrNull())?.let { shown -> watching = displays.watchModel(shown).also { it.useDirectTouch(ScreenTouch.chosen(context) ?: it.directTouch) } }
     }
     // The displays may be others by now: it begins again from the start.
     val again = { watching = null; attempt += 1 }
@@ -159,6 +161,7 @@ internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, lea
     val open = watching
     if (open == null) ScreenOpening(computerName, displays.words, leave, again, onDone)
     else ScreenWatchScreen(open, computerName, displays.displays, displays.away, onShow = { next ->
+        kept?.display = next.id
         watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch); it.wantsSound = open.hears }
     }, onAgain = again, leave = leave, onDone = onDone)
 }
@@ -399,6 +402,9 @@ private fun EdgeTap(modifier: Modifier, onTap: () -> Unit) {
 }
 
 // The phone on its side
+
+/** The window goes only to come again, as Android has it after a change of the phone the app doesn't take by itself. */
+internal fun Context.startsAgain(): Boolean = activity()?.isChangingConfigurations == true
 
 private tailrec fun Context.activity(): Activity? = this as? Activity ?: (this as? ContextWrapper)?.baseContext?.activity()
 

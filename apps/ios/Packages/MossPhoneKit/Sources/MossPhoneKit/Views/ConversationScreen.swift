@@ -72,6 +72,7 @@ public struct ConversationScreen: View {
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
 
     /// The bot, in a bot's conversation: it has its own top (its face and name), and the system bar is hidden there.
+    @State private var figure: BotFigureModel?
     private var topBot: Bot? {
         if case .bot(let b) = model.source { return botControls?.bot ?? b }
         return nil
@@ -146,7 +147,7 @@ public struct ConversationScreen: View {
 
     /// The permission card in the message box: one at a time, the oldest first. One that is over (answered on another device, or out of time)
     /// leaves by itself and the next one comes, but not under a finger.
-    private var asking: Card? { hold.card ?? oldest }
+    private var asking: Card? { hold.card ?? (hold.speaking ? nil : oldest) }
     private var oldest: Card? {
         waitingCards.filter { ![.expired, .answeredElsewhere].contains(cards.note(for: $0)) }.min { $0.issuedAt < $1.issuedAt }
     }
@@ -338,7 +339,7 @@ public struct ConversationScreen: View {
                         ChatHeader(bar: BotTopBar(bot: topBot,
                             portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
                             waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                            working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
+                            working: model.turnLine != nil, edge: edges, mood: botMood, figure: figure, messageBox: { [room] in room.field.minY },
                             onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
                             siteIcon: model.browserTab?.icon,
                             branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }, asksBeside: model.asksBeside), reconnecting: model.reconnecting)
@@ -558,7 +559,7 @@ public struct ConversationScreen: View {
                             if model.gone {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
-                            } else if model.kind != .bot, asking == nil, let q = model.question {
+                            } else if model.kind != .bot, asking == nil, !hold.speaking, let q = model.question {
                                 KeptDraftLine(model: model)
                                 // An agent's question can be skipped where its environment takes a skip.
                                 Group {
@@ -576,7 +577,7 @@ public struct ConversationScreen: View {
                                     .id(q.callId)
                             } else {
                                 ComposerView(model: model, placeholder: model.openThread != nil ? phoneText("Reply") : topBot.map { phoneText("Message {0}", $0.name) } ?? phoneText(model.placeholder),
-                                             accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards, onCardTouch: { [hold] in hold.touched($0) })
+                                             accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards, onCardTouch: { [hold] in hold.touched($0) }, onSpeaking: { [hold] in hold.speaking = $0 })
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }
                             }
                         }
@@ -606,6 +607,7 @@ public struct ConversationScreen: View {
                 headerPose = (portrait, pose)
             }
         }
+        .modifier(BringsCharacter(bot: topBot, model: model, figure: $figure))
         // The panels a command opens that are the session's, not the composer's.
         .onChange(of: model.opens) { _, opens in
             guard let opens, opens != .model, opens != .permissions else { return }

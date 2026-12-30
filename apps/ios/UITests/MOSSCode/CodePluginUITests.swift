@@ -21,6 +21,14 @@ final class CodePluginUITests: XCTestCase {
         details.tap()
         XCTAssertTrue(SettingsTabsChecks.element(app, "plugin-version").waitForExistence(timeout: 10))
         AuditRunner.printScreen("plugin-access", header: nil)
+        // A file the person picked for it on the computer: named here, and taken back.
+        let back = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Take back'")).firstMatch
+        for _ in 0..<6 where !(back.exists && back.isHittable) { app.swipeUp() }
+        XCTAssertTrue(back.isHittable)
+        AuditRunner.printScreen("plugin-files", header: nil)
+        let file = app.buttons[back.label].firstMatch
+        file.tap()
+        XCTAssertTrue(file.waitForNonExistence(timeout: 10))
     }
 
     func testAnOlderEnvironmentDoesNotOfferItsLog() {

@@ -1,6 +1,6 @@
 /* The core root: transparent, so the window's material shows through wherever the shell lets it. The layer's frame says the
    same colour scheme its document does (layer.css): an iframe whose scheme differs from its document's gets an OPAQUE canvas
-   (#121212 in dark mode), which is what drew a dark box behind the island and the pill. */
+   (#121212 in dark mode), which is what drew a dark box behind the pill. */
 :root { color-scheme: light dark; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
 body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--moss-color-text, CanvasText); display: flex; flex-direction: column; }

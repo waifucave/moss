@@ -8,7 +8,7 @@
 |---|---|---|
 | **The engine**, `moss-core` | One per home. Runs everything, keeps running when the windows are closed, starts at login. One compiled Bun binary, which is also the `moss` command | `packages/core`, entry `packages/cli/src/main.ts` |
 | **MOSS** and **MOSS Code** | Two Electron apps. Each carries a copy of the engine and works alone; with both installed they share the one engine | `apps/moss`, `apps/desktop` |
-| **The background host** | MOSS Code's own program without a window. Draws what is outside a window: the island, the pill, on-screen parts. The engine starts it | `packages/core/src/host`, `apps/desktop/src/main` |
+| **The background host** | MOSS Code's own program without a window. Draws what is outside a window: the pill, on-screen parts. The engine starts it | `packages/core/src/host`, `apps/desktop/src/main` |
 | **Plugin processes** | Plain Bun, one worker per plugin | [plugins.md](plugins.md) |
 | **Native helpers** | The link, mounts, the sandbox, the screen, the terminal: small programs the engine starts when it needs them | `native/`, each with a README |
 | **Coding agents** | Other makers' programs, over ACP. MOSS's own coding agent runs inside the engine | `packages/core/src/agents` |

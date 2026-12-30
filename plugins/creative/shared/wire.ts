@@ -60,10 +60,10 @@ export type ToHost =
   | { op: "keep"; name: string; at: number }
   | import("./rename").RenameMsg
   /** `fresh`: only where there is no file yet. `was`: only while the file holds that, unless `replace`. */
-  | { op: "write"; to: WireTarget; fresh?: true; was?: string; replace?: boolean }
+  | { op: "write"; to: WireTarget; fresh?: true; was?: string; replace?: boolean; /** The copy of the unsaved work, which goes once this is written. */ kept?: string }
   /** For a file the panel writes itself: whether it changed since `was` (asked before), and what it holds now (told after). */
   | { op: "since"; to: WireTarget; was: string }
-  | { op: "wrote"; to: WireTarget; was: string }
+  | { op: "wrote"; to: WireTarget; was: string; kept?: string }
   /** Whether there is a file at a path. */
   | { op: "there"; path: string }
   // The library's own backup, kept in the plugin's data folder: written in pieces (begin, each piece at its offset, end), read back in pieces.

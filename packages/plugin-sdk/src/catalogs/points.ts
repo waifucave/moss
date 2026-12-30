@@ -58,12 +58,14 @@ export const CORE_POINTS: readonly CorePointInfo[] = [
     doc: "Told when a bot needs the user or has answered (which bot and session, and whether a message, a card or a question waits; never the words), so it can notify the user or wake a companion (§10). The OK card says so.", shipsWith: "waifucave push; desktop notifications" },
   { name: "companions", side: "daemon", shape: "list", kind: "code", runsOn: "the main, unless `runsOn` says otherwise",
     doc: "Serves a remote client within the fixed list of remote calls (§10).", shipsWith: "the iOS app; clover.waifucave.com" },
+  { name: "figures", side: "daemon", shape: "list", kind: "code", runsOn: "every computer a phone is linked to",
+    doc: "A bot's character on the person's phones: the engine asks its `handler` which character a bot has, and gives a paired phone the entry's one `page` and that character's own files by their hashes, nothing else. Only a plugin that comes with MOSS is drawn there today.", shipsWith: "the avatar plugin" },
   { name: "themes", side: "app", shape: "list", kind: "data", runsOn: "every app instance",
     doc: "Applies the base theme, the user's global theme and each bot's theme in its tab (§5.5).", shipsWith: "the base theme" },
   { name: "app.root", side: "app", shape: "single", kind: "code", runsOn: "every app instance",
     doc: "Mounts the main window's root: the shell (§5.5).", shipsWith: "the default shell" },
   { name: "app.surface", side: "app", shape: "list", kind: "code", runsOn: "every app instance",
-    doc: "Opens top-level floating windows.", shipsWith: "island, Dispatch pill" },
+    doc: "Opens top-level floating windows.", shipsWith: "the Dispatch pill" },
   { name: "app.background", side: "app", shape: "list", kind: "code", runsOn: "every app instance",
     doc: "Runs parts that have no place in the window, in a hidden window of their own." , shipsWith: "nothing yet; any plugin" },
   { name: "locales", side: "app", shape: "keyed", kind: "data", runsOn: "every app instance",
@@ -109,7 +111,7 @@ export const DATA_POINTS: readonly DataPointInfo[] = [
     doc: "A tool of the user's installed on this environment whose usage MOSS reads: its plan windows (`plan`) and the token counts its own session files hold (`ingest`), through its own program and its own folders (`host.outside`), never its sign-in. The core calls the handler on this environment only, asks no oftener than `planEveryMs`, prices the records and keeps the store; the source owns how its tool is read (§12)." },
   { name: "island.line", shape: "list", declaredBy: "island", kind: "code",
     entry: z.strictObject({ id: EntryId, handler: HandlerName }),
-    doc: "A line a plugin puts on the island: one line of plain text, an optional icon from the island's small named set and an optional progress bar, drawn in the island's own style with the plugin's name beside it. The island calls `handler` (an `IslandLineHandler`) only when MOSS isn't in front (the first line on its closed strip, the lines on its open Needs you tab) and draws what it returns; the island decides how many lines fit, in what order, and how long they last. Nothing is drawn when the handler returns nothing, and a plugin that is off or removed has no line." },
+    doc: "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before." },
 ];
 
 /** Every well-known name: exempt from the prefix rule, and declared only with the catalog's declaration. */

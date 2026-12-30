@@ -20,15 +20,15 @@ instructions later without asking, and they apply at its next turn.
 
 Whoever owns a plug sets the rules for what plugs into it. There is no kind of plugin to pick: a plugin is a box of
 things, and each thing follows the rules of what it plugs into. A bot follows the rules of Bots (the app's own part that
-holds bots), a tool or a skill goes to bots and coding agents, an island tab or a line on the island follows the
-island's rules, and a part of the window follows the app's.
+holds bots), a tool or a skill goes to bots and coding agents, a target of the Dispatch pill follows the
+pill's rules, and a part of the window follows the app's.
 
 A plugin that brings a bot (a `bot` entry) holds two kinds of things:
 
 | | inside the bot | beside the bot |
 | :- | :- | :- |
-| what makes it so | a `ui` entry (or a `locales` table) with no mark; a tool server, skill, agent definition, hook or command whose scope is `own-bot` (its own `scope`, else the plugin's) | a `ui` or `locales` entry with `"app": true`; a tool server, skill, agent definition, hook or command with any other scope; an entry on another plugin's point (`island.line`) |
-| where it goes | only that bot's tab, and only what Bots offers (below) | anywhere a plugin with no bot may put it: every bot's tab, the window's parts, Settings, the island |
+| what makes it so | a `ui` entry (or a `locales` table) with no mark; a tool server, skill, agent definition, hook or command whose scope is `own-bot` (its own `scope`, else the plugin's) | a `ui` or `locales` entry with `"app": true`; a tool server, skill, agent definition, hook or command with any other scope; an entry on another plugin's point (`moss.voice.providers`) |
+| where it goes | only that bot's tab, and only what Bots offers (below) | anywhere a plugin with no bot may put it: every bot's tab, the window's parts, Settings, the Dispatch pill |
 | who it serves | that bot alone: its conversation, its side threads and the agents it starts | every bot and coding agent its scope says |
 | how the user turns it off | with the bot (the plugin's own switch) | one switch for all of them ("its parts beyond the bot's tab"), so the user can keep the bot and turn the rest off |
 
@@ -56,10 +56,9 @@ there is ignored, with the warning `shell_not_offered`.
 or one the user ticked for it) beats what dresses every bot's tab, so a plugin that styles all bots' composers never
 takes the look a bot gives its own.
 
-**The island takes two things** from any plugin: a line (`island.line`: `{ id, handler }`, and the island asks the
-handler for a line of text, an icon and a progress, and draws it in its own style when MOSS isn't in front;
-plugin-ui, "Putting a line on the island") and a whole tab (`island.tab`, a component; in a plugin with a bot, mark it
-`"app": true`).
+**The island is gone** (the bar at the top of the screen that MOSS had): a plugin that fills `island.line` or `island.tab` installs
+and runs as before, and nothing shows those entries; `moss plugin validate` says so (`point_unshown`; `token_unshown` for a theme's `island.*` tokens). Say what is new with a
+notification (plugin-host), or in a part of the window.
 
 The OK card says what a plugin with a bot brings beside it, in one line ("Everywhere, with a switch of its own: …"),
 with a checkbox the user may untick. A child plugin in the folder (`plugins/<name>/moss.json`, plugin-manifest

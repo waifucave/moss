@@ -1,9 +1,9 @@
 // What the pill asks the user (the Swift pill's cards): the main pill MORPHS into the card on top, the rest
-// wait behind it. As on the island, an approval or a link request is SEALED in MOSS (spec §5.5): the pill
+// wait behind it. An approval or a link request is SEALED in MOSS (spec §5.5): the pill
 // hears a pending card's id and computer, never its words, and places the core's sealed parts. A question
 // (`AskUserQuestion`) is readable, so its words and options are the pill's to draw.
 //
-// A question's rules, the island's too: choosing an option never sends by itself; ✓ (Next, then Send) does,
+// A question's rules: choosing an option never sends by itself; ✓ (Next, then Send) does,
 // once the question showing has an answer. Pure.
 
 export type PillCardKind = "approval" | "link" | "question";

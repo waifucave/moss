@@ -3,8 +3,8 @@
 // only its own words around them (the outcome). Nothing here may sit over a sealed frame or fade,
 // filter or shrink it, or the core stops counting clicks on it; the stylesheet test holds that line.
 // Each sealed part sits in an element of the view's own, which carries the layout; the parts get no
-// classes. A field the card doesn't have draws nothing, and its holder collapses. A tool card reads as the
-// island's does: the app's composed line and preview (`summary`, `preview`) and what "Always allow" would
+// classes. A field the card doesn't have draws nothing, and its holder collapses. A tool card reads as
+// the app's own does: the app's composed line and preview (`summary`, `preview`) and what "Always allow" would
 // store, never the call's raw input (`detail`, the owner's rule: no card shows raw JSON); the other kinds
 // place their own fields. A `change` card (the manager's start of an agent) says who and where in `source` and keeps the rest, as
 // the core's own rows, in `detail`: that one field is placed behind the same control, bounded to a few lines (the frame offers

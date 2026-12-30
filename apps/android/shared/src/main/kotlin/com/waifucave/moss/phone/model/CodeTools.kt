@@ -35,7 +35,7 @@ enum class CodePage(val title: String) {
     Tools("Session tools"), Context("Context"), Style("Output style"), Branch("Folder and branch"),
     Rewind("Restore files"), Browser("Browser"), Simulator("Device preview"), Help("Commands"), Copy("Copy last answer"),
     Tasks("Background tasks"), Overview("Overview"), Move("Move"), Folders("Folders"), New("New session"),
-    Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Options("Options")
+    Plugins("Plugins"), Connectors("Connectors"), Files("Files"), Changes("Changes"), Options("Options")
 }
 
 data class TurnInfo(val mode: String = "standard", val tokens: Long? = null, val running: Long? = null, val finished: Long? = null,

@@ -17,7 +17,7 @@ describe("the fold subpath", () => {
   test("is the same fold the root exports, and lookalikeOf reads the merged map", () => {
     expect(root.foldTitle).toBe(foldTitle);
     expect(root.lookalikeOf).toBe(lookalikeOf);
-    expect(lookalikeOf("\u13EB")).toBe("o"); // Cherokee O, from the island's tables
+    expect(lookalikeOf("\u13EB")).toBe("o"); // Cherokee O
     expect(lookalikeOf("\u043E")).toBe("o"); // Cyrillic o, from the confusables
     expect(lookalikeOf("\u0111")).toBe("d"); // d with a stroke
     expect(lookalikeOf("a")).toBeUndefined();

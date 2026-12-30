@@ -49,7 +49,7 @@ export function userSendTarget(ref: TargetRef): UserSendTarget {
   return ref.kind === "bot" ? { bot: ref.bot } : { target: ref.ref };
 }
 
-/** Whether two names read the same: the island's skeleton (`readsAs`: case, width, accents, invisible characters,
+/** Whether two names read the same: the skeleton (`readsAs`: case, width, accents, invisible characters,
  *  spaces and lookalike letters folded), so "Ꮮuna" or "Lu\u200Bna" is Luna. */
 export function sameName(a: string, b: string): boolean {
   return readsAs(a, b);

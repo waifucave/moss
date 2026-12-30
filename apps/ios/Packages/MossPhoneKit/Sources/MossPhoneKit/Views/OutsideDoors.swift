@@ -23,14 +23,16 @@ struct OutsideDoors: ViewModifier {
     /// False: not yet, it is asked again.
     let open: @MainActor (PhoneDoor) async -> Bool
     let choose: @MainActor (String) -> Void
+    /// Of several windows, one asks and answers.
+    var leads = true
     @Bindable private var doors = PhoneDoors.shared
 
     enum Listed: Equatable { case unpaired, items([DoorItem]) }
     private struct Key: Equatable { var asked: UUID?, ready: Bool }
 
-    init(app: PhoneApp, client: any EngineClient, ready: Bool, listed: Listed?, keep: Bool, off: Bool = false, places: [FilePlace],
+    init(app: PhoneApp, client: any EngineClient, ready: Bool, listed: Listed?, keep: Bool, off: Bool = false, places: [FilePlace], leads: Bool = true,
          open: @escaping @MainActor (PhoneDoor) async -> Bool, choose: @escaping @MainActor (String) -> Void) {
-        self.app = app; self.client = client; self.ready = ready; self.listed = listed; self.keep = keep; self.off = off; self.places = places
+        self.app = app; self.client = client; self.ready = ready && leads; self.leads = leads; self.listed = listed; self.keep = keep; self.off = off; self.places = places
         self.open = open; self.choose = choose
     }
 
@@ -52,14 +54,14 @@ struct OutsideDoors: ViewModifier {
                 case .items(let items): doors.tell(items, app: app, keep: keep)
                 }
             }
-            .sheet(item: $doors.moving) { moving in
+            .sheet(item: Binding(get: { leads ? doors.moving : nil }, set: { doors.moving = $0 })) { moving in
                 FilePlaces(title: moving.bots ? phoneText("Choose a bot") : phoneText("Choose a session"), places: places, current: moving.from) { id in
                     let same = id == moving.from
                     doors.moved(to: id)
                     if !same { choose(id) }
                 }
             }
-            .alert(doors.note ?? "", isPresented: Binding(get: { doors.note != nil }, set: { if !$0 { doors.note = nil } })) {
+            .alert(doors.note ?? "", isPresented: Binding(get: { leads && doors.note != nil }, set: { if !$0 { doors.note = nil } })) {
                 Button("OK", role: .cancel) {}
             }
     }
@@ -77,7 +79,7 @@ private struct FilePlaces: View {
             List(places) { place in
                 Button { pick(place.id) } label: {
                     HStack(spacing: 12) {
-                        if let bot = place.bot { BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 32) }
+                        if let bot = place.bot { BotPicture(bot: bot, mood: (bot.state ?? .idle).faceMood, size: 32) }
                         Text(place.name).fadesWhenLong(wrapLines: 1)
                         Spacer(minLength: 0)
                         if place.id == current { MossGlyph(.check, size: 18).accessibilityHidden(true) }

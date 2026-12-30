@@ -47,6 +47,8 @@ export interface TalkingDeps {
     /** The voice stops speaking now. */
     hush(name: string): Promise<unknown>;
     stop(name: string): Promise<unknown>;
+    /** It takes nothing but the answer to what it asked for: what the agent says by itself is only written. */
+    onlyAsked?(): boolean;
   };
   /** To the player: frames of sound and cuts. */
   sound(frame: Uint8Array): void;
@@ -381,6 +383,9 @@ export class Talking {
     else this.#turn?.aloud.hear(e);
   }
 
+  /** Nothing of this turn can be said: the voice didn't ask for it, and takes no other. */
+  #unsayable(turn: Turn): boolean { return !turn.asked && this.#to(turn.ask).ask === undefined && this.d.provider.onlyAsked?.() === true; }
+
   #to(ask: Ask | undefined): { ask?: string } { return ask?.of === this.#name ? { ask: ask.id } : {}; }
 
   #begin(next: { ask?: Ask }): void {
@@ -402,6 +407,7 @@ export class Talking {
   #speak(turn: Turn, text: string): void {
     // It was talked over: the person won't hear this either.
     if (this.#cutOff.has(turn.name)) { if (this.#cut?.unheard !== undefined) this.#cut.unheard = `${this.#cut.unheard}${text}`.slice(0, CUT_MAX); return; }
+    if (this.#unsayable(turn)) return;
     this.#open.add(turn.name);
     this.#give({ answer: turn.name, ...(turn.asked ? {} : this.#to(turn.ask)), text });
     turn.said = turn.asked = true;
@@ -412,7 +418,7 @@ export class Talking {
     turn.aloud.end(answered);
     if (turn.said) return this.#give({ answer: turn.name, end: true });
     // One that hands work over waits for the answer, whatever came of it.
-    if (this.#itself && turn.ask !== undefined) this.#give({ answer: turn.name, ...this.#to(turn.ask), text: answered ? EMPTY : FAILED, end: true });
+    if (this.#itself && turn.ask !== undefined && !this.#unsayable(turn)) this.#give({ answer: turn.name, ...this.#to(turn.ask), text: answered ? EMPTY : FAILED, end: true });
   }
 
   #done(stop: string): void {

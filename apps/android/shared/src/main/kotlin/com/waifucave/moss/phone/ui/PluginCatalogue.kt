@@ -99,9 +99,17 @@ internal fun PluginAccess(model: SettingsModel, plugin: HostPlugin, close: () ->
             }
             if (detail.scope != "own-bot") {
                 val scopes = listOf("default", "bots", "agents", "both")
-                AdvancedChoice(phoneText("Available to"), scopes, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
+                AdvancedChoice(phoneText("Available to"), listOf("Default", "Bots", "Agents", "Bots and agents").map { phoneText(it) }, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
             }
-            if (detail.tools.isNotEmpty()) SheetSection(phoneText("Capabilities")) { detail.tools.forEach { CodeNote(it) } }
+            if (detail.tools.isNotEmpty()) SheetSection(phoneText("Access")) { detail.tools.forEach { CodeNote(it) } }
+            var files by remember { mutableStateOf(emptyList<PickedFile>()) }
+            LaunchedEffect(id, revision) { files = workReply { model.client.host(AccountCalls.pickedFiles(id)) }.orEmpty() }
+            if (files.isNotEmpty()) SheetSection(phoneText("Files it may open")) {
+                files.forEach { file ->
+                    CodeNote(file.path + "\n" + if (file.writes) phoneText("To read and change") else phoneText("To read"))
+                    TextButton({ op.run { model.client.host(AccountCalls.takeBack(file, id)); revision++ } }, Modifier.testTag("picked-back"), enabled = !op.busy) { Text(phoneText("Take back"), color = MossTheme.colors.destructive) }
+                }
+            }
             CodeRead(id, { model.client.codeDirectory().environments }) { hosts ->
                 detail.computers.forEach { (target, enabled) ->
                     SheetSection(target) {

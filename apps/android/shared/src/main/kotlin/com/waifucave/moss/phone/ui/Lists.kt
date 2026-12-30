@@ -336,7 +336,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                                 .map { (label, by) -> CustomAccessibilityAction(label) { model.step(row.id, by); true } }
                         }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
-                        BotFace(row.bot.name, row.bot.face, mood, 40.dp, onRail = true)
+                        BotInPanel(row.bot, mood)
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                         if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
                         DropdownMenu(menu == row.id, { menu = null }) {
@@ -365,7 +365,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                     translationY = (if (now.settling) settle.value else now.finger + now.grip) - size.height / 2
                     val scale = if (now.settling) 1f else 1.16f
                     scaleX = scale; scaleY = scale
-                }.testTag("bot-in-hand"), contentAlignment = Alignment.Center) { BotFace(row.bot.name, row.bot.face, moodOf(row, false), 40.dp, onRail = true) }
+                }.testTag("bot-in-hand"), contentAlignment = Alignment.Center) { BotInPanel(row.bot, moodOf(row, false)) }
             }
         }
         IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(drawerColor(), CircleShape)) {
@@ -571,7 +571,7 @@ private fun PinnedFace(row: BotRow, waiting: Boolean, onOpen: () -> Unit, onUnpi
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box {
-                BotFace(row.bot.name, row.bot.face, moodOf(row, waiting), 76.dp)
+                BotPicture(row.bot, moodOf(row, waiting), 76.dp)
                 if (row.unread) UnreadDot(12.dp, Modifier.align(Alignment.BottomEnd))
                 if (waiting) WaitingDot(12.dp, Modifier.align(Alignment.TopEnd))
             }
@@ -627,7 +627,7 @@ private fun BotListRow(row: BotRow, now: Long, waiting: Boolean, pinned: Boolean
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                BotFace(row.bot.name, row.bot.face, moodOf(row, waiting), if (large) 40.dp else 48.dp)
+                BotPicture(row.bot, moodOf(row, waiting), if (large) 40.dp else 48.dp)
                 if (row.unread) UnreadDot(11.dp, Modifier.align(Alignment.BottomEnd))
             }
             Spacer(Modifier.width(13.dp))
@@ -678,6 +678,8 @@ fun SessionsScreen(
     returnTo: ((com.waifucave.moss.phone.model.CodeVisit) -> Unit)? = null,
     client: EngineClient? = null, onProject: (SessionRow) -> Unit = {},
     onNewProject: (() -> Unit)? = null,
+    /** The setup guide, for somebody who starts here. */
+    onSetup: (() -> Unit)? = null,
     shortcuts: (@Composable (() -> Unit) -> Unit)? = null,
     conversation: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
@@ -946,7 +948,8 @@ fun SessionsScreen(
                         !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                         archived && rows.isEmpty() && !restoreFailed -> Text(phoneText("No archived sessions"), modifier = Modifier.align(Alignment.Center))
                         !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, phoneText("No sessions"), phoneText("Start one here, or on your environment."),
-                            phoneText("New session") to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center))
+                            phoneText("New session") to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center),
+                            more = onSetup?.takeIf { "account" in model.client.code.controls.collectAsState().value.features }?.let { phoneText("Setup guide") to it })
                         searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, phoneText("No results for “{0}”", query), phoneText("Check the spelling or try a new search."),
                             modifier = Modifier.align(Alignment.Center))
                     }

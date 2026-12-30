@@ -8,7 +8,7 @@ import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
 import { label, modelWords, refusal } from "./listed-words";
-import { placeOf, type SettingsAppName } from "./places";
+import { placeKey, placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
@@ -253,8 +253,16 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
 export function EntryRows({ door, app, page, item }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined }) {
   const here = ownEnvironment(door);
   if (door === undefined || here === undefined) return null;
-  const entries = here.entries.filter((e) => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === page; });
+  const entries = here.entries.filter((e) => { const p = placeOf(e.id, app, e.section); return p !== undefined && "page" in p && p.page === page; });
   if (!entries.length && page !== "opensky") return <p className="cl-settings__note" role="status">{S.later}</p>;
+  return <>{entries.map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
+}
+
+/** The plugins' settings that stand on this page by their manifest's word (`page`), below the page's own rows. */
+export function PluginRows({ door, app, page, item }: { door: SettingsDoor | undefined; app: SettingsAppName; page: string; item?: string | undefined }) {
+  const here = ownEnvironment(door);
+  if (door === undefined || here === undefined) return null;
+  const entries = here.entries.filter((e) => { const p = placeKey(e.id) === "plugin:*" ? placeOf(e.id, app, e.section) : undefined; return p !== undefined && "page" in p && p.page === page; });
   return <>{entries.map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}</>;
 }
 
@@ -281,7 +289,7 @@ export function SubPage({ title, onBack, children }: { title: string; onBack: ()
 
 /** The entries of a plugin's own Settings page. */
 export const pluginEntries = (door: SettingsDoor | undefined, app: SettingsAppName, id: string): ListedSetting[] =>
-  (ownEnvironment(door)?.entries ?? []).filter((e) => e.id.startsWith(`plugin:${id}.`) && (() => { const p = placeOf(e.id, app); return p !== undefined && "page" in p && p.page === "plugins"; })());
+  (ownEnvironment(door)?.entries ?? []).filter((e) => e.id.startsWith(`plugin:${id}.`) && (() => { const p = placeOf(e.id, app, e.section); return p !== undefined && "page" in p && p.page === "plugins"; })());
 
 /** MOSS's own parts: their notices can't be muted (the engine's rule), and they are turned off, never removed. */
 const mossOwn = (id: string): boolean => id === "moss" || id.startsWith("moss/");
@@ -331,7 +339,7 @@ export function PluginPage({ plugin, door, app, item, tools, onSetTool, onTakeBa
 export function environmentEntries(env: ListedEnvironment, app: SettingsAppName): ListedSetting[] {
   if (env.online === false || env.older === true) return [];
   return env.entries.filter((e) => {
-    const p = placeOf(e.id, app);
+    const p = placeOf(e.id, app, e.section);
     return e.belongs === "computer" && e.change === "yes" && p !== undefined && "page" in p && p.page !== "levels" && p.page !== "bot";
   });
 }
@@ -339,7 +347,7 @@ export function environmentEntries(env: ListedEnvironment, app: SettingsAppName)
 export function EnvironmentPage({ env, door, app, onBack }: { env: ListedEnvironment; door: SettingsDoor; app: SettingsAppName; onBack: () => void }) {
   const groups = new Map<string, ListedSetting[]>();
   for (const e of environmentEntries(env, app)) {
-    const p = placeOf(e.id, app) as { page: string };
+    const p = placeOf(e.id, app, e.section) as { page: string };
     const title = (S.section as Record<string, string>)[p.page] ?? S.section.plugins;
     groups.set(title, [...(groups.get(title) ?? []), e]);
   }
@@ -369,6 +377,16 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
   const [draft, setDraft] = useState("");
   const [bad, setBad] = useState(false);
   const change = useChange("reads");
+  // The list as it stood at a press on Remove, until the pointer has left it: the one taken away keeps its place, greyed, so the next one isn't
+  // under a second press.
+  const [stood, setStood] = useState<readonly string[] | undefined>(undefined);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (stood === undefined) return;
+    const moved = (e: PointerEvent) => { if (!(e.target instanceof Node) || list.current?.contains(e.target) !== true) setStood(undefined); };
+    document.addEventListener("pointermove", moved);
+    return () => document.removeEventListener("pointermove", moved);
+  }, [stood === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
     void door?.reads().then((r) => { if (live) setRules(r); }, () => undefined);
@@ -379,19 +397,22 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
     e.preventDefault();
     if (draft.trim() === "") return;
     setBad(false);
-    void door.denyRead(draft.trim()).then((r) => { setRules(r); setDraft(""); }, () => setBad(true));
+    void door.denyRead(draft.trim()).then((r) => { setStood(undefined); setRules(r); setDraft(""); }, () => setBad(true));
   };
   return (
     <>
-      {rules.length === 0 ? <p className="cl-settings__note">{S.privacyNone}</p> : null}
-      {rules.map((rule) => {
-        const place = rulePlace(rule);
-        return (
-          <Row key={rule} label={place} mark={marks(undefined, rule)}>
-            <button type="button" className="cl-settings__button" aria-label={`${S.removeLabel} ${place}`} onClick={() => change.run(async () => { setRules(await door.allowRead(rule)); })}>{S.removeLabel}</button>
-          </Row>
-        );
-      })}
+      {rules.length === 0 && stood === undefined ? <p className="cl-settings__note">{S.privacyNone}</p> : null}
+      <div ref={list}>
+        {(stood ?? rules).map((rule) => {
+          const place = rulePlace(rule);
+          return (
+            <Row key={rule} label={place} mark={marks(undefined, rule)}>
+              <button type="button" className="cl-settings__button" aria-label={`${S.removeLabel} ${place}`} disabled={!rules.includes(rule)}
+                onClick={(e) => { const pointed = e.detail > 0; change.run(async () => { const left = await door.allowRead(rule); if (pointed) setStood((was) => was ?? rules); setRules(left); }); }}>{S.removeLabel}</button>
+            </Row>
+          );
+        })}
+      </div>
       {change.state.failed ? <p className="cl-settings__failure" role="alert">{S.choiceFailed(S.section.privacy)}</p> : null}
       <form className="cl-settings__add" onSubmit={add} data-item="reads.add">
         <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} {...unsaved(draft.trim() !== "")} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(false); setDraft(e.target.value); }} />

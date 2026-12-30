@@ -49,6 +49,10 @@ enum ComposerMetrics {
     static let restingRadius: CGFloat = 999
     /// The pill that grew with spoken words: half its one-line height, so one line looks the same.
     static let spokenRadius: CGFloat = 23
+    /// The glass's corners. A card with buttons keeps a card's corners at every text size: a pill's would cut through its words.
+    static func radius(tall: Bool, card: Bool, spoken: Bool, grows: Bool) -> CGFloat {
+        tall ? 28 : card || spoken || grows ? spokenRadius : restingRadius
+    }
 }
 
 /// The composer of both apps, ported from the earlier phone app's: neutral Liquid Glass that rests as a compact pill, then
@@ -75,6 +79,8 @@ struct ComposerView: View {
     var cards: CardsModel? = nil
     /// A finger came down on that card, or the last one lifted.
     var onCardTouch: (Bool) -> Void = { _ in }
+    /// The microphone is on, from the tap that starts it to the last words: the box stays that long.
+    var onSpeaking: (Bool) -> Void = { _ in }
     /// The keys were up when the card came: they come back with the field.
     @State private var backToKeys = false
 
@@ -278,6 +284,8 @@ struct ComposerView: View {
         .quickLookPreview($shown)
         .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil)
         .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera || shown != nil || zoom?.shown != nil))
+        .onChange(of: listens) { _, on in onSpeaking(on) }
+        .onDisappear { onSpeaking(false) }
         .onChange(of: model.draft.isEmpty && !listens) { _, empty in if empty { spoken = false } }
     }
 
@@ -309,7 +317,7 @@ struct ComposerView: View {
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
         .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap,
-                                 radius: tall ? 28 : largeCard ? 23 : spoken ? ComposerMetrics.spokenRadius : grows ? 23 : ComposerMetrics.restingRadius))
+                                 radius: ComposerMetrics.radius(tall: tall, card: asking != nil, spoken: spoken, grows: grows)))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.35), value: asking?.id)

@@ -14,7 +14,7 @@
 // * a card or a question now waits in it                                                                -> `card`, `question`
 //   (the session needs the person, whoever started its turn)
 // * a turn of it ends after running at least `FINISH_MIN_MS` (a long one the person has likely walked away from), normally
-//   or failed (a refusal, an error: it needs the person too), in a session the person started                -> `agent-finished`
+//   or refused, or fails however soon (nothing goes on there without the person), in a session they started  -> `agent-finished`
 // * the session's agent tells the person something itself (`say`, its `NotifyPerson` tool)               -> `message`
 //   (once in a turn and at most `NOTES_PER_HOUR` an hour; its words go the sealed phone path alone, under the session's
 //   name as an agent's; a turn that ends within `FINISH_MIN_MS` of it is not announced a second time)
@@ -25,6 +25,10 @@
 //
 // A user-started reply is for the sealed phone path alone when away. Plugins hear no preview. A turn that ends having said nothing (a routine's report the bot
 // deliberately left quiet: nothing for the person in it) announces no message either.
+//
+// What another of the person's environments ran comes here as a copy (`copiedFrom`): that one tells their phones, this one only the
+// phones it doesn't reach. A bot's message is told on this desktop too; one that comes late (this computer slept) once, and only where
+// it is still unread.
 import type { Unsubscribe } from "../contracts/common";
 import type { SessionKind, SessionView } from "@waifucave/moss-protocol";
 import type { SessionHost, SessionRecord } from "../contracts/session-host";
@@ -33,6 +37,7 @@ import { NOTE_MAX, NOTES_PER_HOUR, type PhoneStanding } from "./note";
 import { notifyLine } from "./service";
 
 export interface CoreNoticeSink {
+  /** `failed`: how what it tells of ended (a session's turn, an answer to the person). */
   core(update: { kind: Exclude<NotifierUpdate["kind"], "notification">; bot?: string; session?: string; sessionKind?: SessionKind; failed?: boolean }): void;
   /** The user caught up: `key` is the bot's id for a bot's conversation, the session's id for a coding session or an agent. */
   answered(key: string): void;
@@ -42,11 +47,25 @@ export interface CoreNoticeSink {
 const MESSAGE_ORIGINS: ReadonlySet<string> = new Set(["bot", "agent", "plugin", "peer", "routine", "task-notification"]);
 
 /** A coding session's or an agent's turn is announced as finished only when it ran at least this long: a shorter one is
- *  the person's own wait, in front of the app. */
+ *  the person's own wait, in front of the app. One that failed is, however short. */
 export const FINISH_MIN_MS = 60_000;
 /** The ends of a turn that leave the session needing the person: it finished, or it failed or was refused. An interrupt, a
  *  cancel or a stop is the person's (or the engine's) own doing. */
 const FINISH_REASONS: ReadonlySet<string> = new Set(["end_turn", "failed", "refusal"]);
+
+/** A copied message older than this is late: it is told `LATE_WAIT_MS` on, once what was read elsewhere is known here. */
+export const LATE_AFTER_MS = 120_000;
+export const LATE_WAIT_MS = 5_000;
+
+/** How an update for the phones came about. */
+export interface PhoneHow {
+  /** Whose it is, for its title. */
+  title?: string;
+  /** This desktop is told the same. */
+  desk?: boolean;
+  /** Another environment ran it, and tells the phones that it reaches. */
+  copied?: boolean;
+}
 
 /** Whether a session's agent may tell the person something (`CoreNotices.say`): one the person started, and no side chat. */
 export const mayTellPerson = (view: Told): boolean => {
@@ -64,6 +83,8 @@ type Followable = "bot" | "coding" | "agent";
 
 /** What the rules below read of a session: a live one's view, or one still opening (it has no status yet). */
 export type Told = Pick<SessionView, "kind" | "bot" | "parent" | "sideOf" | "startedBy" | "private"> & Partial<Pick<SessionView, "status">>;
+
+const isCopy = (record: SessionRecord): boolean => (record as { copiedFrom?: unknown }).copiedFrom !== undefined;
 
 /** What a session is followed as, or undefined for one that is left alone (a side thread, a bot's view with no bot, one that
  *  has ended). */
@@ -100,6 +121,11 @@ interface Followed {
   questions: number;
   /** Something new to read stands in it: a bot's as its list says it (asked for once, then told: `summary`), a coding session's as its view says it. */
   unread?: boolean;
+  archived?: boolean;
+  /** Its last record came from another environment, which runs it. */
+  copied?: boolean;
+  /** Waits to tell of what came late. */
+  late?: ReturnType<typeof setTimeout>;
   title?: string;
   /** When the agent told the person something itself, in the last hour, oldest first; and whether it did in this turn. */
   notes: number[];
@@ -110,7 +136,8 @@ export class CoreNotices {
   readonly #followed = new Map<string, Followed>();
   readonly #offWatch: Unsubscribe;
 
-  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe"> & { localCardCount?(view: SessionView): number }; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview?: string, title?: string) => void;
+  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe"> & { localCardCount?(view: SessionView): number }; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview: string | undefined, how: PhoneHow) => void;
+    /** A bot's name, as the person sees it. */ name?: (bot: string) => string | undefined; lateMs?: number;
     /** How the MOSS Code phones stand for an update now (`PhoneAlerts.standing`), and the shared time: what `say` needs. */
     standing?: (update: Parameters<CoreNoticeSink["core"]>[0]) => PhoneStanding; now?: () => number; log?: (line: string) => void;
     /** Whether a bot said something the person hasn't read. */ unread?: (bot: string) => boolean;
@@ -121,7 +148,7 @@ export class CoreNotices {
 
   close(): void {
     this.#offWatch();
-    for (const f of this.#followed.values()) f.off();
+    for (const f of this.#followed.values()) this.#drop(f);
     this.#followed.clear();
   }
 
@@ -130,9 +157,40 @@ export class CoreNotices {
     return f.as === "bot" ? { bot: f.bot as string, session: id, sessionKind: "bot" } : { session: id, sessionKind: f.as };
   }
 
-  #announce(update: Parameters<CoreNoticeSink["core"]>[0], preview?: string, title?: string) {
-    this.o.sink.core(update);
-    this.o.phone?.(update, preview, title);
+  /** Tells the desktop and the phones. A session of another environment is told on this desktop by its list alone (`desk-notices.ts`). */
+  #announce(f: Followed, update: Parameters<CoreNoticeSink["core"]>[0], how: PhoneHow & { preview?: string } = {}) {
+    if (how.copied !== true || f.as === "bot") this.o.sink.core(update);
+    this.#phone(f, update, { desk: true, ...how });
+  }
+
+  #phone(f: Followed, update: Parameters<CoreNoticeSink["core"]>[0], { preview, copied, desk, title: own }: PhoneHow & { preview?: string }) {
+    const title = own ?? notifyLine((f.as === "bot" ? this.o.name?.(f.bot as string) : f.title) ?? "", 120);
+    this.o.phone?.(update, preview, { ...(title === "" ? {} : { title }), ...(desk === true ? { desk } : {}), ...(copied === true ? { copied } : {}) });
+  }
+
+  #drop(f: Followed): void {
+    f.off();
+    clearTimeout(f.late);
+  }
+
+  /** Messages that came late are told once, if the person hasn't read them anywhere. */
+  #late(f: Followed, update: Parameters<CoreNoticeSink["core"]>[0]): void {
+    if (f.late !== undefined) return;
+    f.late = setTimeout(() => { f.late = undefined; if (f.unread !== false) this.o.sink.core(update); }, this.o.lateMs ?? LATE_WAIT_MS);
+    f.late.unref?.();
+  }
+
+  /** Whether what `update` told of still waits for the person. */
+  stands(update: Parameters<CoreNoticeSink["core"]>[0]): boolean {
+    const f = this.#followed.get(update.session ?? "");
+    return f !== undefined && (update.kind === "card" ? f.cards > 0 : update.kind === "question" ? f.questions > 0 : this.isUnread(update.session ?? ""));
+  }
+
+  /** Whether something new to read stands in it. */
+  isUnread(id: string): boolean {
+    const f = this.#followed.get(id);
+    if (f?.as === "bot") f.unread ??= this.o.unread?.(f.bot as string) ?? false;
+    return f?.unread === true && f.archived !== true;
   }
 
   /** An agent tells the person something itself (its `NotifyPerson` tool). Answers what the agent is told. */
@@ -151,7 +209,7 @@ export class CoreNotices {
     if (standing === "off") return "Not sent: the user turned these notifications off. Say it in your reply.";
     f.noted = true;
     f.notes.push(now);
-    this.#announce(update, text, noteTitle(f.title));
+    this.#announce(f, update, { preview: text, title: noteTitle(f.title) });
     return standing === "none" ? "No phone of theirs is set up to show it, so say it in your reply too." : "Sent to the user's phone.";
   }
 
@@ -172,8 +230,7 @@ export class CoreNotices {
     return [...this.#followed].flatMap(([id, f]): Parameters<CoreNoticeSink["core"]>[0][] => {
       const named = this.#named(f, id), asks = [...Array<"card">(f.cards).fill("card"), ...Array<"question">(f.questions).fill("question")];
       if (asks.length > 0) return asks.map((kind) => ({ kind, ...named }));
-      if (f.as === "bot") f.unread ??= this.o.unread?.(f.bot as string) ?? false;
-      return f.unread === true && (f.as === "bot" || f.finishes) ? [{ kind: f.as === "bot" ? "message" as const : "agent-finished" as const, ...named }] : [];
+      return this.isUnread(id) && (f.as === "bot" || f.finishes) ? [{ kind: f.as === "bot" ? "message" as const : "agent-finished" as const, ...named }] : [];
     });
   }
 
@@ -186,7 +243,7 @@ export class CoreNotices {
   gone(id: string): void {
     const f = this.#followed.get(id);
     if (f === undefined) return;
-    f.off();
+    this.#drop(f);
     this.#followed.delete(id);
     this.#over(f.key);
   }
@@ -195,11 +252,8 @@ export class CoreNotices {
     const as = followedAs(view);
     let f = this.#followed.get(view.id);
     if (as === undefined) {
-      // A coding session or an agent that has ended is let go of; a bot's conversation is followed for good.
-      if (f !== undefined && f.as !== "bot") {
-        f.off();
-        this.#followed.delete(view.id);
-      }
+      // A coding session or an agent that has ended is let go of, and what was told of it goes; a bot's conversation is followed for good.
+      if (f !== undefined && f.as !== "bot") this.gone(view.id);
       return;
     }
     // Mirrored cards count on the session's row, but already have a notifier at the source.
@@ -207,7 +261,7 @@ export class CoreNotices {
     if (f === undefined) {
       try {
         const off = this.o.host.subscribe(view.id, (record) => this.#record(view.id, record));
-        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), notes: [], ...(as === "bot" ? {} : { unread: view.unread === true }), ...(view.title === undefined ? {} : { title: view.title }), cards, questions: view.needsYou?.questions ?? 0 };
+        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), notes: [], ...(as === "bot" ? {} : { unread: view.unread === true }), ...(view.title === undefined ? {} : { title: view.title }), archived: view.archived === true, cards, questions: view.needsYou?.questions ?? 0 };
       } catch (err) {
         this.o.log?.(`[notify] not following ${view.id}: ${err instanceof Error ? err.message : String(err)}`);
         return;
@@ -218,22 +272,27 @@ export class CoreNotices {
     if (as !== "bot") f.finishes = startedByPerson(view);
     f.title = view.title;
     const questions = view.needsYou?.questions ?? 0;
-    if (cards > f.cards) this.#announce({ kind: "card", ...this.#named(f, view.id) });
-    if (questions > f.questions) this.#announce({ kind: "question", ...this.#named(f, view.id) });
+    // One that another environment only lists here has its counts from there.
+    const listed = view.listed === true;
+    if (cards > f.cards) this.#announce(f, { kind: "card", ...this.#named(f, view.id) }, { copied: listed });
+    if (questions > f.questions) this.#announce(f, { kind: "question", ...this.#named(f, view.id) }, { copied: listed || f.copied === true });
     // Something taken off (answered, withdrawn, timed out): the user has caught up with it.
     if (cards < f.cards || questions < f.questions) this.#over(f.key);
     f.cards = cards;
     f.questions = questions;
     if (as === "bot") return;
     // (Read where it was opened, on any device.)
-    const read = f.unread === true && view.unread !== true;
+    const was = this.isUnread(view.id);
     f.unread = view.unread === true;
+    f.archived = view.archived === true;
+    const read = was && !this.isUnread(view.id);
     if (read) this.o.over?.();
   }
 
   #record(id: string, record: SessionRecord): void {
     const f = this.#followed.get(id);
     if (f === undefined) return;
+    const copied = f.copied = isCopy(record);
     switch (record.type) {
       case "input": {
         const input = record.input;
@@ -260,20 +319,25 @@ export class CoreNotices {
         return;
       case "turn_ended": {
         const ran = f.turnStartedAt === undefined ? 0 : record.ts - f.turnStartedAt;
+        const late = copied && (this.o.now ?? Date.now)() - record.ts > LATE_AFTER_MS;
         if (f.as === "bot") {
           // A turn that ended quietly (nothing said, its end text empty too) is no message to announce.
           const said = f.said === true || (record.end.text ?? "").trim() !== "";
           if (record.end.reason === "end_turn" && f.origin !== undefined && said) {
             const update = { kind: "message" as const, ...this.#named(f, id) };
-            const text = record.end.text?.trim() || f.preview;
-            if (MESSAGE_ORIGINS.has(f.origin)) this.#announce(update, text);
-            else if (f.origin === "user") this.o.phone?.(update, text);
+            const preview = record.end.text?.trim() || f.preview;
+            if (late) { if (MESSAGE_ORIGINS.has(f.origin)) this.#late(f, update); }
+            else if (MESSAGE_ORIGINS.has(f.origin)) this.#announce(f, update, { preview, copied });
+            else if (f.origin === "user") this.#phone(f, update, { preview, copied });
+          } else if (record.end.reason === "failed" && f.origin === "user" && !copied) {
+            // The person asked and left: no answer is coming.
+            this.#phone(f, { kind: "message", ...this.#named(f, id), failed: true }, {});
           }
           f.preview = undefined;
-        } else if (f.finishes && FINISH_REASONS.has(record.end.reason) && ran >= FINISH_MIN_MS
+        } else if (!late && f.finishes && FINISH_REASONS.has(record.end.reason) && (ran >= FINISH_MIN_MS || record.end.reason === "failed")
           // The agent just said it itself: one notice for one thing. A failure is news either way.
           && !(record.end.reason === "end_turn" && f.noted === true && record.ts - (f.notes.at(-1) ?? 0) < FINISH_MIN_MS)) {
-          this.#announce({ kind: "agent-finished", ...this.#named(f, id) });
+          this.#announce(f, { kind: "agent-finished", ...this.#named(f, id), ...(record.end.reason === "failed" ? { failed: true } : {}) }, { copied });
         }
         f.origin = undefined;
         f.turnStartedAt = undefined;

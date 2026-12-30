@@ -1,6 +1,6 @@
 import { MossIcon, type MossIconName, type MossIconProps } from "./index";
 
-// The existing names are part of the island's public component API.
+// The existing names are part of the kit's public component API.
 const icons = {
   hand: "hand", bolt: "bolt", question: "question", link: "link", lock: "lock",
   xmark: "close", check: "check", open: "open", chevronLeft: "chevron-left",

@@ -21,7 +21,7 @@
 //            spec's own rule stands (plugin overlays hide while a card is pending).
 //
 // What counts as over the button: one of our programs' windows above ours whose area meets the 24 by 24 box around the press
-// point (the smallest button) and that draws something (alpha above zero). One of our surfaces (the island, the pill:
+// point (the smallest button) and that draws something (alpha above zero). One of our surfaces (the pill:
 // transparent, click-through windows) covers only the regions it draws, which the app knows. A press made from the keyboard
 // has no point and is not checked here (the page's fresh reading still is).
 import { createRequire } from "node:module";

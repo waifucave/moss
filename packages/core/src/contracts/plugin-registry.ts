@@ -9,7 +9,7 @@
 // * States are Settings' (§5.1): found (waiting for its OK), refused, invalid, off, waiting (for a point or a
 //   setting), running, stopped (after crashes, set by the plugin host) or blocked (revoked), each with a reason.
 // * A child is switched on and off by itself, and switching its parent off switches it off (§5.1).
-// * An entry whose point is missing waits ("waiting for `island.tab`"), and starts when the point appears. A UI spot
+// * An entry whose point is missing waits ("waiting for `pill.target`"), and starts when the point appears. A UI spot
 //   exists while the entry that declares it is active (§5.4); `app.root`, `app.surface` and `app.background` are the app's.
 // * Entry ids other plugins refer to (a model provider, voice, agent backend, trigger type, computer provider) are
 //   unique among enabled plugins: on a clash only that entry is refused, and the plugin enabled first, by the synced
@@ -45,8 +45,7 @@
 //   is built by the registry into a cached ES module whose only bare imports are `CLIENT_BARE_IMPORTS`, rebuilt when
 //   the tree hash changes, and the view's `clientEntry` names that module; a build that fails leaves the plugin
 //   `invalid` with the bundler's message.
-// * Entry ids and titles a spot reserves (`island.tab`'s Needs you) are the bundled `moss` tree's alone (lane G's review, R12):
-//   another plugin's such entry is refused. An always-on-top surface is any plugin's with the `overlay` capability (F4).
+// * An always-on-top surface is any plugin's with the `overlay` capability (F4).
 import type { PluginProvenance, PluginState, PluginSummary, ValidationIssue } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "./common";
 import type { CoreEntries, Manifest, PointDecl } from "./sdk-types";
@@ -108,7 +107,7 @@ export interface Contribution<T = unknown> {
   key?: string;
   value: T;
   state: ContributionState;
-  /** "waiting for `island.tab`", "`fish` is taken by `fish-audio`". */
+  /** "waiting for `pill.target`", "`fish` is taken by `fish-audio`". */
   reason?: string;
 }
 

@@ -33,8 +33,7 @@ export const HOST_CRASH_WINDOW_MS = 120_000;
 /** The engine's waits before each restart of a crashed host, the last repeated. */
 export const HOST_RESTART_DELAYS_MS = [500, 2_000, 8_000, 30_000] as const;
 /** A host that never says it is ready is started this many times in a row (once, then after each restart delay), then
- *  no more until the engine starts again: the state is `absent` with `gaveUp`, the screen is the windows' again (the
- *  router has no island; cards draw in a focused window) and each window shows one plain notice. A host that says it is
+ *  no more until the engine starts again: the state is `absent` with `gaveUp`, the screen is the windows' again and each window shows one plain notice. A host that says it is
  *  ready starts the count over. */
 export const HOST_START_ATTEMPTS = HOST_RESTART_DELAYS_MS.length + 1;
 /** How long a host the engine started (or found holding the lock) has to say `host.ready` before the engine counts it as
@@ -171,7 +170,7 @@ export const HOST_METHODS = {
     name: "host.front", owner: "HS", roles: ["app"], direction: "from-daemon",
     params: z.object({ front: z.boolean(), /** Whether MOSS or MOSS Code runs now, with a window or without. */ apps: z.boolean().optional() }),
     result: Ok,
-    doc: "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): the host's island hides its strip line then. And whether either app runs at all, for a surface that shows only with them.",
+    doc: "Whether a MOSS or MOSS Code window is focused and visible now (the router's presence): what the host draws steps aside for it. And whether either app runs at all, for a surface that shows only with them.",
   }),
   hostScreenFilled: defineMethod({
     name: "host.screenFilled", owner: "HS", roles: ["app"],
@@ -180,7 +179,7 @@ export const HOST_METHODS = {
     doc: "Whether another program fills the screen now, as Windows says it: the host's surfaces that ask for it stay off it then. False where the engine can't tell.",
   }),
   hostSurfaces: defineMethod({
-    /** R12's host half: where the host's surfaces are on this computer's screen now (the island, the pill, its own card,
+    /** R12's host half: where the host's surfaces are on this computer's screen now (the pill, its own card,
      *  the parts it shows), sent when they move, show or hide. The engine keeps them as this computer's MOSS windows
      *  (`computers.mossWindows`), which a computer-use plugin must not act on and blacks out.
      *  `outOfPictures`: those that stand there and are in no picture of the screen (a character), for the log alone. */

@@ -62,12 +62,19 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
   if (!("key" in pair) || !pair.key) throw new Error("no key");
   const old = pair.key;
   expect(open(old)).toMatchObject({ title: "MOSS", body: "private preview", bot: "alpha" });
-  await alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "its own words", "Agent · Panels");
+  await alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "its own words", { title: "Agent · Panels" });
   expect(open(old)).toMatchObject({ title: "Agent · Panels", body: "its own words" });
+  // Without words of its own: who, and what, as the desktop says it.
+  const said = [];
+  for (const n of [{ kind: "message" }, { kind: "message", failed: true }, { kind: "card" }, { kind: "question" }, { kind: "agent-finished" }, { kind: "agent-finished", failed: true }] as const) {
+    await alerts.notify({ ...n, bot: "alpha", session: "b_alpha" }, "", { title: "Alpha" });
+    said.push(open(old));
+  }
+  expect(said.map((s) => `${s.title}: ${s.body}`)).toEqual(["Alpha: Sent you a message", "Alpha: Couldn't answer", "Alpha: Needs your OK", "Alpha: Has a question for you", "Alpha: Is done", "Alpha: Failed"]);
   phone.revokedAt = now;
   await alerts.remove(id);
   await send();
-  expect(requests).toEqual(["PUT /v1/targets/phone/" + id, "POST /v1/notify", "POST /v1/notify", "DELETE /v1/targets/phone/" + id]);
+  expect(requests).toEqual(["PUT /v1/targets/phone/" + id, ...Array(8).fill("POST /v1/notify"), "DELETE /v1/targets/phone/" + id]);
   expect(await store.list()).toHaveLength(0);
   delete phone.revokedAt;
   await alerts.state(id, input);
@@ -227,4 +234,39 @@ test("an engine's start: a phone hears once what still waits, never before the s
   next.settle();
   await Bun.sleep(20);
   expect(sent).toEqual([{ path: "/v1/quiet", badge: 0 }]);
+});
+
+test("what another environment ran is pushed by that one: here only to a phone it doesn't reach, and to every one while it is away", async () => {
+  const net = new FakeLinkNetwork(), ids = ["c".repeat(32), "d".repeat(32)] as const;
+  const a = net.endpoint("a"), b = net.endpoint("b");
+  await a.connect("b");
+  const phones: DeviceRecord[] = ids.map((id) => ({ id, kind: "phone", app: "moss", os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false }));
+  const registry = { get: (id: string): DeviceRecord => phones.find((p) => p.id === id) ?? { id, kind: "desktop", runsCore: true, name: id, publicKey: "", addedAt: 1, addedBy: "code" }, list: () => phones };
+  let time = 100, bots = true;
+  const sent: string[][] = [];
+  const make = (name: string, more: object = {}) => new PhoneAlerts({
+    store: new MemorySecretStore(), device: () => name, now: () => time, registry: () => registry, front: () => false, ...more,
+    account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }),
+    fetch: async (req) => { if (req.method === "POST") sent.push(Object.keys((await req.json() as { sealed: object }).sealed)); return new Response(null, { status: 204 }); },
+  });
+  const here = make("a"), runs = make("b", { bots: async () => bots }), stop = here.share(a), end = runs.share(b);
+  try {
+    const join = (at: PhoneAlerts, id: string) => at.state(id, { v: 1, registration: { app: "moss", env: "sandbox", at: 1, publicKey: "", token: "", signature: "" } });
+    for (const id of ids) await join(here, id);
+    await join(runs, ids[0]);
+    const report = async () => { for (let i = 0; i < 2; i++) { runs.presenceChanged(); await Bun.sleep(1); } };
+    await report();
+    const update = { kind: "message", bot: "alpha", session: "b_alpha", sessionKind: "bot" } as const;
+    await here.notify(update, "hello", { copied: true });
+    await here.notify(update, "hello");
+    expect(sent).toEqual([[ids[1]], [...ids]]);
+    // It says too that it tells the person of their bots while they are at it.
+    expect([here.botsElsewhere(), runs.botsElsewhere()]).toEqual([true, false]);
+    bots = false;
+    await report();
+    expect(here.botsElsewhere()).toBe(false);
+    time += 21_000;
+    await here.notify(update, "hello", { copied: true });
+    expect(sent.at(-1)).toEqual([...ids]);
+  } finally { stop(); end(); }
 });

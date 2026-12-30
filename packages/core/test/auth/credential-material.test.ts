@@ -358,7 +358,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.166 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.166 → 0.0.168 (live conversations and decision models of more makers, WebSocket connections that last from step to step, what speech costs, pictures as a plugin's handlers (0.0.167 was not taken here)): checked 2026-12-30 with
     // `git diff v0.0.132 v0.0.168 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.168");
+    // 0.0.168 → 0.0.169 (what OpenAI's pictures cost before they are made, no cost of a talk before its first count, Google's thoughts counted apart): checked 2026-12-30 with
+    // `git diff v0.0.132 v0.0.169 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.169");
   });
 
 

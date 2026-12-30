@@ -52,7 +52,7 @@ import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsid
 import { PluginServers } from "./api/outside-servers";
 import { PluginSpawns } from "./api/outside-spawns";
 import { builtCopy } from "../approvals/bundled-tools";
-import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
+import { pointChanges, pointsApi } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
 import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings";
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
@@ -225,8 +225,6 @@ export function pluginSecretsOf(store: Pick<SecretStore, "get">): PluginSecrets 
 }
 
 export interface StartPluginHostOptions {
-  /** Entries the core answers itself, each for the one reader it names (the engine's notice on the island's `island.line`). */
-  coreEntries?: readonly CoreLineEntry[];
   /** The MOSS home: `plugin-data/`, `settings/plugins/`, `settings/plugin-stores/`, `logs/plugins/`, `run/`. */
   home: string;
   computer: string;
@@ -682,10 +680,6 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // A point's entries changed as its declaring tree sees them: that tree's own layers hear the point's name
   // (`plugin_point_changed`), and their `points.watch` reads the entries again.
-  // An entry the core fills in itself changes: the component of the point's active declarer is told as it is for a plugin's own entries.
-  const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => {
-    for (const p of o.registry.points()) if (p.name === c.point && p.active && p.declaredBy !== "core") o.emit?.({ type: "plugin_point_changed", pluginId: p.declaredBy.pluginId, point: c.point });
-  }));
   const offPointEvents = pointChanges({ registry: o.registry, assetUrl: o.assetUrl ?? defaultAssetUrl }, (pluginId, point) => o.emit?.({ type: "plugin_point_changed", pluginId, point }), STORE_CHANGED_MS);
   // The host binds a single page to the routine's owner. Only a reference to that binding
   // goes to the worker. Neither a trigger field nor a net.page argument chooses a bot.
@@ -794,7 +788,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   /** What a component asks of its plugin: when that isn't up yet its start comes before those in line, which wait until this is answered. */
   const opened = <T>(id: string, ask: () => Promise<T>): Promise<T> => (o.starts === undefined || host.status(id).state === "running" ? ask() : o.starts.first(ask));
   const handlers: ApiHandlers[] = [
-    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
+    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams }),
     storageApi(syncedStores),
     settingsApi(settings),
     commandsApi(o.registry, host),
@@ -1240,7 +1234,6 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offArm();
       offSettingsEvents();
       offPointEvents();
-      for (const off of offCoreEntries) off();
       offHost();
       offTurnsRegistry();
       offTurnsHost();

@@ -6,7 +6,7 @@ import { Talking, type AnswerPiece, type Said, type TalkState } from "../src/tal
 
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (what()) return; await Bun.sleep(5); } throw new Error(`it never came: ${what}`); };
 
-function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number; renewMs?: number; gone?: true; takenUp?: true; stop?: (n: number) => Promise<unknown>; lastWordMs?: number } = {}) {
+function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number; renewMs?: number; gone?: true; takenUp?: true; stop?: (n: number) => Promise<unknown>; lastWordMs?: number; onlyAsked?: true } = {}) {
   const t = {
     opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], left: 0, hushed: 0, said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
     out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, session: (_: Record<string, unknown>): void => {}, hold: undefined as Promise<void> | undefined,
@@ -15,7 +15,7 @@ function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknow
   const talking = new Talking({
     provider: {
       open: async (name, again) => { t.opened.push([name, again]); if (o.gone === true && again) return new ReadableStream<Uint8Array>({ start(c) { c.error(new Error("limit")); } }); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; }, cancel() { t.left++; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
-      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); await o.stop?.(t.stopped.length); }, hush: async () => { t.hushed++; },
+      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); await o.stop?.(t.stopped.length); }, hush: async () => { t.hushed++; }, ...(o.onlyAsked ? { onlyAsked: () => true } : {}),
     },
     sound: (f) => t.sound.push(f), say: async (s) => { t.said.push(s); await o.say?.(s); }, state: (s) => t.states.push(s), over: (why) => t.over.push(why), language: "en", log: (l) => t.log.push(l),
     follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}), ...(o.renewMs !== undefined ? { renewMs: o.renewMs } : {}), ...(o.takenUp ? { takenUp: true as const } : {}), ...(o.lastWordMs !== undefined ? { lastWordMs: o.lastWordMs } : {}), againMs: 5,
@@ -163,6 +163,37 @@ describe("a voice that talks by itself", () => {
     t.agent(MESSAGE, BEGAN, { type: "agent_error", message: "secret detail" });
     await until(() => t.pieces.length === 2);
     expect(t.pieces[1]!.text).toBe("The agent couldn't finish: something went wrong. The screen says what.");
+    t.talking.stop();
+  });
+});
+
+describe("a voice that says nothing but what it asked for", () => {
+  test("what the agent says by itself isn't given to it, and the next answer to an ask is", async () => {
+    const t = talk({ words: "itself", onlyAsked: true });
+    await t.ready();
+    t.agent(BEGAN, write("The build is done. "), ENDED);
+    await Bun.sleep(10);
+    expect([t.pieces, t.log, t.states.at(-1)!.phase]).toEqual([[], [], "listening"]);
+    t.event({ type: "ask", id: "w1", text: "Run the tests.", since: [] });
+    await until(() => t.said.length === 1);
+    t.agent(MESSAGE, BEGAN, write("All pass. "), ENDED);
+    await until(() => t.pieces.at(-1)?.end === true);
+    expect([t.pieces[0]!.ask, t.spoken().trim()]).toEqual(["w1", "All pass."]);
+    t.talking.stop();
+  });
+
+  test("an ask of a conversation that is over isn't answered in the next one", async () => {
+    let now = 0;
+    const t = talk({ words: "itself", onlyAsked: true, now: () => now });
+    await t.ready();
+    t.event({ type: "ask", id: "w1", text: "Run the tests.", since: [] });
+    await until(() => t.said.length === 1);
+    now = 30 * 60_000;
+    t.event({ type: "end", why: "time", seconds: 1_800, costUsd: 0.5 });
+    await until(() => t.opened.length === 2);
+    t.agent(MESSAGE, BEGAN, write("All pass. "), ENDED);
+    await Bun.sleep(10);
+    expect(t.pieces).toEqual([]);
     t.talking.stop();
   });
 });

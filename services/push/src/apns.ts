@@ -101,8 +101,9 @@ export async function sendApns(config: ApnsConfig, target: ApnsTarget, badge: nu
         "apns-push-type": "alert",
         "apns-priority": quiet || badge === 0 ? "5" : "10",
         "apns-expiration": String(Math.floor(now / 1000) + 24 * 3600),
-        // (Of its own: it never takes the place of an alert that is on its way.)
-        "apns-collapse-id": quiet ? "moss-quiet" : "clover-updates",
+        // (A quiet one never takes the place of an alert that is on its way. A sealed alert takes nobody's: what it is about is the phone's
+        // to know, and the app puts a newer one about the same thing in the older one's place.)
+        ...(quiet ? { "apns-collapse-id": "moss-quiet" } : sealed ? {} : { "apns-collapse-id": "clover-updates" }),
         "content-type": "application/json",
       },
       body,
