@@ -221,18 +221,6 @@ export function runnerStalls(logs: readonly { file: string; text: string }[], la
   return out;
 }
 
-export const MACHINE_STOOD = "the machine stood: the witness was late too";
-/** "By as much": the test program was late for this much of a block, at least. */
-const AS_LATE = 0.9;
-/** Whether an engine's unnamed hold over the limit was the machine standing still: every block line of its log that long, and
- *  one at least as long as the unnamed stretch, fell in a time the test program itself ran late for most of, and the engine's
- *  own witness did not say of a block of that length that it was on time. Anything less fails as before. */
-export function machineStood(text: string, unnamed: number, lates: readonly HarnessLate[]): boolean {
-  const onTime = text.split(/\r?\n/).map((l) => WITNESS.exec(l)).flatMap((w) => (w !== null && Number(w[3]) <= 0.2 * Number(w[1]) ? [Number(w[1])] : []));
-  const long = [...text.matchAll(BLOCK_LINE)].map((m) => ({ s: Number(m[1]), from: Date.parse(m[2]!) })).filter((b) => b.s > UNNAMED_BLOCK_LIMIT_S);
-  return long.some((b) => b.s >= unnamed - 0.15) && long.every((b) => mergedHarnessStallMs(b.from, b.from + b.s * 1000, lates) >= AS_LATE * b.s * 1000 && !onTime.some((s) => Math.abs(s - b.s) <= 0.3));
-}
-
 /** The line an engine whose sync-call clock was installed after its modules loaded says (packages/core/src/sync-clock.ts). */
 export const SYNC_CLOCK_LATE = "[loop] sync clock: installed after the program loaded (late)";
 /** Each engine whose sync-call clock came late: it times no function imported by name, so a block's sync call could go
@@ -242,7 +230,7 @@ export function lateSyncClocks(logs: readonly { file: string; text: string }[]):
     .map((f) => `${f.file}: the engine's sync-call clock was installed after its modules loaded ("(late)"), so a function they imported by name is not timed; a compiled core installs it by its preload, the source engine first thing in scripts/acceptance/daemon.ts`);
 }
 
-export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false, lates: readonly HarnessLate[] = []): { lines: string[]; problems: string[] } {
+export function engineBlocks(logs: readonly { file: string; text: string }[], missedAnswer = false): { lines: string[]; problems: string[] } {
   const lines: string[] = [];
   const problems: string[] = [];
   let worst: { s: number; file: string; what: string } | undefined;
@@ -272,8 +260,7 @@ export function engineBlocks(logs: readonly { file: string; text: string }[], mi
     lines.push(`${f.file}: the longest block ${last[1]}; the most a block had with no named step ${unnamed.toFixed(1)} s; the longest named step ${named === undefined ? "none" : `${named.s.toFixed(1)} s (${named.name})`}${atEnd}`);
     const s = Number(/^([\d.]+) s/.exec(last[1]!)?.[1] ?? 0);
     if (worst === undefined || s > worst.s) worst = { s, file: f.file, what: last[1]! };
-    if (unnamed > UNNAMED_BLOCK_LIMIT_S && machineStood(f.text, unnamed, lates)) lines.push(`${f.file}: ${MACHINE_STOOD}: ${unnamed.toFixed(1)} s with no named step, counted as the machine's`);
-    else if (unnamed > UNNAMED_BLOCK_LIMIT_S) problems.push(`${f.file}: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}${seen === undefined ? "" : `; ${witnessWords(seen)}`}`);
+    if (unnamed > UNNAMED_BLOCK_LIMIT_S) problems.push(`${f.file}: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}${seen === undefined ? "" : `; ${witnessWords(seen)}`}`);
     if (named !== undefined && named.s > NAMED_BLOCK_CEILING_S) problems.push(`${f.file}: the named step "${named.name.slice(0, 120)}" held the engine's main thread ${named.s.toFixed(1)} s, over the ceiling of ${NAMED_BLOCK_CEILING_S} s (scripts/ci/acceptance-unit.ts NAMED_BLOCK_CEILING_S, which only goes down)`);
   }
   if (worst !== undefined) lines.unshift(`the longest main-thread block of the run's engines: ${worst.what.slice(0, 200)} (${worst.file}); the goal is ${MAIN_THREAD_GOAL_S} s`);
@@ -334,11 +321,11 @@ export function judge(input: { exit: number; table: string; progress: string; lo
     const line = shown(f.text);
     if (line !== undefined) problems.push(`a window was shown while headless (${f.file}): ${line.slice(0, 200)}`);
   }
-  // A runner stall explains a block beside it; it takes a block's red away only where `machineStood` says the machine stood.
-  const allHarnessLate = [...(input.harnessLate ?? []), ...parseProgressLoopHeld(input.progress)];
-  const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table), allHarnessLate);
+  const blocks = engineBlocks(input.logs, MISSED_ANSWER.test(input.progress) || MISSED_ANSWER.test(input.table));
   problems.push(...blocks.problems);
   problems.push(...lateSyncClocks(input.logs));
+  // A runner stall explains a block; it never turns a red green (a print only).
+  const allHarnessLate = [...(input.harnessLate ?? []), ...parseProgressLoopHeld(input.progress)];
   blocks.lines.push(...runnerStalls(input.logs, allHarnessLate));
   // run.ts exits 1 for a row it could not pass: with every such row listed as not on Windows, that exit is already said.
   const exitProblem = `run.ts exited ${input.exit}`;
