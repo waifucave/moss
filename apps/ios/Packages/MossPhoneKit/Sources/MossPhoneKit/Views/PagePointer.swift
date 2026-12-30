@@ -160,6 +160,8 @@ struct PageSizeSheet: View {
                     side("Height", $height, first: false)
                 } footer: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)).foregroundStyle(Theme.subtle) }
             }
+            // The keys for numbers have no Return: a pull on the page puts them away.
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Size").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

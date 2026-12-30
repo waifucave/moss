@@ -59,9 +59,9 @@ struct CodePanels {
         XCTAssertTrue(phone.wait(for: \.isHittable, toEqual: true, timeout: 10)); phone.tap()
         XCTAssertTrue(device.wait(for: \.spokenValue, toEqual: "390 × 844", timeout: 10))
     }
-    /// The page back at its beginning, where a press on something further down had scrolled it.
+    /// The page back at its beginning, where a press on something further down had scrolled it: by a finger beside the picture, which takes touches of its own.
     func toTheTop() {
-        let corner = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX, y = app.frame.height * 0.35
+        let corner = app.coordinate(withNormalizedOffset: .zero), x = 30.0, y = app.frame.height * 0.35
         corner.withOffset(CGVector(dx: x, dy: y)).press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: y + 90)), withVelocity: .slow, thenHoldForDuration: 0.3)
     }
     /// A new routine's form, from the list of sessions.
@@ -137,8 +137,17 @@ final class CodePanelsAudits: XCTestCase {
             panels.pageAsAPhones()
             panels.app.buttons["page-device"].firstMatch.tap()
             let size = panels.app.buttons["Size"].firstMatch
-            XCTAssertTrue(size.wait(for: \.isHittable, toEqual: true, timeout: 10)); size.tap()
+            // At the largest letters the menu's last entry is scrolled to.
+            XCTAssertTrue(size.waitForExistence(timeout: 10)); size.tap()
             XCTAssertTrue(panels.app.textFields["Width"].firstMatch.waitForExistence(timeout: 10))
+            // A pull on the page puts the keys away.
+            let keys = panels.app.keyboards.firstMatch, corner = panels.app.coordinate(withNormalizedOffset: .zero)
+            XCTAssertTrue(keys.waitForExistence(timeout: 10))
+            for _ in 0..<3 where keys.exists {
+                corner.withOffset(CGVector(dx: 30, dy: 480)).press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: 30, dy: 360)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                _ = keys.waitForNonExistence(timeout: 3)
+            }
+            XCTAssertFalse(keys.exists, "the keys are put away")
         }
     }
 
