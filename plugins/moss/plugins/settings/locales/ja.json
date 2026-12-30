@@ -186,7 +186,7 @@
     "moss.settings.devicesDetail": "すべてのデバイスが同じグループに入ります。どれか1台とペアリングすれば全台に追加され、削除や離脱も全台に反映されます。ボットはメイン環境で動作します。変更のたびにカードで確認します。",
     "moss.settings.thisDevice": "このデバイス",
     "moss.settings.mainDevice": "メイン",
-    "moss.settings.keyWordsHost": "MOSSのアイランドのキー：{words}",
+    "moss.settings.keyWordsHost": "MOSSのバックグラウンド部分のキー：{words}",
     "moss.settings.keyWords": "{app}のキー：{words}",
     "moss.settings.remove": "{name}を削除",
     "moss.settings.transferMain": "メインを移す",

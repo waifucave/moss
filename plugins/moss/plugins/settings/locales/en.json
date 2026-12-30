@@ -187,7 +187,7 @@
     "moss.settings.devicesDetail": "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first.",
     "moss.settings.thisDevice": "This device",
     "moss.settings.mainDevice": "Main",
-    "moss.settings.keyWordsHost": "MOSS's island key: {words}",
+    "moss.settings.keyWordsHost": "MOSS's background part's key: {words}",
     "moss.settings.keyWords": "{app} key: {words}",
     "moss.settings.remove": "Remove {name}",
     "moss.settings.transferMain": "Transfer main",

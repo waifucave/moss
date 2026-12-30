@@ -1,5 +1,5 @@
 // How MOSS's own parts compare a name a plugin gives against one that is MOSS's or a bot's: lane B's `foldTitle`,
-// the fold the manifest check uses too, so a name the manifest takes is one the island and the pill take. It folds what
+// the fold the manifest check uses too, so a name the manifest takes is one the pill takes. It folds what
 // a reader sees alike: compatibility forms, invisible characters, lookalike letters from other scripts and Latin's
 // small capitals, accents, case, I/i/1/l, "rn" and "m", "vv" and "w", "cl" and "d", and every space and punctuation
 // mark. Pure.

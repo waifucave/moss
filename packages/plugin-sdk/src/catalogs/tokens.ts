@@ -17,7 +17,7 @@
 // Every value, a catalog token's or a plugin's own, passes `isSafeTokenValue` before it reaches CSS.
 //
 // The OS accent colour (the owner's ask, as refined by lanes G and F): controls follow it, as the reference desktop
-// app does. An accent token (`SYSTEM_ACCENT_TOKENS`: the accent, the focus ring, the approve button, the island's and
+// app does. An accent token (`SYSTEM_ACCENT_TOKENS`: the accent, the focus ring, the approve button, the island's (nothing draws it any more) and
 // the pill's ✓ circles) may be `"system"`, and is by default (`follows`). Lane E's theme engine reads the OS accent
 // (`systemPreferences.getAccentColor()` on macOS and Windows, `systemAccentFromOs`), again whenever the OS says it
 // changed; with no reading (Linux) the token keeps the theme's accent, the value the theme stack gives without
@@ -63,6 +63,8 @@ export interface TokenInfo {
   readonly doc: string;
 }
 
+/** What a token of the island says: the name stays, so a theme that sets it stays a theme. */
+const UNSHOWN = "Accepted, and nothing is drawn in it any more: MOSS's island is gone.";
 const t = (name: string, type: TokenType, def: TokenValue, dark: TokenValue | undefined, doc: string, follows?: "system" | "auto"): TokenInfo => ({
   name, type, default: def, ...(dark === undefined ? {} : { dark }), ...(follows === undefined ? {} : { follows }), doc,
 });

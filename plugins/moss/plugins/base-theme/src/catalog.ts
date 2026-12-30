@@ -31,6 +31,8 @@ export interface TokenSpec {
   readonly doc: string;
 }
 
+/** What a token of the island says: the name stays, so a theme that sets it stays a theme. */
+const UNSHOWN = "Accepted, and nothing is drawn in it any more: MOSS's island is gone.";
 const t = (name: string, type: TokenType, doc: string): TokenSpec => ({ name, type, doc });
 
 export const TOKENS: readonly TokenSpec[] = [
@@ -166,26 +168,26 @@ export const TOKENS: readonly TokenSpec[] = [
   t("motion.easing", "easing", "The default ease."),
   t("motion.spring.response", "number", "The surfaces' spring: seconds per oscillation."),
   t("motion.spring.damping", "number", "The surfaces' spring: damping fraction."),
-  // The island and the Dispatch pill: black liquid shells over any desktop, dark whatever the
-  // appearance (docs/claude/island.md, the Swift reference).
-  t("island.surface", "color", "The island's black."),
-  t("island.rim", "color", "A floating island card's hairline rim."),
-  t("island.text", "color", "The island's words."),
-  t("island.muted", "color", "The island's quiet words."),
-  t("island.faint", "color", "The island's faintest words: positions, hints."),
-  t("island.attention", "color", "Waiting for you: the hand and its count."),
-  t("island.accept", "color", "The ✓ circle."),
-  t("island.accept.text", "color", "The ✓ glyph."),
-  t("island.refuse", "color", "The ✕ circle."),
-  t("island.refuse.text", "color", "The ✕ glyph."),
-  t("island.working", "color", "The working bolt."),
-  t("island.success", "color", "A status that is well: running, connected."),
-  t("island.danger", "color", "A status that is not: an error, a force quit."),
-  t("island.option", "color", "An option row's fill."),
-  t("island.option.hover", "color", "An option row's fill under the pointer."),
-  t("island.card", "color", "An inner card inside the open island: a Needs-you request."),
-  t("island.card.rim", "color", "That inner card's rim."),
-  t("island.shadow", "shadow", "A floating island card's shadow."),
+  // MOSS's island, gone since 2026-12-30: themes set these, so they stay names a theme may set. Nothing is drawn in them.
+  t("island.surface", "color", UNSHOWN),
+  t("island.rim", "color", UNSHOWN),
+  t("island.text", "color", UNSHOWN),
+  t("island.muted", "color", UNSHOWN),
+  t("island.faint", "color", UNSHOWN),
+  t("island.attention", "color", UNSHOWN),
+  t("island.accept", "color", UNSHOWN),
+  t("island.accept.text", "color", UNSHOWN),
+  t("island.refuse", "color", UNSHOWN),
+  t("island.refuse.text", "color", UNSHOWN),
+  t("island.working", "color", UNSHOWN),
+  t("island.success", "color", UNSHOWN),
+  t("island.danger", "color", UNSHOWN),
+  t("island.option", "color", UNSHOWN),
+  t("island.option.hover", "color", UNSHOWN),
+  t("island.card", "color", UNSHOWN),
+  t("island.card.rim", "color", UNSHOWN),
+  t("island.shadow", "shadow", UNSHOWN),
+  // The Dispatch pill: a black liquid shell over any desktop, dark whatever the appearance.
   t("pill.surface", "color", "The Dispatch pill's black."),
   t("pill.rim", "color", "The pill's hairline rim."),
   t("pill.text", "color", "What the user types into the pill."),
@@ -263,7 +265,7 @@ export const SYSTEM_ACCENT = "system";
 export const AUTO_INK = "auto";
 
 /** The tokens that may be `"system"` (lane B's `SYSTEM_ACCENT_TOKENS`): the accent, its fill, the focus ring, the approve
- *  button and the island's and the pill's ✓ circles. */
+ *  button and the pill's ✓ circle (and the island's, which nothing draws any more). */
 export const SYSTEM_ACCENT_TOKENS: readonly string[] = ["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "island.accept", "pill.accept"];
 
 /** Filled accent controls (lane B's `SYSTEM_LABEL_FILLS`): `"system"` there is the accent darkened in its own hue until

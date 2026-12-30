@@ -50,8 +50,8 @@ describe("the base theme file", () => {
     }
   });
 
-  test("keeps the island and the pill dark in both appearances", () => {
-    // They float over any desktop as black liquid (docs/claude/island.md): a light appearance never
+  test("keeps the pill (and the names the island had) dark in both appearances", () => {
+    // They float over any desktop as black liquid: a light appearance never
     // turns them white.
     for (const name of Object.keys(BASE_THEME.dark?.tokens ?? {})) {
       expect(name.startsWith("island.") || name.startsWith("pill."), name).toBe(false);
@@ -323,7 +323,7 @@ describe("the OS accent colour (lane B's rule)", () => {
     expect(withOs["color.focus"]).toBe("#7A7A7A");
   });
 
-  test("on the island an accept and a refuse read apart: light against dark, neither a hue", () => {
+  test("an accept and a refuse read apart on the island's names: light against dark, neither a hue", () => {
     for (const tokens of [light, dark]) {
       expect(contrast(hex(tokens, "island.accept"), hex(tokens, "island.refuse"))).toBeGreaterThanOrEqual(4);
       for (const name of ["island.refuse", "island.refuse.text", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) expect(hex(tokens, name), name).toMatch(/^#([0-9A-F]{2})\1\1$/);

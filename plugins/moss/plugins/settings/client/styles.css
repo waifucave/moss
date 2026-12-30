@@ -291,7 +291,7 @@
   }
 }
 
-/* The row a place opened Settings at (lane E's useOpen; the island's Devices tab opens it at a device): tinted with
+/* The row a place opened Settings at (lane E's useOpen, at a device): tinted with
    the accent while it stays the item, with a ring that fades as it comes into view. */
 .cl-settings__row[data-marked] {
   margin-inline: calc(-1 * var(--moss-space-m));

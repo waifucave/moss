@@ -85,7 +85,7 @@ function Labels({ labels, plain }: { labels: readonly string[] | undefined; /** 
 }
 
 export const PART_WORDS: Readonly<Record<string, string>> = {
-  "island.tab": "Island tab", "island.line": "Island tab", "sidebar.app": "App page", main: "App page", "settings.section": "Settings section",
+  "sidebar.app": "App page", main: "App page", "settings.section": "Settings section",
   status: "Status line", "pill.target": "Pill target", "bot.editor.section": "Editor section", mcpServers: "Tools", skills: "Skills",
   agents: "Agent", hooks: "Hooks", commands: "Commands", locales: "Translation", "app.surface": "App page", "app.background": "Background", panel: "Panel",
 };

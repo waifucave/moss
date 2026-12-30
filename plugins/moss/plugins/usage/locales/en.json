@@ -4,10 +4,8 @@
   "strings": {
     "moss.usage.title": "Usage",
     "moss.usage.plans": "Plans",
-    "moss.usage.today": "Today",
     "moss.usage.none": "No usage yet",
     "moss.usage.noPlans": "No plans read yet",
-    "moss.usage.noneToday": "Nothing used today",
     "moss.usage.source.moss": "MOSS",
     "moss.usage.source.private-chats": "Private chats",
     "moss.usage.source.moss-cloud": "MOSS Cloud",
@@ -94,7 +92,6 @@
     "moss.usage.openSettings": "Details",
     "moss.usage.loading": "Reading usage…",
     "moss.usage.failed": "Usage could not be read",
-    "moss.usage.entry.tab.title": "Usage",
     "moss.usage.entry.settings.title": "Usage"
   }
 }

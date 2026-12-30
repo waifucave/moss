@@ -1,6 +1,6 @@
 // The Dispatch pill as an `app.surface` entry on every OS (`pillWindow`): a transparent panel at the bottom centre,
 // sized to the pill's canvas as it grows and shrinks, taking clicks only on the pill; on Wayland, a normal window. The
-// surface host is lane E's, the island's: it opens the window the pill asks for and passes other clicks through.
+// surface host is lane E's: it opens the window the pill asks for and passes other clicks through.
 // Until E's runtime hands it over, the gallery and the tests give a stand-in (`SurfaceHostApi`).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";

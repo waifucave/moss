@@ -13,7 +13,7 @@ import { setTranslator, type Translator } from "../strings";
 export type TargetTurn = Omit<DispatchPillProps, "target" | "targets" | "onTarget" | "onSend">;
 
 export interface PillHost {
-  /** The display the pill sits on, and the OS and session (lane E's surface host, as for the island). Absent, the pill
+  /** The display the pill sits on, and the OS and session (lane E's surface host). Absent, the pill
    *  draws without placing a window (the gallery's sketches). */
   environment?: SurfaceEnvironment;
   /** Opens, moves and sizes the pill's window, and passes clicks outside its regions through (lane E). */

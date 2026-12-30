@@ -12,7 +12,7 @@ import { useKeep } from "./rest";
 /* The pill's host ---------------------------------------------------------------------------------------------------
  * The pill's bots come through its own plugin API (`bots.read`), its words through the app's user-send (the gate
  * counts them inside the window's own transient activation and refuses otherwise, §5.5: a refusal puts the words back
- * in the field). With an environment the pill manages its window like the island's; without one it draws the simple
+ * in the field). With an environment the pill manages its window; without one it draws the simple
  * Dispatch pill. What it shows per target's turn is lane D's sessions through the same `usePluginApi()`; nothing is
  * provided for it in this first cut. */
 

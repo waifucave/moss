@@ -3,7 +3,6 @@
 // a hook imported from anywhere else would be the stand-in's, with no runtime around it.
 import { useCore, useT, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { useMemo, type ReactElement } from "react";
-import { UsageTab } from "../src/ui/UsageTab";
 import { UsageView } from "../src/ui/UsageView";
 import { coreUsageApi, useUsageHost, type UsageEntryProps, type UsageHost } from "../src/ui/host";
 import type { Translator } from "../src/strings";
@@ -15,13 +14,6 @@ function useAppHost(): UsageHost | null {
   const usage = useMemo(() => (core === undefined ? undefined : coreUsageApi(core)), [core]);
   const lang = windowLanguage();
   return useMemo(() => (usage === undefined ? null : { usage, t: t as unknown as Translator, lang }), [usage, t, lang]);
-}
-
-/** The `island.tab` entry: Usage. */
-export function UsageTabEntry(_: UsageEntryProps<{ expanded: boolean }>): ReactElement | null {
-  const host = useUsageHost(useAppHost());
-  if (!host) return null;
-  return <UsageTab api={host.usage} now={host.now} onOpenDetails={host.openDetails} />;
 }
 
 /** The `settings.section` entry: Usage. */

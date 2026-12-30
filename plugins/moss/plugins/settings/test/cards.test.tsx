@@ -1,5 +1,5 @@
 // What the person started (a device, a plugin, a setting) is placed over the page's body, and only that: a change says its subject.
-// An agent's request, a bot's, a routine's and a change with no subject are the window's or the island's, never this page's.
+// An agent's request, a bot's, a routine's and a change with no subject are the window's, never this page's.
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { act, cleanup, render } from "@testing-library/react";

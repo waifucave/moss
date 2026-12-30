@@ -512,7 +512,7 @@
       "kind": "code",
       "runsOn": "every app instance",
       "doc": "Opens top-level floating windows.",
-      "shipsWith": "island, Dispatch pill"
+      "shipsWith": "the Dispatch pill"
     },
     {
       "name": "app.background",
@@ -663,7 +663,7 @@
       "shape": "list",
       "declaredBy": "island",
       "kind": "code",
-      "doc": "A line a plugin puts on the island: one line of plain text, an optional icon from the island's small named set and an optional progress bar, drawn in the island's own style with the plugin's name beside it. The island calls `handler` (an `IslandLineHandler`) only when MOSS isn't in front (the first line on its closed strip, the lines on its open Needs you tab) and draws what it returns; the island decides how many lines fit, in what order, and how long they last. Nothing is drawn when the handler returns nothing, and a plugin that is off or removed has no line.",
+      "doc": "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -722,7 +722,7 @@
         "surface",
         "os"
       ],
-      "doc": "Top-level floating windows, such as the island and the Dispatch pill; `window` says how they float.",
+      "doc": "Top-level floating windows, such as the Dispatch pill; `window` says how they float.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2252,7 +2252,7 @@
       "context": [
         "surface"
       ],
-      "doc": "A tab of the island, such as Needs you, Devices or Usage. The island labels a third-party tab with its plugin's name, and only the `moss` tree's tabs raise the strip's attention.",
+      "doc": "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -3272,111 +3272,111 @@
       "name": "island.surface",
       "type": "color",
       "default": "#000000",
-      "doc": "The island's black."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.rim",
       "type": "color",
       "default": "#FFFFFF17",
-      "doc": "A floating island card's hairline rim."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.text",
       "type": "color",
       "default": "#FFFFFF",
-      "doc": "The island's words."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.muted",
       "type": "color",
       "default": "#8B8B8B",
-      "doc": "The island's quiet words."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.faint",
       "type": "color",
       "default": "#FFFFFF59",
-      "doc": "The island's faintest words: positions, hints."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.attention",
       "type": "color",
       "default": "#FFC747",
-      "doc": "Waiting for you: the hand and its count."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.accept",
       "type": "color",
       "default": "#F2F2F2",
       "follows": "system",
-      "doc": "The ✓ circle."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.accept.text",
       "type": "color",
       "default": "#FFFFFF",
       "follows": "auto",
-      "doc": "The ✓ glyph."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.refuse",
       "type": "color",
       "default": "#FFFFFF",
-      "doc": "The ✕ circle."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.refuse.text",
       "type": "color",
       "default": "#000000",
-      "doc": "The ✕ glyph."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.working",
       "type": "color",
       "default": "#F2F2F2",
-      "doc": "The working bolt."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.success",
       "type": "color",
       "default": "#4CC38A",
-      "doc": "A status that is well: running, connected."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.danger",
       "type": "color",
       "default": "#FF6B70",
-      "doc": "A status that is not: an error, a force quit."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.option",
       "type": "color",
       "default": "#FFFFFF1F",
-      "doc": "An option row's fill."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.option.hover",
       "type": "color",
       "default": "#FFFFFF2E",
-      "doc": "An option row's fill under the pointer."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.card",
       "type": "color",
       "default": "#181818",
-      "doc": "An inner card inside the open island: a Needs-you request."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.card.rim",
       "type": "color",
       "default": "#3C3C3C",
-      "doc": "That inner card's rim."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "island.shadow",
       "type": "shadow",
       "default": "0 0 0 0 #00000000",
-      "doc": "A floating island card's shadow."
+      "doc": "Accepted, and nothing is drawn in it any more: MOSS's island is gone."
     },
     {
       "name": "pill.surface",

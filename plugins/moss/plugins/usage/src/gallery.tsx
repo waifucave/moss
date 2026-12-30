@@ -1,5 +1,5 @@
 // The usage plugin in every state, for lane G's gallery (rendered to PNGs in CI, never on a desk): the Usage section of
-// Settings in light and dark (its Usage tab inside the open island is the look gallery's, which draws parts together). Sample data at a fixed "now".
+// Settings in light and dark. Sample data at a fixed "now".
 
 import type { ReactElement, ReactNode } from "react";
 import { memoryUsage } from "./fake";
