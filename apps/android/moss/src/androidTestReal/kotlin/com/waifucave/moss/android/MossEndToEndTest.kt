@@ -492,6 +492,7 @@ class MossEndToEndTest {
             scenario.close()
             Log.i(TAG, "the app's screen shows the bot, and no extra reached the engine")
             CharacterOnEngine(compose).standsAtTheTop(ctx, bot.name, "$botId")
+            CharacterOnEngine(compose).longChatIsReadBack(ctx)
 
             // The engine restarts: the link comes back by itself, and the conversation goes on.
             val sentBefore = Runner.json("/counts").getInt("botMessages")

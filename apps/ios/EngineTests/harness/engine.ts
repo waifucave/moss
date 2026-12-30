@@ -48,6 +48,7 @@ const connectorPage = new ConnectorPageHarness();
 const phoneFolder = new PhoneFolderHarness();
 const { CharacterHarness } = await import(join(import.meta.dir, "character"));
 const character = new CharacterHarness();
+const { longChat, programs } = await import(join(import.meta.dir, "long-chat"));
 const { BotScreenHarness } = await import(join(import.meta.dir, "bot-screen"));
 const botScreen = new BotScreenHarness();
 const { PhoneBrowserHarness } = await import(join(import.meta.dir, "phone-browser"));
@@ -349,6 +350,10 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       if (await set.exited !== 0) throw new Error("the simulator didn't change its appearance");
       return true;
     }
+    case "longChat":
+      return longChat({ ok, say: (id, m) => daemon.mossParts.bots()!.host.say(id, m) }, String(cmd.name), Number(cmd.messages));
+    case "programs":
+      return programs();
     case "giveCharacter":
       return character.give(String(cmd.bot), cmd.figure as string | undefined);
     case "pageTold":

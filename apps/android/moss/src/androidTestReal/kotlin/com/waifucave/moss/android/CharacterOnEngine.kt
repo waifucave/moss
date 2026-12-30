@@ -9,6 +9,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.WindowRecomposerFactory
+import androidx.compose.ui.platform.WindowRecomposerPolicy
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
@@ -92,6 +94,126 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             }
         } finally {
             shell("cmd uimode night no")
+            shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
+            Runner.json("/character?bot=$bot")
+        }
+    }
+
+    private fun find(what: String, ms: Long = 60_000, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo {
+        val until = SystemClock.uptimeMillis() + ms
+        while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; SystemClock.sleep(300) }
+        throw AssertionError("not on the screen: $what")
+    }
+    private fun says(n: AccessibilityNodeInfo, words: String) = n.text?.contains(words) == true || n.contentDescription?.contains(words) == true
+    private fun press(n: AccessibilityNodeInfo) { generateSequence(n) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+
+    /** Seconds of processor and MB the app (`page` false) or the program that draws web pages has used. */
+    private fun used(pkg: String, page: Boolean): Pair<Double, Int> {
+        var cpu = 0.0; var mb = 0
+        for (line in String(shell("ps -A -o PID,TIME+,NAME")).lines()) {
+            val (pid, time, name) = line.trim().split(Regex("\\s+"), 3).takeIf { it.size == 3 && it[0].all(Char::isDigit) } ?: continue
+            if (if (page) "webview" !in name || "sandboxed" !in name else name != pkg) continue
+            cpu += time.split(":").fold(0.0) { sum, part -> sum * 60 + (part.toDoubleOrNull() ?: 0.0) }
+            mb += (Regex("TOTAL PSS:\\s+(\\d+)").find(String(shell("dumpsys meminfo $pid")))?.groupValues?.get(1)?.toInt() ?: 0) / 1024
+        }
+        return cpu to mb
+    }
+    /** Seconds of processor the program that draws her page uses in five seconds. */
+    private fun draws(pkg: String): Double {
+        val from = used(pkg, true).first; val began = SystemClock.uptimeMillis()
+        SystemClock.sleep(5_000)
+        return (used(pkg, true).first - from) / (SystemClock.uptimeMillis() - began) * 5_000
+    }
+
+    /** A long chat read back with her at its top, a 2D one and a 3D one, beside the same chat without her: the app stays up, its frames take no longer, and she
+     *  draws nothing while the chat is away or the app is behind another. What the app takes of the memory is said, for a page of the chat and for all of it.
+     *  (The app's own clock runs here, not the rule's: what is measured is how it draws for a person.) */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    fun longChatIsReadBack(context: Context) {
+        val name = "Fern"; val bot = Runner.json("/longchat?name=$name&messages=240").getString("id"); val pkg = context.packageName
+        val size = Regex("(\\d+)x(\\d+)").findAll(String(shell("wm size"))).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
+        val middle = size.first / 2; val high = size.second * 2 / 5; val low = size.second * 7 / 10
+        fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
+        fun head() = find("the top of the chat") { it.contentDescription?.toString() == name && it.isClickable }
+        fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.contentDescription?.toString() == name && it.stateDescription?.toString() == says } }
+        /** How long the app's frames took while the chat is read back: the middle one and the slowest tenth, in ms. */
+        fun frames(what: String): Pair<Int, Int> {
+            shell("dumpsys gfxinfo $pkg reset")
+            back(12)
+            val said = String(shell("dumpsys gfxinfo $pkg"))
+            fun number(words: String) = Regex("$words:?\\s+(\\d+)").find(said)?.groupValues?.get(1)?.toInt() ?: -1
+            val out = number("50th percentile") to number("90th percentile")
+            Log.i("MossE2E", "long chat, $what: ${number("Total frames rendered")} frames, middle ${out.first} ms, slowest tenth ${out.second} ms")
+            assertTrue("$what: the chat didn't move", number("Total frames rendered") > 30)
+            return out
+        }
+        fun opened(figure: String?, block: () -> Unit) {
+            Runner.json("/character?bot=$bot" + if (figure == null) "" else "&figure=$figure")
+            WindowRecomposerPolicy.withFactory(WindowRecomposerFactory.LifecycleAware) {
+                ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use {
+                    find("the way to the panel", 90_000) { it.contentDescription?.toString() == "Open the side panel" }
+                    if (node(ui.rootInActiveWindow) { it.contentDescription?.toString() == name && it.isClickable } == null) {
+                        press(find("the way to the panel") { it.contentDescription?.toString() == "Open the side panel" })
+                        press(find("$name in the panel") { it.contentDescription?.startsWith("$name, ") == true })
+                    }
+                    head()
+                    find("the chat's end") { says(it, "Message 240.") }
+                    block()
+                }
+            }
+        }
+        fun allOfIt() {
+            repeat(3) {
+                val until = SystemClock.uptimeMillis() + 90_000
+                while (node(ui.rootInActiveWindow) { n -> says(n, "Show earlier messages") } == null && SystemClock.uptimeMillis() < until) back(3, 60)
+                press(find("the way to earlier messages") { n -> says(n, "Show earlier messages") })
+                SystemClock.sleep(2_000)
+            }
+            back(8, 60)
+        }
+        val scale = String(shell("settings get global animator_duration_scale")).trim()
+        try {
+            shell("settings put global animator_duration_scale 1")
+            var without = 0 to 0
+            opened(null) {
+                without = frames("without her")
+                val short = used(pkg, false).second
+                allOfIt()
+                Log.i("MossE2E", "long chat, without her: the app $short MB with 60 messages, ${used(pkg, false).second} MB with 240")
+            }
+            for ((figure, says) in listOf("alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)")) {
+                var with = 0 to 0
+                // One start differs from another by more than she costs: red only when it is slower with her three times.
+                for (round in 1..3) {
+                    opened(figure) { stands(says, "before"); with = frames("$says at the top"); stands(says, "read back") }
+                    if (with.first <= without.first + 17) break
+                    opened(null) { without = frames("without her") }
+                }
+                assertTrue("$says: the chat's frames take longer while she draws: $with ms, $without ms without her", with.first <= without.first + 17)
+                opened(figure) {
+                    stands(says, "before")
+                    val short = used(pkg, false).second; val shortPage = used(pkg, true).second
+                    allOfIt()
+                    stands(says, "at the chat's beginning")
+                    Log.i("MossE2E", "long chat, $says: the app $short MB with 60 messages, ${used(pkg, false).second} MB with 240; her page's program $shortPage and ${used(pkg, true).second} MB")
+                    val front = draws(pkg)
+                    press(find("Routines") { n -> n.contentDescription?.toString() == "Routines" || n.text?.toString() == "Routines" })
+                    SystemClock.sleep(2_000)
+                    val tab = draws(pkg)
+                    press(find("Chat") { n -> n.contentDescription?.toString() == "Chat" || n.text?.toString() == "Chat" })
+                    stands(says, "back from another tab")
+                    shell("input keyevent KEYCODE_HOME")
+                    SystemClock.sleep(3_000)
+                    val behind = draws(pkg)
+                    context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                    stands(says, "back in front")
+                    Log.i("MossE2E", "long chat, $says: her page used $front s of processor in 5 s in front, $tab s behind another tab, $behind s behind another app")
+                    assertTrue("$says: she draws in front ($front s)", front > 0.05)
+                    assertTrue("$says: she draws behind another tab ($tab s, $front s in front)", tab < front / 4)
+                    assertTrue("$says: she draws behind another app ($behind s, $front s in front)", behind < front / 4)
+                }
+            }
+        } finally {
             shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
             Runner.json("/character?bot=$bot")
         }

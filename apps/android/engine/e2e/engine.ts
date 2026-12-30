@@ -68,6 +68,7 @@ const { ConnectorPageHarness } = await import(join(repo, "apps/ios/EngineTests/h
 const connectorPage = new ConnectorPageHarness();
 const { CharacterHarness } = await import(join(repo, "apps/ios/EngineTests/harness/character"));
 const character = new CharacterHarness();
+const { longChat } = await import(join(repo, "apps/ios/EngineTests/harness/long-chat"));
 const { PhoneBrowserHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-browser"));
 const { ScreenHarness } = await import(join(repo, "apps/ios/EngineTests/harness/screen"));
 const screen = new ScreenHarness();
@@ -440,6 +441,7 @@ Bun.serve({
         case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
         case "/screen/show": return json(await screen.show());
         case "/screen/came": return json({ came: screen.take() });
+        case "/longchat": return json(await longChat({ ok, say: (id: string, m: { text: string }) => daemon.mossParts.bots()!.host.say(id, m) }, u.searchParams.get("name")!, Number(u.searchParams.get("messages"))));
         case "/character": return json({ given: character.give(u.searchParams.get("bot")!, u.searchParams.get("figure") ?? undefined) ?? null });
         case "/page/told": return json({ told: connectorPage.told() });
         case "/folder/names": return json({ names: await phoneFolder.names() });
