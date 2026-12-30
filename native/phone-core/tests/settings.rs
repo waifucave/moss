@@ -98,6 +98,14 @@ fn hello_features_reads_the_engines_feature_list() {
     assert!(engine::hello_features(&json!({})).is_empty());
 }
 
+#[test]
+fn hello_version_reads_the_environments_version() {
+    assert_eq!(engine::hello_version(&json!({ "serverVersion": "0.125.0" })).as_deref(), Some("0.125.0"));
+    for none in [json!({}), json!({ "serverVersion": "test" }), json!({ "serverVersion": "0.125" }), json!({ "serverVersion": 3 })] {
+        assert_eq!(engine::hello_version(&none), None);
+    }
+}
+
 #[tokio::test]
 async fn settings_list_sends_params_and_decodes_environments() {
     let m = Mock::new(json!({

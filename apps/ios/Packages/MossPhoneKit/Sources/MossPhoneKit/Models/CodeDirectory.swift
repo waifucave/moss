@@ -46,6 +46,14 @@ public struct UsageTotals: Decodable, Sendable {
         let key: String
         let inputTokens, outputTokens: Int64
         let costUsd: Double?
+        /// Of a model, how fast it usually answers the bots.
+        var speed: Speed? = nil
+    }
+    /// The medians of the last four weeks, whatever the period, and how many answers they rest on.
+    struct Speed: Decodable, Sendable {
+        var tokensPerSecond: Double?
+        var firstWordMs: Int64?
+        var answers: Int64
     }
     let groups: [Total]
 }

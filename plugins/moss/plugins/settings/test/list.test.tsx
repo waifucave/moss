@@ -25,7 +25,7 @@ const RELAY = entry("links.relay", { title: "Relay", kind: "choice", value: "n0"
 const APP_CHOICES = [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }];
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const ENTRIES: ListedSetting[] = [
-  ...["tools", "failures", "startup"].map(key => entry("telemetry." + key, { section: "telemetry", value: false })),
+  ...["tools", "failures", "startup", "speed"].map(key => entry("telemetry." + key, { section: "telemetry", value: false })),
   entry("telemetry.preview", { section: "telemetry", title: "Show what would be sent", kind: "state", change: "no", value: "Totals only" }),
   entry("model.default", { title: "Default model", kind: "choice", choicesFrom: "models", value: "a/one", belongs: "person" }),
   entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
@@ -157,7 +157,7 @@ test("a missing or empty list leaves a message on list-only pages", () => {
 
 test("telemetry is off and its live preview takes a press", async () => {
   const { of } = mount("telemetry", { answers: { "settings.choices": () => ({ choices: [{ value: "0", title: "[]" }] }) } });
-  expect(screen.getAllByRole("switch").map(b => b.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
+  expect(screen.getAllByRole("switch").map(b => b.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
   expect(of("settings.choices")).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Show what would be sent" }));
   await settle();

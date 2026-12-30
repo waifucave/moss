@@ -98,6 +98,8 @@ interface Followed {
   finishes: boolean;
   cards: number;
   questions: number;
+  /** Something new to read stands in it: a bot's as its list says it (asked for once, then told: `summary`), a coding session's as its view says it. */
+  unread?: boolean;
   title?: string;
   /** When the agent told the person something itself, in the last hour, oldest first; and whether it did in this turn. */
   notes: number[];
@@ -110,7 +112,9 @@ export class CoreNotices {
 
   constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe"> & { localCardCount?(view: SessionView): number }; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview?: string, title?: string) => void;
     /** How the MOSS Code phones stand for an update now (`PhoneAlerts.standing`), and the shared time: what `say` needs. */
-    standing?: (update: Parameters<CoreNoticeSink["core"]>[0]) => PhoneStanding; now?: () => number; log?: (line: string) => void }) {
+    standing?: (update: Parameters<CoreNoticeSink["core"]>[0]) => PhoneStanding; now?: () => number; log?: (line: string) => void;
+    /** Whether a bot said something the person hasn't read. */ unread?: (bot: string) => boolean;
+    /** Something that waited is over (answered, read, gone): the phones' numbers and notices follow (`PhoneAlerts.settle`). */ over?: () => void }) {
     this.#offWatch = o.host.watch((view) => this.#view(view));
     for (const kind of ["bot", "coding", "agent"] as const) for (const view of o.host.list({ kind })) this.#view(view);
   }
@@ -151,9 +155,31 @@ export class CoreNotices {
     return standing === "none" ? "No phone of theirs is set up to show it, so say it in your reply too." : "Sent to the user's phone.";
   }
 
-  /** The person read a bot's conversation, on any device: what it said is seen. A card or a question that waits there still does. */
-  read(bot: string): void {
-    for (const f of this.#followed.values()) if (f.as === "bot" && f.bot === bot && f.cards + f.questions === 0) this.o.sink.answered(f.key);
+  /** What a bot's list row says now. Read by the person, on any device: what it said is seen; a card or a question that waits there still does. */
+  summary(bot: string, unread: boolean): void {
+    for (const f of this.#followed.values()) if (f.as === "bot" && f.bot === bot) {
+      const had = f.unread;
+      f.unread = unread;
+      if (unread) continue;
+      if (f.cards + f.questions === 0) this.#over(f.key);
+      else if (had !== false) this.o.over?.();
+    }
+  }
+
+  /** Everything that waits for the person, one entry for each thing: every card and question, and each conversation with something new to read where neither
+   *  waits. A session nobody but a bot or a routine started has cards and questions alone. */
+  waiting(): Parameters<CoreNoticeSink["core"]>[0][] {
+    return [...this.#followed].flatMap(([id, f]): Parameters<CoreNoticeSink["core"]>[0][] => {
+      const named = this.#named(f, id), asks = [...Array<"card">(f.cards).fill("card"), ...Array<"question">(f.questions).fill("question")];
+      if (asks.length > 0) return asks.map((kind) => ({ kind, ...named }));
+      if (f.as === "bot") f.unread ??= this.o.unread?.(f.bot as string) ?? false;
+      return f.unread === true && (f.as === "bot" || f.finishes) ? [{ kind: f.as === "bot" ? "message" as const : "agent-finished" as const, ...named }] : [];
+    });
+  }
+
+  #over(key: string): void {
+    this.o.sink.answered(key);
+    this.o.over?.();
   }
 
   /** A session or a bot's conversation the person deleted: nothing of it waits any more. */
@@ -162,7 +188,7 @@ export class CoreNotices {
     if (f === undefined) return;
     f.off();
     this.#followed.delete(id);
-    this.o.sink.answered(f.key);
+    this.#over(f.key);
   }
 
   #view(view: SessionView): void {
@@ -181,7 +207,7 @@ export class CoreNotices {
     if (f === undefined) {
       try {
         const off = this.o.host.subscribe(view.id, (record) => this.#record(view.id, record));
-        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), notes: [], ...(view.title === undefined ? {} : { title: view.title }), cards, questions: view.needsYou?.questions ?? 0 };
+        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), notes: [], ...(as === "bot" ? {} : { unread: view.unread === true }), ...(view.title === undefined ? {} : { title: view.title }), cards, questions: view.needsYou?.questions ?? 0 };
       } catch (err) {
         this.o.log?.(`[notify] not following ${view.id}: ${err instanceof Error ? err.message : String(err)}`);
         return;
@@ -195,9 +221,14 @@ export class CoreNotices {
     if (cards > f.cards) this.#announce({ kind: "card", ...this.#named(f, view.id) });
     if (questions > f.questions) this.#announce({ kind: "question", ...this.#named(f, view.id) });
     // Something taken off (answered, withdrawn, timed out): the user has caught up with it.
-    if (cards < f.cards || questions < f.questions) this.o.sink.answered(f.key);
+    if (cards < f.cards || questions < f.questions) this.#over(f.key);
     f.cards = cards;
     f.questions = questions;
+    if (as === "bot") return;
+    // (Read where it was opened, on any device.)
+    const read = f.unread === true && view.unread !== true;
+    f.unread = view.unread === true;
+    if (read) this.o.over?.();
   }
 
   #record(id: string, record: SessionRecord): void {
@@ -206,7 +237,7 @@ export class CoreNotices {
     switch (record.type) {
       case "input": {
         const input = record.input;
-        if (input.from === "user") this.o.sink.answered(f.key);
+        if (input.from === "user") this.#over(f.key);
         // (A routine's report and an agent's are the bot's alone: its own message about it is what the person hears of.)
         return;
       }

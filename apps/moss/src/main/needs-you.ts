@@ -5,6 +5,7 @@
 // An arriving card never shows, restores, un-hides, focuses or opens MOSS's window by itself (`OwnChangeNotifier`): when
 // the window is not in front (hidden, minimized, behind, closed), MOSS leaves it as it is and shows ONE silent system
 // notification instead. Clicking that notification brings the window forward (`bringWindowForward`).
+import { randomUUID } from "node:crypto";
 import { windowText } from "../shared/window-words";
 import type { NotificationSwitches } from "../shared/view";
 
@@ -94,6 +95,25 @@ export class CardNotices<N extends { close(): void }> {
     try { n?.close(); } catch { /* already gone */ }
   }
 }
+
+const RUN = randomUUID();
+let shownSoFar = 0;
+/** The system's id of a notification (macOS): what it is about, and which run of the app showed it, so that one an earlier run left can be taken away. No two are
+ *  the same: one that takes another's place never goes with it. */
+export const systemId = (about: string): string => `${about}#${RUN}.${++shownSoFar}`;
+
+/** Takes away what an earlier run of the app left of `over`: the system still lists it (macOS alone does). */
+export async function takeLeft(system: { getHistory(): Promise<readonly { id: string }[]>; remove(ids: string[]): void }, over: (about: string) => boolean): Promise<void> {
+  const left = (await system.getHistory().catch(() => [])).map((n) => n.id).filter((id) => {
+    const at = id.lastIndexOf("#");
+    return at > 0 && !id.startsWith(`${RUN}.`, at + 1) && over(id.slice(0, at));
+  });
+  if (left.length > 0) system.remove(left);
+}
+
+/** A card's notification, by its card. */
+export const cardNotice = (card: string): string => `card:${card}`;
+export const cardOver = (waits: (card: string) => boolean) => (about: string): boolean => about.startsWith("card:") && !waits(about.slice(5));
 
 /** Handles an arriving own-change card without ever raising, showing, restoring, focusing or opening a window.
  *  When the window is in front, does nothing (the card draws in the window). Otherwise shows ONE silent notification

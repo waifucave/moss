@@ -51,6 +51,7 @@
 ", %lld" = ", %1$lld";
 ". If it is yours, pair it again on the environment." = ". If it is yours, pair it again on the environment.";
 "1 agent running" = "1 agent running";
+"1 answer" = "1 answer";
 "1 background command" = "1 background command";
 "1 command" = "1 command";
 "1 file" = "1 file";
@@ -67,6 +68,7 @@
 "1 task completed" = "1 task completed";
 "1 task stopped" = "1 task stopped";
 "1 thing needs you" = "1 thing needs you";
+"1 token a second" = "1 token a second";
 "24 hours" = "24 hours";
 "30 days" = "30 days";
 "7 days" = "7 days";
@@ -167,6 +169,7 @@
 "Agent, %lld" = "Agent, %1$lld";
 "Agents" = "Agents";
 "Agents at once" = "Agents at once";
+"Agree and continue" = "Agree and continue";
 "All" = "All";
 "All bots" = "All bots";
 "All environments" = "All environments";
@@ -496,6 +499,7 @@
 "Changed on your environment" = "Changed on your environment";
 "Changes" = "Changes";
 "Changes apply from the next message." = "Changes apply from the next message.";
+"Changes here last until you leave the demo." = "Changes here last until you leave the demo.";
 "Changes in this turn" = "Changes in this turn";
 "Channel or person" = "Channel or person";
 "Chart" = "Chart";
@@ -518,6 +522,7 @@
 "Check the approval card and the plugin’s current version." = "Check the approval card and the plugin’s current version.";
 "Check the approval card to continue." = "Check the approval card to continue.";
 "Check the connection and MOSS version. Tap to try again." = "Check the connection and MOSS version. Tap to try again.";
+"Check the morning trains to the coast" = "Check the morning trains to the coast";
 "Check the plugin on your environment." = "Check the plugin on your environment.";
 "Check the routine on its environment before trying again." = "Check the routine on its environment before trying again.";
 "Check the session in your list and try again." = "Check the session in your list and try again.";
@@ -889,6 +894,8 @@
 "Deleted" = "Deleted";
 "Deleted from the library" = "Deleted from the library";
 "Deleted when you close it or stay disconnected for a minute." = "Deleted when you close it or stay disconnected for a minute.";
+"Demo only. No checks run and no reminders are sent." = "Demo only. No checks run and no reminders are sent.";
+"Demo. Everything here is made up." = "Demo. Everything here is made up.";
 "Denied" = "Denied";
 "Deny" = "Deny";
 "Deployment names" = "Deployment names";
@@ -1035,6 +1042,7 @@
 "Every" = "Every";
 "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5)." = "Every choice except Anywhere costs 10% more. Ohio, Belgium and Singapore run only Opus 4.6, Sonnet 4.6 and Haiku 4.5 (Singapore without Haiku 4.5).";
 "Every day" = "Every day";
+"Every day at 8:00" = "Every day at 8:00";
 "Every day at 9 AM" = "Every day at 9 AM";
 "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first." = "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.";
 "Every file" = "Every file";
@@ -1172,6 +1180,7 @@
 "Folders" = "Folders";
 "Folders and panels" = "Folders and panels";
 "Folders of your existing sessions come first. A path is the folder's place on your environment." = "Folders of your existing sessions come first. A path is the folder's place on your environment.";
+"Follow coding sessions on Mac, Windows or Linux. Try the demo without pairing." = "Follow coding sessions on Mac, Windows or Linux. Try the demo without pairing.";
 "Font of code" = "Font of code";
 "Footer" = "Footer";
 "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone." = "For Claude Opus 5.6, share data with Anthropic for the project. Without it Google refuses that model alone.";
@@ -1505,6 +1514,8 @@
 "Leave blank for OpenAI v1. For a classic deployment, enter its API version." = "Leave blank for OpenAI v1. For a classic deployment, enter its API version.";
 "Leave it empty to use the project your key belongs to." = "Leave it empty to use the project your key belongs to.";
 "Leave off this environment" = "Leave off this environment";
+"Leave the demo" = "Leave the demo";
+"Leave the demo and tap Get started to pair." = "Leave the demo and tap Get started to pair.";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
 "Left" = "Left";
@@ -1513,6 +1524,7 @@
 "Less detail: another device is watching through a relay" = "Less detail: another device is watching through a relay";
 "Less detail: the connection goes through a relay" = "Less detail: the connection goes through a relay";
 "Less time on reasoning for simple tasks." = "Less time on reasoning for simple tasks.";
+"Lets Poppy check train prices." = "Lets Poppy check train prices.";
 "Level" = "Level";
 "Library" = "Library";
 "Licence" = "Licence";
@@ -1577,6 +1589,7 @@
 "Locked. Type its password as you would there." = "Locked. Type its password as you would there.";
 "Logs" = "Logs";
 "Look again" = "Look again";
+"Look for a newer version" = "Look for a newer version";
 "Look for the card to confirm." = "Look for the card to confirm.";
 "Look for them" = "Look for them";
 "Looking at how large the chat is" = "Looking at how large the chat is";
@@ -2116,6 +2129,7 @@
 "Open session" = "Open session";
 "Open tabs" = "Open tabs";
 "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins." = "Open the account, then Keys, Add key, JSON. Paste the whole file as this provider's key under Keys and sign-ins.";
+"Open the app once and agree where your messages go." = "Open the app once and agree where your messages go.";
 "Open the browser" = "Open the browser";
 "Open the conversation this message came from" = "Open the conversation this message came from";
 "Open the copy" = "Open the copy";
@@ -2217,8 +2231,11 @@
 "Pages" = "Pages";
 "Pair" = "Pair";
 "Pair again" = "Pair again";
+"Pair an environment to create projects, use terminals and manage connections." = "Pair an environment to create projects, use terminals and manage connections.";
 "Pair another environment" = "Pair another environment";
+"Pair another environment to move a session." = "Pair another environment to move a session.";
 "Pair this phone" = "Pair this phone";
+"Pair this phone with your own environment to see and control its screen. The demo has no live screen." = "Pair this phone with your own environment to see and control its screen. The demo has no live screen.";
 "Pair with an environment" = "Pair with an environment";
 "Pair with your environment" = "Pair with your environment";
 "Pair with your environment to follow your coding sessions from this phone." = "Pair with your environment to follow your coding sessions from this phone.";
@@ -2338,6 +2355,7 @@
 "Previous version" = "Previous version";
 "Price" = "Price";
 "Priority" = "Priority";
+"Privacy policy" = "Privacy policy";
 "Private" = "Private";
 "Private chat" = "Private chat";
 "Private chats" = "Private chats";
@@ -2500,6 +2518,7 @@
 "Replying to {0}. " = "Replying to {0}. ";
 "Replying to %@. " = "Replying to %1$@. ";
 "Replying to %lld. " = "Replying to %1$lld. ";
+"Report this answer" = "Report this answer";
 "Repositories" = "Repositories";
 "Repository and folder paths, one per line" = "Repository and folder paths, one per line";
 "Request failed · Retrying ({0}/{1})" = "Request failed · Retrying ({0}/{1})";
@@ -2683,6 +2702,7 @@
 "Send all" = "Send all";
 "Send answer" = "Send answer";
 "Send now" = "Send now";
+"Send report" = "Send report";
 "Send to all" = "Send to all";
 "Send to all sessions" = "Send to all sessions";
 "Send to queue" = "Send to queue";
@@ -2995,6 +3015,7 @@
 "Taken over" = "Taken over";
 "Takes effect from the next message." = "Takes effect from the next message.";
 "Taking a little longer" = "Taking a little longer";
+"Talk to your bots on Mac, Windows or Linux. Try the demo without pairing." = "Talk to your bots on Mac, Windows or Linux. Try the demo without pairing.";
 "Talk with your agents" = "Talk with your agents";
 "Talking" = "Talking";
 "Tall" = "Tall";
@@ -3225,6 +3246,9 @@
 "This agent keeps its own tools and delegates by instruction." = "This agent keeps its own tools and delegates by instruction.";
 "This agent shows its models once the session starts." = "This agent shows its models once the session starts.";
 "This also deletes the project." = "This also deletes the project.";
+"This answer and your words go to {0}." = "This answer and your words go to {0}.";
+"This answer and your words go to %@." = "This answer and your words go to %1$@.";
+"This answer and your words go to %lld." = "This answer and your words go to %1$lld.";
 "This bot was deleted on your environment." = "This bot was deleted on your environment.";
 "This can’t be undone." = "This can’t be undone.";
 "This card can't be approved. {0}" = "This card can't be approved. {0}";
@@ -3363,6 +3387,7 @@
 "Tools loaded on demand" = "Tools loaded on demand";
 "Total" = "Total";
 "Totals" = "Totals";
+"Train fares" = "Train fares";
 "Transcript" = "Transcript";
 "Transfer main" = "Transfer main";
 "Translation" = "Translation";
@@ -3370,12 +3395,14 @@
 "Tried to start a session" = "Tried to start a session";
 "Tried to start a session (1 stopped)" = "Tried to start a session (1 stopped)";
 "Trigger" = "Trigger";
+"Try a demo" = "Try a demo";
 "Try again" = "Try again";
 "Try again in a moment." = "Try again in a moment.";
 "Try again later." = "Try again later.";
 "Trying again" = "Trying again";
 "Turn on" = "Turn on";
 "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing." = "Turn on Claude in Model Garden: open the page, choose your project, find each Claude model you want and press Enable. The project needs billing.";
+"Turn on Train fares in Plugins to use this routine." = "Turn on Train fares in Plugins to use this routine.";
 "Turn on voice conversations in Settings on this environment." = "Turn on voice conversations in Settings on this environment.";
 "Turn the picture" = "Turn the picture";
 "Two of its answers are one and the same." = "Two of its answers are one and the same.";
@@ -3546,6 +3573,7 @@
 "Voice" = "Voice";
 "Voice conversation" = "Voice conversation";
 "Voice conversation ended." = "Voice conversation ended.";
+"Voice conversations need a paired environment. You can type a message in the demo." = "Voice conversations need a paired environment. You can type a message in the demo.";
 "Voice stopped. Check the link and voice provider on your environment." = "Voice stopped. Check the link and voice provider on your environment.";
 "Voice unavailable" = "Voice unavailable";
 "Wait" = "Wait";
@@ -3596,6 +3624,7 @@
 "What arrived isn't the right file, so it was thrown away." = "What arrived isn't the right file, so it was thrown away.";
 "What bots and agents on this environment may do without asking you." = "What bots and agents on this environment may do without asking you.";
 "What each tool may do" = "What each tool may do";
+"What is wrong with it?" = "What is wrong with it?";
 "What it does" = "What it does";
 "What it is for" = "What it is for";
 "What it may do" = "What it may do";
@@ -3622,6 +3651,7 @@
 "What you copied there couldn't be put on this environment's clipboard." = "What you copied there couldn't be put on this environment's clipboard.";
 "What you copied there couldn't be put on this phone's clipboard." = "What you copied there couldn't be put on this phone's clipboard.";
 "What you write is sent when the connection is back." = "What you write is sent when the connection is back.";
+"What you write, say or attach goes to your environment. From there it goes to the AI company you chose on it." = "What you write, say or attach goes to your environment. From there it goes to the AI company you chose on it.";
 "What your bots and agents make shows here" = "What your bots and agents make shows here";
 "What your bots and agents make, and what you send them, shows up here." = "What your bots and agents make, and what you send them, shows up here.";
 "What your bots send you shows up here." = "What your bots send you shows up here.";
@@ -3644,6 +3674,7 @@
 "Where Claude runs" = "Where Claude runs";
 "Where it is kept" = "Where it is kept";
 "Where it runs" = "Where it runs";
+"Where your messages go" = "Where your messages go";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";
 "Whiteboard" = "Whiteboard";
@@ -3656,6 +3687,7 @@
 "Will summarise after this turn" = "Will summarise after this turn";
 "Windows key" = "Windows key";
 "Wink" = "Wink";
+"With a paired environment, you can watch your bot use the browser here." = "With a paired environment, you can watch your bot use the browser here.";
 "With the words" = "With the words";
 "Words in it" = "Words in it";
 "Words in the subject" = "Words in the subject";
@@ -3741,6 +3773,11 @@
 "Your environment didn't take that answer: %lld" = "Your environment didn't take that answer: %1$lld";
 "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment." = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment.";
 "Your environment has no screen to share right now." = "Your environment has no screen to share right now.";
+"Your environment has {0}, this app {1}." = "Your environment has {0}, this app {1}.";
+"Your environment has %@, this app %@." = "Your environment has %1$@, this app %2$@.";
+"Your environment has %@, this app %lld." = "Your environment has %1$@, this app %2$lld.";
+"Your environment has %lld, this app %@." = "Your environment has %1$lld, this app %2$@.";
+"Your environment has %lld, this app %lld." = "Your environment has %1$lld, this app %2$lld.";
 "Your environment sent something this phone couldn't show." = "Your environment sent something this phone couldn't show.";
 "Your environment stopped sharing its screen." = "Your environment stopped sharing its screen.";
 "Your environment's settings didn't load." = "Your environment's settings didn't load.";
@@ -3771,6 +3808,8 @@
 "Your reaction: {0}" = "Your reaction: {0}";
 "Your reaction: %@" = "Your reaction: %1$@";
 "Your reaction: %lld" = "Your reaction: %1$lld";
+"Your report couldn’t be sent. Try again." = "Your report couldn’t be sent. Try again.";
+"Your report was sent." = "Your report was sent.";
 "Your shard" = "Your shard";
 "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it." = "Your system's own notification, while the session isn't in front of you. It says which session, never what was said. While MOSS Code is open and you are at this environment, your phone stays quiet about it.";
 "Your {0} has control of the browser" = "Your {0} has control of the browser";
@@ -3812,6 +3851,9 @@
 "environment" = "environment";
 "failed" = "failed";
 "finished" = "finished";
+"first word after {0} s" = "first word after {0} s";
+"first word after %@ s" = "first word after %1$@ s";
+"first word after %lld s" = "first word after %1$lld s";
 "for new line" = "for new line";
 "form" = "form";
 "green" = "green";
@@ -3932,6 +3974,9 @@
 "{0} ago" = "{0} ago";
 "%@ ago" = "%1$@ ago";
 "%lld ago" = "%1$lld ago";
+"{0} answers" = "{0} answers";
+"%@ answers" = "%1$@ answers";
+"%lld answers" = "%1$lld answers";
 "{0} answers from now on." = "{0} answers from now on.";
 "%@ answers from now on." = "%1$@ answers from now on.";
 "%lld answers from now on." = "%1$lld answers from now on.";
@@ -4391,6 +4436,9 @@
 "{0} tokens" = "{0} tokens";
 "%@ tokens" = "%1$@ tokens";
 "%lld tokens" = "%1$lld tokens";
+"{0} tokens a second" = "{0} tokens a second";
+"%@ tokens a second" = "%1$@ tokens a second";
+"%lld tokens a second" = "%1$lld tokens a second";
 "{0} took this message back" = "{0} took this message back";
 "%@ took this message back" = "%1$@ took this message back";
 "%lld took this message back" = "%1$lld took this message back";

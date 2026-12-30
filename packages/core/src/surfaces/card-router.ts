@@ -43,7 +43,7 @@ export class EngineCardRouter implements CardRouter {
   readonly #clock: Clock;
   readonly #ttlMs: number;
   readonly #reports = new Map<number, HeldReport>();
-  readonly #cards = new Map<string, { card: RoutedCard; place: CardPlacement }>();
+  readonly #cards = new Map<string, { card: RoutedCard; place: CardPlacement; code: boolean }>();
   readonly #listeners = new Listeners<PlacementChange>();
   #host: boolean;
   #seq = 0;
@@ -105,7 +105,7 @@ export class EngineCardRouter implements CardRouter {
     return found;
   }
 
-  #placeOf(card: RoutedCard, was?: CardPlacement): CardPlacement {
+  #placeOf(card: RoutedCard, was?: CardPlacement, code = this.#codeTells()): CardPlacement {
     // Device confirmations belong to an embedded window. Both programs refresh
     // presence every three seconds. Recency here would unmount the sealed frame
     // on every heartbeat and restart its pointer-entry and settling checks.
@@ -119,7 +119,20 @@ export class EngineCardRouter implements CardRouter {
       const shows = s !== null && ((s.kind === "session" && card.session !== undefined && s.id === card.session) || (s.kind === "bot" && card.bot !== undefined && s.id === card.bot));
       return { kind: shows ? "conversation" : "strip", program: f.program, window: f.w.window };
     }
-    return card.own === true ? this.#waits() : this.#host ? { kind: "island" } : { kind: "elsewhere" };
+    return card.own === true ? this.#waits() : this.#host ? { kind: "island" } : this.#asks(code);
+  }
+
+  /** Whether the program runs, with its windows closed too. */
+  #runs(program: WindowProgram): boolean { return [...this.#reports.values()].some((r) => r.program === program); }
+
+  /** Whether the engine's own notification about a card that comes now is MOSS Code's to show: it runs, and no background host is there to. */
+  #codeTells(): boolean { return !this.#host && this.#runs("code"); }
+
+  /** What a session or a bot asks, with no window in front and nothing that draws it over other apps: one program says that it waits. MOSS Code, when it got the
+   *  engine's own notification as the card came (`code`) and still runs; else MOSS. */
+  #asks(code: boolean): CardPlacement {
+    const tells = code && this.#runs("code") ? "code" as const : this.#runs("moss") ? "moss" as const : this.#runs("code") ? "code" as const : undefined;
+    return { kind: "elsewhere", ...(tells === undefined ? {} : { tells }) };
   }
 
   /** What the person started, with no window open: it waits, and one program says so (a program reports while it runs, with its windows closed too). */
@@ -152,7 +165,7 @@ export class EngineCardRouter implements CardRouter {
   #place(): void {
     this.#lastFront = this.#focused()?.program ?? this.#lastFront;
     for (const [id, held] of this.#cards) {
-      const place = this.#placeOf(held.card, held.place);
+      const place = this.#placeOf(held.card, held.place, held.code);
       if (samePlace(held.place, place)) continue;
       const before = held.place;
       held.place = place;
@@ -199,8 +212,8 @@ export class EngineCardRouter implements CardRouter {
   pending(card: RoutedCard): CardPlacement {
     const known = this.#cards.get(card.id);
     if (known !== undefined) return { ...known.place };
-    const place = this.#placeOf(card);
-    this.#cards.set(card.id, { card: { ...card }, place });
+    const code = this.#codeTells(), place = this.#placeOf(card, undefined, code);
+    this.#cards.set(card.id, { card: { ...card }, place, code });
     this.#listeners.emit({ card: card.id, place: { ...place } });
     return { ...place };
   }

@@ -110,12 +110,36 @@ internal object PhonePush {
             .setContentTitle(alert.text.getString("title"))
             .setContentText(alert.text.getString("body")).setContentIntent(tap)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
-        manager.notify(id, notification)
+        manager.notify(tag(alert.host, alert.text.optString("bot").ifEmpty { alert.text.optString("session") }), id, notification)
+    }
+
+    private fun tag(host: String, about: String) = "moss-alert\n$host\n$about"
+
+    /** Of the notifications in the tray, by their tag: those of this environment about nothing that still waits. (The icon's number is theirs: Android counts
+     *  what is in the tray.) */
+    fun over(tags: List<String?>, host: String, waits: Collection<String>): List<String> {
+        val still = waits.mapTo(HashSet()) { tag(host, it) }
+        return tags.filterNotNull().filter { it.startsWith(tag(host, "")) && it !in still }.distinct()
+    }
+
+    /** Something is over: it was answered or read, here or on another device, or it was deleted. What the tray says of it goes. */
+    fun takeAway(ctx: Context, host: String, waits: Collection<String>) {
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val shown = manager.activeNotifications
+        val gone = over(shown.map { it.tag }, host, waits)
+        for (one in shown) if (one.tag in gone) manager.cancel(one.tag, one.id)
+    }
+
+    /** A quiet push says what still waits, and nothing is shown. */
+    fun quiet(ctx: Context, data: Map<String, String>) {
+        val said = open(ctx, data) ?: return
+        val waits = said.text.optJSONArray("waits") ?: return
+        takeAway(ctx, said.host, (0 until waits.length()).map { waits.getString(it) })
     }
 }
 
 class PhoneMessaging : FirebaseMessagingService() {
-    override fun onMessageReceived(message: RemoteMessage) { runCatching { PhonePush.post(this, message.data) } }
+    override fun onMessageReceived(message: RemoteMessage) { runCatching { if (message.data["quiet"] == "1") PhonePush.quiet(this, message.data) else PhonePush.post(this, message.data) } }
     override fun onNewToken(token: String) {
         val app = if (packageName.endsWith(".code.android")) PhoneApp.code else PhoneApp.moss
         Engines.client(this, app).refreshPush(token)

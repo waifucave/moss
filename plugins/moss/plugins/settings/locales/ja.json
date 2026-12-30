@@ -668,6 +668,8 @@
     "moss.settings.list.failureCodePlaceInMossMoss": "エラーコード、MOSS内の発生箇所、MOSSのバージョン、OSと、その回数です。",
     "moss.settings.list.startupTime": "起動時間",
     "moss.settings.list.howOftenTheEngineStartsIn": "エンジンの起動時間を範囲ごとに分けた回数です。",
+    "moss.settings.list.howFastModelsAnswer": "モデルの応答速度",
+    "moss.settings.list.providerModelAndRangesForTokens": "プロバイダー、モデル、1秒あたりのトークン数と最初の言葉までの時間の範囲、その回数です。お使いのサーバーのモデルや、MOSSの一覧にないモデルは「その他」として数えます。",
     "moss.settings.list.showWhatWouldBeSent": "送信される内容を表示",
     "moss.settings.list.onlyCombinedTotalsAreKeptIndividual": "保存されるのは合計だけです。個別の報告は削除できません。",
     "moss.settings.list.helpersAcrossSessions": "全セッションのヘルパー数",

@@ -4,7 +4,7 @@
 
 import { ownTimeZone } from "@waifucave/moss-plugin-sdk/own-day";
 import { FadingText, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { useState, type ReactElement } from "react";
+import { Fragment, useState, type ReactElement } from "react";
 import {
   breakdown,
   compactCount,
@@ -16,6 +16,7 @@ import {
   quietRows,
   rangeOf,
   RANGES,
+  speedWords,
   tokensOf,
   totals,
   type BreakdownRow,
@@ -211,7 +212,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
               </thead>
               <tbody>
                 {rows.flatMap((row) => [row, ...parts(row, own.get(row.key) ?? [], drawn)]).map((row) => (
-                  <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
+                  <Fragment key={row.key}>
+                  <tr data-own={row.key.endsWith(OWN) || undefined}>
                     <td title={row.title}><FadingText text={row.title} /></td>
                     <td>{tokensOf(row) === 0 ? "—" : compactCount(row.inputTokens)}</td>
                     <td>{tokensOf(row) === 0 ? "—" : compactCount(row.outputTokens)}</td>
@@ -223,6 +225,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
                       {Math.round(row.share * 100)}%
                     </td>}
                   </tr>
+                  {row.speed === undefined ? null : <tr data-speed><td colSpan={5} title={t("moss.usage.speedTip")}>{speedWords(row.speed)}</td></tr>}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

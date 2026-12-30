@@ -442,6 +442,11 @@ class MossEndToEndTest {
                 putExtra("startNew", true); putExtra("screen", "conversation"); putExtra("open", "$botId"); putExtra("newBotName", INJECTED)
             }
             val scenario = ActivityScenario.launch<MainActivity>(hostile)
+            // Once on this phone, before anything can be sent; the opening lies over it for a moment and takes what is pressed.
+            val agree = hasTestTag("messages-go-agree")
+            compose.waitUntil(60_000) { compose.onAllNodes(agree).fetchSemanticsNodes().isNotEmpty() }
+            delay(4_000)
+            compose.onNode(agree).performClick()
             // MOSS restores a conversation on launch. Pick this bot from the side panel, even if it is already active.
             val panel = hasContentDescription("Open the side panel") and hasClickAction()
             compose.waitUntil(60_000) { compose.onAllNodes(panel).fetchSemanticsNodes().isNotEmpty() }

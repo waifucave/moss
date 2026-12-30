@@ -109,6 +109,27 @@ describe("where a change the person made is drawn", () => {
     expect(router.pending({ id: "card_ask", session: "s_1" })).toEqual({ kind: "elsewhere" });
   });
 
+  test("what a bot asks with no background host and no window in front: one of the two apps says it, MOSS Code where it runs as the card comes (the engine's own notification goes there), else MOSS", () => {
+    const behind = { windows: [{ window: "main", focused: false, visible: true, showing: null }] };
+    const router = new EngineCardRouter({ clock: new FakeClock(), hostLive: false });
+    const tells = (id: string) => { const p = router.placementOf(id)!; return p.kind === "elsewhere" ? p.tells : p.kind; };
+    router.report({ connId: 1, program: "moss" }, behind);
+    // Only MOSS runs: it says so, and goes on when MOSS Code opens later.
+    expect(router.pending({ id: "card_first", bot: "alpha", session: "b_alpha" })).toEqual({ kind: "elsewhere", tells: "moss" });
+    router.report({ connId: 2, program: "code" }, behind);
+    expect(tells("card_first")).toBe("moss");
+    // Both run: MOSS Code alone; once it has gone, MOSS.
+    expect(router.pending({ id: "card_both", bot: "alpha", session: "b_alpha" })).toEqual({ kind: "elsewhere", tells: "code" });
+    router.dropped(2);
+    expect([tells("card_first"), tells("card_both")]).toEqual(["moss", "moss"]);
+    // One the background host had told, which is gone since: MOSS, as MOSS Code never got its notification.
+    router.report({ connId: 2, program: "code" }, behind);
+    router.hostLive(true);
+    expect(router.pending({ id: "card_host", bot: "alpha", session: "b_alpha" })).toEqual({ kind: "island" });
+    router.hostLive(false);
+    expect(tells("card_host")).toBe("moss");
+  });
+
   test("in the conversation it belongs to when the window shows that, in front or not", () => {
     const router = new EngineCardRouter({ clock: new FakeClock() });
     router.report({ connId: 1, program: "moss" }, { windows: [{ window: "main", focused: false, visible: true, showing: { kind: "bot", id: "luna" } }] });

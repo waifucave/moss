@@ -20,6 +20,7 @@ public struct SettingsScreen: View {
     let onDone: () -> Void
     @Environment(\.nowMs) private var nowOverride
     @State private var helpEntry: SettingsEntry?
+    @Environment(\.demoExamples) private var examples
     @State private var addHostModel: PairingModel?
     @Environment(\.codePages) private var historyPages
     @State private var path: [SettingsPage] = []
@@ -64,7 +65,9 @@ public struct SettingsScreen: View {
     public var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if let bot {
+                if let bot, let engine = model.client as? DemoEngineClient {
+                    DemoBotTask(bot: bot, engine: engine, close: onDone)
+                } else if let bot {
                     BotLookEditor(bot: bot, only: botLook, model: model, onChange: onLookSaved,
                                   onHelp: { helpEntry = $0 }, onDone: onDone)
                 } else { firstPage }
@@ -261,7 +264,7 @@ public struct SettingsScreen: View {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.phoneLine, id: "settings-tab-phone")
-                    if model.app == .code { shardRow }
+                    if examples == nil, model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
                 if model.app == .moss, !model.host.archivedBots.isEmpty {
@@ -300,7 +303,9 @@ public struct SettingsScreen: View {
                     }
                 }
             } else {
-                let hits = model.search(query)
+                let hits = model.search(query).filter { hit in
+                    examples == nil || ["Environment", "This phone", "Status", "Screen", "About", "Version", "Built"].contains(hit.title) || hit.entryID == "computer.level"
+                }
                 if hits.isEmpty {
                     ContentUnavailableView.search(text: query)
                 } else {
@@ -404,8 +409,7 @@ public struct SettingsScreen: View {
     /// This phone's tab: the hosts, this phone's pairing, Screen, Unpair and About.
     private var phonePage: some View {
         CardList {
-            Section { languagePicker }
-            hostsSection
+            if examples == nil { Section { languagePicker }; hostsSection }
 
             Section {
                 if let c = model.computer {
@@ -429,6 +433,7 @@ public struct SettingsScreen: View {
                 } footer: { Text(phoneText("Watch and control {0}'s screen from this phone.", c.name)).foregroundStyle(Theme.subtle).cardNote() }
             }
 
+            if examples == nil {
             if model.app == .moss { MossFolderSection() }
 
             Section {
@@ -438,6 +443,7 @@ public struct SettingsScreen: View {
                         .disabled(model.computer == nil)
                 }
             } footer: { Text(model.leavesAll ? phoneText("This phone leaves all of your environments. To use {0} here again, pair it with any one of them.", appName) : phoneText("This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.", appName)).foregroundStyle(Theme.subtle).cardNote() }
+            }
         }
         .contentMargins(.top, 8, for: .scrollContent)
         // Over the whole app, as from everywhere else.
@@ -458,6 +464,7 @@ public struct SettingsScreen: View {
                 PressRow(title: phoneText("Help"), id: "settings-help") { openURL(URL(string: "https://moss.waifucave.com/docs/")!) }
                 PressRow(title: phoneText("Give feedback"), id: "settings-feedback") { openURL(URL(string: "https://github.com/waifucave/moss/issues")!) }
             }
+            Section { PrivacyPolicyRow() }
             Section { NavigationLink(phoneText("Licences"), value: SettingsPage.licences).accessibilityIdentifier("settings-licences") }
         }
         .contentMargins(.top, 8, for: .scrollContent)

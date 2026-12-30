@@ -561,6 +561,14 @@ describe("MOSS with the background host (lane HS)", () => {
     engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "conversation", program: "moss", window: "main" } });
     engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "elsewhere" } });
     expect(told).toHaveLength(2);
+    // One MOSS Code tells is not told here too, until MOSS is the one to say it.
+    const juniper = (tells: string) => engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "elsewhere", tells } });
+    engine.notification("core.event", { type: "card_placed", card: "card_juniper_book", place: { kind: "conversation", program: "moss", window: "main" } });
+    juniper("code");
+    expect(told).toHaveLength(2);
+    juniper("moss");
+    juniper("moss");
+    expect(told.splice(2)).toEqual([{ id: "card_juniper_book", bot: "juniper", botName: "Juniper" }]);
     // An unknown or answered card is never told.
     engine.notification("core.event", { type: "card_placed", card: "card_nobody", place: { kind: "elsewhere" } });
     expect(told).toHaveLength(2);

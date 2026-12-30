@@ -381,6 +381,7 @@ const REDUCED: [string, string][] = [
   [`card: the fallback card for ${CARD} was put away before it was shown`, "card: the fallback card was put away before it was shown"],
   [`card: the fallback card for ${CARD} was not drawn (its answer is on its way to the core)`, "card: the fallback card was not drawn (its answer is on its way to the core)"],
   [`card: ${CARD} is the window's own to draw`, "card: a card is the window's own to draw"],
+  [`card: ${CARD} waits for the window to draw it`, "card: a card waits for the window to draw it"],
   [`card: ${CARD} waits behind what is open over its window`, "card: a card waits behind what is open over its window"],
   [`card: the window's strip for ${CARD} waits until the window is in front`, "card: the window's strip waits until the window is in front"],
   [`card: the window's strip for ${CARD} is another program's to draw (island)`, "card: the window's strip is another program's to draw (island)"],

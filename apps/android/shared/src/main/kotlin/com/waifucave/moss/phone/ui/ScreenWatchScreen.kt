@@ -145,6 +145,7 @@ fun ScreenFlow(client: EngineClient, computerName: String, on: String? = null, o
 /** [leave]: what leaving it says, where it isn't a cross. */
 @Composable
 internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, leave: String? = null, onDone: () -> Unit) {
+    if (LocalDemoExamples.current != null) return DemoConnection(onDone)
     var watching by remember(displays) { mutableStateOf<ScreenWatchModel?>(null) }
     var attempt by remember(displays) { mutableIntStateOf(0) }
     val context = LocalContext.current

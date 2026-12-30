@@ -318,7 +318,7 @@ public struct MossRoot: View {
     @State private var railOpen: Bool
     /// The link as the person sees it when the app is put away and comes back: the time the system grants, a dial at once on
     /// return, and the last state kept with a quiet line meanwhile.
-    @State private var placesBar = BotPlacesBar()
+    @State private var placesBar: BotPlacesBar
     /// Where Settings opens, from the right sidebar.
     @State private var settingsAt: String?
     @State private var link: LinkKeeper
@@ -326,9 +326,15 @@ public struct MossRoot: View {
     private let launch: AppLaunch
     /// On the real engine (lane IW): what the person runs. Otherwise the fake, for pictures and UI tests.
     private let real: Bool
+    /// The demo (`DemoPhone`): a person uses it as the real app, and nothing of it is kept on the phone or told to the system.
+    private let demo: Bool
+    private var keeps: Bool { real && !demo }
+    /// The page before the first message (`WhereMessagesGo`).
+    @State private var asksFirst: Bool
 
     /// `engine`: the real client; the fake runs when none is given, or when the launch asks for a screen or a scenario.
-    public init(launch given: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil) {
+    public init(launch: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil) { self.init(launch: launch, engine: engine, demo: false) }
+    init(launch given: AppLaunch, engine: (any EngineClient)?, demo: Bool) {
         // Release: always the engine given (the real client); Debug: the fake when none is given or a picture asks.
         #if DEBUG
         let real = engine != nil && !given.explicit
@@ -336,6 +342,10 @@ public struct MossRoot: View {
         let real = true
         #endif
         self.real = real
+        self.demo = demo
+        let keeps = real && !demo
+        _asksFirst = State(initialValue: WhereMessagesGo.asks(keeps))
+        _placesBar = State(initialValue: BotPlacesBar(store: demo ? nil : .standard))
         // Launch arguments drive the fake only: on the real client none of them applies (no bot made, no session started,
         // no file staged, no draft typed by anything but the person).
         let launch = real ? AppLaunch() : given
@@ -344,7 +354,7 @@ public struct MossRoot: View {
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
         _link = State(initialValue: LinkKeeper(client: c, grace: BackgroundGrace(), window: launch.reconnecting ? .seconds(3600) : LinkKeeper.window))
-        _bots = State(initialValue: BotsListModel(client: c, store: real ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
+        _bots = State(initialValue: BotsListModel(client: c, store: keeps ? DefaultsPinStore() : MemoryPinStore(Fake.pinned)))
         _railOpen = State(initialValue: launch.sidebar)
         _notices = State(initialValue: NoticesModel(client: c))
         _showNotices = State(initialValue: launch.screen == .notices)
@@ -392,7 +402,7 @@ public struct MossRoot: View {
         showNotices = false
         showNewBot = false
         if let next {
-            let newBots = BotsListModel(client: client, store: real ? DefaultsPinStore(hostID: next.id) : MemoryPinStore(next.id == "default" ? Fake.pinned : []))
+            let newBots = BotsListModel(client: client, store: keeps ? DefaultsPinStore(hostID: next.id) : MemoryPinStore(next.id == "default" ? Fake.pinned : []))
             let newNotices = NoticesModel(client: client)
             let newCards = real ? CardsModel(client: client, app: .moss) : CardsModel(client: client, app: .moss, now: { Fake.now })
             let newBotModel = NewBotModel(client: client)
@@ -430,7 +440,7 @@ public struct MossRoot: View {
         searchTarget = target
         if closeRail { railOpen = false }
         recent[host.id] = id
-        if real { UserDefaults.standard.set(id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
+        if keeps { UserDefaults.standard.set(id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
     }
 
     // MARK: From outside the app
@@ -602,7 +612,9 @@ public struct MossRoot: View {
 
     public var body: some View {
         Group {
-            if let paired {
+            if paired != nil, asksFirst {
+                WhereMessagesGoPage(app: .moss) { asksFirst = false }
+            } else if let paired {
                 botPage(paired)
                 #if DEBUG
                 .overlay(alignment: .bottom) {
@@ -615,7 +627,7 @@ public struct MossRoot: View {
                 .task(id: paired.id) { bots.start() }
                 .onChange(of: bots.rows.map(\.id), initial: true) { _, ids in
                     guard !ids.isEmpty, !ids.contains(selectedID ?? "") else { return }
-                    let last = real ? UserDefaults.standard.string(forKey: DefaultsPinStore.lastBotKey(paired.id)) : recent[paired.id]
+                    let last = keeps ? UserDefaults.standard.string(forKey: DefaultsPinStore.lastBotKey(paired.id)) : recent[paired.id]
                     if let row = bots.rows.first(where: { $0.id == last }) ?? (bots.pinned + bots.others).first {
                         select(row.bot, on: paired, closeRail: false)
                     }
@@ -700,6 +712,7 @@ public struct MossRoot: View {
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
+        .reportsAnswers(.moss)
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -721,8 +734,8 @@ public struct MossRoot: View {
                 if let restored = await pairing.restore(), paired == nil { switchToHost(restored) }
             }
         }
-        .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
-        .modifier(OutsideDoors(app: .moss, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real,
+        .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil, off: demo)
+        .modifier(OutsideDoors(app: .moss, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real, off: demo,
                                places: (bots.pinned + bots.others).map { FilePlace(id: $0.id, name: $0.bot.name, bot: $0.bot) },
                                open: open, choose: { id in if let paired { select(id, on: paired) } }))
         .environment(\.nowMs, real ? nil : Fake.now)
@@ -763,7 +776,7 @@ public struct MossRoot: View {
             }
         }
         .task(id: checked ? AlertDestination.shared.route?.id : nil) {
-            guard real, checked, let route = AlertDestination.shared.route,
+            guard keeps, checked, let route = AlertDestination.shared.route,
                   let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false
@@ -804,6 +817,11 @@ public struct MossRoot: View {
     static let drafts = HostDraftStore()
     /// Another window is still in front: the link stays.
     static var inFront: Bool { UIApplication.shared.connectedScenes.contains { [.foregroundActive, .foregroundInactive].contains($0.activationState) } }
+}
+
+extension EnvironmentValues {
+    /// A session can have a window of its own; not in the demo.
+    @Entry var ownWindows = true
 }
 
 private struct OneOfTheWindows: ViewModifier {
@@ -878,8 +896,16 @@ public struct MossCodeRoot: View {
     @Environment(\.scenePhase) private var scenePhase
     private let launch: AppLaunch
     private let real: Bool
+    /// The demo (`DemoPhone`): a person uses it as the real app, and nothing of it is kept on the phone or told to the system.
+    private let demo: Bool
+    private var keeps: Bool { real && !demo }
+    /// The page before the first message (`WhereMessagesGo`).
+    @State private var asksFirst: Bool
 
-    public init(launch given: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil, window: String? = nil) {
+    public init(launch: AppLaunch = .fromProcess(), engine: (any EngineClient)? = nil, window: String? = nil) {
+        self.init(launch: launch, engine: engine, demo: false, window: window)
+    }
+    init(launch given: AppLaunch, engine: (any EngineClient)?, demo: Bool, window: String? = nil) {
         self.window = window
         // Release: always the engine given (the real client); Debug: the fake when none is given or a picture asks.
         #if DEBUG
@@ -888,6 +914,9 @@ public struct MossCodeRoot: View {
         let real = true
         #endif
         self.real = real
+        self.demo = demo
+        let keeps = real && !demo
+        _asksFirst = State(initialValue: WhereMessagesGo.asks(keeps))
         // Launch arguments drive the fake only: on the real client none of them applies (no bot made, no session started,
         // no file staged, no draft typed by anything but the person).
         var launch = real ? AppLaunch() : given
@@ -896,11 +925,11 @@ public struct MossCodeRoot: View {
         _checked = State(initialValue: !real && !(launch.unpaired && launch.screen == .home))
         let c: any EngineClient = real ? (engine ?? NoEngineClient()) : Fake.client(launch)
         _client = State(initialValue: c)
-        let draftStore = real ? CodeWindows.drafts : HostDraftStore()
+        let draftStore = keeps ? CodeWindows.drafts : HostDraftStore()
         _drafts = State(initialValue: draftStore)
         let list = SessionsListModel(client: c)
         _sessions = State(initialValue: list)
-        let barStore: BarStore = real && window == nil ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:], chatLast: launch.chatLast)
+        let barStore: BarStore = keeps && window == nil ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:], chatLast: launch.chatLast)
         let tabBar = TabBarModel(client: c, sessions: list,
                                  store: barStore,
                                  computer: real ? "" : Fake.computerName,
@@ -969,7 +998,7 @@ public struct MossCodeRoot: View {
         previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
-            let newStore: BarStore = real && window == nil ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
+            let newStore: BarStore = keeps && window == nil ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
             let newBar = TabBarModel(
                 client: client,
                 sessions: newSessions,
@@ -1212,7 +1241,7 @@ public struct MossCodeRoot: View {
             doors.writeIn = PhoneDoors.start
         case .file(let file):
             clearTheWay()
-            let last = path.last?.id ?? lastOpened[paired.id] ?? (real ? UserDefaults.standard.string(forKey: DefaultsBarStore.lastSessionKey(paired.id)) : nil)
+            let last = path.last?.id ?? lastOpened[paired.id] ?? (keeps ? UserDefaults.standard.string(forKey: DefaultsBarStore.lastSessionKey(paired.id)) : nil)
             guard let row = listedSessions.first(where: { $0.id == last }) ?? listedSessions.first else {
                 doors.stop(file)
                 doors.note = phoneText("Start a session first, then open the file again.")
@@ -1236,7 +1265,7 @@ public struct MossCodeRoot: View {
     private func keepLast(_ row: SessionRow?, on host: PairedComputer) {
         guard let row else { return }
         lastOpened[host.id] = row.id
-        if real, window == nil { UserDefaults.standard.set(row.id, forKey: DefaultsBarStore.lastSessionKey(host.id)) }
+        if keeps, window == nil { UserDefaults.standard.set(row.id, forKey: DefaultsBarStore.lastSessionKey(host.id)) }
     }
 
     private func home(_ paired: PairedComputer) -> some View {
@@ -1251,9 +1280,11 @@ public struct MossCodeRoot: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 PrivateChatButton(client: client, computer: paired.name, cards: cards, connected: sessions.connection == .connected)
                             }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button(phoneText("New project"), moss: .peopleAdd) { showNewProject = true }
-                                    .accessibilityIdentifier("new-project")
+                            if !demo {
+                                ToolbarItem(placement: .topBarTrailing) {
+                                    Button(phoneText("New project"), moss: .peopleAdd) { showNewProject = true }
+                                        .accessibilityIdentifier("new-project")
+                                }
                             }
                         }
                 }
@@ -1347,7 +1378,9 @@ public struct MossCodeRoot: View {
 
     public var body: some View {
         Group {
-            if let paired {
+            if paired != nil, asksFirst {
+                WhereMessagesGoPage(app: .code) { asksFirst = false }
+            } else if let paired {
                 living(pairedBody(paired), paired)
                 .sheet(isPresented: $addingEnvironment, onDismiss: { addEnvironmentModel = nil }) {
                     if let addEnvironmentModel {
@@ -1396,9 +1429,18 @@ public struct MossCodeRoot: View {
                     .onDisappear { settingsAt = nil; selectedSetting = nil; pages.settings = [] }
                 }
                 .sheet(isPresented: $showNewProject) {
-                    ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
-                        showNewProject = false
-                        if let row { openRow(row) }
+                    if demo {
+                        NavigationStack {
+                            Text("Pair an environment to create projects, use terminals and manage connections.")
+                                .foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding()
+                                .navigationTitle("New project")
+                                .toolbar { ScreenClose { showNewProject = false } }
+                        }
+                    } else {
+                        ProjectStartSheet(client: client, host: paired, sessions: sessions) { row in
+                            showNewProject = false
+                            if let row { openRow(row) }
+                        }
                     }
                 }
                 .sheet(isPresented: $showNew) {
@@ -1423,6 +1465,7 @@ public struct MossCodeRoot: View {
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .code, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
+        .reportsAnswers(.code)
         .tint(Theme.accent)
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .preferredColorScheme(launch.dark ? .dark : nil)
@@ -1436,8 +1479,8 @@ public struct MossCodeRoot: View {
             }
         }
         .only(window == nil) { page in page
-            .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
-            .modifier(OutsideDoors(app: .code, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real,
+            .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil, off: demo)
+            .modifier(OutsideDoors(app: .code, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real, off: demo,
                                    places: listedSessions.map { FilePlace(id: $0.id, name: $0.title ?? $0.untitled) }, leads: leads,
                                    open: open, choose: chose))
         }
@@ -1478,7 +1521,8 @@ public struct MossCodeRoot: View {
                 }
             }
         }
-        .modifier(OneOfTheWindows(me: me, own: window == nil))
+        .only(!demo) { $0.modifier(OneOfTheWindows(me: me, own: window == nil)) }
+        .environment(\.ownWindows, !demo)
         // A window of a session's own opens at it once its environment's list is there; one that isn't in it any more leaves the start page.
         .task(id: window == nil || !checked ? nil : paired?.id) {
             guard real, let window, checked, paired != nil, !windowOpened else { return }
@@ -1487,7 +1531,7 @@ public struct MossCodeRoot: View {
             if let row = sessions.sessions.first(where: { $0.id == window }) { openRow(row) }
         }
         .task(id: checked && leads ? AlertDestination.shared.route?.id : nil) {
-            guard real, checked, leads, let route = AlertDestination.shared.route,
+            guard keeps, checked, leads, let route = AlertDestination.shared.route,
                   let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false

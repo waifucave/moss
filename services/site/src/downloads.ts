@@ -1,7 +1,7 @@
 // The download area's files, read from the release's own artifact table (scripts/release/artifacts.ts), so a name the
 // release scripts change is the name this page links. Only installers are listed: the mac zip and the .yml files are
 // for the apps' own updater.
-import { installersOf, INSTALLER_ROWS, installerName, type AppKey, type InstallerKind, type ReleaseOs } from "../../../scripts/release/artifacts";
+import { ANDROID_CHECKSUMS, androidApkName, installersOf, INSTALLER_ROWS, installerName, type AppKey, type InstallerKind, type ReleaseOs } from "../../../scripts/release/artifacts";
 import { WINGET_PACKAGE } from "../../../scripts/winget";
 import { CASKS } from "../../../scripts/release/package-managers";
 
@@ -70,3 +70,25 @@ export function downloads(version: string, repository: string): DownloadApp[] {
 export function allInstallerNames(version: string): string[] {
   return (["mac", "win", "linux-x64", "linux-arm64"] as const).flatMap((os) => installersOf(version, os)).filter((n) => !n.endsWith(".zip"));
 }
+
+/** Where one of the phone apps is got: an address is empty while there is none. */
+export interface PhoneDownload {
+  app: AppKey;
+  name: string;
+  what: string;
+  /** TestFlight or the App Store. */
+  apple: string;
+  play: string;
+  apk: { name: string; url: string };
+}
+
+const PHONE_WHAT: Record<AppKey, string> = { moss: "Your bots, in your pocket.", code: "Your coding sessions, in your pocket." };
+
+export function phoneDownloads(version: string, repository: string, phones: { apple: Record<AppKey, string>; play: Record<AppKey, string> }): PhoneDownload[] {
+  return APPS.map(({ app, name }) => {
+    const file = androidApkName(app, version);
+    return { app, name, what: PHONE_WHAT[app], apple: phones.apple[app], play: phones.play[app], apk: { name: file, url: releaseUrl(repository, version, file) } };
+  });
+}
+
+export const androidChecksums = (version: string, repository: string): string => releaseUrl(repository, version, ANDROID_CHECKSUMS);

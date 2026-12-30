@@ -83,7 +83,7 @@ describe("everything the settings list holds can be changed from a chat", () => 
     expect(set.filter((id) => own.find((o) => o.entry.id === id)!.set === undefined)).toEqual([]);
     expect(own.map((o) => o.entry.id).filter((id) => !set.includes(id) && said[id] === undefined)).toEqual([]);
     for (const [id, words] of Object.entries(said)) expect([id, words]).toEqual([id, expect.stringMatching(/by hand|main\.set|plugin\.field|only shows a state|The person changes this/)]);
-    for (const id of ["telemetry.tools", "telemetry.failures", "telemetry.startup"]) {
+    for (const id of ["telemetry.tools", "telemetry.failures", "telemetry.startup", "telemetry.speed"]) {
       expect(set).not.toContain(id);
       expect(said[id]).toContain("by hand");
     }
@@ -117,7 +117,7 @@ describe("a place in Settings for everything MOSS can change", () => {
     const known = new Set([...Object.keys(PLACES), ...(await listed()).map(placeKey)]);
     // The switches share a template. Each concrete id must be in the list and both desktop maps.
     const choices = (await listed()).filter(id => id.startsWith("telemetry.") && id !== "telemetry.preview");
-    expect(choices.sort()).toEqual(["telemetry.failures", "telemetry.startup", "telemetry.tools"]);
+    expect(choices.sort()).toEqual(["telemetry.failures", "telemetry.speed", "telemetry.startup", "telemetry.tools"]);
     if (choices.every(id => Object.hasOwn(PLACES, id))) known.add("telemetry.*");
     // A bot's face traits share one template (`bot:*.*`): the list's own answer above names each.
     expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(placeKey(id)))).toEqual([]);

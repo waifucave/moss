@@ -676,6 +676,8 @@
     "moss.settings.list.failureCodePlaceInMossMoss": "Failure code, place in MOSS, MOSS version and system, with a count.",
     "moss.settings.list.startupTime": "Startup time",
     "moss.settings.list.howOftenTheEngineStartsIn": "How often the engine starts in each time range.",
+    "moss.settings.list.howFastModelsAnswer": "How fast models answer",
+    "moss.settings.list.providerModelAndRangesForTokens": "Provider, model, and ranges for tokens a second and the wait for the first word, with a count. Your own servers and models MOSS doesn't list count as other.",
     "moss.settings.list.showWhatWouldBeSent": "Show what would be sent",
     "moss.settings.list.onlyCombinedTotalsAreKeptIndividual": "Only combined totals are kept. Individual reports cannot be deleted.",
     "moss.settings.list.helpersAcrossSessions": "Helpers across sessions",
