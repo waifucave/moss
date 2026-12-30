@@ -134,7 +134,8 @@ export async function characterScreenStep(o: {
   }, 200);
   const turn = o.asked().slice(before).filter((r) => r.tools.some((t) => t.endsWith("figure__set_expression")));
   const first = turn[0] ?? fail("the bot was not offered the movements of its own character");
-  if (((first.body as { tools?: { name?: string; defer_loading?: boolean }[] }).tools ?? []).some((t) => t.name?.endsWith("figure__set_expression") === true && t.defer_loading === true)) fail("its character's movements were not loaded for the bot");
+  // (The model's stand-in looks a tool up first when it isn't loaded.)
+  if (first.toolUse?.endsWith("figure__set_expression") !== true) fail(`its character's movements were not loaded for the bot: ${first.toolUse ?? first.answered} came first`);
   if (!/Expressions: [^\n]*surprised/.test(first.news ?? "")) fail(`the bot was not told what its character can do: ${(first.news ?? "").slice(0, 300)}`);
   cdp.close();
   return `its window opened by its switch (${drawn.w}x${drawn.h}, the keyboard after the press: ${keys}; its page says focused: ${pageSays}), dragged from (${x0}, ${y0}) to (${x1}, ${y1}), its menu of ${items} items, ${larger.w}x${larger.h} after the size picked, still while asleep; there again after a restart, gone with MOSS Code's Quit, gone when off; a bot told of its own character showed "${wears}" on it by its own call, with no card`;

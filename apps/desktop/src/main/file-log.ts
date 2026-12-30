@@ -143,6 +143,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`tray: ${REF} names a command ${REF} doesn't have`),
   kp(String.raw`keys: (?:${N} command key\(s\) bound|${REF} (?:down|up|repeat) from its key|${REF} ran from its key)`),
   kp(String.raw`touches: four-finger tap (?:turned (?:on|off)|listening|found no trackpad)`),
+  kp(String.raw`touches: (?:the trackpad is heard|a tap of four fingers: (?:${N} surface\(s\) put away or shown|nothing here answers it)|four fingers, no tap: ${N} ms, moved ${N}\.${N})`),
   kp(String.raw`menu: ${N} item\(s\) at ${SN},${SN} \(not shown: headless\)`),
   kp(String.raw`open: (?:a bot's conversation|[a-z-]{1,24}(?: [\w-]{1,40})?) for ${REF}`),
   kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|the system ends the app \(the engine is not told to quit\)|[a-z-]{1,24})`),

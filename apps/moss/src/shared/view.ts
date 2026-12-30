@@ -681,7 +681,7 @@ export interface MossBridge {
   editorOpen?(file: ShownFile, mode: "draft" | "open" | "preview"): Promise<string | undefined>;
   editorClose?(src: string): void;
   /** The document of a bot's character, or undefined where it has none; `have`: the one shown now, answered again while it still holds. */
-  figureOpen?(bot: string, have?: string, still?: boolean): Promise<{ src: string; size: FigureSize } | undefined>;
+  figureOpen?(bot: string, have?: string, still?: boolean, small?: boolean): Promise<{ src: string; size: FigureSize } | undefined>;
   figureClose?(src: string): void;
   fileLook?(file: ShownFile): Promise<FileLook>;
   libraryPage?(id: string): Promise<string | undefined>;

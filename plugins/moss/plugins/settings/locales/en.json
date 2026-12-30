@@ -778,6 +778,17 @@
     "moss.settings.list.firstOwnWords": "The first that speaks the agent's own words",
     "moss.settings.list.botLocalNetwork": "local network",
     "moss.settings.list.botLocalNetworkHelp": "Its pages may open what is on your network, like a router or a printer, and this environment at its network address.",
+    "moss.settings.list.avatar.botFigure": "Character",
+    "moss.settings.list.avatar.botFigureHelp": "It does what the bot does, at the top of its chat and, where that is on, on your screen.",
+    "moss.settings.list.avatar.botTopSize": "Size in the chat",
+    "moss.settings.list.avatar.botTopSize.medium": "Medium",
+    "moss.settings.list.avatar.botOnScreenHelp": "On this environment's screen, where you drag it, also with MOSS's windows closed. Right-click it for its size and its chat, or to hide it. Not on Linux with Wayland.",
+    "moss.settings.list.avatar.botStays": "Always this bot's",
+    "moss.settings.list.avatar.botStaysHelp": "One character stands on the screen at a time: that of the bot last at work or in talk. On, this one stays.",
+    "moss.settings.list.avatar.overFullScreen": "Over full-screen apps",
+    "moss.settings.list.avatar.overFullScreenHelp": "The figure on the screen also stands over an app in full screen.",
+    "moss.settings.list.avatar.inPictures": "In screen pictures and recordings",
+    "moss.settings.list.avatar.inPicturesHelp": "The figure on the screen also shows in pictures, recordings and shares of your screen. Off, MOSS's own pictures leave it out on a Mac and on Windows; on a Mac other programs may still show it, and on Linux it always shows.",
     "moss.settings.said.phoneAlertsForName": "Phone alerts for {name}"
   }
 }

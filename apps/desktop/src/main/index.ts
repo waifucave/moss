@@ -4284,7 +4284,10 @@ function syncFourFingerTapUnguarded(): void {
   if (touches === undefined) return;
   if (fourFingerTap === undefined) {
     fourFingerTap = new FourFingerTap(touches, () => {
-      for (const s of [...surfaces.values()]) if (s.tap && askedFor(s) === undefined) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap");
+      // What it did, for the log: which surface went or came is that surface's own line.
+      let done = 0;
+      for (const s of [...surfaces.values()]) if (s.tap) { done++; if (askedFor(s) === undefined) setSurfaceMode(s, afterTap(modeOf(s), frontRule(s), surfaceWants(s), mainState()), "by the four-finger tap"); }
+      return done > 0 ? `${done} surface(s) put away or shown` : "nothing here answers it";
     }, log);
     powerMonitor.on("resume", () => fourFingerTap?.reattach());
     powerMonitor.on("unlock-screen", () => fourFingerTap?.reattach());

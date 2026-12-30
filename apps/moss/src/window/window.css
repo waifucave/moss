@@ -476,12 +476,17 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .conversation__who .face { position: relative; }
 /* A bot's character stands in a circle in the face's own room; the person may have it larger (`--head`), and the chat then starts lower. */
 .bot-head { position: relative; display: grid; place-items: center; width: var(--head); height: var(--head); }
-.bot-head__character { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 50%; background: var(--mark-fill); color-scheme: light dark; pointer-events: none; opacity: 0; }
+.bot-head__character { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 50%; color-scheme: light dark; pointer-events: none; opacity: 0; }
 .bot-head[data-character] .bot-head__character { opacity: 1; }
 /* Where a bot's portrait is drawn, out of sight. */
 .portrait-maker { position: fixed; top: 0; left: 0; width: 256px; height: 256px; border: 0; opacity: 0; pointer-events: none; z-index: -1; }
-/* The same character, as a still picture, wherever a bot is small. */
-.bot-portrait { display: block; flex: none; border-radius: 50%; background: var(--mark-fill); object-fit: cover; }
+/* The same character, as a still picture, wherever a bot is small. Nothing is drawn behind it, as behind a face. */
+.bot-portrait { display: block; flex: none; border-radius: 50%; object-fit: cover; }
+/* And alive in the sidebar, in the picture's own place. */
+.live-portrait { position: relative; display: block; flex: none; }
+.live-portrait > canvas, .live-portrait > iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 50%; color-scheme: light dark; pointer-events: none; opacity: 0; }
+.live-portrait[data-alive] > canvas, .live-portrait[data-alive] > iframe { opacity: 1; }
+.live-portrait[data-alive] > .bot-portrait { visibility: hidden; }
 .conversation__capsule {
   position: relative;
   display: flex;

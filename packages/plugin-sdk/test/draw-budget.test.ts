@@ -28,18 +28,40 @@ test("the graphics processor's time counts where the driver says it, the page's 
   let clock = 0;
   const costs: number[] = [], budget = { spent: (ms: number) => { costs.push(ms); } } as unknown as DrawBudget;
   const page = () => { clock += 3; };
-  new DrawMeter(budget, () => clock).draw({ getContext: () => null } as never, page);
+  new DrawMeter(budget, () => clock).draw({ getContext: () => null, dispatchEvent: () => true } as never, page);
   expect(costs).toEqual([3]);
   const gl = {
     QUERY_RESULT_AVAILABLE: 1, QUERY_RESULT: 2, getExtension: () => ({ TIME_ELAPSED_EXT: 5, GPU_DISJOINT_EXT: 6 }), isContextLost: () => false, createQuery: () => ({}), deleteQuery: () => {},
     beginQuery: () => {}, endQuery: () => {}, getQueryParameter: (_q: unknown, k: number) => (k === 1 ? true : 12e6), getParameter: () => false,
   };
   const m = new DrawMeter(budget, () => clock);
-  m.draw({ getContext: () => gl } as never, page);
-  m.draw({ getContext: () => gl } as never, page);
+  m.draw({ getContext: () => gl, dispatchEvent: () => true } as never, page);
+  m.draw({ getContext: () => gl, dispatchEvent: () => true } as never, page);
   expect(costs).toEqual([3, 12]);
   // A library that measures it by itself says it: no second measuring is begun in its context.
   const own = new DrawMeter(budget, () => clock, () => 7);
-  own.draw({ getContext: () => { throw new Error("asked"); } } as never, page);
+  own.draw({ getContext: () => { throw new Error("asked"); }, dispatchEvent: () => true } as never, page);
   expect(costs).toEqual([3, 12, 7]);
+});
+
+test("several that draw side by side keep the quarter together, each with its part of it, and never under the fewest pictures", () => {
+  const had = (globalThis as { document?: unknown }).document;
+  const root = { dataset: {} as Record<string, string> };
+  (globalThis as { document?: unknown }).document = { documentElement: root };
+  try {
+    const b = new DrawBudget();
+    b.spent(5);
+    expect(b.fps(60)).toBe(50);
+    root.dataset["mossShare"] = "0.5";
+    expect(b.fps(60)).toBe(25);
+    root.dataset["mossShare"] = "0.1";
+    expect(b.fps(60)).toBe(10);
+    for (const none of ["", "0", "2", "x"]) { root.dataset["mossShare"] = none; expect(b.fps(60)).toBe(50); }
+  } finally { (globalThis as { document?: unknown }).document = had; }
+});
+
+test("a drawing is said on its canvas once it is drawn, in the same moment", () => {
+  const said: string[] = [], canvas = { getContext: () => null, dispatchEvent: (e: Event) => { said.push(`${e.type} ${String(e.bubbles)}`); return true; } } as unknown as HTMLCanvasElement;
+  new DrawMeter(new DrawBudget()).draw(canvas, () => { said.push("drawn"); });
+  expect(said).toEqual(["drawn", "moss:drawn true"]);
 });

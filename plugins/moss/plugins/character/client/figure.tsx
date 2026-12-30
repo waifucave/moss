@@ -95,6 +95,8 @@ export function figureTakesCall(at: { place: "panel" | "screen" | "head"; sessio
 /** (A credit its licence asks for has no room there: the character's own licence stands beside its name where it is picked.)
  *  The pictures a second of a small figure beside a conversation: enough for its size, and never under 10 while it moves. */
 const HEAD_FPS = { quiet: 30, typing: 20, calm: 15, speaking: 30 };
+/** And of one in the sidebar, a face among others. */
+const SMALL_FPS = { quiet: 12, typing: 12, calm: 12, speaking: 15 };
 
 /** What a small figure's textures may take of the graphics memory, in MiB. */
 export const SMALL_TEXTURES = 96;
@@ -157,6 +159,8 @@ export interface OnScreen {
   /** The bot whose figure it is (its own pick of figure, its own activity); none: the person's figure, which follows what `followBots` says. */
   bot?: string;
   figure?: string;
+  /** One of several in the sidebar: few pictures a second. */
+  small?: boolean;
   heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; /** Its model can't be shown, and why: it stands nowhere then. */ failed: string | undefined; /** There is no figure to draw, or nothing that draws it. */ nothing: boolean; play(cue: FigureCue): void }): void;
 }
 
@@ -312,7 +316,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
       {shown === undefined
         ? place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noFigure}</p>
         : late !== undefined && late === loading ? (place === "panel" ? <p className="cl-figure__empty" role="status">{S.tookTooLong}</p> : null)
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: HEAD_FPS, credit: "never", textureBudget: SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: screen?.small === true ? SMALL_FPS : HEAD_FPS, credit: "never", textureBudget: screen?.small === true ? SMALL_TEXTURES / 2 : SMALL_TEXTURES } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
       {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>
   );

@@ -134,7 +134,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
     editorCatalogue: () => ipcRenderer.invoke("moss:editor-catalogue"),
     editorOpen: (file, mode) => ipcRenderer.invoke("moss:editor-open", { file: named(file), mode }),
-    figureOpen: (bot, have, still) => ipcRenderer.invoke("moss:figure-open", { bot, have, still }),
+    figureOpen: (bot, have, still, small) => ipcRenderer.invoke("moss:figure-open", { bot, have, still, small }),
     figureClose: (src) => ipcRenderer.send("moss:figure-close", { src }),
     editorClose: (src) => ipcRenderer.send("moss:editor-close", { src }),
     fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),

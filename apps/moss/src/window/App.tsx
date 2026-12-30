@@ -3,6 +3,7 @@ import { showLanguage, windowText } from "./window-text";
 // conversation in the middle, its screen and routines on the right when asked for. Built in and fixed: no plugin part is
 // mounted in the chat document. Editors are separate frames on their own origins.
 import { followView } from "../shared/view-pictures";
+import { followBattery, live } from "./faces/live";
 import { PortraitMaker } from "./faces/PortraitMaker";
 import { MenuPreview } from "./MenuPreview";
 import { MenuPanel } from "./MenuPanel";
@@ -287,6 +288,8 @@ export function App() {
   const panelShown = screenAlone;
   const botId = bot?.id;
   const catalogue = useCatalogue(view.settingsRev ?? 0, view.connection.kind);
+  useEffect(() => live.changed(view.settingsRev ?? 0), [view.settingsRev]);
+  useEffect(() => followBattery(), []);
   const openEditor = useEditorOpen(tabs.open, botId, setSide);
   const editorWidth = useEditorWidth();
   /** The strip's own cards, asked for by a key: which, and how often. */

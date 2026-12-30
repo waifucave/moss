@@ -770,6 +770,17 @@
     "moss.settings.list.firstOwnWords": "エージェントの言葉をそのまま話す最初のもの",
     "moss.settings.list.botLocalNetwork": "ローカルネットワーク",
     "moss.settings.list.botLocalNetworkHelp": "このボットのページから、ルーターやプリンターなどネットワーク上の機器と、この環境のネットワークアドレスを開けるようにします。",
+    "moss.settings.list.avatar.botFigure": "キャラクター",
+    "moss.settings.list.avatar.botFigureHelp": "チャットの上部と画面上で、ボットに合わせて動きます。",
+    "moss.settings.list.avatar.botTopSize": "チャットでの大きさ",
+    "moss.settings.list.avatar.botTopSize.medium": "中",
+    "moss.settings.list.avatar.botOnScreenHelp": "この環境の画面の、ドラッグした場所に表示します。MOSSのウィンドウを閉じても残ります。右クリックでサイズ変更、チャットの表示、非表示ができます。WaylandのLinuxでは使えません。",
+    "moss.settings.list.avatar.botStays": "常にこのボットを表示",
+    "moss.settings.list.avatar.botStaysHelp": "画面上のキャラクターは1体で、最後に作業や会話をしたボットのものです。オンにすると、このボットのものを表示し続けます。",
+    "moss.settings.list.avatar.overFullScreen": "フルスクリーンのアプリの上にも表示",
+    "moss.settings.list.avatar.overFullScreenHelp": "フルスクリーンのアプリの上にも、画面上のアバターを表示します。",
+    "moss.settings.list.avatar.inPictures": "スクリーンショットと画面収録に含める",
+    "moss.settings.list.avatar.inPicturesHelp": "画面上のアバターを、スクリーンショット、画面収録、画面共有にも表示します。オフの場合、MacとWindowsではMOSSが撮る画像に含めません。Macでは他のアプリの画像に写ることがあり、Linuxでは常に表示されます。",
     "moss.settings.said.phoneAlertsForName": "{name}のスマートフォン通知"
   }
 }

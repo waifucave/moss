@@ -256,6 +256,10 @@ const KEPT: string[] = [
   "keys: moss/shell:new down from its key",
   "keys: moss/shell:new ran from its key",
   "touches: four-finger tap turned on",
+  "touches: the trackpad is heard",
+  "touches: a tap of four fingers: 1 surface(s) put away or shown",
+  "touches: a tap of four fingers: nothing here answers it",
+  "touches: four fingers, no tap: 240 ms, moved 0.012",
   "menu: 3 item(s) at 10,20 (not shown: headless)",
   "open: settings network for moss/shell",
   "open: a bot's conversation for moss/character",
@@ -546,7 +550,7 @@ describe("what MOSS Code writes to its log file", () => {
     }
     expect(counts).toEqual({
       "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 232, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
-      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
+      "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 8, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 18, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the

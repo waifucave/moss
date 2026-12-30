@@ -1302,7 +1302,7 @@ function wireBridge(): void {
   });
   editors.wire();
   figures.wire(ipcMain);
-  handle("moss:figure-open", (_w, a) => figures.open(a.bot, a.have, lastLanguage ?? "en", a.still === true));
+  handle("moss:figure-open", (_w, a) => figures.open(a.bot, a.have, lastLanguage ?? "en", a.still === true, a.small === true));
   on("moss:figure-close", (_w, a) => { if (typeof a.src === "string") figures.drop(a.src); });
   handle("moss:editor-catalogue", () => editors.catalogue(lastLanguage ?? "en"));
   handle("moss:editor-open", (_w, a) => editors.open(a.file, a.mode, lastLanguage ?? "en"));
