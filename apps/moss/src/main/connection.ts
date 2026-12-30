@@ -54,6 +54,8 @@ export interface ConnectionOptions {
   /** Prove the endpoint before the token goes out (every real run); the tests' fake engine proves too. */
   pid: number;
   launcher?: EngineLauncher;
+  /** How much the home's disk is short of what the engine needs to start, as a person reads it; undefined when it has that. */
+  noRoom?: () => string | undefined;
   dial?: (endpoint: string) => Promise<DaemonClient | undefined>;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -298,7 +300,12 @@ export class EngineConnection {
       if (await this.connectOnce()) return;
       if (this.stopped) return;
       const now = this.now();
-      if (!this.answered && now - since >= 60_000 && this.state.kind !== "unavailable") {
+      // A disk too full is why nothing answers: said after a short wait, with what is missing, and the engine is still asked for.
+      const full = !this.answered && now - since >= 10_000 ? this.opts.noRoom?.() : undefined;
+      if (full !== undefined) {
+        const reason = windowText("moss.bots.connection.noRoom", { missing: full });
+        if (this.state.kind !== "unavailable" || this.state.reason !== reason) this.setState({ kind: "unavailable", reason });
+      } else if (!this.answered && now - since >= 60_000 && this.state.kind !== "unavailable") {
         this.setState({ kind: "unavailable", reason: windowText("moss.bots.connection.notStarted") });
       }
       if (this.answered) quietSince = undefined;

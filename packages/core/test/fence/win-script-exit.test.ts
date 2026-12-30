@@ -5,14 +5,14 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeCommandScript } from "../../src/fence/win-fenced";
+import { PS_UTF8, writeCommandScript } from "../../src/fence/win-fenced";
 
 const dir = mkdtempSync(join(tmpdir(), "win-script-exit-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-test("a PowerShell script is the command, a new line, then the last statement's success as the exit code", () => {
+test("a PowerShell script is the UTF-8 line, the command, a new line, then the last statement's success as the exit code", () => {
   const text = readFileSync(writeCommandScript("powershell", "Get-Item C:\\nope # last line, a comment", dir), "utf8");
-  expect(text).toBe("\uFEFFGet-Item C:\\nope # last line, a comment\r\nif ($?) { exit 0 } else { exit 1 }\r\n");
+  expect(text).toBe(`\uFEFF${PS_UTF8}\r\nGet-Item C:\\nope # last line, a comment\r\nif ($?) { exit 0 } else { exit 1 }\r\n`);
 });
 
 test("a bash script is the command as it is (bash -c and a script file end with the same code)", () => {

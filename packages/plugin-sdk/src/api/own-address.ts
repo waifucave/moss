@@ -17,34 +17,40 @@ export type ReadyNeeds = "key" | "new-key";
 type Fetch = (...args: never[]) => Promise<Response>;
 interface Ctx { readonly signal: AbortSignal; readonly api: { readonly net: { readonly fetch: Fetch } } }
 
+/** Runs a handler over a fetch that remembers whether it was refused for this, or for want of a good key. */
+async function run<C extends Ctx, T, N>(ctx: C, call: (ctx: C) => Promise<T>, own: N): Promise<{ answer: T | N; needs?: ReadyNeeds }> {
+  let refused = false;
+  let needs: ReadyNeeds | undefined;
+  const fetch = async (...args: never[]): Promise<Response> => {
+    try {
+      const res = await ctx.api.net.fetch(...args);
+      if (res.status === 401) needs = "new-key";
+      return res;
+    } catch (err) {
+      refused ||= isOwnAddress(err);
+      if ((err as { code?: unknown } | null)?.code === "no_credential") needs = "key";
+      throw err;
+    }
+  };
+  const answer = await call({ signal: ctx.signal, api: { net: { fetch } } } as unknown as C);
+  return refused ? { answer: own } : { answer, ...(needs !== undefined ? { needs } : {}) };
+}
+
+/** A provider's `ready`, which says when its key stays at the person's own address, and when all it waits for is the key. */
+export function readyAtOwnHost<B, R, C extends Ctx>(ready: (args: B, ctx: C) => Promise<R>): (args: B, ctx: C) => Promise<R | (R & { needs: ReadyNeeds }) | { ready: false; why: string }> {
+  return async (args, ctx) => {
+    const { answer, needs } = await run(ctx, (c) => ready(args, c), { ready: false as const, why: WHY });
+    return needs !== undefined && (answer as { ready?: unknown } | undefined)?.ready === false ? { ...(answer as R), needs } : answer;
+  };
+}
+
 /** `name`'s `listen` and `ready`, which say when its key stays at the person's own address. */
 export function heedingOwnAddress<A, L, B, R, C extends Ctx>(
   name: string,
   h: { listen(args: A, ctx: C): Promise<L>; ready(args: B, ctx: C): Promise<R> },
 ): { listen(args: A, ctx: C): Promise<L | { note: string }>; ready(args: B, ctx: C): Promise<R | (R & { needs: ReadyNeeds }) | { ready: false; why: string }> } {
-  /** Runs a handler over a fetch that remembers whether it was refused for this, or for want of a good key. */
-  const run = async <T, N>(ctx: C, call: (ctx: C) => Promise<T>, own: N): Promise<{ answer: T | N; needs?: ReadyNeeds }> => {
-    let refused = false;
-    let needs: ReadyNeeds | undefined;
-    const fetch = async (...args: never[]): Promise<Response> => {
-      try {
-        const res = await ctx.api.net.fetch(...args);
-        if (res.status === 401) needs = "new-key";
-        return res;
-      } catch (err) {
-        refused ||= isOwnAddress(err);
-        if ((err as { code?: unknown } | null)?.code === "no_credential") needs = "key";
-        throw err;
-      }
-    };
-    const answer = await call({ signal: ctx.signal, api: { net: { fetch } } } as unknown as C);
-    return refused ? { answer: own } : { answer, ...(needs !== undefined ? { needs } : {}) };
-  };
   return {
     listen: async (args, ctx) => (await run(ctx, (c) => h.listen(args, c), { note: `${name} is ${WHY}.` })).answer,
-    ready: async (args, ctx) => {
-      const { answer, needs } = await run(ctx, (c) => h.ready(args, c), { ready: false as const, why: WHY });
-      return needs !== undefined && (answer as { ready?: unknown } | undefined)?.ready === false ? { ...(answer as R), needs } : answer;
-    },
+    ready: readyAtOwnHost(h.ready),
   };
 }

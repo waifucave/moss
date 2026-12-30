@@ -18,7 +18,7 @@ import { AppInstallRecord, compareReleases, MOSS_ERR, SemverVersion, type Progra
 export type ReleaseNotice =
   | { kind: "updating"; phase: "checking" | "downloading" | "installing"; needs: string }
   | { kind: "offline"; needs: string }
-  | { kind: "cannot"; needs: string; command?: string; way?: UpdateWay; /** `back`: the version they went back from. */ from?: string; /** `notes`: the folder, and what the system said. */ folder?: string; why?: string }
+  | { kind: "cannot"; needs: string; command?: string; way?: UpdateWay; /** `back`: the version they went back from. */ from?: string; /** `notes`: the folder, and what the system said. */ folder?: string; why?: string; /** `room`, `engine`: how much more room the disk needs, where that is known. */ missing?: string }
   | { kind: "waiting"; incoming: string; turns: number; agents: number }
   | { kind: "switching"; incoming: string }
   /** The switch went on and the new engine hasn't answered: said plainly, with a way to ask again (`BringWatch.retry`). */
@@ -35,7 +35,9 @@ export const INSTALL_QUIT_MS = 120_000;
 
 /** What an update check found (updater.ts's `checkNow`). `packages`, `place`, `room`: this copy can't take one, and why (`UpdateWay`). */
 export type UpdateOutcome =
-  | { kind: "packages" | "place" | "room" }
+  | { kind: "packages" | "place" }
+  /** `missing`: how much more room it needs, as a person reads it, where that is known. */
+  | { kind: "room"; missing?: string }
   | { kind: "ready"; version: string }
   | { kind: "none" }
   | { kind: "offline" }
@@ -221,7 +223,7 @@ export class ReleaseCatchUp {
         this.d.log(`release: looking for release ${needs}: ${r.kind}${r.kind === "failed" ? ` (${r.why.slice(0, 160)})` : ""}`);
         // Offline: says so plainly and does not connect. Anything else: this build can't reach it.
         this.d.notice(r.kind === "offline" ? { kind: "offline", needs }
-          : r.kind === "packages" || r.kind === "place" || r.kind === "room" ? { kind: "cannot", needs, way: r.kind }
+          : r.kind === "packages" || r.kind === "place" || r.kind === "room" ? { kind: "cannot", needs, way: r.kind, ...(r.kind === "room" && r.missing !== undefined ? { missing: r.missing } : {}) }
           : { kind: "cannot", needs, ...this.#way() });
       }
       await new Promise<void>((resolve) => this.d.after(this.d.retryMs ?? CATCH_UP_RETRY_MS, resolve));
@@ -249,6 +251,8 @@ export interface BringDeps {
   bring(p: { release: string; bundlePath: string; now?: boolean }): Promise<{ state: "waiting" | "switching" }>;
   /** The engine did not take the switch: what a yes released is held again. */
   failed?(): void;
+  /** How much more room the engine of the app at `bundlePath` needs, as a person reads it; undefined when there is room (room.ts). */
+  room?(bundlePath: string): string | undefined;
   notice(n: ReleaseNotice | undefined): void;
   resetCommand?(): string | undefined;
   log(line: string): void;
@@ -287,6 +291,13 @@ export class BringWatch {
     const i = this.#incoming!;
     this.#again?.();
     this.#again = undefined;
+    // Looked for before the engine is asked, so nothing waits or stops for a copy that has no room.
+    const missing = this.d.room?.(i.bundlePath);
+    if (missing !== undefined) {
+      this.d.log(`release: the new engine has no room: ${missing} more is needed`);
+      this.#failed(true, missing);
+      return;
+    }
     try {
       const r = await this.d.bring({ release: i.release, bundlePath: i.bundlePath, ...(now ? { now: true } : {}) });
       if (this.#incoming !== i) return;
@@ -303,10 +314,10 @@ export class BringWatch {
   }
 
   /** The engine isn't in: asked again later, each time later, where nothing was stopped for it; else the person is told what to do. */
-  #failed(again: boolean): void {
+  #failed(again: boolean, missing?: string): void {
     const command = this.d.resetCommand?.();
     this.d.failed?.();
-    this.d.notice({ kind: "cannot", needs: this.#incoming!.release, way: again ? "engine" : "engine-stuck", ...(command !== undefined ? { command } : {}) });
+    this.d.notice({ kind: "cannot", needs: this.#incoming!.release, way: again ? "engine" : "engine-stuck", ...(command !== undefined ? { command } : {}), ...(missing !== undefined ? { missing } : {}) });
     if (!again) return;
     this.#refused = true;
     this.#again = this.#after(this.#againMs, () => void this.#ask(false));
@@ -413,6 +424,8 @@ export interface ReleaseDeps {
   after?(ms: number, fn: () => void): () => void;
   /** `release.bring` on the pair's connection. */
   bring(p: { release: string; bundlePath: string; now?: boolean }): Promise<{ state: "waiting" | "switching" }>;
+  /** How much more room this app's engine needs under the home (room.ts's `engineRoomMissing`), as a person reads it. */
+  engineRoom?(bundlePath: string): string | undefined;
   /** The notice changed: the window and the tray say it. */
   changed(n: ReleaseNotice | undefined): void;
   log(line: string): void;
@@ -450,7 +463,7 @@ export function createRelease(d: ReleaseDeps) {
     ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}),
     log: d.log,
   });
-  const bringWatch = new BringWatch({ bring: d.bring, ...(d.installFailed ? { failed: d.installFailed } : {}), notice, ...(d.startEngine ? { startEngine: d.startEngine } : {}), ...(d.after ? { after: d.after } : {}), ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}), log: d.log });
+  const bringWatch = new BringWatch({ bring: d.bring, ...(d.engineRoom ? { room: d.engineRoom } : {}), ...(d.installFailed ? { failed: d.installFailed } : {}), notice, ...(d.startEngine ? { startEngine: d.startEngine } : {}), ...(d.after ? { after: d.after } : {}), ...(d.resetCommand ? { resetCommand: d.resetCommand } : {}), log: d.log });
   // An incoming release can still fail, or wait hours for a turn. Only a
   // refused hello after the switch means this window is actually behind.
   const event = (own: string, e: Parameters<BringWatch["event"]>[0]): void => {

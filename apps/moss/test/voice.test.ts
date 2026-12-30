@@ -57,18 +57,38 @@ describe("the talk command", () => {
     expect([sent, t.holding]).toEqual([[], false]);
   });
 
-  test("while what was said is being written down no other hold begins", async () => {
-    const sent: string[] = [];
+  const writingDown = () => {
+    const sent: string[] = [], told: string[] = [];
     let written!: () => void;
-    const t = new Talk((h, bot) => { sent.push(`${h} ${bot}`); return h === "up" ? new Promise((r) => { written = () => r(true); }) : Promise.resolve(true); });
+    const t = new Talk((h, bot) => { sent.push(`${h} ${bot}`); return h === "up" ? new Promise((r) => { written = () => r(true); }) : Promise.resolve(true); }, () => {}, (bot, waited) => told.push(`${waited} ${bot}`));
     t.down("button", "luna");
     t.up();
-    t.down("button", "ada");
-    expect(sent).toEqual(["down luna", "up luna"]);
-    written();
-    await new Promise((r) => setTimeout(r, 0));
-    t.down("button", "ada");
-    expect(sent).toEqual(["down luna", "up luna", "down ada"]);
+    return { t, sent, told, written: async () => { written(); await new Promise((r) => setTimeout(r, 0)); } };
+  };
+
+  test("a press while what was said is being written down begins when it is written, and until then says so", async () => {
+    const w = writingDown();
+    w.t.down("button", "ada");
+    expect([w.sent, w.told, w.t.holding, w.t.waiting]).toEqual([["down luna", "up luna"], ["held ada"], true, true]);
+    await w.written();
+    expect([w.sent, w.told, w.t.waiting]).toEqual([["down luna", "up luna", "down ada"], ["held ada", "over ada"], false]);
+  });
+
+  test("let go before the words are written, it begins no hold and says to hold again", async () => {
+    const w = writingDown();
+    w.t.down("key", "ada");
+    w.t.up();
+    expect([w.told, w.t.holding, w.t.waiting]).toEqual([["held ada", "let-go ada"], false, true]);
+    await w.written();
+    expect([w.sent, w.told]).toEqual([["down luna", "up luna"], ["held ada", "let-go ada", "over ada"]]);
+  });
+
+  test("the window losing the focus drops a press that waits", async () => {
+    const w = writingDown();
+    w.t.down("button", "ada");
+    w.t.cancel();
+    await w.written();
+    expect([w.sent, w.told]).toEqual([["down luna", "up luna"], ["held ada", "over ada"]]);
   });
 
   test("the window losing the focus mid-hold cancels it", async () => {
