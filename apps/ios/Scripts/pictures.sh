@@ -1331,6 +1331,8 @@ fi
 # MOSS Code on an iPad (the same way).
 if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *code-ipad-* ]]; }; then
   PAD="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  # (What the iPhone drew is in the log before the iPad begins: a job stopped at its limit keeps it.)
+  print_new
   alone "$SIM" "$PAD"
   # Only those asked for by name: the whole set takes half an hour.
   pad_tests=()
