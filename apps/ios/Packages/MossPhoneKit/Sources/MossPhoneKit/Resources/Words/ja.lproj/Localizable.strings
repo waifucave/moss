@@ -348,6 +348,8 @@
 "Asked {0}." = "{0}に頼みました。";
 "Asked %@." = "%1$@に頼みました。";
 "Asked %lld." = "%1$lldに頼みました。";
+"Asking for access" = "アクセスの許可を求めています";
+"Asking you a question" = "質問しています";
 "Asking…" = "確認中…";
 "Asks before it does anything" = "操作の前に毎回確認します";
 "Asks first: {0}" = "先に確認する操作：{0}";
@@ -366,6 +368,7 @@
 "At %lld of %lld" = "全体 %2$lld、再生位置 %1$lld";
 "Attached" = "接続先";
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "「接続先」では一度に1つの環境で作業し、別の環境に接続すると作業場所が移ります。「フォルダ別（ベータ1）」では、指定したフォルダがある環境で各コマンドを実行します。";
+"Attaching a file" = "ファイルを添付しています";
 "Attachment" = "添付ファイル";
 "Attachments" = "添付ファイル";
 "Audio output" = "音声の出力先";
@@ -509,6 +512,8 @@
 "Changes apply from the next message." = "次のメッセージから反映されます。";
 "Changes here last until you leave the demo." = "ここでの変更はデモを終了するまで有効です。";
 "Changes in this turn" = "このターンの変更";
+"Changing a bot's instructions" = "ボットの指示を変更しています";
+"Changing a setting" = "設定を変更しています";
 "Channel or person" = "チャンネルまたは相手";
 "Chart" = "グラフ";
 "Chat" = "チャット";
@@ -539,11 +544,19 @@
 "Check your changes and wait for work in this folder to finish." = "変更内容を確認し、このフォルダでの作業が終わるまで待ってください。";
 "Check your session list." = "セッション一覧を確認してください。";
 "Checkbox" = "チェックボックス";
+"Checking a plugin" = "プラグインを確認しています";
 "Checking branch" = "ブランチを確認中";
+"Checking its tools" = "ツールを確認しています";
 "Checking requests" = "リクエストを確認中";
 "Checking that this works. It can take two minutes. You can close this." = "この設定で動くか確認しています。最長2分かかることがあります。閉じてもかまいません。";
+"Checking the agents" = "エージェントを確認しています";
 "Checking the change." = "変更を確認しています。";
 "Checking the code" = "コードを確認中";
+"Checking the environments" = "環境を確認しています";
+"Checking the notifications" = "通知を確認しています";
+"Checking the routines" = "ルーチンを確認しています";
+"Checking the saved keys" = "保存したキーを確認しています";
+"Checking the settings" = "設定を確認しています";
 "Checking…" = "確認中…";
 "Checks" = "チェック";
 "Checks " = "チェック：";
@@ -667,6 +680,7 @@
 "Connected now" = "接続中";
 "Connected through a slow relay: video is not available" = "中継接続が遅いため映像を表示できません";
 "Connecting" = "接続中";
+"Connecting to an environment" = "環境に接続しています";
 "Connecting to your environments" = "環境に接続中";
 "Connecting to your environment…" = "環境に接続中…";
 "Connecting voice" = "通話に接続中";
@@ -712,10 +726,12 @@
 "Copy link" = "リンクをコピー";
 "Copy session ID" = "セッションIDをコピー";
 "Copying" = "コピー中";
+"Copying files between environments" = "環境の間でファイルをコピーしています";
 "Copying to {0}" = "{0}にコピー中";
 "Copying to %@" = "%1$@にコピー中";
 "Copying to %lld" = "%1$lldにコピー中";
 "Correct" = "正解";
+"Correcting a message" = "メッセージを直しています";
 "Cost" = "費用";
 "Cost is incomplete. Usage by model couldn’t be loaded." = "モデル別の使用量を読み込めなかったため、費用は一部のみです。";
 "Cost per day" = "日別の費用";
@@ -1000,6 +1016,10 @@
 "Edit %lld" = "%1$lldを編集";
 "Edited" = "編集済み";
 "Editing" = "編集中";
+"Editing a file" = "ファイルを編集しています";
+"Editing {0}" = "{0}を編集しています";
+"Editing %@" = "%1$@を編集しています";
+"Editing %lld" = "%1$lldを編集しています";
 "Edits files freely, asks before other risky actions" = "ファイルを自由に編集し、他のリスクのある操作は先に確認します";
 "Effort" = "思考の深さ";
 "Effort (optional)" = "思考の深さ（任意）";
@@ -1158,6 +1178,7 @@
 "Find or create branch" = "ブランチを検索または作成";
 "Find or enter owner/repository" = "所有者名/リポジトリ名を検索または入力";
 "Find project" = "プロジェクトを検索";
+"Finding the right tool" = "使うツールを探しています";
 "Finish" = "終了";
 "Finish and keep sessions" = "終了してセッションを残す";
 "Finish project" = "プロジェクトを終了";
@@ -1286,6 +1307,7 @@
 "Guests · %@" = "%1$@名";
 "Guests · %lld" = "%1$lld名";
 "HTTPS index address" = "索引のHTTPSアドレス";
+"Handing on a task" = "作業を引き継いでいます";
 "Happy" = "うれしい";
 "Has a question for you" = "質問があります";
 "Has access" = "アクセス可";
@@ -1381,6 +1403,7 @@
 "Installed · %@" = "インストール済み・%1$@";
 "Installed · %lld" = "インストール済み・%1$lld";
 "Installed." = "インストールしました。";
+"Installing a plugin" = "プラグインをインストールしています";
 "Instructions" = "指示";
 "Instructions and memory" = "指示とメモリ";
 "Instructions for every project" = "全プロジェクト共通の指示";
@@ -1536,6 +1559,7 @@
 "Leave the demo and tap Get started to pair." = "ペアリングするには、デモを終了して「始める」をタップしてください。";
 "Leave your devices" = "デバイスグループから離脱";
 "Leave your devices?" = "デバイスグループから離脱しますか？";
+"Leaving an environment" = "環境から切断しています";
 "Left" = "左";
 "Left arrow" = "左矢印";
 "Lemon" = "レモン";
@@ -1564,6 +1588,10 @@
 "Listen" = "聴く";
 "Listening" = "聞き取り中";
 "Listening…" = "聞き取り中…";
+"Listing the models" = "モデルを調べています";
+"Listing {0}'s models" = "{0}のモデルを調べています";
+"Listing %@'s models" = "%1$@のモデルを調べています";
+"Listing %lld's models" = "%1$lldのモデルを調べています";
 "Listing…" = "一覧を読み込み中…";
 "Little is moving on the screen" = "画面にほとんど動きがありません";
 "Live" = "ライブ";
@@ -1593,6 +1621,7 @@
 "Loading models" = "モデルを読み込み中";
 "Loading options" = "オプションを読み込み中";
 "Loading streets" = "道路を読み込み中";
+"Loading the local model" = "ローカルモデルを読み込んでいます";
 "Loading your environment's settings" = "環境の設定を読み込んでいます";
 "Loading {0}'s settings" = "{0}の設定を読み込んでいます";
 "Loading %@'s settings" = "%1$@の設定を読み込んでいます";
@@ -1614,8 +1643,12 @@
 "Look for the card to confirm." = "カードで確認してください。";
 "Look for them" = "探す";
 "Looking at how large the chat is" = "チャットのサイズを確認中";
+"Looking at the app" = "アプリを見ています";
+"Looking for files" = "ファイルを探しています";
 "Looking for simulators" = "シミュレータを検索中";
 "Looking for suggestions" = "提案を探しています";
+"Looking something up" = "調べています";
+"Looking through your messages" = "これまでのメッセージを見ています";
 "Looking…" = "検索中…";
 "Looks around and writes a plan; nothing changes until you start it" = "調査して計画を立てます。開始するまで変更はしません";
 "Looks around, never changes anything" = "確認のみで、変更はしません";
@@ -1690,6 +1723,8 @@
 "Make a service account in the same project and give it the role Agent Platform User." = "同じプロジェクトでサービス アカウントを作り、「Agent Platform User」のロールを付けます。";
 "Make main" = "メインにする";
 "Make your shard" = "シャードを作る";
+"Making a bot" = "ボットを作っています";
+"Making a routine" = "ルーチンを作っています";
 "Making the bot" = "ボットを作成しています";
 "Manage" = "管理";
 "Manage connectors" = "コネクタを管理";
@@ -2359,6 +2394,7 @@
 "Plan before making changes" = "変更の前に計画を立てる";
 "Plan usage" = "プランの使用状況";
 "Plan usage, " = "プランの使用状況、";
+"Planning the steps" = "手順を考えています";
 "Plans" = "プラン";
 "Play" = "再生";
 "Playback position" = "再生位置";
@@ -2370,6 +2406,7 @@
 "Plugins" = "プラグイン";
 "Point at a part of the page" = "ページの一部を指定";
 "Prepare export" = "書き出しを準備";
+"Preparing a work folder" = "作業用フォルダを準備しています";
 "Presentation" = "プレゼンテーション";
 "Presentation · PPTX" = "プレゼンテーション · PPTX";
 "Preview" = "プレビュー";
@@ -2452,6 +2489,7 @@
 "React with {0}" = "{0}でリアクション";
 "React with %@" = "%1$@でリアクション";
 "React with %lld" = "%1$lldでリアクション";
+"Reacting" = "リアクションしています";
 "Reactions" = "リアクション";
 "Read" = "読み取り";
 "Read a file?" = "ファイルを読み取りますか？";
@@ -2467,9 +2505,16 @@
 "Read %@" = "%1$@に取得";
 "Read %lld" = "%1$lldに取得";
 "Reading" = "読み取り中";
+"Reading a file" = "ファイルを読んでいます";
+"Reading a page" = "ページを読んでいます";
+"Reading a skill" = "スキルを読んでいます";
 "Reading the conversation" = "会話を読み込み中";
 "Reading the folder" = "フォルダを読み込み中";
 "Reading the instructions" = "指示を読み込み中";
+"Reading what came back" = "結果を読んでいます";
+"Reading {0}" = "{0}を読んでいます";
+"Reading %@" = "%1$@を読んでいます";
+"Reading %lld" = "%1$lldを読んでいます";
 "Reading…" = "読み込み中…";
 "Reads what you send, never changes anything" = "送った内容を読み取るだけで変更はしません";
 "Ready" = "準備完了";
@@ -2526,6 +2571,7 @@
 "Remove “%@”?" = "「%1$@」を削除しますか？";
 "Remove “%lld”?" = "「%1$lld」を削除しますか？";
 "Remove…" = "削除…";
+"Removing a routine" = "ルーチンを削除しています";
 "Rename" = "名前を変更";
 "Rename session" = "セッション名を変更";
 "Renamed" = "名前を変更";
@@ -2632,7 +2678,9 @@
 "Run on" = "実行環境";
 "Run on the local model" = "ローカルモデルで実行";
 "Running" = "実行中";
+"Running a workflow" = "ワークフローを実行しています";
 "Running command" = "コマンドを実行中";
+"Running commands" = "コマンドを実行しています";
 "Running in background" = "バックグラウンドで実行中";
 "Running now. {0} tells you when it's done." = "実行しています。終わったら{0}が知らせます。";
 "Running now. %@ tells you when it's done." = "実行しています。終わったら%1$@が知らせます。";
@@ -2679,6 +2727,7 @@
 "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model." = "環境のキーチェーンに保存しました。値はチャットにもモデルにも送信されません。";
 "Saved." = "保存しました。";
 "Saving" = "保存中";
+"Saving to memory" = "メモリに保存しています";
 "Scan a code" = "コードを読み取る";
 "Scan instead" = "カメラで読み取る";
 "Scanning isn't supported on this device." = "このデバイスでは読み取りを使えません。";
@@ -2714,8 +2763,13 @@
 "Search your files?" = "ファイルを検索しますか？";
 "Searching" = "検索中";
 "Searching conversations" = "会話を検索中";
+"Searching files" = "ファイルの中を検索しています";
 "Searching folder" = "フォルダを検索中";
+"Searching for {0}" = "「{0}」を検索しています";
+"Searching for %@" = "「%1$@」を検索しています";
+"Searching for %lld" = "「%1$lld」を検索しています";
 "Searching messages" = "メッセージを検索中";
+"Searching the web" = "Webを検索しています";
 "Searching…" = "検索中…";
 "Secret" = "シークレット";
 "Section" = "セクション";
@@ -2742,6 +2796,8 @@
 "Send to all" = "すべてに送信";
 "Send to all sessions" = "全セッションに送信";
 "Send to queue" = "キューに追加";
+"Sending a message" = "メッセージを送っています";
+"Sending a notification" = "通知を送っています";
 "Sending…" = "送信中…";
 "Sent by you" = "自分が送信";
 "Sent to 1 session" = "1件のセッションに送信しました";
@@ -2781,6 +2837,7 @@
 "Set up plugins" = "プラグインを設定";
 "Set up this provider in MOSS on your environment." = "環境側のMOSSでこのプロバイダーを設定してください。";
 "Sets routines by itself" = "自分でルーチンを設定する";
+"Setting a timer" = "タイマーを設定しています";
 "Settings" = "設定";
 "Settings and tools" = "設定とツール";
 "Settings as JSON" = "設定をJSONで表示";
@@ -2960,6 +3017,10 @@
 "Started a session · %lld" = "セッションを開始しました・%1$lld";
 "Starting" = "開始中";
 "Starting a session" = "セッションを開始中";
+"Starting an agent" = "エージェントを起動しています";
+"Starting {0}" = "{0}を起動しています";
+"Starting %@" = "%1$@を起動しています";
+"Starting %lld" = "%1$lldを起動しています";
 "Starts as a copy of your conversation. {0} tells you only what matters." = "会話のコピーから始めます。大事なことだけ{0}が伝えます。";
 "Starts as a copy of your conversation. %@ tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$@が伝えます。";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "会話のコピーから始めます。大事なことだけ%1$lldが伝えます。";
@@ -2999,6 +3060,7 @@
 "Stopped after an error" = "エラーで停止";
 "Stopped by you" = "停止しました";
 "Stopping" = "停止中";
+"Stopping an agent" = "エージェントを停止しています";
 "Stopping…" = "停止中…";
 "Storage" = "ストレージ";
 "Streets unavailable · Try again" = "道路を表示できません・再試行";
@@ -3327,6 +3389,9 @@
 "This command needs its keyboard shortcut on the environment." = "このコマンドは環境側のキーボードショートカットで実行してください。";
 "This conversation" = "この会話";
 "This conversation couldn't be opened again; your next message tries once more." = "この会話を開き直せませんでした。次のメッセージでもう一度試みます。";
+"This conversation is no longer being saved: {0}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed." = "この会話は保存できなくなりました：{0}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。";
+"This conversation is no longer being saved: %@. The session goes on, but what is said until a write succeeds again will be missing when it is resumed." = "この会話は保存できなくなりました：%1$@。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。";
+"This conversation is no longer being saved: %lld. The session goes on, but what is said until a write succeeds again will be missing when it is resumed." = "この会話は保存できなくなりました：%1$lld。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。";
 "This conversation is open in another MOSS on this environment. Close it there, then try again." = "この会話は同じ環境の別のMOSSで開かれています。そちらで閉じてからもう一度お試しください。";
 "This conversation was deleted on your environment." = "この会話は環境で削除されました。";
 "This device" = "このデバイス";
@@ -3432,6 +3497,7 @@
 "Thought it through · %lld" = "思考完了・%1$lld";
 "Thread" = "スレッド";
 "Through a relay" = "中継経由";
+"Tidying up the work folder" = "作業用フォルダを片付けています";
 "Tile" = "タイル";
 "Time" = "時刻";
 "Time unavailable" = "時刻を取得できません";
@@ -3615,6 +3681,8 @@
 "Used before" = "以前使ったフォルダ";
 "Uses less reasoning for quick, straightforward tasks." = "簡単な作業向けに、考える時間を短くします。";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "難しい作業のために最も深く考えます。時間と費用が増えることがあります。";
+"Using the browser" = "ブラウザを使っています";
+"Using the computer" = "コンピュータを操作しています";
 "Using this environment" = "この環境を使用中";
 "Using {0}" = "{0}を使っています";
 "Using %@" = "%1$@を使っています";
@@ -3684,6 +3752,7 @@
 "Watch and control %lld’s screen from this phone." = "このスマートフォンから%1$lldの画面を見たり操作したりできます。";
 "Watch this tab" = "このタブを見る";
 "Watching" = "表示中";
+"Watching a command" = "コマンドの様子を見ています";
 "Web address" = "ウェブアドレス";
 "Weekdays" = "平日";
 "Weekdays at 9 AM" = "平日の午前9時";
@@ -3775,12 +3844,17 @@
 "Working" = "作業中";
 "Working folder" = "作業フォルダ";
 "Working folders" = "作業フォルダ";
+"Working on another environment" = "別の環境で作業しています";
 "Works without asking, as you would yourself." = "本人と同じように確認なしで作業します。";
 "Works without asking. Your secrets stay closed." = "確認なしで作業します。シークレットは開示されません。";
 "Workspace" = "ワークスペース";
 "Workspace ID" = "ワークスペース ID";
 "Write the new name after /rename." = "/rename の後に新しい名前を入力してください。";
 "Writing" = "書き込み中";
+"Writing a file" = "ファイルに書き込んでいます";
+"Writing {0}" = "{0}に書き込んでいます";
+"Writing %@" = "%1$@に書き込んでいます";
+"Writing %lld" = "%1$lldに書き込んでいます";
 "Written" = "直接入力";
 "Wrote" = "書き込み";
 "Wrote: " = "書き込み：";

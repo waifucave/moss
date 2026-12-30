@@ -141,6 +141,8 @@ class PhoneWordsTest {
             assertEquals("Fernがホームフォルダに\"/a/.zshrc\"を作ったため（ログインシェルが起動のたびに実行するファイル）、MOSSが隔離しました。自分で作ったもの（インストーラやログインなど）なら、ターミナルで次を実行してください：moss-core quarantine restore q-7",
                 PhoneWords.told(Told("said.madeInYourHomeAndMossPut", mapOf("a" to "Fern", "b" to "\"/a/.zshrc\"", "c" to "your login shell runs this file at every start", "d" to "q-7")), "Later words."))
             assertEquals("Later words.", PhoneWords.told(Told("said.aLaterOne"), "Later words."))
+            assertEquals("notes.mdを読んでいます", PhoneWords.told(Told("step.readingNamed", mapOf("a" to "notes.md")), "Reading notes.md"))
+            assertEquals("Comparing two recipes", PhoneWords.told(null, "Comparing two recipes"))
             assertEquals("インターネット接続なし", PhoneWords.told(null, "No internet", "waiting_for_internet"))
             assertEquals("承認が必要です", alertBody(app, "alert.card", "Needs your OK"))
             assertEquals("Needs your OK", alertBody(app, null, "Needs your OK"))

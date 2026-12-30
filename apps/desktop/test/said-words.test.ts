@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Glob } from "bun";
 import ts from "typescript";
 import { alertOf, toldOf } from "@waifucave/moss-plugin-sdk/told";
-import { alertWords, errorWords, saidWords, setWindowStrings, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { alertWords, errorWords, saidWords, setWindowStrings, stepWords, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import said from "../../../packages/plugin-sdk/src/ui/said/en.json" with { type: "json" };
 import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { type: "json" };
 import { UNSAVED } from "../../../packages/core/src/devices/json-file";
@@ -33,6 +33,7 @@ import { stuckMountLine } from "../../../packages/core/src/mount/helper-starter"
 import { TOKENS_WAITING_SENTENCE } from "../../../packages/core/src/secrets/boot-tokens";
 import { cutRulesText } from "../../../packages/core/src/sessions/atomic-file";
 import { TWO_RELAYS_NOTICE } from "../../../packages/core/src/sync/relay-mailbox";
+import { STEP_PHRASES } from "../../../packages/protocol/src/status-line";
 import { compactionNoticeText } from "../../../packages/core/src/projector/index";
 import { knownWords } from "../../../plugins/moss/plugins/plugin-index/client/known-words";
 import { sentence } from "../../../plugins/moss/plugins/settings/client/listed-words";
@@ -332,6 +333,15 @@ test("a system notification goes with the keys of MOSS's own words, and the app 
   for (const [title, body] of [["Garden: is done", "I found the tickets."], ["Alpha", "Needs your OK\nand here is why"]] as const) expect(say(title, body)).toEqual({ title, body });
   expect(say("Alpha", "Needs your OK", "en-US")).toEqual({ title: "Alpha", body: "Needs your OK" });
   expect(alertWords("ja", { title: "Alpha", body: "Needs your OK" })).toEqual({ title: "Alpha", body: "Needs your OK" });
+});
+
+test("every step a bot's line can say has its key and its Japanese, with the name in it", () => {
+  expect(STEP_PHRASES.length).toBeGreaterThan(60);
+  const said = STEP_PHRASES.map((p) => { const text = p.replace("{}", "notes.md"); return [text, toldWords(toldOf(text, "step"), "Words of a later engine.")] as const; });
+  expect(said.filter(([text, ja]) => !JAPANESE.test(ja) || text.includes("notes.md") !== ja.includes("notes.md")).map(([text]) => text)).toEqual([]);
+  // Each its own: a phrase with a name in it doesn't take another's place.
+  expect(new Set(STEP_PHRASES.map((p) => toldOf(p.replace("{}", "notes.md"), "step")!.key)).size).toBe(STEP_PHRASES.length);
+  expect(stepWords("Using the browser")).toBe("ブラウザを使っています");
 });
 
 test("every word the engine and the notifier write for a notification has its key", () => {

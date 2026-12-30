@@ -5,6 +5,7 @@ import { kitText } from "./kit-text";
 import said from "./said/en.json" with { type: "json" };
 import { saidText, saidWords } from "./said-words";
 import { windowLanguage } from "./strings";
+import { toldOf } from "../told";
 
 type Key = keyof typeof en.strings;
 const key = (part: string) => `moss.kit.notice.${part}` as Key;
@@ -48,17 +49,22 @@ export function toldWords(told: Told | undefined, text: string, code?: string): 
   if (Object.hasOwn(en.strings, at)) return kitText(at as Key, Object.fromEntries(names.map(([n, v]) => [n, timeWords(v)])));
   // What stands for a name can be a sentence too (where a file was put away from).
   if (Object.hasOwn(said.strings, at)) return saidText(at as keyof typeof said.strings, Object.fromEntries(names.map(([n, v]) => [n, v.includes(" ") ? saidWords(v) : v])));
-  return code === undefined ? saidWords(text) : noticeText(code, text);
+  return code !== undefined && Object.hasOwn(codes, code) ? noticeText(code, text) : saidWords(text);
+}
+
+/** A step the window reads from the one list itself (`statusPhrase`), in its language. */
+export const stepWords = (text: string): string => toldWords(toldOf(text, "step"), text);
+
+/** One sentence's key as the engine sent it, read only where it has the shape. */
+export function toldFrom(x: unknown): Told | undefined {
+  const { key, names } = (x ?? {}) as { key?: unknown; names?: unknown };
+  if (typeof key !== "string") return undefined;
+  const kept = Object.entries((typeof names === "object" ? names : null) ?? {}).filter((e): e is [string, string] => typeof e[1] === "string");
+  return { key, ...(kept.length === 0 ? {} : { names: Object.fromEntries(kept) }) };
 }
 
 /** A notice's keys as the engine sent them, each read only where it has the shape. */
 export function toldIn(v: unknown): { text?: Told; said?: Told } | undefined {
-  const one = (x: unknown): Told | undefined => {
-    const { key, names } = (x ?? {}) as { key?: unknown; names?: unknown };
-    if (typeof key !== "string") return undefined;
-    const kept = Object.entries((typeof names === "object" ? names : null) ?? {}).filter((e): e is [string, string] => typeof e[1] === "string");
-    return { key, ...(kept.length === 0 ? {} : { names: Object.fromEntries(kept) }) };
-  };
-  const text = one((v as { text?: unknown } | null | undefined)?.text), said = one((v as { said?: unknown } | null | undefined)?.said);
+  const text = toldFrom((v as { text?: unknown } | null | undefined)?.text), said = toldFrom((v as { said?: unknown } | null | undefined)?.said);
   return text === undefined && said === undefined ? undefined : { ...(text === undefined ? {} : { text }), ...(said === undefined ? {} : { said }) };
 }

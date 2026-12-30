@@ -7,14 +7,15 @@ import said from "./ui/said/en.json" with { type: "json" };
 import keys from "./ui/said/told.json" with { type: "json" };
 import { sentencesOf } from "./ui/sentences";
 
-/** The keys' lists: `notice` is what a bot can't say itself (`notice-codes.json`), `said` the engine's other sentences (`said/told.json`). */
+/** The keys' lists: `notice` is what a bot can't say itself (`notice-codes.json`), `said` the engine's other sentences (`said/told.json`), `alert` a notification's words and `step`
+ *  what a bot is doing (`status-line.ts` in the protocol). */
 type Find = (text: string) => { key: string; names: Record<string, string> } | undefined;
-const ALERTS = Object.keys(kit.strings).flatMap((k) => (k.startsWith("moss.kit.alert.") ? [k.slice("moss.kit.alert.".length)] : []));
+const partsOf = (list: string): string[] => Object.keys(kit.strings).flatMap((k) => (k.startsWith(`moss.kit.${list}.`) ? [k.slice(`moss.kit.${list}.`.length)] : []));
 const finds = new Map<string, Find>();
 function find(code: string): Find {
   let f = finds.get(code);
   if (f === undefined) {
-    const [prefix, parts, table] = code === "" ? ["said", keys, said.strings] as const : code === "alert" ? ["alert", ALERTS, kit.strings] as const : ["notice", (codes as Record<string, string[]>)[code] ?? [], kit.strings] as const;
+    const [prefix, parts, table] = code === "" ? ["said", keys, said.strings] as const : code === "alert" || code === "step" ? [code, partsOf(code), kit.strings] as const : ["notice", (codes as Record<string, string[]>)[code] ?? [], kit.strings] as const;
     const of = Object.fromEntries(parts.map((part) => [`${prefix}.${part}`, (table as Readonly<Record<string, unknown>>)[`moss.kit.${prefix}.${part}`] as string]));
     finds.set(code, f = sentencesOf(of, ""));
   }

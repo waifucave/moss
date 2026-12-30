@@ -54,6 +54,8 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.told(Told(key: "said.madeInYourHomeAndMossPut", names: ["a": "Fern", "b": "\"/a/.zshrc\"", "c": "your login shell runs this file at every start", "d": "q-7"]), "Later words."),
                        "Fernがホームフォルダに\"/a/.zshrc\"を作ったため（ログインシェルが起動のたびに実行するファイル）、MOSSが隔離しました。自分で作ったもの（インストーラやログインなど）なら、ターミナルで次を実行してください：moss-core quarantine restore q-7")
         XCTAssertEqual(words.told(Told(key: "said.aLaterOne"), "Later words."), "Later words.")
+        XCTAssertEqual(words.told(Told(key: "step.readingNamed", names: ["a": "notes.md"]), "Reading notes.md"), "notes.mdを読んでいます")
+        XCTAssertEqual(words.told(nil, "Comparing two recipes"), "Comparing two recipes")
         XCTAssertEqual(words.told(nil, "No internet", "waiting_for_internet"), "インターネット接続なし")
         XCTAssertEqual(words.failure(nil, body), body)
         words.choose("en")

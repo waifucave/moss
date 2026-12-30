@@ -291,6 +291,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return row
     }
     public var warning: Warning?
+    /// The words of a warning or a note of MOSS's own by their key, where the engine sends one.
+    public var told: Told?
     /// The same in a coding session, which says it as a line of its own.
     var lineWarning: Warning?
     public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
@@ -676,7 +678,7 @@ public enum EngineEvent: Hashable, Sendable {
     /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.
     case turnClock(subject: String, at: Int64)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
-    case turnStep(subject: String, text: String?)
+    case turnStep(subject: String, text: String?, told: Told? = nil)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
     case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)

@@ -15,13 +15,13 @@ import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
 import type { KeptTime } from "../routines/engine";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { transcriptsDir } from "../sessions/ids";
+import { PLAN_NOTE_LABEL } from "../sessions/wire";
 import { timeOf } from "./messages/lines";
 import type { SayWarning } from "./warnings";
 import { messageOf } from "./messages/ledger";
 
 const DAY = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, TRIES = 3;
-/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
-export const PLAN_NOTE_LABEL = "Paused by itself";
+export { PLAN_NOTE_LABEL } from "../sessions/wire";
 /** What the person is told of a plan that is nearly used up: behind the bell (`title`, `said`) and in the bot's chat (`text`). The apps know these sentences by
  *  their fixed parts (`plan` in the kit's `notice-codes.json`). */
 export function planNearlyUsedWords(o: { usedPercent: number; plan: string; resetsAt?: number; timeZone?: string }): { title: string; said: string; text: string } {

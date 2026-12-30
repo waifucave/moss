@@ -35,6 +35,7 @@
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
 import { SecretName, AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
@@ -214,6 +215,8 @@ const TO_THE_BOT = new Set(["Routine paused", "Browser", "Screen", "Background c
 
 /** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
+/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
+export const PLAN_NOTE_LABEL = "Paused by itself";
 /** The label of the note that opens what another environment held before it followed the conversation here (`DurableSessionHost`), and of no other. */
 export const EARLIER_ON = "Earlier on ";
 
@@ -249,8 +252,18 @@ function turnCompletedStopReason(reason: TurnEnd["reason"]): "end_turn" | "abort
   }
 }
 
+/** MOSS's own words to the person go to the apps with their key; the log keeps the English alone. */
+function withKey(event: WireEvent): WireEvent {
+  const { type, text, warning, label, from } = event;
+  if (typeof text !== "string") return event;
+  const plan = type === "note" && label === PLAN_NOTE_LABEL && (from as { kind?: unknown } | undefined)?.kind === "core";
+  if (!plan && type !== "continuity_warning") return event;
+  const told = toldOf(text, plan ? "plan" : typeof warning === "string" ? warning : undefined) ?? toldOf(text);
+  return told === undefined ? event : { ...event, told };
+}
+
 export function projectRecord(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
-  const event = eventOf(record, opts);
+  const said = eventOf(record, opts), event = said === undefined ? undefined : withKey(said);
   if (event === undefined || opts.kind !== "bot") return event;
   // A bot's own words and files, and the person's: with the message's id and what became of it (`MessageStamp`).
   const files = event.type === "reply_files" && typeof event["of"] === "string" ? event["of"] : undefined;

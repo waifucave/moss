@@ -1,5 +1,5 @@
 import { notifierTells, personsCard, type CardStart } from "@waifucave/moss-protocol/card-starter";
-import { saidWords, toldIn } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { saidWords, toldFrom, toldIn, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { joinWords } from "./needs-you";
 import { workPort } from "../../../../plugins/moss/plugins/screen-view/client/work/port";
 import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
@@ -201,9 +201,10 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   // The runtime's own warning: that the conversation can't be saved any more, for one.
   if (e.type === "continuity_warning" && e.warning === "runtime_notice" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "note", text: saidWords(e.text.trim()).slice(0, 2_000), at };
-  if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text), at };
+  if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: toldWords(toldFrom(e.told), e.text), at };
+  const told = toldFrom(e.told), keyed = told === undefined ? {} : { told };
   // No internet: the model MOSS runs itself answered, or the message waits. The window says these by their kind (`noticeText`), so they go as they came.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at, warning: e.warning };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at, warning: e.warning, ...keyed };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
   // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
@@ -243,7 +244,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     if ((e.from as { kind?: unknown } | undefined)?.kind === "core") {
       if (label === "Saved secret" && /^[A-Za-z0-9._-]{1,96}$/.test(said)) return { id, from: "note", text: said, at, savedSecret: said };
       // The person's plan is nearly used up: no bot says it.
-      if (label === "Paused by itself" && said !== "") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan" };
+      if (label === "Paused by itself" && said !== "") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan", ...keyed };
       // An older engine still sends the person two that only its bot needs.
       if (label === "Plugin stopped" || label.startsWith("Earlier on ")) return undefined;
     }
@@ -1426,7 +1427,7 @@ export class MossEngine {
     const bot = typeof e?.sessionId === "string" ? this.sessionBot.get(e.sessionId) : undefined;
     if (bot === undefined) return;
     if (e.type === "turn_step") {
-      const step = typeof e.text === "string" ? oneLine(e.text, 80) : null;
+      const told = toldFrom(e.told), step = typeof e.text !== "string" ? null : told === undefined ? oneLine(e.text, 80) : toldWords(told, oneLine(e.text, 80));
       if (step === "" || (this.steps.has(bot) && this.steps.get(bot) === step)) return;
       this.steps.set(bot, step);
       this.changed();

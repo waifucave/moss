@@ -85,19 +85,26 @@ fn the_protocols_fixtures_decode() {
     let m = item("bot_message");
     assert_eq!((m.id.as_str(), m.session.as_str(), m.seq, m.at), ("s_alpha#12", "s_alpha", 12, 1781270000000));
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
-    assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
+    assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None, told: None });
     // What a bot can't say itself is a kind of its own, the engine's note about the person's plan too; a warning of another kind keeps its plain text.
     let warns = |warning: &str| engine::session_item(&json!({ "type": "continuity_warning", "warning": warning, "seq": 5, "sessionId": "s1", "ts": 1, "text": "Said." })).unwrap().kind;
     for (name, warning) in [
         ("waiting_for_internet", WarningKind::WaitingForInternet), ("local_model", WarningKind::LocalModel),
         ("waiting_for_allowance", WarningKind::WaitingForAllowance), ("model_ended", WarningKind::ModelEnded),
     ] {
-        assert_eq!(warns(name), ItemKind::Warning { warning, text: "Said.".into() });
+        assert_eq!(warns(name), ItemKind::Warning { warning, text: "Said.".into(), told: None });
     }
-    assert_eq!(warns("cross_domain_replay_dropped"), ItemKind::Note { label: None, text: "Said.".into(), approval: None });
+    assert_eq!(warns("cross_domain_replay_dropped"), ItemKind::Note { label: None, text: "Said.".into(), approval: None, told: None });
     let note = |from: Value| engine::session_item(&json!({ "type": "note", "from": from, "label": "Paused by itself", "seq": 5, "sessionId": "s1", "ts": 1, "text": "95 % is used." })).unwrap().kind;
-    assert_eq!(note(json!({ "kind": "core" })), ItemKind::Warning { warning: WarningKind::Plan, text: "95 % is used.".into() });
+    assert_eq!(note(json!({ "kind": "core" })), ItemKind::Warning { warning: WarningKind::Plan, text: "95 % is used.".into(), told: None });
     assert!(matches!(note(json!({ "kind": "plugin", "pluginId": "pack" })), ItemKind::Note { .. }));
+    // Its words come with their key, where the engine sends one: a warning's, a note's and a step's.
+    let told = json!({ "key": "notice.localTitle", "names": { "name": "Small" } });
+    let kept = Some(engine::Told { key: "notice.localTitle".into(), names: vec![engine::ToldName { name: "name".into(), value: "Small".into() }] });
+    let with = |v: Value| { let mut v = v; for (k, x) in [("seq", json!(5)), ("sessionId", json!("s1")), ("ts", json!(1)), ("told", told.clone())] { v[k] = x; } engine::session_item(&v).unwrap().kind };
+    assert_eq!(with(json!({ "type": "continuity_warning", "warning": "local_model", "text": "Said." })), ItemKind::Warning { warning: WarningKind::LocalModel, text: "Said.".into(), told: kept.clone() });
+    assert_eq!(with(json!({ "type": "continuity_warning", "warning": "project_rules_unfinished", "text": "Said." })), ItemKind::Note { label: None, text: "Said.".into(), approval: None, told: kept.clone() });
+    assert_eq!(with(json!({ "type": "turn_step", "text": "Thinking" })), ItemKind::TurnStep { text: Some("Thinking".into()), told: kept });
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
     assert_eq!(
         item("agent_finished").kind,

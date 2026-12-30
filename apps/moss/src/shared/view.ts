@@ -334,6 +334,8 @@ export interface Message {
   failureDetail?: string;
   /** A note about the connection, a plan or the model, which the bot can't say itself: a card like a failed turn's, orange, or red when the model has ended. */
   warning?: Warning;
+  /** Its words by their key, where the engine sends one. */
+  told?: Told;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
   opened?: string;
   /** The `seq` of the event this message was first shown as, which a later delivery change names. */

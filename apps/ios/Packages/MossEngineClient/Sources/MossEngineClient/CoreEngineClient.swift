@@ -582,8 +582,8 @@ public actor CoreEngineClient: EngineClient {
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             if app == .code, bot == nil, let began, began > 0 { emit(.turnClock(subject: session, at: began)) }
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
-        case .turnStep(let text):
-            emit(.turnStep(subject: session, text: text))
+        case .turnStep(let text, let told):
+            emit(.turnStep(subject: session, text: text, told: told))
         case .replyBubble(let text, let first, let answers):
             emit(.replyBubble(subject: session, text: text, first: first, answers: answers))
         case .turnEnded, .turnFailed:

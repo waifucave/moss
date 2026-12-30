@@ -7,10 +7,10 @@ import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PluginApi } from "@waifucave/moss-plugin-sdk";
-import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
+import { EMPTY_STRINGS, setWindowStrings, toldWords } from "@waifucave/moss-plugin-sdk/ui";
 import { besideIt, ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
-import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
+import type { ApprovalItem, BotItem, NoteItem, ToolItem } from "../client/types";
 
 afterEach(cleanup);
 
@@ -71,7 +71,8 @@ describe("project", () => {
     setWindowStrings({ lang: "ja", strings: {} });
     try {
       const [note] = project([ev("turn_started"), ev("continuity_warning", { warning: "project_rules_unfinished", text: "/a/.claude/settings.json couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file." })]).items;
-      expect((note as { text: string }).text).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
+      const { text, notice, told } = note as NoteItem;
+      expect(toldWords(told, text, notice)).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
     } finally { setWindowStrings(EMPTY_STRINGS); }
   });
 

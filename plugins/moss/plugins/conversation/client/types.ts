@@ -1,3 +1,4 @@
+import type { Told } from "@waifucave/moss-plugin-sdk/ui";
 // The conversation view's props contract: everything it draws arrives as plain data (structured-clone
 // shapes, spec §5.4's limits), plus callbacks the host routes back. Nothing here is read from the
 // daemon directly; in M2 the shell maps the core's conversation stream onto these shapes.
@@ -374,6 +375,8 @@ export interface NoteItem extends ItemBase {
   failureDetail?: string;
   /** The engine's own notice (no internet, an allowance used up, a model that has ended), said in the window's language. */
   notice?: string;
+  /** Its words by their key, where the engine sends one. */
+  told?: Told;
   delivery?: Delivery;
 }
 

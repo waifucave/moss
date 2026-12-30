@@ -718,6 +718,14 @@ describe("the status line's inputs", () => {
     await until(() => step() === null);
     e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Comparing two fares" });
     await until(() => step() === "Comparing two fares");
+    // In a Japanese window MOSS's own words are Japanese, by their key; what the model calls its own work stays.
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Reading notes.md", told: { key: "step.readingNamed", names: { a: "notes.md" } } });
+      await until(() => step() === "notes.mdを読んでいます");
+      e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Checking the agents of the week" });
+      await until(() => step() === "Checking the agents of the week");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
     e.hear("juniper", { type: "turn_completed", seq: 10, ts: 2, threadId: "main", stopReason: "end_turn", inputTokens: 0, outputTokens: 0 });
     await until(() => step() === undefined);
     expect(JSON.stringify(engine.view())).not.toContain("secret");

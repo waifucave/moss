@@ -1,6 +1,8 @@
 package com.waifucave.moss.phone.vm
 
+import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.phoneText
+import com.waifucave.moss.phone.ui.told
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -645,7 +647,7 @@ class ConversationModel(
             }
             is EngineEvent.TurnStep -> if (event.subject == sessionID) {
                 heard = true
-                think { step(event.text, it) }
+                think { step(event.text?.let { words -> PhoneWords.told(event.told, words) }, it) }
             }
             is EngineEvent.ReplyBubble -> if (event.subject == sessionID) bubble(event.text, event.first, event.answers)
             // Asked or closed here or on another device: the composer's place shows what is open now.

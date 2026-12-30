@@ -447,7 +447,7 @@ public final class ConversationModel {
                 pace.come(.replyBubble(subject: subject, text: part, first: begun.isEmpty && i == 0, answers: m.replyTo.map { ReplyLink(id: $0, thread: m.thread ?? $0, said: m.replied) }), letters: part.count, at: now)
             }
             pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
-        case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
+        case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
              .corrected(let subject, _, _) where subject == sessionID, .reacted(let subject, _, _, _, _) where subject == sessionID,
              .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _, _) where subject == sessionID:
@@ -565,9 +565,9 @@ public final class ConversationModel {
                 nextHint()
                 refreshBox()
             }
-        case .turnStep(let subject, let text) where subject == sessionID:
+        case .turnStep(let subject, let text, let told) where subject == sessionID:
             heard = true
-            think { $0.step(text, at: $1) }
+            think { $0.step(text.map { PhoneWords.current.told(told, $0) }, at: $1) }
         case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
             if first, kind == .bot { held.removeAll(where: \.isCard) }

@@ -158,12 +158,12 @@ class DeliveryMappingTest {
         val kinds = listOf(WarningKind.WAITING_FOR_INTERNET to Warning.internet, WarningKind.LOCAL_MODEL to Warning.localModel,
             WarningKind.WAITING_FOR_ALLOWANCE to Warning.allowance, WarningKind.PLAN to Warning.plan, WarningKind.MODEL_ENDED to Warning.modelEnded)
         for ((kind, warning) in kinds) {
-            val i = item(6, ItemKind.Warning(kind, "Said."))
+            val i = item(6, ItemKind.Warning(kind, "Said.", null))
             assertEquals(warning, Typed.message(i, true) { null }!!.warning)
             assertEquals(null to "Said.", message(i)!!.let { it.warning to it.text })
         }
         for ((label, bots) in listOf("Plugin stopped" to true, "Earlier on Studio" to true, "Forecast" to false))
-            assertEquals(label, bots, Typed.message(item(7, ItemKind.Note(label, "Said.", null)), true) { null }!!.forBot)
+            assertEquals(label, bots, Typed.message(item(7, ItemKind.Note(label, "Said.", null, null)), true) { null }!!.forBot)
     }
 
     @Test fun anAgentTheBotStartedIsItsSessionsBlock() {

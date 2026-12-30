@@ -348,6 +348,8 @@
 "Asked {0}." = "Asked {0}.";
 "Asked %@." = "Asked %1$@.";
 "Asked %lld." = "Asked %1$lld.";
+"Asking for access" = "Asking for access";
+"Asking you a question" = "Asking you a question";
 "Asking…" = "Asking…";
 "Asks before it does anything" = "Asks before it does anything";
 "Asks first: {0}" = "Asks first: {0}";
@@ -366,6 +368,7 @@
 "At %lld of %lld" = "At %1$lld of %2$lld";
 "Attached" = "Attached";
 "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names." = "Attached: an agent works on one environment at a time and moves when it attaches to another. By folder (Beta 1): each command runs on the environment whose folder it names.";
+"Attaching a file" = "Attaching a file";
 "Attachment" = "Attachment";
 "Attachments" = "Attachments";
 "Audio output" = "Audio output";
@@ -509,6 +512,8 @@
 "Changes apply from the next message." = "Changes apply from the next message.";
 "Changes here last until you leave the demo." = "Changes here last until you leave the demo.";
 "Changes in this turn" = "Changes in this turn";
+"Changing a bot's instructions" = "Changing a bot's instructions";
+"Changing a setting" = "Changing a setting";
 "Channel or person" = "Channel or person";
 "Chart" = "Chart";
 "Chat" = "Chat";
@@ -539,11 +544,19 @@
 "Check your changes and wait for work in this folder to finish." = "Check your changes and wait for work in this folder to finish.";
 "Check your session list." = "Check your session list.";
 "Checkbox" = "Checkbox";
+"Checking a plugin" = "Checking a plugin";
 "Checking branch" = "Checking branch";
+"Checking its tools" = "Checking its tools";
 "Checking requests" = "Checking requests";
 "Checking that this works. It can take two minutes. You can close this." = "Checking that this works. It can take two minutes. You can close this.";
+"Checking the agents" = "Checking the agents";
 "Checking the change." = "Checking the change.";
 "Checking the code" = "Checking the code";
+"Checking the environments" = "Checking the environments";
+"Checking the notifications" = "Checking the notifications";
+"Checking the routines" = "Checking the routines";
+"Checking the saved keys" = "Checking the saved keys";
+"Checking the settings" = "Checking the settings";
 "Checking…" = "Checking…";
 "Checks" = "Checks";
 "Checks " = "Checks ";
@@ -667,6 +680,7 @@
 "Connected now" = "Connected now";
 "Connected through a slow relay: video is not available" = "Connected through a slow relay: video is not available";
 "Connecting" = "Connecting";
+"Connecting to an environment" = "Connecting to an environment";
 "Connecting to your environments" = "Connecting to your environments";
 "Connecting to your environment…" = "Connecting to your environment…";
 "Connecting voice" = "Connecting voice";
@@ -712,10 +726,12 @@
 "Copy link" = "Copy link";
 "Copy session ID" = "Copy session ID";
 "Copying" = "Copying";
+"Copying files between environments" = "Copying files between environments";
 "Copying to {0}" = "Copying to {0}";
 "Copying to %@" = "Copying to %1$@";
 "Copying to %lld" = "Copying to %1$lld";
 "Correct" = "Correct";
+"Correcting a message" = "Correcting a message";
 "Cost" = "Cost";
 "Cost is incomplete. Usage by model couldn’t be loaded." = "Cost is incomplete. Usage by model couldn’t be loaded.";
 "Cost per day" = "Cost per day";
@@ -1000,6 +1016,10 @@
 "Edit %lld" = "Edit %1$lld";
 "Edited" = "Edited";
 "Editing" = "Editing";
+"Editing a file" = "Editing a file";
+"Editing {0}" = "Editing {0}";
+"Editing %@" = "Editing %1$@";
+"Editing %lld" = "Editing %1$lld";
 "Edits files freely, asks before other risky actions" = "Edits files freely, asks before other risky actions";
 "Effort" = "Effort";
 "Effort (optional)" = "Effort (optional)";
@@ -1158,6 +1178,7 @@
 "Find or create branch" = "Find or create branch";
 "Find or enter owner/repository" = "Find or enter owner/repository";
 "Find project" = "Find project";
+"Finding the right tool" = "Finding the right tool";
 "Finish" = "Finish";
 "Finish and keep sessions" = "Finish and keep sessions";
 "Finish project" = "Finish project";
@@ -1286,6 +1307,7 @@
 "Guests · %@" = "Guests · %1$@";
 "Guests · %lld" = "Guests · %1$lld";
 "HTTPS index address" = "HTTPS index address";
+"Handing on a task" = "Handing on a task";
 "Happy" = "Happy";
 "Has a question for you" = "Has a question for you";
 "Has access" = "Has access";
@@ -1381,6 +1403,7 @@
 "Installed · %@" = "Installed · %1$@";
 "Installed · %lld" = "Installed · %1$lld";
 "Installed." = "Installed.";
+"Installing a plugin" = "Installing a plugin";
 "Instructions" = "Instructions";
 "Instructions and memory" = "Instructions and memory";
 "Instructions for every project" = "Instructions for every project";
@@ -1536,6 +1559,7 @@
 "Leave the demo and tap Get started to pair." = "Leave the demo and tap Get started to pair.";
 "Leave your devices" = "Leave your devices";
 "Leave your devices?" = "Leave your devices?";
+"Leaving an environment" = "Leaving an environment";
 "Left" = "Left";
 "Left arrow" = "Left arrow";
 "Lemon" = "Lemon";
@@ -1564,6 +1588,10 @@
 "Listen" = "Listen";
 "Listening" = "Listening";
 "Listening…" = "Listening…";
+"Listing the models" = "Listing the models";
+"Listing {0}'s models" = "Listing {0}'s models";
+"Listing %@'s models" = "Listing %1$@'s models";
+"Listing %lld's models" = "Listing %1$lld's models";
 "Listing…" = "Listing…";
 "Little is moving on the screen" = "Little is moving on the screen";
 "Live" = "Live";
@@ -1593,6 +1621,7 @@
 "Loading models" = "Loading models";
 "Loading options" = "Loading options";
 "Loading streets" = "Loading streets";
+"Loading the local model" = "Loading the local model";
 "Loading your environment's settings" = "Loading your environment's settings";
 "Loading {0}'s settings" = "Loading {0}'s settings";
 "Loading %@'s settings" = "Loading %1$@'s settings";
@@ -1614,8 +1643,12 @@
 "Look for the card to confirm." = "Look for the card to confirm.";
 "Look for them" = "Look for them";
 "Looking at how large the chat is" = "Looking at how large the chat is";
+"Looking at the app" = "Looking at the app";
+"Looking for files" = "Looking for files";
 "Looking for simulators" = "Looking for simulators";
 "Looking for suggestions" = "Looking for suggestions";
+"Looking something up" = "Looking something up";
+"Looking through your messages" = "Looking through your messages";
 "Looking…" = "Looking…";
 "Looks around and writes a plan; nothing changes until you start it" = "Looks around and writes a plan; nothing changes until you start it";
 "Looks around, never changes anything" = "Looks around, never changes anything";
@@ -1690,6 +1723,8 @@
 "Make a service account in the same project and give it the role Agent Platform User." = "Make a service account in the same project and give it the role Agent Platform User.";
 "Make main" = "Make main";
 "Make your shard" = "Make your shard";
+"Making a bot" = "Making a bot";
+"Making a routine" = "Making a routine";
 "Making the bot" = "Making the bot";
 "Manage" = "Manage";
 "Manage connectors" = "Manage connectors";
@@ -2359,6 +2394,7 @@
 "Plan before making changes" = "Plan before making changes";
 "Plan usage" = "Plan usage";
 "Plan usage, " = "Plan usage, ";
+"Planning the steps" = "Planning the steps";
 "Plans" = "Plans";
 "Play" = "Play";
 "Playback position" = "Playback position";
@@ -2370,6 +2406,7 @@
 "Plugins" = "Plugins";
 "Point at a part of the page" = "Point at a part of the page";
 "Prepare export" = "Prepare export";
+"Preparing a work folder" = "Preparing a work folder";
 "Presentation" = "Presentation";
 "Presentation · PPTX" = "Presentation · PPTX";
 "Preview" = "Preview";
@@ -2452,6 +2489,7 @@
 "React with {0}" = "React with {0}";
 "React with %@" = "React with %1$@";
 "React with %lld" = "React with %1$lld";
+"Reacting" = "Reacting";
 "Reactions" = "Reactions";
 "Read" = "Read";
 "Read a file?" = "Read a file?";
@@ -2467,9 +2505,16 @@
 "Read %@" = "Read %1$@";
 "Read %lld" = "Read %1$lld";
 "Reading" = "Reading";
+"Reading a file" = "Reading a file";
+"Reading a page" = "Reading a page";
+"Reading a skill" = "Reading a skill";
 "Reading the conversation" = "Reading the conversation";
 "Reading the folder" = "Reading the folder";
 "Reading the instructions" = "Reading the instructions";
+"Reading what came back" = "Reading what came back";
+"Reading {0}" = "Reading {0}";
+"Reading %@" = "Reading %1$@";
+"Reading %lld" = "Reading %1$lld";
 "Reading…" = "Reading…";
 "Reads what you send, never changes anything" = "Reads what you send, never changes anything";
 "Ready" = "Ready";
@@ -2526,6 +2571,7 @@
 "Remove “%@”?" = "Remove “%1$@”?";
 "Remove “%lld”?" = "Remove “%1$lld”?";
 "Remove…" = "Remove…";
+"Removing a routine" = "Removing a routine";
 "Rename" = "Rename";
 "Rename session" = "Rename session";
 "Renamed" = "Renamed";
@@ -2632,7 +2678,9 @@
 "Run on" = "Run on";
 "Run on the local model" = "Run on the local model";
 "Running" = "Running";
+"Running a workflow" = "Running a workflow";
 "Running command" = "Running command";
+"Running commands" = "Running commands";
 "Running in background" = "Running in background";
 "Running now. {0} tells you when it's done." = "Running now. {0} tells you when it's done.";
 "Running now. %@ tells you when it's done." = "Running now. %1$@ tells you when it's done.";
@@ -2679,6 +2727,7 @@
 "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model." = "Saved to your environment’s keychain. The value stays out of chat and isn’t sent to the model.";
 "Saved." = "Saved.";
 "Saving" = "Saving";
+"Saving to memory" = "Saving to memory";
 "Scan a code" = "Scan a code";
 "Scan instead" = "Scan instead";
 "Scanning isn't supported on this device." = "Scanning isn't supported on this device.";
@@ -2714,8 +2763,13 @@
 "Search your files?" = "Search your files?";
 "Searching" = "Searching";
 "Searching conversations" = "Searching conversations";
+"Searching files" = "Searching files";
 "Searching folder" = "Searching folder";
+"Searching for {0}" = "Searching for {0}";
+"Searching for %@" = "Searching for %1$@";
+"Searching for %lld" = "Searching for %1$lld";
 "Searching messages" = "Searching messages";
+"Searching the web" = "Searching the web";
 "Searching…" = "Searching…";
 "Secret" = "Secret";
 "Section" = "Section";
@@ -2742,6 +2796,8 @@
 "Send to all" = "Send to all";
 "Send to all sessions" = "Send to all sessions";
 "Send to queue" = "Send to queue";
+"Sending a message" = "Sending a message";
+"Sending a notification" = "Sending a notification";
 "Sending…" = "Sending…";
 "Sent by you" = "Sent by you";
 "Sent to 1 session" = "Sent to 1 session";
@@ -2781,6 +2837,7 @@
 "Set up plugins" = "Set up plugins";
 "Set up this provider in MOSS on your environment." = "Set up this provider in MOSS on your environment.";
 "Sets routines by itself" = "Sets routines by itself";
+"Setting a timer" = "Setting a timer";
 "Settings" = "Settings";
 "Settings and tools" = "Settings and tools";
 "Settings as JSON" = "Settings as JSON";
@@ -2960,6 +3017,10 @@
 "Started a session · %lld" = "Started a session · %1$lld";
 "Starting" = "Starting";
 "Starting a session" = "Starting a session";
+"Starting an agent" = "Starting an agent";
+"Starting {0}" = "Starting {0}";
+"Starting %@" = "Starting %1$@";
+"Starting %lld" = "Starting %1$lld";
 "Starts as a copy of your conversation. {0} tells you only what matters." = "Starts as a copy of your conversation. {0} tells you only what matters.";
 "Starts as a copy of your conversation. %@ tells you only what matters." = "Starts as a copy of your conversation. %1$@ tells you only what matters.";
 "Starts as a copy of your conversation. %lld tells you only what matters." = "Starts as a copy of your conversation. %1$lld tells you only what matters.";
@@ -2999,6 +3060,7 @@
 "Stopped after an error" = "Stopped after an error";
 "Stopped by you" = "Stopped by you";
 "Stopping" = "Stopping";
+"Stopping an agent" = "Stopping an agent";
 "Stopping…" = "Stopping…";
 "Storage" = "Storage";
 "Streets unavailable · Try again" = "Streets unavailable · Try again";
@@ -3327,6 +3389,9 @@
 "This command needs its keyboard shortcut on the environment." = "This command needs its keyboard shortcut on the environment.";
 "This conversation" = "This conversation";
 "This conversation couldn't be opened again; your next message tries once more." = "This conversation couldn't be opened again; your next message tries once more.";
+"This conversation is no longer being saved: {0}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed." = "This conversation is no longer being saved: {0}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed.";
+"This conversation is no longer being saved: %@. The session goes on, but what is said until a write succeeds again will be missing when it is resumed." = "This conversation is no longer being saved: %1$@. The session goes on, but what is said until a write succeeds again will be missing when it is resumed.";
+"This conversation is no longer being saved: %lld. The session goes on, but what is said until a write succeeds again will be missing when it is resumed." = "This conversation is no longer being saved: %1$lld. The session goes on, but what is said until a write succeeds again will be missing when it is resumed.";
 "This conversation is open in another MOSS on this environment. Close it there, then try again." = "This conversation is open in another MOSS on this environment. Close it there, then try again.";
 "This conversation was deleted on your environment." = "This conversation was deleted on your environment.";
 "This device" = "This device";
@@ -3432,6 +3497,7 @@
 "Thought it through · %lld" = "Thought it through · %1$lld";
 "Thread" = "Thread";
 "Through a relay" = "Through a relay";
+"Tidying up the work folder" = "Tidying up the work folder";
 "Tile" = "Tile";
 "Time" = "Time";
 "Time unavailable" = "Time unavailable";
@@ -3615,6 +3681,8 @@
 "Used before" = "Used before";
 "Uses less reasoning for quick, straightforward tasks." = "Uses less reasoning for quick, straightforward tasks.";
 "Uses the most reasoning for difficult tasks. This can take longer and cost more." = "Uses the most reasoning for difficult tasks. This can take longer and cost more.";
+"Using the browser" = "Using the browser";
+"Using the computer" = "Using the computer";
 "Using this environment" = "Using this environment";
 "Using {0}" = "Using {0}";
 "Using %@" = "Using %1$@";
@@ -3684,6 +3752,7 @@
 "Watch and control %lld’s screen from this phone." = "Watch and control %1$lld’s screen from this phone.";
 "Watch this tab" = "Watch this tab";
 "Watching" = "Watching";
+"Watching a command" = "Watching a command";
 "Web address" = "Web address";
 "Weekdays" = "Weekdays";
 "Weekdays at 9 AM" = "Weekdays at 9 AM";
@@ -3775,12 +3844,17 @@
 "Working" = "Working";
 "Working folder" = "Working folder";
 "Working folders" = "Working folders";
+"Working on another environment" = "Working on another environment";
 "Works without asking, as you would yourself." = "Works without asking, as you would yourself.";
 "Works without asking. Your secrets stay closed." = "Works without asking. Your secrets stay closed.";
 "Workspace" = "Workspace";
 "Workspace ID" = "Workspace ID";
 "Write the new name after /rename." = "Write the new name after /rename.";
 "Writing" = "Writing";
+"Writing a file" = "Writing a file";
+"Writing {0}" = "Writing {0}";
+"Writing %@" = "Writing %1$@";
+"Writing %lld" = "Writing %1$lld";
 "Written" = "Written";
 "Wrote" = "Wrote";
 "Wrote: " = "Wrote: ";

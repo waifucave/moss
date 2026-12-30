@@ -9,6 +9,7 @@
 import { CODE_FONT, CODE_THEME_IDS } from "./code-look";
 import { z } from "zod";
 import { utf16 } from "./strings";
+import { AlertTold, Told } from "./told";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { MessageId, MessageReplyOn } from "./messages";
@@ -18,6 +19,7 @@ import { WindowProgram } from "./surfaces";
 
 /** The hello feature the engine announces when it serves `app.unsavedHold`: the app calls only when it sees it, so an older
  *  engine is never sent the call. */
+export { AlertTold, Told };
 export const UNSAVED_HOLD_FEATURE = "unsaved-hold";
 /** The most panels one app can report (more is the same answer: some work is unsaved). */
 export const UNSAVED_HOLD_MAX = 10_000;
@@ -41,15 +43,6 @@ export const BOT_FILE_MAX_BYTES = 50 * 1024 * 1024;
 
 /** The most notices the engine keeps (the newest), and the most one event or list carries. */
 export const NOTICES_MAX = 200;
-
-/** One of the engine's own sentences by its key in the apps' lists (`said.twoRelaysAreOnSoMoss`) and the names in it: the app that shows it says it in the person's
- *  language. The English sentence always goes with it, for an app that doesn't know the key. */
-export const Told = z.object({ key: utf16(100, 1).regex(/^[a-z]+\.[A-Za-z0-9]+$/), names: z.record(utf16(40, 1), utf16(400)).optional() });
-export type Told = z.infer<typeof Told>;
-
-/** A notification's words by their keys: its title, and its body line by line. Each only where every word of it is one of the lists'. */
-export const AlertTold = z.object({ title: Told.optional(), body: z.array(Told).max(16).optional() });
-export type AlertTold = z.infer<typeof AlertTold>;
 
 /** One engine notice (spec: things the engine has to tell the person that are neither a card nor a message): a plain
  *  sentence already written for a person, with where it is about. The same kind and where, said again, is the same

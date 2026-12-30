@@ -1,4 +1,4 @@
-import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, toldFrom } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The core's session events as the view's items, so the view never reads the core's shapes directly. The events are
 // lane B's (on `lane/b-m0`):
@@ -580,7 +580,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
         if (e.warning === "runtime_notice" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: e.warning === "project_rules_unfinished" ? saidWords(text) : text, notice: e.warning, tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, ...(toldFrom(e.told) === undefined ? {} : { told: toldFrom(e.told)! }), tone: "info" });
         break;
       }
       case "agent_error": {

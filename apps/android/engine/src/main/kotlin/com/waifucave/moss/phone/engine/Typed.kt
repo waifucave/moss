@@ -55,7 +55,7 @@ object Typed {
     /** An engine notice: counts clamped into an Int (the core caps a list at 200; a count is the engine's own number). */
     fun notice(n: CNotice) = EngineNotice(n.id, n.text, n.names, n.more?.toLong()?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt(), n.first, n.at,
         n.count.toLong().coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), n.seen, n.warning?.let(::warning), n.said, n.told?.let(::told), n.toldSaid?.let(::told))
-    private fun told(t: com.waifucave.moss.phonecore.Told) = com.waifucave.moss.phone.model.Told(t.key, t.names.associate { it.name to it.value })
+    fun told(t: com.waifucave.moss.phonecore.Told) = com.waifucave.moss.phone.model.Told(t.key, t.names.associate { it.name to it.value })
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession, portrait = b.portrait)
 
@@ -188,13 +188,13 @@ object Typed {
             // A command that waited for the person carries its outcome, which the screen says in the person's words. A note is its words, without the engine's label.
             is ItemKind.SavedSecret -> ChatMessage(i.id, MessageRole.note, k.name, i.at, savedSecret = k.name)
             is ItemKind.Note -> {
-                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf)?.let {
+                k.approval?.let { ChatMessage(i.id, MessageRole.note, k.text, i.at, approval = approval(it)) } ?: note(k.text)?.copy(reportOf = i.reportOf, told = k.told?.let(::told))?.let {
                     // An older engine still sends the person two that only its bot needs.
                     if (bot && (k.label == "Plugin stopped" || k.label?.startsWith("Earlier on ") == true)) it.copy(forBot = true) else it
                 }
             }
             // A card in a bot's chat; a coding session keeps its line.
-            is ItemKind.Warning -> note(k.text)?.let { if (bot) it.copy(warning = warning(k.warning)) else it.copy(lineWarning = warning(k.warning)) }
+            is ItemKind.Warning -> note(k.text)?.let { it.copy(told = k.told?.let(::told)).let { m -> if (bot) m.copy(warning = warning(k.warning)) else m.copy(lineWarning = warning(k.warning)) } }
             // A coding session's quiet lines, and what they go by (`QuietLines`). A bot's conversation has none.
             is ItemKind.TurnStarted -> quiet(QuietLine.Began)
             is ItemKind.ConnectionProblem -> quiet(QuietLine.Connection)
