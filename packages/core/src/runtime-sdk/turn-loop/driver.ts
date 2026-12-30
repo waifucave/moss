@@ -3993,7 +3993,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#releasePromptHolds("interrupt");
   }
 
-  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<{ compacted: boolean }> {
+  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<{ compacted: boolean; nothing?: true }> {
     if (this.#stopped || req.signal.aborted) return { compacted: false };
     // A compaction is a model request: none while the pause holds or this computer doesn't run the bot (lane D's host
     // asks `mayStart` first too).
@@ -4001,9 +4001,9 @@ export class BotSessionDriver implements SessionDriver {
     return this.#whileWorking(() => this.#compact(req.signal));
   }
 
-  async #compact(signal: AbortSignal): Promise<{ compacted: boolean }> {
+  async #compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {
     const state = this.#readState();
-    if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false };
+    if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false, nothing: true };
     const inc = await this.#openAlone();
     if (this.#stopped || signal.aborted) return { compacted: false };
     const shorten = inc.query.compact?.bind(inc.query);
@@ -4022,6 +4022,8 @@ export class BotSessionDriver implements SessionDriver {
       const r = await Promise.race([compact.then(() => "done" as const), aborted]);
       if (r === "aborted") return { compacted: false };
     } catch (err) {
+      // The runtime keeps the last exchanges as they are: a conversation of no more than those has nothing to shorten.
+      if ((err as { code?: unknown } | null)?.code === "nothing_to_compact") return { compacted: false, nothing: true };
       this.#log("bot driver: compaction failed");
       return { compacted: false };
     } finally {

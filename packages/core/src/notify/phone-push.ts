@@ -52,8 +52,8 @@ interface Options {
   changed?: () => void;
   /** What this computer's desktop tells the person of while they are at it (`DeskNotices.telling`), for the other environments. */
   desk?: () => Promise<DeskLevel | undefined>;
-  /** Everything that waits for the person now, one entry for each thing (`CoreNotices.waiting`). */
-  waiting?: () => readonly Notice[];
+  /** Everything that waits for the person now, one entry for each thing (`CoreNotices.waiting`); undefined until the sessions are known. */
+  waiting?: () => readonly Notice[] | undefined;
   /** How long several things that end together are taken as one. */
   settleMs?: number;
 }
@@ -163,7 +163,7 @@ export class PhoneAlerts {
   async state(id: string, input: PhonePush) {
     const answer = await this.#state(id, input);
     const app = this.paired(id)?.app;
-    if (input.front === undefined || input.off === true || app === undefined || answer.status === "off") return answer;
+    if (input.front === undefined || input.off === true || app === undefined || answer.status === "off" || this.o.waiting?.() === undefined) return answer;
     const stand = this.stand(app);
     this.told.set(id, JSON.stringify(stand));
     return { ...answer, ...stand };
@@ -235,6 +235,8 @@ export class PhoneAlerts {
       else if (pair.account === account) this.registered.add(id);
     }
     this.o.changed?.();
+    // (What waited when the engine ended may be over: the phones hear it once at a start.)
+    this.settle();
   }
 
   inFront(app: PhoneApp) {
@@ -290,7 +292,7 @@ export class PhoneAlerts {
 
   private async quiet(): Promise<void> {
     const account = await this.o.account()?.accountId();
-    if (!account) return;
+    if (!account || this.o.waiting?.() === undefined) return;
     for (const app of ["moss", "code"] as const) {
       const stand = this.stand(app), said = JSON.stringify(stand);
       const blobs = await this.sealedFor(account, app, (pair) => ({ waits: stand.waits }), (id) => this.told.get(id) !== said && !((this.fronts.get(id) ?? 0) > this.now()));

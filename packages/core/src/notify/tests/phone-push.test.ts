@@ -206,3 +206,25 @@ test("a phone hears the true number of what waits; when something is over the nu
   // Withdrawn, a phone hears no more of it.
   expect(await alerts.state(id, { v: 1, front: false, off: true })).toEqual({ v: 1, status: "off" });
 });
+
+test("an engine's start: a phone hears once what still waits, never before the sessions are known", async () => {
+  const id = "c".repeat(32), store = new MemorySecretStore(), sent: { path: string; badge: number }[] = [];
+  const phone: DeviceRecord = { id, kind: "phone", app: "moss", os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false };
+  let waiting: { kind: "card"; bot: string; session: string }[] | undefined;
+  const engine = () => new PhoneAlerts({
+    store, registry: () => ({ get: () => phone, list: () => [phone] }), device: () => "studio", front: () => false, now: () => 100, waiting: () => waiting, settleMs: 1,
+    account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }),
+    fetch: async (req) => { const path = new URL(req.url).pathname; if (req.method === "POST") sent.push({ path, badge: ((await req.json()) as { badge: number }).badge }); return new Response(null, { status: 204 }); },
+  });
+  await engine().state(id, { v: 1, registration: { app: "moss", env: "sandbox", at: 100, publicKey: "", token: "", signature: "" } });
+  const next = engine();
+  await next.sweep();
+  await Bun.sleep(20);
+  expect([sent, await next.state(id, { v: 1, front: false })]).toEqual([[], expect.not.objectContaining({ badge: expect.anything() })]);
+  waiting = [];
+  next.settle();
+  await Bun.sleep(20);
+  next.settle();
+  await Bun.sleep(20);
+  expect(sent).toEqual([{ path: "/v1/quiet", badge: 0 }]);
+});

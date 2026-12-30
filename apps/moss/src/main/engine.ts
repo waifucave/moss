@@ -730,6 +730,13 @@ export class MossEngine {
     return n;
   }
 
+  /** Hears each time the cards that wait are known anew (a connection's first list). */
+  onCardsListed(fn: () => void): () => void {
+    this.cardsListedListeners.add(fn);
+    return () => this.cardsListedListeners.delete(fn);
+  }
+  private cardsListedListeners = new Set<() => void>();
+
   /** Whether a card still waits for its answer. */
   cardWaits(id: string): boolean { return this.sealed.isPending(id); }
 
@@ -763,6 +770,8 @@ export class MossEngine {
       }
     }
     if (place.kind !== "elsewhere") return;
+    // (MOSS Code got the engine's own notification about it, and shows that: a card has one. An older engine doesn't say.)
+    if (place.tells !== undefined && place.tells !== "moss") return;
     if (this.elsewhereSaid.has(id) || !this.sealed.isPending(id)) return;
     MossEngine.remember(this.elsewhereSaid, id);
     const c = this.cards.get(id);
@@ -1209,7 +1218,7 @@ export class MossEngine {
     for (const c of listed?.cards ?? []) { const id = (c as { id?: unknown } | null)?.id; if (typeof id === "string" && this.resolvedCards.has(id)) continue; this.cardArrived(c); }
     const placed = await this.loadPlacements();
     const ok = listed !== undefined && placed;
-    if (ok) this.listed.cards = true;
+    if (ok) { this.listed.cards = true; for (const l of this.cardsListedListeners) l(); }
     return ok;
   }
 

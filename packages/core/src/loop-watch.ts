@@ -165,7 +165,7 @@ export function pathKind(arg: unknown): "live folder" | "home" | "MOSS home" | "
 
 /** The names MOSS itself gives folders and files in its home. */
 const OWN_NAMES: ReadonlySet<string> = new Set(`agents app-icons.json approved audit.jsonl background backups bin bots browser builtin-skills.json bundled-plugins cache catalog.json
-  children cleaner.jsonl cloud.json computer-use computer-use.sock computer.json computers connector-icons connector-tasks.json core.lock core.sock cowork daemon deleted.json
+  children cleaner.jsonl cloud.json computer-use computer-use.sock computer.json computers connector-icons connector-tasks.json core.lock core.sock cowork daemon deleted.json desk-notices.json
   devices diffs downloads earlier embedded-process-groups.json engine.json engine-records exclusions.json files grants.json history.jsonl home home.marker host host.json index.db
   install.json instructions.md keys keys-left.json last-opened.json lease leases levels library link-port local-model login logs made-in-home.jsonl main.json mcp-servers.json
   memory memory-keys.json memory-peers.json meta.json migration models moss-core moss.db moss.json moss.md notices.json notifications.json official-agent-spool opened-last.json

@@ -237,7 +237,8 @@ import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices, mayTellPerson } from "./notify/core-updates";
 import { DeskNotices, deskLevelFrom } from "./notify/desk-notices";
-import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
+import { LeftNotices } from "./notify/left-notices";
+import { notifyLayerMethods, notifyMuteMethods, NotifyService } from "./notify/service";
 import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor, type PersonInstallDoor } from "./plugin-host/registry-methods";
 import { refuseWhileUpdating } from "./bots/update-gate";
 import { TakeOver, takeOverMethods } from "./take-over/service";
@@ -4902,7 +4903,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // ...and moves it to a place by the route its own sidebar uses (`moss-core app open`, `app where`).
   Object.assign(mossLaneHandlers, appOpenHandlers(appDoors));
   // This computer's app, for the desktop notifier's door (`app.notify`): every app connection here, none remote.
-  const desktopPort: DesktopPort = {
+  const desktopPort = new LeftNotices({ home: mossHome, clock: new SystemClock(), log: (line) => console.error(line), desktop: {
     notify: (params) => {
       // One program shows it: the background host while it runs, else the window that takes its place.
       const host = hostSupervision?.door.hostConn();
@@ -4911,9 +4912,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return apps.length > 0;
     },
     close: (id) => {
-      for (const c of (mossServer?.connections() ?? []).filter((x) => x.role === "app")) c.send("app.notify.close", id === undefined ? {} : { id });
+      const apps = (mossServer?.connections() ?? []).filter((x) => x.role === "app");
+      for (const c of apps) c.send("app.notify.close", id === undefined ? {} : { id });
+      // (MOSS's own window shows none of these.)
+      return apps.some((c) => c.surface !== "moss");
     },
-  };
+  } });
   let notifyService: NotifyService | undefined;
   /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
   let coreNotices: CoreNotices | undefined;
@@ -5556,7 +5560,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
     store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
     device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
-    desk: async () => deskNotices?.telling(), waiting: () => coreNotices?.waiting() ?? [],
+    desk: async () => deskNotices?.telling(), waiting: () => coreNotices?.waiting(),
   });
   let stopPresence: (() => void) | undefined;
   mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
@@ -6614,6 +6618,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         let unreadAtStart: Map<string, boolean> | undefined;
         const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { const push = () => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }; if (deskNotices === undefined) push(); else void deskNotices.phone(u, push); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line),
           unread: (bot) => (unreadAtStart ??= new Map(side.bots.summaries().map((s) => [s.id, s.unread]))).get(bot) === true, over: () => phoneAlerts.settle() });
+        phoneAlerts.settle();
+        const offLeft = desktopPort.follow(side.host);
         const router = mossServer!.surfaces.router;
         const desk = deskNotices = new DeskNotices({
           host: side.host, clock: new SystemClock(), desktop: desktopPort, level: () => deskLevelFrom(settings), inSight: (id) => router.inSight(id), watchSight: (fn) => router.watchSight(fn), open: () => router.open("code"), elsewhere: () => phoneAlerts.deskElsewhere(),
@@ -6624,7 +6630,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             return at !== undefined && ((await mossServer!.ask(at, "app.atDesk", {}, 2_000)) as { active?: unknown }).active === true;
           },
         });
-        return () => { settingsChangeListeners.delete(refreshLabels); sessionLabels?.close(); sessionLabels = undefined; offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; desk.close(); deskNotices = undefined; };
+        return () => { settingsChangeListeners.delete(refreshLabels); sessionLabels?.close(); sessionLabels = undefined; offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; desk.close(); deskNotices = undefined; offLeft(); };
       },
       registry: registry,
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's
