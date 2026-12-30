@@ -46,11 +46,11 @@ test("MOSS Code's window: everything while no host runs; only its window once on
 test("one card in one place: MOSS Code's window draws a card placed in it, and the net before any placement; the host never draws one", () => {
   const strip = { kind: "strip", program: "code", window: "main" } as const;
   const conversation = { kind: "conversation", program: "code", window: "main" } as const;
-  const elsewhere = [{ kind: "elsewhere" }, { kind: "island" }, { kind: "strip", program: "moss", window: "main" }] as const;
+  const elsewhere = [{ kind: "elsewhere" }, { kind: "strip", program: "moss", window: "main" }] as const;
   expect([strip, conversation, undefined].map((p) => fallbackMayDraw(p, true))).toEqual([true, true, true]);
   // One that waits for a window, and one in MOSS's own window, is not this app's to draw.
-  expect(elsewhere.map((p) => fallbackMayDraw(p, true))).toEqual([false, false, false]);
-  expect([strip, conversation, undefined, ...elsewhere].map((p) => fallbackMayDraw(p, mountPlan("host", undefined).mainWindow))).toEqual([false, false, false, false, false, false]);
+  expect(elsewhere.map((p) => fallbackMayDraw(p, true))).toEqual([false, false]);
+  expect([strip, conversation, undefined, ...elsewhere].map((p) => fallbackMayDraw(p, mountPlan("host", undefined).mainWindow))).toEqual([false, false, false, false, false]);
 });
 
 test("a host the engine gave up on: the window takes back all but the screen's surfaces", () => {

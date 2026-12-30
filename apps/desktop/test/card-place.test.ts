@@ -154,13 +154,12 @@ describe("the app's own card is MOSS's own window: answering it is not leaving t
 describe("lane RT: the engine's router places the card, and the press gate follows the placement", () => {
   const strip = { kind: "strip", program: "code", window: "main" } as const;
   const conversation = { kind: "conversation", program: "code", window: "main" } as const;
-  const waits = { kind: "elsewhere" } as const, island = { kind: "island" } as const;
+  const waits = { kind: "elsewhere" } as const;
 
-  test("the engine's place: the conversation; the strip (unless the conversation on screen draws it); else it waits, also where an older engine says the island", () => {
+  test("the engine's place: the conversation; the strip (unless the conversation on screen draws it); else it waits", () => {
     expect(placeFromEngine(conversation, { front: true, drawnInWindow: false })).toBe("conversation");
     expect(placeFromEngine(strip, { front: true, drawnInWindow: false })).toBe("window");
     expect(placeFromEngine(strip, { front: true, drawnInWindow: true })).toBe("conversation");
-    expect(placeFromEngine(island, { front: true, drawnInWindow: true })).toBe("waits");
     expect(placeFromEngine(waits, { front: false, drawnInWindow: false })).toBe("waits");
     // Before the engine has placed it: the old rule.
     expect(placeFromEngine(undefined, { front: false, drawnInWindow: true })).toBe("waits");
@@ -168,7 +167,7 @@ describe("lane RT: the engine's router places the card, and the press gate follo
 
   test("the press gate follows the placement, never focus; the fallback card answers wherever the card is", () => {
     expect(pressMayBeTaken({ from: "window", placed: strip })).toBe(true);
-    for (const placed of [waits, island, { kind: "strip", program: "moss", window: "moss" }] as const) expect([placed, pressMayBeTaken({ from: "window", placed })]).toEqual([placed, false]);
+    for (const placed of [waits, { kind: "strip", program: "moss", window: "moss" }] as const) expect([placed, pressMayBeTaken({ from: "window", placed })]).toEqual([placed, false]);
     expect(pressMayBeTaken({ from: "fallback", placed: waits })).toBe(true);
   });
 

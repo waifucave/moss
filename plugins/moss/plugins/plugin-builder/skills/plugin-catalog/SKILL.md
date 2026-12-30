@@ -206,7 +206,6 @@ Each token is the CSS variable `--moss-color-accent` for `color.accent`: its dot
 - **icon**: `icon.size` (dimension), `icon.stroke` (number), `icon.size.bar` (dimension), `icon.stroke.bar` (number), `icon.size.small` (dimension)
 - **appearance**: `appearance` (keyword)
 - **motion**: `motion.fast` (duration), `motion.medium` (duration), `motion.slow` (duration), `motion.easing` (easing), `motion.spring.response` (number), `motion.spring.damping` (number)
-- **island**: `island.surface` (color), `island.rim` (color), `island.text` (color), `island.muted` (color), `island.faint` (color), `island.attention` (color), `island.accept` (color), `island.accept.text` (color), `island.refuse` (color), `island.refuse.text` (color), `island.working` (color), `island.success` (color), `island.danger` (color), `island.option` (color), `island.option.hover` (color), `island.card` (color), `island.card.rim` (color), `island.shadow` (shadow)
 - **pill**: `pill.surface` (color), `pill.rim` (color), `pill.text` (color), `pill.muted` (color), `pill.placeholder` (color), `pill.placeholder.typing` (color), `pill.send` (color), `pill.send.glyph` (color), `pill.accessory` (color), `pill.attention` (color), `pill.accept` (color), `pill.accept.text` (color), `pill.success` (color), `pill.danger` (color), `pill.option` (color), `pill.option.hover` (color), `pill.shadow` (shadow), `pill.plume.tail` (color), `pill.plume.body` (color), `pill.plume.hot` (color)
 
 <!-- end generated -->

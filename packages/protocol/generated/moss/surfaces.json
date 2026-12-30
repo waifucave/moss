@@ -216,19 +216,6 @@
                       "properties": {
                         "kind": {
                           "type": "string",
-                          "const": "island"
-                        }
-                      },
-                      "required": [
-                        "kind"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
                           "const": "elsewhere"
                         },
                         "tells": {
@@ -518,18 +505,6 @@
                 "properties": {
                   "kind": {
                     "type": "string",
-                    "const": "island"
-                  }
-                },
-                "required": [
-                  "kind"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
                     "const": "elsewhere"
                   },
                   "tells": {
@@ -609,18 +584,6 @@
                   "kind",
                   "program",
                   "window"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "kind": {
-                    "type": "string",
-                    "const": "island"
-                  }
-                },
-                "required": [
-                  "kind"
                 ]
               },
               {

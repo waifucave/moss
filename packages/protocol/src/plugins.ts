@@ -287,6 +287,8 @@ export const PluginSettingView = z.object({
   set: z.boolean(),
   /** A changed default waits for the user's OK (§5.6). */
   defaultPending: z.boolean().optional(),
+  /** The page of Settings it stands on in place of its plugin's own (the manifest's `page`). */
+  page: utf16(32, 1).optional(),
   /** Its value feeds what the plugin runs or reaches (a host, a server's arguments or environment, a hook's): the
    *  user's change to it asks on a sealed card first. */
   asks: z.literal(true).optional(),

@@ -57,7 +57,7 @@ or one the user ticked for it) beats what dresses every bot's tab, so a plugin t
 takes the look a bot gives its own.
 
 **The island is gone** (the bar at the top of the screen that MOSS had): a plugin that fills `island.line` or `island.tab` installs
-and runs as before, and nothing shows those entries; `moss plugin validate` says so (`point_unshown`). Say what is new with a
+and runs as before, and nothing shows those entries; `moss plugin validate` says so (`point_unshown`; `token_unshown` for a theme's `island.*` tokens). Say what is new with a
 notification (plugin-host), or in a part of the window.
 
 The OK card says what a plugin with a bot brings beside it, in one line ("Everywhere, with a switch of its own: …"),

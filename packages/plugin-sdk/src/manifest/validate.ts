@@ -19,7 +19,7 @@ const ACTIVE_EXTENSIONS = /\.(html?|xhtml|xml|svgz?|m?js|cjs|mjs|ts|tsx|jsx|css|
 import { TOOL_HOOK_EVENTS, type HookEvent } from "../catalogs/hooks";
 import { hookReadsStdinAsScript } from "./hook-command";
 import { CORE_POINTS, CORE_POINT_NAMES, WELL_KNOWN_POINT_NAMES, dataPointInfo, isPlatformDataPoint } from "../catalogs/points";
-import { OWN_PANEL_KEY_RE, SAME_ON_EVERY_TAB, SPOT_NAMES, botsOffer, foldTitle, isOwnPanelKey, isReservedPluginName, spotInfo } from "../catalogs/spots";
+import { OWN_PANEL_KEY_RE, SAME_ON_EVERY_TAB, SPOT_NAMES, botsOffer, isOwnPanelKey, isReservedPluginName, spotInfo } from "../catalogs/spots";
 import { holdsBot, marksAppParts, pluginParts, skillItem } from "./parts";
 import { treePathProblem } from "../formats/tree-hash";
 import { parseJsonc } from "../jsonc";
@@ -276,7 +276,7 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
   return true;
 }
 
-function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean, all: Record<string, unknown>): void {
+function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean, all: Record<string, unknown>, bundled: boolean): void {
   const at = ["settings", key];
   const type = s.type as string;
   const options = Array.isArray(s.options) ? s.options.map((o) => (typeof o === "string" ? o : isObject(o) && (typeof o.value === "string" || typeof o.value === "number") ? String(o.value) : "")) : undefined;
@@ -291,6 +291,8 @@ function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasH
   if (s.about === "portrait" && !(type === "string" && s.scope === "bot" && s.hidden === true && s.dependsOn !== undefined)) f.warn("setting_portrait", at, "`about: \"portrait\"` applies only to a `hidden` `string` of scope `bot` that names in `dependsOn` what it is a picture of");
   if (s.dependsOn !== undefined && !(perBot(s) && perBot(all[s.dependsOn as string]))) f.warn("setting_depends_on", at, "`dependsOn` names another setting of this plugin, and both are of scope `bot` or `bot-device`");
   if (s.userOnly === true && !(type === "boolean" && (s.scope === "device" || s.scope === "bot-device") && s.default !== true)) f.error("plugin", "setting_user_only", at, "`userOnly` is for a `boolean` setting of scope `device` or `bot-device` that isn't on by default: one that syncs would be switched on from another device");
+  if (s.page !== undefined && !bundled) f.error("plugin", "setting_page_bundled_only", [...at, "page"], "only a setting of the plugins MOSS ships can say on which page of Settings it stands; yours is on your plugin's own page");
+  if (s.page !== undefined && perBot(s)) f.warn("setting_page", at, "`page` applies only to a setting of scope `account` or `device`");
   if (s.default === undefined) return;
   if (type === "secret") {
     f.error("plugin", "setting_secret_default", [...at, "default"], "a secret has no default: secrets go to the credential store only");
@@ -610,7 +612,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     else if (capabilities.indexOf(c) !== i) f.warn("capability_duplicate", ["capabilities", i], `"${c}" is listed twice`);
   });
 
-  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host), top.settings);
+  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host), top.settings, opts.bundled === true);
   // A helper (§5.2): a macOS app in the plugin's tree that the engine starts through Launch Services and supervises,
   // which holds the OS permissions its plugin's programs need. macOS only, top-level only, and spoken to over the socket
   // the engine names (`--socket`): an app Launch Services starts has no pipes to anyone.
@@ -1360,7 +1362,6 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
     f.error("entry", "ui_window_not_surface", [...at, "window"], "`window` is for `app.surface` entries");
     return false;
   }
-  const bundledTree = ctx.topId === BUNDLED_ROOT_PLUGIN;
   if (isObject(e.window)) {
     // What a surface may do is what its plugin's OK card says (F4, the owner's ruling of 2026-11-15): no door checks a plugin's id.
     const needs = (field: string, cap: string, why: string): boolean => {
@@ -1390,17 +1391,6 @@ function checkUi(f: Findings, e: Record<string, unknown>, at: Seg[], ctx: CoreCt
     }
     if ((e.toggles === undefined) === (e.command === undefined)) {
       f.error("entry", "ui_tray_field", [...at], "an `app.tray` entry has either `toggles` (the id of one of the plugin's own surfaces) or `command` (one of its own commands)");
-      return false;
-    }
-  }
-  if (spot?.reserved && !bundledTree) {
-    const id = typeof e.id === "string" ? e.id : spotName;
-    if (spot.reserved.ids.some((r) => foldTitle(r) === foldTitle(id))) {
-      f.error("entry", "ui_reserved", [...at, "id"], `"${id}" is reserved for MOSS's own ${spotName} entry`);
-      return false;
-    }
-    if (typeof e.title === "string" && spot.reserved.titles.some((t) => foldTitle(t) === foldTitle(e.title as string))) {
-      f.error("entry", "ui_reserved", [...at, "title"], `"${e.title}" is reserved for MOSS's own ${spotName} entry`);
       return false;
     }
   }

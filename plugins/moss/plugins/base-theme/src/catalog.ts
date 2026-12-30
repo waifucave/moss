@@ -31,8 +31,6 @@ export interface TokenSpec {
   readonly doc: string;
 }
 
-/** What a token of the island says: the name stays, so a theme that sets it stays a theme. */
-const UNSHOWN = "Accepted, and nothing is drawn in it any more: MOSS's island is gone.";
 const t = (name: string, type: TokenType, doc: string): TokenSpec => ({ name, type, doc });
 
 export const TOKENS: readonly TokenSpec[] = [
@@ -168,25 +166,6 @@ export const TOKENS: readonly TokenSpec[] = [
   t("motion.easing", "easing", "The default ease."),
   t("motion.spring.response", "number", "The surfaces' spring: seconds per oscillation."),
   t("motion.spring.damping", "number", "The surfaces' spring: damping fraction."),
-  // MOSS's island, gone since 2026-12-30: themes set these, so they stay names a theme may set. Nothing is drawn in them.
-  t("island.surface", "color", UNSHOWN),
-  t("island.rim", "color", UNSHOWN),
-  t("island.text", "color", UNSHOWN),
-  t("island.muted", "color", UNSHOWN),
-  t("island.faint", "color", UNSHOWN),
-  t("island.attention", "color", UNSHOWN),
-  t("island.accept", "color", UNSHOWN),
-  t("island.accept.text", "color", UNSHOWN),
-  t("island.refuse", "color", UNSHOWN),
-  t("island.refuse.text", "color", UNSHOWN),
-  t("island.working", "color", UNSHOWN),
-  t("island.success", "color", UNSHOWN),
-  t("island.danger", "color", UNSHOWN),
-  t("island.option", "color", UNSHOWN),
-  t("island.option.hover", "color", UNSHOWN),
-  t("island.card", "color", UNSHOWN),
-  t("island.card.rim", "color", UNSHOWN),
-  t("island.shadow", "shadow", UNSHOWN),
   // The Dispatch pill: a black liquid shell over any desktop, dark whatever the appearance.
   t("pill.surface", "color", "The Dispatch pill's black."),
   t("pill.rim", "color", "The pill's hairline rim."),
@@ -265,8 +244,8 @@ export const SYSTEM_ACCENT = "system";
 export const AUTO_INK = "auto";
 
 /** The tokens that may be `"system"` (lane B's `SYSTEM_ACCENT_TOKENS`): the accent, its fill, the focus ring, the approve
- *  button and the pill's ✓ circle (and the island's, which nothing draws any more). */
-export const SYSTEM_ACCENT_TOKENS: readonly string[] = ["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "island.accept", "pill.accept"];
+ *  button and the pill's ✓ circle. */
+export const SYSTEM_ACCENT_TOKENS: readonly string[] = ["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "pill.accept"];
 
 /** Filled accent controls (lane B's `SYSTEM_LABEL_FILLS`): `"system"` there is the accent darkened in its own hue until
  *  white text reaches 4.5:1, so the label is always white, as the reference app draws it. `from` is the token whose
@@ -293,7 +272,6 @@ export const CATALOG_ACCENTS: Readonly<Record<string, { readonly light: string; 
   "color.accent.fill": { light: "#0A0A0A", dark: "#F2F2F2" },
   "color.focus": { light: "#7A7A7A", dark: "#8C8C8C" },
   "card.approve.background": { light: "#0A0A0A", dark: "#F2F2F2" },
-  "island.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
   "pill.accept": { light: "#F2F2F2", dark: "#F2F2F2" },
 };
 
@@ -314,6 +292,5 @@ export const AUTO_INKS: Readonly<Record<string, AutoInk>> = {
   "color.accent.contrast": { accent: "color.accent.fill", background: "color.surface", floor: 4.5 },
   "color.accent.glyph": { accent: "color.accent", background: "color.surface", floor: 3, darkInk: "color.accent.ink" },
   "card.approve.text": { accent: "card.approve.background", background: "card.background", floor: 4.5 },
-  "island.accept.text": { accent: "island.accept", background: "island.surface", floor: 3, darkInk: "color.accent.ink" },
   "pill.accept.text": { accent: "pill.accept", background: "pill.surface", floor: 3, darkInk: "color.accent.ink" },
 };

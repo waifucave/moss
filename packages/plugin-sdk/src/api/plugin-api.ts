@@ -158,17 +158,6 @@ export interface NotifierUpdate {
   sender: { pluginId: string; name: string; bundled: boolean };
 }
 
-/** What an `island.line` entry's handler returns. Nothing asks for it any more: MOSS's island, the bar at the top of the screen, is gone.
- *  The type stays for the plugins that name it. */
-export interface IslandLine {
-  text: string;
-  icon?: string;
-  progress?: number;
-  bot?: string;
-}
-/** An `island.line` entry's handler (never called any more). */
-export type IslandLineHandler = (args: undefined, ctx: HandlerContext) => Promise<IslandLine | null | undefined> | IslandLine | null | undefined;
-
 /** A `webhook.ingress` entry's handler (§7): an object of handlers the webhook trigger calls through `points.call`
  *  with `method`. Provisional for lanes D (the trigger) and I (the forwarder). Webhooks reach the trigger by pull:
  *  `next` waits up to `waitMs` (at most `WEBHOOK_NEXT_WAIT_MAX_MS`), and the trigger sets that call's `timeoutMs` to

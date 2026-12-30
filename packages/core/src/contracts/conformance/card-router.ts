@@ -111,14 +111,12 @@ export function runCardRouterConformance(make: CardRouterFactory): void {
     test("the press gate follows the placement: a window only for its own, and nobody for a card that waits", () => {
       const { router } = setup();
       router.pending({ id: "card_aaaaaa", session: "s_1" });
-      expect(router.mayPress("card_aaaaaa", { kind: "island" })).toBe(false);
       expect(router.mayPress("card_aaaaaa", { kind: "window", program: "code", window: "main" })).toBe(false);
       router.report({ connId: 1, program: "code" }, codeShows("s_1"));
-      expect(router.mayPress("card_aaaaaa", { kind: "island" })).toBe(false);
       expect(router.mayPress("card_aaaaaa", { kind: "window", program: "code", window: "main" })).toBe(true);
       // Never forwarded from one program to another.
       expect(router.mayPress("card_aaaaaa", { kind: "window", program: "moss", window: "main" })).toBe(false);
-      expect(router.mayPress("card_unknown", { kind: "island" })).toBe(false);
+      expect(router.mayPress("card_unknown", { kind: "window", program: "code", window: "main" })).toBe(false);
     });
   });
 }

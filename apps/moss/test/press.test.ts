@@ -183,7 +183,7 @@ describe("a press on a card MOSS draws", () => {
     r.front.focused = false;
     expect(await go(r, r.press("card_juniper_book"))).toMatchObject({ accepted: false });
     r.front.focused = true;
-    for (const kind of ["elsewhere", "island"] as const) expect(stackingRule({ kind }, { window: "main", visible: true, focused: true, minimized: false })).toBe("the card is placed elsewhere");
+    expect(stackingRule({ kind: "elsewhere" }, { window: "main", visible: true, focused: true, minimized: false })).toBe("the card is placed elsewhere");
     expect(stackingRule({ kind: "strip", program: "code", window: "main" }, { window: "main", visible: true, focused: true, minimized: false })).toBe("the card is placed in another window");
     expect(stackingRule({ kind: "conversation", program: "moss", window: "main" }, { window: "main", visible: true, focused: true, minimized: false })).toBeUndefined();
   });

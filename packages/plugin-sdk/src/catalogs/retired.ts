@@ -78,3 +78,9 @@ export const UNSHOWN_POINTS: ReadonlySet<string> = new Set(["island.tab", "islan
 
 /** What an author reads of the ones a manifest fills. */
 export const unshownMessage = (names: readonly string[]): string => `${names.map((n) => `\`${n}\``).join(" and ")}: MOSS has no island any more, so this is shown nowhere; the rest of the plugin works as before`;
+
+/** A token of the island's, which a theme may still set: the theme loads as before, and the token colours nothing. */
+export const isUnshownToken = (name: string): boolean => name.startsWith("island.");
+
+/** What an author reads of them, once for a theme. */
+export const UNSHOWN_TOKENS_MESSAGE = "`island.*`: MOSS has no island any more, so these tokens colour nothing; the rest of the theme works as before";

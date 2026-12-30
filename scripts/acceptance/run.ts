@@ -8241,7 +8241,12 @@ async function notificationClickRun(app: { exe: string; args: string[] }): Promi
           ...baseEnv(), MOSS_USER_DATA: join(root, "notification-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "notification-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
         });
       },
-      approve: async (id) => { const card = await until("the deletion's card", 30_000, async () => (await cards(driver)).find((k) => k.id === id), 300); await approveInWindow(driver, card, hostLog); },
+      installAsker: async () => {
+        const id = "acceptance-cards-a";
+        await driver.request("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", id) } }, 60_000);
+        return (await until("the cards fixture's OK card", 60_000, async () => (await cards(driver)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 300)).id;
+      },
+      approve: async (id) => { const card = await until("the card to answer", 30_000, async () => (await cards(driver)).find((k) => k.id === id), 300); await approveInWindow(driver, card, hostLog); },
       freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
     }));
   } catch (err) {

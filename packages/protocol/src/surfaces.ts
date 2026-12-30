@@ -147,9 +147,6 @@ export const CardPlacement = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("conversation"), program: WindowProgram, window: WindowId, tells: MossTells }),
   /** In that window's own strip, drawn by the core: it shows another session, or the card has none. */
   z.object({ kind: z.literal("strip"), program: WindowProgram, window: WindowId, tells: MossTells }),
-  /** Never given any more: on the island, the bar at the top of the screen that older versions had. An older engine beside a newer app may still say it, and
-   *  the app takes it for `elsewhere`. */
-  z.object({ kind: z.literal("island") }),
   /** No window is open on this computer: the card waits for one, a device or the CLI. */
   z.object({ kind: z.literal("elsewhere"),
     /** The one program that says with a notification that it waits: the background host; without one MOSS Code for a card whose engine's notice it showed as the
@@ -172,14 +169,13 @@ export const RoutedCard = z.object({
 });
 export type RoutedCard = z.infer<typeof RoutedCard>;
 
-/** Where a press on a card's sealed button came from: a window's sealed frame (or an older version's island's). */
-export type PressPlace = { kind: "window"; program: WindowProgram; window: string } | { kind: "island" };
+/** Where a press on a card's sealed button came from: a window's sealed frame. */
+export type PressPlace = { kind: "window"; program: WindowProgram; window: string };
 
 /** Whether a press from `from` may be taken for a card placed at `placement` (never judged by window
  *  focus, §3.5). A press is never forwarded from one program to another. Presence decides only
  *  where; the press rules of §5.5 still judge the press itself. */
 export function pressMatchesPlacement(placement: CardPlacement, from: PressPlace): boolean {
-  if (from.kind === "island") return placement.kind === "island";
   return (placement.kind === "conversation" || placement.kind === "strip") && placement.program === from.program && placement.window === from.window;
 }
 

@@ -203,6 +203,8 @@ function checkTokens(where: string, tokens: unknown, problems: string[], options
     return;
   }
   for (const [name, value] of Object.entries(tokens)) {
+    // (MOSS's island is gone: a theme that set its tokens stays a theme, and they colour nothing.)
+    if (name.startsWith("island.")) continue;
     const spec = tokenSpec(name);
     const own = !spec && (options.plugin !== undefined ? isPluginTokenName(name, options.plugin) : isAnyPluginToken(name));
     // The `plugin` group holds plugins' own tokens only; anything else must read as a catalog name.

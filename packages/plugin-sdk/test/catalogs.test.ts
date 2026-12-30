@@ -355,23 +355,15 @@ describe("points and spots", () => {
     expect(trigger("webhook", { id: "moss", namespace: "moss" })).toEqual([]);
   });
 
-  test("lane G's asks: reserved island tabs, always-on-top surfaces and pill targets' handlers are the moss tree's rules", () => {
+  test("lane G's asks: the words MOSS keeps for itself, always-on-top surfaces and pill targets' handlers are the moss tree's rules", () => {
     const entry = (ui: Record<string, unknown>, parent?: { id: string; namespace: string }, capabilities: string[] = []) => validateManifest(
       { manifest: 1, ...(parent ? {} : { id: "home" }), name: "Home", capabilities, engines: { moss: "^1.0.0" }, client: { entry: "ui/index.js" }, host: { entry: "host/index.ts" }, contributes: { ui: [ui] } },
       parent ? { parent, folderName: "home", bundled: true } : { folderName: "home" },
     ).issues.filter((i) => i.code !== "point_unshown").map((i) => `${i.code}:${i.path}`);
     const MOSS = { id: "moss", namespace: "moss" };
-    // A third-party island tab can't pose as Needs you, by id or by title in any case or width.
-    expect(entry({ spot: "island.tab", id: "needs-you", component: "Tab", title: "Lights" })).toEqual(["ui_reserved:/contributes/ui/0/id"]);
-    expect(entry({ spot: "island.tab", id: "lights", component: "Tab", title: "ＮＥＥＤＳ  you" })).toEqual(["ui_reserved:/contributes/ui/0/title"]);
-    expect(entry({ spot: "island.tab", id: "lights", component: "Tab", title: "Lights" })).toEqual([]);
-    expect(entry({ spot: "island.tab", id: "needs-you", component: "Tab", title: "Needs you" }, MOSS)).toEqual([]);
-    // Invisible characters, lookalike letters, accents and punctuation don't make it another title (#179's review).
-    for (const title of ["Needs\u200B you", "Needs y\u043Eu", "N\u0435eds you", "Ne\u0301eds you!", "needs_you", "NEEDS\u2060 YOU"]) {
-      expect([title, entry({ spot: "island.tab", id: "lights", component: "Tab", title })]).toEqual([title, ["ui_reserved:/contributes/ui/0/title"]]);
-    }
-    expect(entry({ spot: "island.tab", id: "needs_you", component: "Tab", title: "Lights" })).toEqual(["ui_reserved:/contributes/ui/0/id"]);
-    // Nor may a plugin be named so: a place that labels a part with its plugin's name would say it.
+    // The island is gone: an entry made for it loads whatever it is called (`point_unshown` says that nothing shows it).
+    expect(entry({ spot: "island.tab", id: "needs-you", component: "Tab", title: "Needs you" })).toEqual([]);
+    // No plugin may be named with MOSS's own words: a place that labels a part with its plugin's name would say it.
     const named = (name: string, bundled = false) => validateManifest({ manifest: 1, ...(bundled ? {} : { id: "home" }), name }, bundled ? { parent: MOSS, folderName: "home", bundled: true } : { folderName: "home" })
       .issues.map((i) => `${i.code}:${i.path}`);
     expect(named("Needs\u200B y\u043Eu")).toEqual(["name_reserved:/name"]);
@@ -484,7 +476,7 @@ describe("tokens", () => {
 
   test("the accent tokens, the working bolt and the plume default to the base theme's neutrals: nothing blue with no theme either", () => {
     const base = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "..", "plugins", "moss", "plugins", "base-theme", "theme.json"), "utf8")) as { tokens: Record<string, string>; dark: { tokens: Record<string, string> } };
-    for (const name of [...SYSTEM_ACCENT_TOKENS, "color.accent.text", "color.accent.soft", "island.working", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) {
+    for (const name of [...SYSTEM_ACCENT_TOKENS, "color.accent.text", "color.accent.soft", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) {
       const t = TOKENS.find((x) => x.name === name)!;
       expect(t.default, `${name} light`).toBe(base.tokens[name]!);
       expect(t.dark ?? t.default, `${name} dark`).toBe(base.dark.tokens[name] ?? base.tokens[name]!);

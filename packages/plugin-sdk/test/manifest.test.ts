@@ -103,6 +103,13 @@ describe("the envelope", () => {
     expect([codes("figure"), codes("all"), codes("nothing")]).toEqual([[], ["mcp_preload_with"], ["mcp_preload_with"]]);
   });
 
+  test("a setting of a plugin MOSS ships says on which page of Settings it stands, from a closed list; another plugin's can't", () => {
+    const at = (page: string, bundled: boolean, scope = "account") => validateManifest({ ...min(), settings: { a: { type: "boolean", title: "A", scope, page } } }, { bundled });
+    expect([at("appearance", true).ok, at("appearance", false).ok, at("elsewhere", true).ok]).toEqual([true, false, false]);
+    expect(has(at("appearance", false), "setting_page_bundled_only", "plugin")).toBe(true);
+    expect(at("appearance", true, "bot").issues.map((f) => f.code)).toContain("setting_page");
+  });
+
   test("a bot's settings: what depends on another names one of the bot's, a switch only the person turns on is a switch, a portrait names what it is of", () => {
     const codes = (settings: Record<string, unknown>, ui: unknown[] = []) => { const r = validateManifest({ ...min(), settings, contributes: { ui } }); return r.issues.map((f) => f.code).filter((c) => /^(setting_|ui_any)/.test(c)); };
     const figure = { type: "string", title: "Figure", scope: "bot", default: "" };

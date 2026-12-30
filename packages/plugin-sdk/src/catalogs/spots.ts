@@ -38,8 +38,6 @@ export interface SpotInfo {
   /** For a keyed spot: a key no plugin fills shows the declaring part's placeholder, which offers to find a plugin
    *  for it (lane F's request): the plugins page, searched for that spot and key. */
   readonly placeholder?: true;
-  /** Entry ids and titles only the bundled `moss` tree may use here (a third-party entry can't pose as one of MOSS's own). Titles compare folded (`foldTitle`). */
-  readonly reserved?: { readonly ids: readonly string[]; readonly titles: readonly string[] };
   /** The spot's own entry fields (title, icon, opens…), beyond the `ui` entry's. */
   readonly fields: z.ZodType;
   /** What the spot hands each component (provisional, see above). */
@@ -159,7 +157,7 @@ export const SPOTS: readonly SpotInfo[] = [
   // Surfaces.
   { name: "island.tab", shape: "list", declaredBy: "island", botsOffer: false, context: ["surface"],
     fields: z.object({ title: Text, icon: Path.optional(), size: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(), idle: z.boolean().optional(), attention: z.enum(["never", "badge", "expand"]).optional() }),
-    props: z.object({ expanded: z.boolean() }), reserved: { ids: ["needs-you"], titles: ["Needs you"] },
+    props: z.object({ expanded: z.boolean() }),
     doc: "Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before." },
   { name: "pill.target", acceptsText: true, shape: "list", declaredBy: "pill", botsOffer: false, context: ["surface"], fields: titled.extend({ handler: HandlerName }), props: none,
     doc: "Something the Dispatch pill can message besides the bots: `handler` (a `PillTargetHandler`) gets the user's words. The pill names it with its plugin's name, and leaves out one titled as a bot." },
@@ -231,19 +229,13 @@ export function spotInfo(name: string): SpotInfo | undefined {
   return SPOTS.find((s) => s.name === name);
 }
 
-/** Names only the bundled `moss` tree's plugins may have (lane G's ask): the app's own, beside the titles spots
- *  reserve. */
-export const RESERVED_PLUGIN_NAMES: readonly string[] = ["MOSS"];
+/** Names only the bundled `moss` tree's plugins may have (lane G's ask): the app's own, and the words it says a card waits with. */
+export const RESERVED_PLUGIN_NAMES: readonly string[] = ["MOSS", "Needs you"];
 
-/** Every title some spot reserves for the `moss` tree, folded. */
-export function reservedTitles(): ReadonlySet<string> {
-  return new Set(SPOTS.flatMap((s) => s.reserved?.titles ?? []).map(foldTitle));
-}
-
-/** Whether a plugin outside the `moss` tree may not be named so: it reads as a reserved title or as MOSS itself. */
+/** Whether a plugin outside the `moss` tree may not be named so: it reads as MOSS itself or as its own word. */
 export function isReservedPluginName(name: string): boolean {
   const folded = foldTitle(name);
-  return reservedTitles().has(folded) || RESERVED_PLUGIN_NAMES.some((n) => foldTitle(n) === folded);
+  return RESERVED_PLUGIN_NAMES.some((n) => foldTitle(n) === folded);
 }
 
 /** Whether a keyed spot's entry key covers a key: exact, or a `*` pattern after the exact ones (§5.5). */

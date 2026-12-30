@@ -237,14 +237,14 @@ export function plainText(t: unknown): string {
 const cut = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n).replace(/[\uD800-\uDBFF]$/, ""));
 const hereLine = (name: string) => `Do this on ${name}`;
 
-/** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance, where the message pill's one switch is too; the
+/** Where a plugin's settings sit on the pages: on the one its manifest names (`page`), else MOSS Code's own settings part puts its text size under Appearance; the
  *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
-function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
+function pluginPlace(pluginId: string, key: string, page: string | undefined): { section: string; apps: SettingsApp[] } | "skip" {
+  if (page !== undefined) return { section: page, apps: BOTH };
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
   if (pluginId === "moss/composer") return { section: "models", apps: CODE };
-  if (pluginId.startsWith("moss/") && key === "keepOnScreen") return { section: "appearance", apps: BOTH };
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: pluginId === "moss/character" ? CODE : BOTH };
 }
@@ -654,7 +654,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   for (const { pluginId, views } of parts.fields) {
     for (const v of views) {
       if (v.hidden === true) continue;
-      const place = pluginPlace(pluginId, v.key);
+      const place = pluginPlace(pluginId, v.key, v.page);
       const field = pluginField(pluginId, v);
       if (place === "skip" || field === undefined) continue;
       const value = v.type === "secret" ? undefined : shownValue(v);

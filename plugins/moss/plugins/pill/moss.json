@@ -19,7 +19,8 @@
       "type": "boolean",
       "title": { "en": "Keep the message pill on the screen", "ja": "メッセージバーを画面に表示したままにする" },
       "description": { "en": "Off, it comes when you call it: with a four-finger tap on a Mac's trackpad, or with Dispatch Pill in the menu bar or tray.", "ja": "オフの場合は、呼び出したときに表示されます。Macのトラックパッドを4本指でタップするか、メニューバーまたはトレイの「メッセージバー」を選びます。" },
-      "default": false
+      "default": false,
+      "page": "appearance"
     }
   },
   "client": {

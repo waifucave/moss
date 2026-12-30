@@ -163,7 +163,7 @@ describe("MOSS Code never raises, restores, focuses or opens a window when a car
     // Docked in this app's own window where the engine placed it there; with no window open, nowhere. A device's never.
     const plugin = { kind: "plugin-ok", origin: "user" }, device = { kind: "change", origin: "user", change: "device-add" };
     expect([isPairingCard(plugin), isPairingCard(device)]).toEqual([false, true]);
-    expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, { kind: "island" }, undefined].map((p) => ownChangeMayDock("code", plugin, p))).toEqual([true, false, false, false, false]);
+    expect([{ kind: "strip", program: "code" }, { kind: "strip", program: "moss" }, { kind: "elsewhere" }, undefined].map((p) => ownChangeMayDock("code", plugin, p))).toEqual([true, false, false, false]);
     expect(ownChangeMayDock("code", device, { kind: "strip", program: "code" })).toBe(false);
     // The background host hears the same placement and draws nothing: one card in one place.
     expect(ownChangeMayDock("host", plugin, { kind: "strip", program: "code" })).toBe(false);
@@ -323,7 +323,7 @@ describe("a four-finger tap while a card waits", () => {
     expect(whereCardShows({ session: "s_1" }, strip("moss"))).toEqual({ app: "moss" });
     expect(whereCardShows({ session: "b_luna", bot: "luna" }, strip("code"))).toEqual({ app: "code" });
     expect(whereCardShows({}, strip("code"))).toEqual({ app: "code" });
-    for (const none of [{ kind: "elsewhere" }, { kind: "island" }, undefined]) {
+    for (const none of [{ kind: "elsewhere" }, undefined]) {
       expect(whereCardShows({ session: "s_1" }, none)).toEqual({ app: "code", session: "s_1" });
       expect(whereCardShows({}, none)).toEqual({ app: "moss" });
     }
@@ -359,7 +359,7 @@ describe("the person's own card in the window it is docked in", () => {
     const who = (place: Parameters<typeof tellsOwnChange>[1], hostThere: boolean) => ["host", "code"].filter((p) => tellsOwnChange(p, place, hostThere));
     expect([who({ kind: "strip", program: "code" }, true), who({ kind: "strip", program: "moss" }, false), who({ kind: "elsewhere", tells: "code" }, false), who({ kind: "elsewhere", tells: "moss" }, false), who({ kind: "elsewhere", tells: "host" }, true)])
       .toEqual([["code"], [], ["code"], [], ["host"]]);
-    expect([who({ kind: "elsewhere" }, true), who(undefined, false), who({ kind: "island" }, true)]).toEqual([["host"], [], []]);
+    expect([who({ kind: "elsewhere" }, true), who(undefined, false)]).toEqual([["host"], []]);
     expect(tellsOwnChange("code", { kind: "elsewhere" }, false)).toBe(true);
   });
 
@@ -386,7 +386,7 @@ describe("the person's own card in the window it is docked in", () => {
   test("a session's card behind Settings, or behind the person's own card, gets no window of its own; in a window with nothing over it the safety net stays", () => {
     const here = { kind: "conversation", program: "code", window: "main" };
     expect([behindDialog(here, ["main"]), behindDialog({ ...here, kind: "strip" }, ["main"])]).toEqual([true, true]);
-    expect([behindDialog(here, []), behindDialog(here, ["session.1"]), behindDialog({ kind: "island" }, ["main"]), behindDialog(undefined, ["main"])]).toEqual([false, false, false, false]);
+    expect([behindDialog(here, []), behindDialog(here, ["session.1"]), behindDialog(undefined, ["main"])]).toEqual([false, false, false]);
   });
 
   test("the window is dimmed under it, but not while a session's card stands in a window too: its buttons stay in view", () => {

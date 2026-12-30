@@ -1566,6 +1566,11 @@
                 "defaultPending": {
                   "type": "boolean"
                 },
+                "page": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "asks": {
                   "type": "boolean",
                   "const": true

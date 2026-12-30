@@ -41,7 +41,7 @@ const ENTRIES: ListedSetting[] = [
   entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
   entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
   entry("ui.newSessionKeyTaken", { title: "Another program has this key", kind: "state", value: "Pick another letter" }),
-  entry("plugin:moss/pill.keepOnScreen", { title: "Keep the message pill on the screen", kind: "toggle", value: false, belongs: "person" }),
+  entry("plugin:moss/pill.keepOnScreen", { title: "Keep the message pill on the screen", kind: "toggle", value: false, belongs: "person", section: "appearance" }),
   entry("ui.codeTheme", { title: "Colours of code", kind: "choice", choices: [{ value: "theme", title: "The theme's" }, { value: "warm", title: "Warm" }], value: "theme" }),
   entry("ui.codeFont", { title: "Font of code", kind: "text", value: "" }),
   entry("coding.memory", { title: "Memory", kind: "toggle", value: true }),
@@ -225,6 +225,23 @@ describe("every place is a row", () => {
         const shown = (key: string) => (OWN[key] !== undefined ? OWN[key]() : document.querySelector(`[data-item="${key.replace("push.session.*", "push.session.s_1").replace("push.bot.*", "push.bot.pip")}"]`)) !== null;
         expect(keys.filter((k) => !shown(k))).toEqual([]);
       });
+    }
+  }
+});
+
+test("a plugin's setting stands on the page its manifest names, in both apps, and not among its plugin's own", async () => {
+  const row = () => document.querySelector("[data-item='plugin:moss/pill.keepOnScreen']");
+  for (const app of ["moss", "code"] as const) {
+    for (const [page, there] of [["appearance", true], ["notifications", false], ["models", false]] as const) {
+      const { of } = mount(page, { app });
+      await settle();
+      expect([app, page, row() !== null]).toEqual([app, page, there]);
+      if (there) {
+        fireEvent.click(screen.getByRole("switch", { name: "Keep the message pill on the screen" }));
+        await settle();
+        expect(of("settings.set")).toEqual([{ computer: "Studio", id: "plugin:moss/pill.keepOnScreen", value: true }]);
+      }
+      cleanup();
     }
   }
 });

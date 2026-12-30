@@ -10,7 +10,7 @@ import { hasToolGroups, PermissionChoice, TOOL_WORDS, ToolGroups } from "@waifuc
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconCheck, IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
-import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PluginRows, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
@@ -865,7 +865,6 @@ function Page({ props }: { props: SettingsModalProps }) {
           <OwnRow door={props.door} id="ui.deviceTimeZone" item={props.item} />
           <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
-          <OwnRow door={props.door} id="plugin:moss/pill.keepOnScreen" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.codeTheme" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.codeFont" item={props.item} waiting={props.waiting} />
           {props.onOpenLanguage ? (
@@ -876,6 +875,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <PluginRows door={props.door} app={props.app ?? "code"} page="appearance" item={props.item} />
         </>
       );
     case "notifications":
@@ -892,6 +892,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             <Toggle label={S.notifySounds} on={values.notifications.sounds} onChange={(v) => onChange("notifications.sounds", v)} path="notifications.sounds" />
           </Row>
           {/* These arrive with settings.list. They come after, so a switch already under the pointer stays there. */}
+          <PluginRows door={props.door} app={props.app ?? "code"} page="notifications" item={props.item} />
           <PhoneAlerts rows={values.phoneAlerts ?? []} setUp={ownEntry(props.door, "push.setup")} onChange={onChange} />
         </>
       );
@@ -1028,7 +1029,7 @@ export function SettingsModal(input: SettingsModalProps) {
   if (!props.hideRows?.includes("appIcon")) listed.set("appearance", [S.appIcon, ...Object.values(S.appIcons)]);
   listed.set("plugins", props.values.plugins.map(p => p.name));
   for (const e of ownEnvironment(props.door)?.entries ?? []) {
-    const p = placeOf(e.id, props.app ?? "code");
+    const p = placeOf(e.id, props.app ?? "code", e.section);
     if (p !== undefined && "page" in p) listed.set(p.page, [...(listed.get(p.page) ?? []), e.title, ...(e.choices ?? []).map((c) => c.title)]);
   }
   const all: SettingsTab[] = [];

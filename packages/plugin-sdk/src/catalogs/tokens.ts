@@ -17,7 +17,7 @@
 // Every value, a catalog token's or a plugin's own, passes `isSafeTokenValue` before it reaches CSS.
 //
 // The OS accent colour (the owner's ask, as refined by lanes G and F): controls follow it, as the reference desktop
-// app does. An accent token (`SYSTEM_ACCENT_TOKENS`: the accent, the focus ring, the approve button, the island's (nothing draws it any more) and
+// app does. An accent token (`SYSTEM_ACCENT_TOKENS`: the accent, the focus ring, the approve button and
 // the pill's ✓ circles) may be `"system"`, and is by default (`follows`). Lane E's theme engine reads the OS accent
 // (`systemPreferences.getAccentColor()` on macOS and Windows, `systemAccentFromOs`), again whenever the OS says it
 // changed; with no reading (Linux) the token keeps the theme's accent, the value the theme stack gives without
@@ -40,6 +40,7 @@
 // title bar and the window's own controls take, for what sits under them.
 
 import { ICON_STROKE } from "./icon-stroke";
+import { isUnshownToken } from "./retired";
 
 export const TOKEN_TYPES = ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "easing", "shadow", "paint", "keyword"] as const;
 /** `paint` is a CSS background: a colour or a gradient. `keyword` is one lowercase word (`light`). */
@@ -63,8 +64,6 @@ export interface TokenInfo {
   readonly doc: string;
 }
 
-/** What a token of the island says: the name stays, so a theme that sets it stays a theme. */
-const UNSHOWN = "Accepted, and nothing is drawn in it any more: MOSS's island is gone.";
 const t = (name: string, type: TokenType, def: TokenValue, dark: TokenValue | undefined, doc: string, follows?: "system" | "auto"): TokenInfo => ({
   name, type, default: def, ...(dark === undefined ? {} : { dark }), ...(follows === undefined ? {} : { follows }), doc,
 });
@@ -227,25 +226,6 @@ export const TOKENS: readonly TokenInfo[] = [
   t("motion.easing", "easing", "cubic-bezier(0.2, 0, 0, 1)", undefined, "The default ease."),
   t("motion.spring.response", "number", 0.3, undefined, "The surfaces' spring: seconds per oscillation."),
   t("motion.spring.damping", "number", 0.7, undefined, "The surfaces' spring: damping fraction."),
-  // MOSS's island, gone since 2026-12-30: themes set these, so they stay names a theme may set. Nothing is drawn in them.
-  t("island.surface", "color", "#000000", undefined, UNSHOWN),
-  t("island.rim", "color", "#FFFFFF17", undefined, UNSHOWN),
-  t("island.text", "color", "#FFFFFF", undefined, UNSHOWN),
-  t("island.muted", "color", "#8B8B8B", undefined, UNSHOWN),
-  t("island.faint", "color", "#FFFFFF59", undefined, UNSHOWN),
-  t("island.attention", "color", "#FFC747", undefined, UNSHOWN),
-  t("island.accept", "color", "#F2F2F2", undefined, UNSHOWN, "system"),
-  t("island.accept.text", "color", "#FFFFFF", undefined, UNSHOWN, "auto"),
-  t("island.refuse", "color", "#FFFFFF", undefined, UNSHOWN),
-  t("island.refuse.text", "color", "#000000", undefined, UNSHOWN),
-  t("island.working", "color", "#F2F2F2", undefined, UNSHOWN),
-  t("island.success", "color", "#4CC38A", undefined, UNSHOWN),
-  t("island.danger", "color", "#FF6B70", undefined, UNSHOWN),
-  t("island.option", "color", "#FFFFFF1F", undefined, UNSHOWN),
-  t("island.option.hover", "color", "#FFFFFF2E", undefined, UNSHOWN),
-  t("island.card", "color", "#181818", undefined, UNSHOWN),
-  t("island.card.rim", "color", "#3C3C3C", undefined, UNSHOWN),
-  t("island.shadow", "shadow", "0 0 0 0 #00000000", undefined, UNSHOWN),
   // The Dispatch pill: a black liquid shell over any desktop, dark whatever the appearance.
   t("pill.surface", "color", "#000000", undefined, "The Dispatch pill's black."),
   t("pill.rim", "color", "#FFFFFF17", undefined, "The pill's hairline rim."),
@@ -382,7 +362,7 @@ export function isAnyTokenValue(value: unknown): value is TokenValue {
 /** Whether a value may be set for a token by name: the catalog token's own type, or any type for a plugin's own;
  *  `"system"` only for an accent token, `"auto"` only for an ink on one; never a frame variable. */
 export function isValueForToken(name: string, value: unknown): value is TokenValue {
-  if (name.startsWith("frame.") || name === APPEARANCE_TOKEN) return false;
+  if (name.startsWith("frame.") || name === APPEARANCE_TOKEN || isUnshownToken(name)) return false;
   if (value === SYSTEM_ACCENT) return SYSTEM_ACCENT_TOKENS.includes(name);
   if (value === AUTO_INK) return Object.hasOwn(AUTO_INKS, name);
   const type = TOKENS.find((t) => t.name === name)?.type;
@@ -399,7 +379,7 @@ export const SYSTEM_ACCENT = "system";
 export const AUTO_INK = "auto";
 
 /** The tokens that may be `"system"`. */
-export const SYSTEM_ACCENT_TOKENS: readonly string[] = ["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "island.accept", "pill.accept"];
+export const SYSTEM_ACCENT_TOKENS: readonly string[] = ["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "pill.accept"];
 
 /** Filled accent controls: `"system"` there is the accent darkened in its own hue until white text reaches 4.5:1
  *  (`fillForWhiteLabel`), so the label is always white. With the background it sits on, and `from`, the token whose
@@ -429,7 +409,6 @@ export const AUTO_INKS: Readonly<Record<string, AutoInk>> = {
   "color.accent.contrast": { accent: "color.accent.fill", background: "color.surface", floor: 4.5 },
   "color.accent.glyph": { accent: "color.accent", background: "color.surface", floor: 3, darkInk: "color.accent.ink" },
   "card.approve.text": { accent: "card.approve.background", background: "card.background", floor: 4.5 },
-  "island.accept.text": { accent: "island.accept", background: "island.surface", floor: 3, darkInk: "color.accent.ink" },
   "pill.accept.text": { accent: "pill.accept", background: "pill.surface", floor: 3, darkInk: "color.accent.ink" },
 };
 
