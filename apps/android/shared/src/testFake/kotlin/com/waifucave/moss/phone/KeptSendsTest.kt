@@ -105,8 +105,14 @@ class KeptSendsTest {
     }
 
     @Test fun theEnvironmentThatIsRemovedIsTheOneTheQuestionNamed() = runTest {
-        val model = SettingsModel(FakeEngineClient(Scenario.threeHosts), "1.0 (1)", PhoneApp.code)
+        val model = SettingsModel(FakeEngineClient(Scenario.idle), "1.0 (1)", PhoneApp.code)
         model.load()
+        for (code in listOf("moss-pair:lab", "moss-pair:office")) {
+            val add = model.pairingModelForAddHost()
+            add.scanned(code)
+            add.confirm()
+            model.hostAdded((add.step as PairingModel.Step.Paired).computer)
+        }
         val (first, second) = model.hosts.filter { !it.isActive }
         model.requestRemoveHost(first)
         model.requestRemoveHost(second)
