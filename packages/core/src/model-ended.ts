@@ -1,9 +1,6 @@
-// A model its provider has ended (the owner, 2026-12-23). What is still set to it (a bot, a session, an agent a bot starts, the
-// default) goes on with the model the catalog names in its place, at the effort it had as far as that one has it, and the person reads one plain
-// sentence about it once in each conversation. What they set stays written as it is: it is read through `movedOn` each time.
-//
-// With no model named, the ended one is asked all the same (a reseller may still answer, and Google sends some of its old names on itself). When
-// it, or the one named in its place, is refused, the sentence says that and where to pick another, never "not available to this account".
+// Only an ended model with an identical published rate table may continue automatically.
+// An unknown or changed rate and a blocked model need a choice before any request.
+import { isDeepStrictEqual } from "node:util";
 import { modelEnded, successorOf, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import type { SessionRecord, TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import type { DriverFactory } from "./bots/service";
@@ -45,6 +42,9 @@ export function effortKept(wanted: string | undefined, has: readonly string[] | 
 export function movedOn(catalog: Catalog, model: string, effort?: string, now: Date = new Date()): MovedModel | undefined {
   const to = successorOf(catalog, model, now);
   if (to === undefined) return undefined;
+  const old = catalog.models.find(row => row.key === model);
+  if (!old || old.status === "blocked" || !old.pricing?.value || !to.pricing?.value ||
+      !isDeepStrictEqual(old.pricing.value, to.pricing.value)) return undefined;
   const kept = effortKept(effort, effortVocabularyOf(to));
   return { model: to.key, ...(kept === undefined ? {} : { effort: kept }), from: model };
 }
@@ -62,6 +62,19 @@ export function movedText(catalog: Catalog, from: string, to: string): string {
 export function endedRefusalText(catalog: Catalog, asked: string, from: string | undefined, where: "bot" | "session", now: Date = new Date()): string | undefined {
   const pick = where === "bot" ? "Pick another model in the bot's settings." : "Pick another model for this session.";
   if (from !== undefined) return `${nameOf(catalog, from)} has ended, and your account can't use ${nameOf(catalog, asked)}. ${pick}`;
+  const row = catalog.models.find(m => m.key === asked);
+  if (row && (row.status === "blocked" || modelEnded(row, now))) {
+    const next = row.successor && catalog.models.find(m => m.providerId === row.providerId &&
+      m.key === row.providerId + "/" + row.successor!.value && m.status !== "blocked" && !modelEnded(m, now));
+    if (next) {
+      return where === "bot"
+        ? `${row.displayName} is no longer available. Choose ${next.displayName} or another model in the bot's settings.`
+        : `${row.displayName} is no longer available. Choose ${next.displayName} or another model for this session.`;
+    }
+    if (row.status === "blocked") return where === "bot"
+      ? `${row.displayName} is unavailable through this provider. Pick another model in the bot's settings.`
+      : `${row.displayName} is unavailable through this provider. Pick another model for this session.`;
+  }
   const ended = endedName(catalog, asked, now);
   return ended === undefined ? undefined : `${ended} has ended. ${pick}`;
 }
@@ -104,6 +117,12 @@ export function withEndedModels(own: DriverFactory, d: EndedModelDeps): DriverFa
     let said: string | undefined;
     driver.turn = async (input: TurnInput, ctl: TurnControl): Promise<TurnEnd> => {
       const { model, movedFrom } = ctx.current();
+      const unavailable = endedRefusalText(d.catalog(), model, undefined, "bot");
+      if (unavailable !== undefined) {
+        ctl.inputsTaken?.(1);
+        ctl.record({ type: "agent_error", threadId: ctx.sessionId, message: unavailable, code: "model_not_found" });
+        return { reason: "failed", failure: "error", text: unavailable, said: unavailable };
+      }
       if (movedFrom !== undefined && ctx.kind === "bot") {
         const text = movedText(d.catalog(), movedFrom, model);
         if (said !== text && !alreadySaid(d.history(ctx.sessionId), text)) {

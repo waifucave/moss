@@ -116,6 +116,20 @@ describeWithEmbeddedRuntime("MOSS's coding agent and a model that has ended", (s
     expect(ends(w, id)[1]).toMatchObject({ reason: "failed", text });
   }, 60_000);
 
+  test("a session with no confirmed price for its successor waits for a choice", async () => {
+    const catalog = ended({ value: "claude-opus-5-6", confidence: "documented" });
+    const models = catalog.models.map(row => {
+      if (row.key !== NEW) return row;
+      const { pricing: _unknown, ...rest } = row;
+      return rest;
+    });
+    const w = make(spawn, anthropic(), { catalog: () => ({ ...catalog, models }) });
+    const id = await start(w, { model: OLD });
+    await waitFor(() => ends(w, id).length === 1, "the choice");
+    expect(ends(w, id)[0]).toMatchObject({ reason: "failed", text: expect.stringContaining("Claude Opus 5.6") });
+    expect(w.host.get(id)?.model).toBe(OLD);
+  }, 60_000);
+
   test("no model is named in its place: it says that it has ended and where to pick another", async () => {
     const catalog = ended(undefined);
     const w = make(spawn, anthropic("claude-opus-5-5"), { catalog: () => catalog });

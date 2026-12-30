@@ -18,14 +18,21 @@ const READ_TIMEOUT_MS = 10_000;
 
 /** The providers with a faster mode that needs the account's list (a row's `variant.accountListed`). */
 export function accountListedProviders(catalog: WinterCatalog): string[] {
-  return [...new Set(catalog.models.filter((m) => m.variant?.value.accountListed === true).map((m) => m.providerId))];
+  const providers = new Set(catalog.models.filter((m) => m.variant?.value.accountListed === true).map((m) => m.providerId));
+  if (catalog.providers.some(p => p.id === "siliconflow-cn" && p.risk.class !== "blocked")) providers.add("siliconflow-cn");
+  return [...providers];
 }
 
 /** The tiers per model id a discovery answer carries (`serviceTiers`), bounded. */
-export function tiersOf(result: ModelCatalogResult): Map<string, Set<string>> {
+export function tiersOf(result: ModelCatalogResult, provider?: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const m of result.models.slice(0, 1_000)) {
-    if (typeof m.id !== "string" || !Array.isArray(m.serviceTiers)) continue;
+    if (typeof m.id !== "string") continue;
+    if (provider === "siliconflow-cn") {
+      if (!/(?:embedding|rerank|text-to-image|speech|whisper)/i.test(m.id)) out.set(m.id, new Set());
+      continue;
+    }
+    if (!Array.isArray(m.serviceTiers)) continue;
     out.set(m.id, new Set(m.serviceTiers.filter((t): t is string => typeof t === "string" && t.length > 0 && t.length <= 64).slice(0, 16)));
   }
   return out;
@@ -72,7 +79,7 @@ export class AccountTierLists {
       try {
         const result = await this.o.list(provider, signal);
         if (result === undefined) this.#answers.delete(provider);
-        else this.#answers.set(provider, { at: (this.o.now ?? Date.now)(), tiers: tiersOf(result) });
+        else this.#answers.set(provider, { at: (this.o.now ?? Date.now)(), tiers: tiersOf(result, provider) });
         this.#failedAt.delete(provider);
       } catch {
         this.#answers.delete(provider);

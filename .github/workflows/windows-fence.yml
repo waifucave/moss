@@ -357,7 +357,7 @@ jobs:
         working-directory: packages/core
         run: bun test --timeout 60000 test/replace-whole.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.165)
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.166)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"
@@ -396,7 +396,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun test src/agents/tests/held-tools.test.ts -t "workflow|Workflow"
 
-      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.165)
+      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.166)
         # Read whatever the steps before it gave: the real-git rows are the pin's condition.
         if: ${{ !cancelled() }}
         working-directory: packages/core

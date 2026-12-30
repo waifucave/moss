@@ -39,7 +39,7 @@ describe("the routine tools and the engine on the bot side", () => {
     const { b, clock, call } = await side();
     const r = await call("CreateRoutine", { name: "Morning brief", instructions: "Summarize the overnight issues.", schedule: "0 8 * * *", thread: "new" });
     expect(r.isError).toBe(false);
-    expect(r.text).toMatch(/^Created\.\n- r_[a-z0-9]+ · "Morning brief" · 0 8 \* \* \* · active · thread new · next /);
+    expect(r.text).toMatch(/^Created\.\n- r_[a-z0-9]+ · "Morning brief" · 0 8 \* \* \* \(Europe\/London time\) · active · thread new · next /);
     const file = routineFilePath(b.home, "alpha", "morning-brief");
     expect(readFileSync(file, "utf8")).toContain("schedule: \"0 8 * * *\"");
     const [view] = b.side.routines!.list("alpha");
@@ -92,8 +92,8 @@ describe("the routine tools and the engine on the bot side", () => {
   test("a bot lists, reads, changes, pauses and deletes its routines, with when each runs next and how the last run ended", async () => {
     const { b, clock, call, make } = await side();
     expect((await call("ListRoutines")).text).toBe("You have no routine.");
-    const id = await make({ name: "Brief", instructions: "Look at the issues.", schedule: "0 8 * * *", thread: "fork" }), first = timeWords(Date.parse("2026-11-06T08:00:00Z")), second = timeWords(Date.parse("2026-11-07T08:00:00Z"));
-    expect((await call("ListRoutines")).text).toBe(`- ${id} · "Brief" · 0 8 * * * · active · thread fork · next ${first}`);
+    const id = await make({ name: "Brief", instructions: "Look at the issues.", schedule: "0 8 * * *", thread: "fork" }), first = timeWords(Date.parse("2026-11-06T08:00:00Z"), "Europe/London"), second = timeWords(Date.parse("2026-11-07T08:00:00Z"), "Europe/London");
+    expect((await call("ListRoutines")).text).toBe(`- ${id} · "Brief" · 0 8 * * * (Europe/London time) · active · thread fork · next ${first}`);
     clock.advance(60_000);
     await flush();
     const going = (await call("ListRoutines", { id })).text;
@@ -102,7 +102,7 @@ describe("the routine tools and the engine on the bot side", () => {
     await flush();
     const read = (await call("ListRoutines", { id })).text;
     for (const said of [` · next ${second} · last ${first}, `, "What each run is told:\nLook at the issues.", `Its runs, the latest first:\n- ${first} · completed · session `]) expect(read).toContain(said);
-    expect((await call("EditRoutine", { id, name: "Morning", instructions: "Look at the mail.", thread: "new" })).text).toStartWith(`Changed.\n- ${id} · "Morning" · 0 8 * * * · active · thread new`);
+    expect((await call("EditRoutine", { id, name: "Morning", instructions: "Look at the mail.", thread: "new" })).text).toStartWith(`Changed.\n- ${id} · "Morning" · 0 8 * * * (Europe/London time) · active · thread new`);
     expect((await call("ListRoutines", { id })).text).toContain("Look at the mail.");
     expect((await call("EditRoutine", { id, paused: true })).text).toContain(" · paused · ");
     expect((await call("EditRoutine", { id, paused: false })).text).toContain(" · active · ");

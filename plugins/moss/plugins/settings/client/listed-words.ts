@@ -57,7 +57,7 @@ export function listedWords(entry: ListedSetting, computer?: string): ListedSett
     ...(help ? { help: noticeWords && noticeWords !== en.strings["moss.settings.list.noticesHelp"] ? noticeWords : sentence(help) } : {}),
     ...(entry.hereLine ? { hereLine: sentence(entry.hereLine) } : {}),
     // How something stands is said too; the main environment's is its name.
-    ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: sentence(entry.value) } : {}),
+    ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: id === "ui.deviceTimeZone" ? windowText("moss.settings.jobChoice.deviceClock", { zone: entry.value }) : sentence(entry.value) } : {}),
     ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
   };
 }

@@ -145,7 +145,7 @@ import { dropPluginServers, migrateBrowserPermission, noteFirstListing, pruneDro
 import { connectorsWithoutTools, permissionOf } from "./approvals/connector-tools";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
 import { createMossServer, isCodeWindow, laneMethodHandlers, MossRpcError, personMethods, type MossConn, type MossHandler, type MossServer } from "./ipc/moss";
-import { placeWindow } from "./ipc/program-opener";
+import { placeWindow, showSetupStep } from "./ipc/program-opener";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
 import { EngineActivityFeed } from "./activity/feed";
@@ -338,7 +338,8 @@ import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-reten
 import { movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
-import { clearProviderModel, attachedPointerFrom, browserProxyAddressFrom, browserProxyFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { personZone, pinZone, reportZone } from "./routines/person-zone";
+import { explicitInternalRolePin, internalRoleEffectiveTag, roleEffortFor, modelRoleInfo, setModelRole, clearProviderModel, attachedPointerFrom, browserProxyAddressFrom, browserProxyFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -509,7 +510,7 @@ import { helperAppPresent } from "./computer-use/helper-client";
 import { PlanWindowReports } from "./usage/codex-windows";
 import { createUsageService, type UsageInjection, type UsageSources } from "./usage/wiring";
 import type { MossApprovalBroker } from "./approvals/broker";
-import { rowForTag } from "./runtime-sdk/provider-selection";
+import { effortVocabularyFor, rowForTag } from "./runtime-sdk/provider-selection";
 import { botKeyPresence, type BotKeyPresence } from "./bots/key-presence";
 import type { WakeRegistry } from "./computer-use/wakes/registry";
 import { BrowserHostServer, type BrowserHostVerifier } from "./computer-use/browser/extension/host-server";
@@ -4611,6 +4612,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     appearance: () => partsRegistry === undefined ? [] : appearancePlugins(partsRegistry.registry),
     defaultModel: () => modelsDeps.defaultModel?.(),
+    zone: {
+      read: () => ({ pin: settings?.timeZone ?? "auto", device: settings?.deviceTimeZone ?? null }),
+      pin: value => { writeSettings(s => pinZone(s, value)); refreshRoutineZone(); },
+      report: value => { writeSettings(s => reportZone(s, value)); refreshRoutineZone(); },
+    },
+    jobs: {
+      get: role => {
+        const snapshot = internalRouter?.view.snapshot();
+        const model = internalRoleEffectiveTag(settings, role, snapshot);
+        return {
+          model, explicit: explicitInternalRolePin(settings, role) !== undefined,
+          effort: roleEffortFor(settings, role) ?? null, efforts: model ? effortVocabularyFor(model) : null,
+          // Only build the permitted catalogue when a picker or a write needs it.
+          get permitted() { return modelRoleInfo(settings, role, undefined, snapshot).permitted; },
+        };
+      },
+      set: (role, model, effort) => writeSettings(s => setModelRole(s, role, model, effort, internalRouter?.view.snapshot())),
+    },
     toolRows: () => {
       // The list shows only the stored permission. No card rules or per-tool availability are needed.
       const table = connectorPermissions.table();
@@ -4761,6 +4780,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(takeOverMethods(() => takeOver)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
+  let lastZone = personZone(settings);
+  function refreshRoutineZone(): void {
+    const next = personZone(settings);
+    if (next === lastZone) return;
+    lastZone = next;
+    // The existing rescan moves cron timers without replaying the hours before arrival.
+    void daemonParts?.bots?.routines?.rescan().catch(() => { /* regular scan follows */ });
+    void daemonParts?.codeRoutines?.zoneChanged().catch(() => { /* regular scan follows */ });
+  }
+  settingsChangeListeners.add(refreshRoutineZone);
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   settingsChangeListeners.add(() => void followLocalModel());
   void followLocalModel();
@@ -6702,7 +6731,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // refused at load (its id is reserved), and any record that isn't the staged one asks.
       bundledChoice: (p) => p.source !== "bundled" || bundledStaged === undefined ? undefined
         : stagedBotChoice({ folder: p.folder, stagedDir: bundledStaged.dir, digests: bundledStaged.digests }),
-      routines: { secrets: contractSecrets, userTimeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone },
+      routines: { secrets: contractSecrets, userTimeZone: () => personZone(settings) },
       // Lane BT: a plugin's bot-scoped settings, read and set per bot for the records (`bot.pluginSettings`).
       settingsList: settingsListWire.list,
       pluginSettings: pluginBotSettings({ registry, backend: filePluginSettings(mossHome), settings: () => pluginHost?.settings }),
@@ -6932,11 +6961,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             waiting: (id) => pluginWaits(ctx.sessionId, id), added: (id) => connectorCards.addedFrom(ctx.sessionId, id),
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
-            step: async params => {
-              const app = placeWindow(mossServer?.connections() ?? [], "moss");
-              if (!app) return { ok: false };
-              return mossServer!.ask(app, "app.setupStep", params, 45_000);
-            },
+            step: params => showSetupStep(mossServer!, params),
             window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
@@ -7329,6 +7354,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           tasks: (ctx, live) => { if (live > 0) liveTasks.set(ctx.sessionId, live); else liveTasks.delete(ctx.sessionId); },
         },
         // The core tools (lane D's, lane K's Agent and TaskStop), and lane C's `RequestAccess` where a broker can raise its cards.
+        personZone: () => personZone(settings),
         settingsGranted: granted,
         ...(accessDeps === undefined || hostOs() !== "macos" ? {} : { stoppedWrites: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => stoppedWrites(accessDeps, ctx, origin) }),
         coreTools: (ctx, origin, started) => [

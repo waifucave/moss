@@ -1,3 +1,4 @@
+import { saidWords } from "./said-words";
 import catalog from "./failure-codes.json" with { type: "json" };
 import en from "./locales/en.json" with { type: "json" };
 import { kitText } from "./kit-text";
@@ -11,6 +12,8 @@ const english = (part: string) => en.strings[key(part)] as string;
  * Match only the engine's fixed parts. Neither provider names nor their quoted
  * explanations are looked up, and the technical detail never enters this function. */
 export function turnFailureText(code: string | undefined, text: string): string {
+  if (text.startsWith("The local model cannot fit") || text.startsWith("This environment could not load the local model") ||
+      text.includes(" is no longer available. Choose ") || text.includes(" is unavailable through this provider.")) return saidWords(text);
   if (!code || !Object.hasOwn(codes, code) || /^en(?:-|$)/i.test(windowLanguage())) return text;
   const variants = codes[code]!;
   const again = english("again");

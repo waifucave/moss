@@ -30,7 +30,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
-const { scheduleWords, specOf, tomorrow, whenOf } = await import("../src/window/panel/when");
+const { scheduleSent, scheduleShown, scheduleWords, specOf, tomorrow, whenOf } = await import("../src/window/panel/when");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
@@ -1553,6 +1553,9 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(at("instructions"), { target: { value: "Remind me." } }); });
     expect([...(at("often") as unknown as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["At a time", "Every", "Once", "Written"]);
     await act(async () => { fireEvent.change(at("often"), { target: { value: "once" } }); });
+    expect(scheduleSent("at 2027-01-03 18:30", "America/New_York")).toBe("at 2027-01-03T23:30:00.000Z");
+    expect(scheduleSent("at 2027-07-03 18:30", "America/New_York")).toBe("at 2027-07-03T22:30:00.000Z");
+    expect(scheduleShown("at 2026-12-29T23:30:00Z", "Asia/Tokyo")).toBe("at 2026-12-30 08:30");
     const day = tomorrow();
     expect([at("day").value, at("time").value, r.container.querySelector("[data-routine-form] .routine__days")]).toEqual([day, "09:00", null as never]);
     await act(async () => { fireEvent.change(at("day"), { target: { value: "" } }); });
@@ -1560,7 +1563,8 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(at("day"), { target: { value: day } }); });
     await click(at("save"));
     await until(() => callsOf(e, "routine.create").length === 1);
-    expect(callsOf(e, "routine.create")[0]).toMatchObject({ name: "Call Kim", schedule: `at ${new Date(`${day}T09:00`).toISOString()}` });
+    await until(() => r.container.querySelector("[data-routine-form]") === null);
+    expect(callsOf(e, "routine.create")[0]).toMatchObject({ name: "Call Kim", schedule: `at ${day} 09:00` });
     r.unmount();
   });
 
@@ -1595,7 +1599,7 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(birthday("time"), { target: { value: "18:30" } }); });
     await click(birthday("save"));
     await until(() => birthday("form") === null);
-    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "fern", id: "fern-birthday", patch: { schedule: `at ${new Date("2027-01-03T18:30").toISOString()}` } });
+    expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "fern", id: "fern-birthday", patch: { schedule: "at 2027-01-03 18:30" } });
     await until(() => row("fern-birthday").getAttribute("data-state") === "active");
     await click(row("fern-notes").querySelector("[data-routine-edit]"));
     expect(row("fern-notes").querySelector("[data-routine-zone]")?.textContent).toBe("New York time");
@@ -1636,7 +1640,7 @@ describe("the side panel's routines", () => {
     await act(async () => { fireEvent.change(when("time"), { target: { value: "09:30" } }); });
     await click(row("juniper-passport")!.querySelector("[data-routine-save]"));
     await until(() => callsOf(e, "routine.edit").length === 1);
-    expect(callsOf(e, "routine.edit")[0]).toMatchObject({ patch: { schedule: `at ${new Date("2031-01-31T09:30").toISOString()}` } });
+    expect(callsOf(e, "routine.edit")[0]).toMatchObject({ patch: { schedule: "at 2031-01-31 09:30" } });
     await click(row("juniper-ferry")!.querySelector("[data-routine-edit]"));
     await click(row("juniper-ferry")!.querySelector("[data-routine-remove]"));
     await click(row("juniper-ferry")!.querySelector("[data-routine-keep]"));

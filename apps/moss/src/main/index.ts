@@ -820,6 +820,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   // The press record: what MOSS's main process saw come to its window (§5.5), never a page's word.
   win.webContents.on("before-mouse-event", (_event, mouse) => {
     if (mouse.type !== "mouseDown" || (panel && !menuPanel?.settled)) return;
+    presence.input();
     // A window point (press.ts windowPointOf): the screen point less the window's content origin.
     const point = windowPointOf(mouse, win.getContentBounds());
     record.mouseDown(id, point);
@@ -830,6 +831,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     }
   });
   win.webContents.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && !input.isAutoRepeat) presence.input();
     if (panel && closesMenuPanel(input)) { event.preventDefault(); menuPanel?.close(); return; }
     if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => { if (!panel && fileInFront) win.webContents.send("moss:close-file"); else win.close(); }, settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {

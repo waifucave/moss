@@ -5,6 +5,20 @@ extension PhoneWords {
     /// detail, and any code this build hasn't seen are never translation keys.
     func failure(_ code: String?, _ message: String) -> String {
         guard language == "ja" else { return message }
+        if message == "The local model cannot fit the instructions. Choose a model with a longer context." ||
+            message == "This environment could not load the local model. Choose a smaller model." { return text(message) }
+        if let m = message.wholeMatch(of: #/(.+) is no longer available\. Choose (.+) or another model in the bot's settings\./#) {
+            return phoneText("{0} is no longer available. Choose {1} or another model in the bot's settings.", String(m.1), String(m.2))
+        }
+        if let m = message.wholeMatch(of: #/(.+) is no longer available\. Choose (.+) or another model for this session\./#) {
+            return phoneText("{0} is no longer available. Choose {1} or another model for this session.", String(m.1), String(m.2))
+        }
+        if let m = message.wholeMatch(of: #/(.+) is unavailable through this provider\. Pick another model in the bot's settings\./#) {
+            return phoneText("{0} is unavailable through this provider. Pick another model in the bot's settings.", String(m.1))
+        }
+        if let m = message.wholeMatch(of: #/(.+) is unavailable through this provider\. Pick another model for this session\./#) {
+            return phoneText("{0} is unavailable through this provider. Pick another model for this session.", String(m.1))
+        }
         guard let code else { return message == "Something went wrong." ? text(message) : message }
         guard let patterns = FailureCatalog.patterns[code], let first = patterns.first else { return message }
         let again = "This happened again. "

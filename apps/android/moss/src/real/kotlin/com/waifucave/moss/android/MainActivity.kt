@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private val keeper by lazy { BackgroundKeeper(this, foreground, PhoneApp.moss) }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* granted or not, the service runs */ }
 
+    override fun onUserInteraction() { super.onUserInteraction(); Engines.client(this, PhoneApp.moss).userInput() }
     override fun onStart() { super.onStart(); keeper.onStart(); Engines.client(this, PhoneApp.moss).pushForeground(true) }
     override fun onStop() { Engines.client(this, PhoneApp.moss).pushForeground(false); keeper.onStop(isChangingConfigurations); super.onStop() }
 

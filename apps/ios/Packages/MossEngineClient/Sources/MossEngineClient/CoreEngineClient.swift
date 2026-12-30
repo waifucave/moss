@@ -416,6 +416,20 @@ public actor CoreEngineClient: EngineClient {
         if let conn { conn.tryAgain() } else { await start() }
     }
 
+    private var lastZoneCheck: Date?
+    public func userInput() async {
+        guard inView, let link = conn, link.state() == .up, link.features().contains("settings.list") else { return }
+        let at = Date()
+        if let lastZoneCheck, (0..<5).contains(at.timeIntervalSince(lastZoneCheck)) { return }
+        lastZoneCheck = at
+        let zone = TimeZone.autoupdatingCurrent.identifier
+        guard let rows = try? await link.settingsList(computer: nil),
+              inView, conn === link, let own = rows.first(where: { $0.isSelf }),
+              let entry = own.entries.first(where: { $0.id == "ui.deviceTimeZone" }),
+              entry.value != .text(zone) else { return }
+        _ = try? await link.settingsSet(computer: own.computer, id: entry.id, value: .text(zone), confirmed: false)
+    }
+
     public func inFront(_ front: Bool) async {
         inView = front
         conn?.inFront(front)

@@ -21,7 +21,7 @@ import { IconGlobe, IconScreen, IconClock, IconMemory } from "../../../../../plu
 import { fileSign } from "../fileSign";
 import { Memory } from "../bots/BotPanel";
 import type { Attachment } from "../../shared/view";
-import { bridge, shortTime, workPort } from "../bridge";
+import { bridge, workPort } from "../bridge";
 import { type BotRow, type PictureRow, type RoutineEdit, type RoutineRow, type RoutineStart, type RoutineThread, type RoutineTrigger } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot, screenSources } from "./EnvironmentScreen";
@@ -259,9 +259,9 @@ const madeWords = (r: RoutineRow): string | undefined => {
 const didntRun = (r: RoutineRow): boolean => r.once === true && r.pausedWhy !== undefined;
 /** Its schedule in words, and where it runs when that is another environment. */
 const whenWords = (r: RoutineRow): string => [
-  r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
+  r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt, r.zone) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
   // (Every so often is the same everywhere.)
-  r.zone === undefined || r.once === true || r.schedule.startsWith("every ") ? "" : windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) }),
+  r.zone === undefined || r.zone === Intl.DateTimeFormat().resolvedOptions().timeZone || r.schedule.startsWith("every ") ? "" : windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) }),
   r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" || didntRun(r) ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
 ].filter(Boolean).join(" · ");
 
@@ -331,7 +331,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
       const shut = (): void => setEditing((was) => was === r.id ? undefined : was);
       return <li key={r.id} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
         <div className="agents__row">
-          <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: windowText("moss.bots.pages.next", { time: shortTime(r.nextRunAt) }) } : {})} onClick={edit}>
+          <button type="button" className="agents__open" disabled={gone} aria-expanded={open} {...(r.once !== true && r.state === "active" && r.nextRunAt !== undefined ? { title: windowText("moss.bots.pages.next", { time: onceAt(r.nextRunAt, r.zone) }) } : {})} onClick={edit}>
             <span className="agents__mark"><MossIcon name={r.state === "paused" && !didntRun(r) ? "pause" : "clock"} size={20} /></span>
             <span className="side__words"><span className="routine__name">{r.name}</span><small className="routine__when">{whenWords(r)}</small>
               {madeWords(r) !== undefined ? <small data-routine-made>{madeWords(r)}</small> : null}
@@ -468,7 +468,7 @@ const THREADS: { id: RoutineThread; title: string; says(name: string): string }[
 function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; routine?: RoutineRow; /** What can start one beside a time. */ starts: readonly RoutineStart[]; /** Reads them again. */ onLook: () => void; onPlugin?: (id: string) => void; busy?: boolean; /** Runs it now; none where it can't run. */ onRun?: () => void; onPause?: (paused: boolean) => void; onDone: (saved?: RoutineRow) => void; /** The engine refused it after the form was closed. */ onRefusedLater: (name: string, why: string) => void; onGone?: () => void }) {
   const r = props.routine ?? NEW_ROUTINE, fresh = props.routine === undefined;
   const [name, setName] = useState(r.name);
-  const [schedule, setSchedule] = useState(scheduleShown(r.scheduleSpec ?? ""));
+  const [schedule, setSchedule] = useState(scheduleShown(r.scheduleSpec ?? "", r.zone));
   const [instructions, setInstructions] = useState<string | undefined>(fresh ? "" : undefined);
   const [loaded, setLoaded] = useState<string | undefined>(undefined);
   const [stored, setTrigger] = useState<RoutineTrigger>();
@@ -524,7 +524,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   const patchOf = (): RoutineEdit => {
     const patch: RoutineEdit = {};
     if (name.trim() !== "" && name.trim() !== r.name) patch.name = name.trim();
-    if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "")) patch.schedule = scheduleSent(schedule);
+    if (schedule.trim() !== "" && schedule.trim() !== scheduleShown(r.scheduleSpec ?? "", r.zone)) patch.schedule = scheduleSent(schedule, r.once ? r.zone : undefined);
     if (instructions !== undefined && instructions.trim() !== "" && instructions.trim() !== (loaded ?? "").trim()) patch.instructions = instructions.trim();
     if (thread !== r.thread) patch.thread = thread;
     const shown = triggerShown(trigger), changed = trigger?.form.filter((f) => (values[f.key] ?? "").trim() !== (shown[f.key] ?? "").trim()).map((f) => [f.key, (values[f.key] ?? "").trim()]) ?? [];
@@ -538,7 +538,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
     setWhy(undefined);
     if (fresh) {
       setSaving(true); setChecking(trigger !== undefined);
-      const starts = trigger === undefined ? { schedule: scheduleSent(schedule) } : {
+      const starts = trigger === undefined ? { schedule: schedule.trim() } : {
         trigger: { type: trigger.type, fields: Object.fromEntries(trigger.form.flatMap(({ key }) => {
           const value = values[key]?.trim();
           return value ? [[key, value]] : [];
@@ -579,7 +579,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
         }} />}
       {webhook !== undefined ? <AddressField bot={props.bot} id={r.id} webhook={webhook} /> : null}
       {/* Another time is one in the person's own zone. */}
-      {r.zone !== undefined && !/^(every|at) /.test(schedule) && schedule === scheduleShown(r.scheduleSpec ?? "") ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
+      {r.zone !== undefined && r.zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && !schedule.startsWith("every ") && ((r.once && schedule.startsWith("at ")) || schedule === scheduleShown(r.scheduleSpec ?? "", r.zone)) ? <small className="routine__zone" data-routine-zone>{windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) })}</small> : null}
       <label>{windowText("moss.bots.whatItDoes")}
         {instructions === undefined ? <span className="muted">{why === undefined ? windowText("moss.bots.reading") : ""}</span>
           : <textarea data-routine-instructions {...unsaved(instructions !== (loaded ?? ""))} rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}

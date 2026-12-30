@@ -846,6 +846,8 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
             </Row>
           )}
+          <OwnRow door={props.door} id="ui.timeZone" item={props.item} />
+          <OwnRow door={props.door} id="ui.deviceTimeZone" item={props.item} />
           <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} waiting={props.waiting} />
           <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
           <OwnRow door={props.door} id="ui.codeTheme" item={props.item} waiting={props.waiting} />

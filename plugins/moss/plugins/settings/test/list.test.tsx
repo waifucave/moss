@@ -165,7 +165,7 @@ describe("every place is a row", () => {
     "screen.permissions": () => document.querySelector("[data-item=screen]"),
     "ui.appearance": () => screen.queryByRole("radiogroup", { name: "Light or dark" }),
     "ui.theme": () => screen.queryByRole("radiogroup", { name: "Theme" }),
-    "ui.language": () => screen.queryByRole("button", { name: "Change" }),
+    "ui.language": () => screen.queryAllByRole("button", { name: "Change" }).find(button => button.closest(".cl-settings__row")?.textContent?.includes("Language")) ?? null,
     "plugin:moss/settings.appearance.textSize": () => screen.queryByRole("radiogroup", { name: "Text size" }),
     "plugin:moss/shell.appearance.shard": () => document.querySelector("[data-item='appearance.shard']"),
     "plugin:moss/notifications.needsYou": () => screen.queryByRole("switch", { name: "When a bot needs you" }),
@@ -191,7 +191,16 @@ describe("every place is a row", () => {
     }
     for (const [page, keys] of pages) {
       test(`${app}: ${page} shows ${keys.length} of them`, async () => {
-        mount(page, { app, props: {
+        const rows = [
+          ...ENTRIES,
+          ...["model.titles", "model.reviewer", "model.dream", "model.cleaner"].flatMap(id => [
+            entry(id, { kind: "choice", choicesFrom: id, value: "auto" }),
+            entry(id + ".effort", { kind: "choice", choices: [{ value: "default", title: "Default effort" }], value: "default" }),
+          ]),
+          entry("ui.timeZone", { kind: "choice", choicesFrom: "timeZones", value: "auto" }),
+          entry("ui.deviceTimeZone", { kind: "state", change: "no", value: "Asia/Tokyo" }),
+        ];
+        mount(page, { app, entries: rows, props: {
           values: { ...VALUES, plugins: PLUGINS, phoneAlerts: push(app) },
           onRequestLevel: () => {}, onSetRelay: () => {}, relay: { mode: "n0" }, attach: mode, onSetAttach: () => {}, onOpenLanguage: () => {},
           shard: { value: DEFAULT_SHARD, save: async () => {} }, toolType: { ...mode, title: "Tool type" },

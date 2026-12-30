@@ -14,6 +14,7 @@ import type { HostCredentialBroker, SessionCredentialAllowlist } from "../../../
 import { MOSS_CREDENTIAL_INVENTORY, credentialRefFor } from "../../../src/runtime-sdk/keychain";
 import type { ModelPlugins } from "../../../src/runtime-sdk/model-plugins/service";
 import { fillProvider } from "../../../src/runtime-sdk/turn-loop/embedded-session";
+import { tenantProfile } from "../../../src/runtime-sdk/model-plugins/tenant";
 import { botProviderFill } from "../../../src/runtime-sdk/turn-loop/provider-fill";
 
 const temps: string[] = [];
@@ -265,4 +266,33 @@ test("a local server's model reaches its runtime by its own name (allowUnlisted)
   const cloud: Options = { model: "openai/gpt-test-model", cwd: home, env: { MOSS_HOME: home } };
   await fillProvider({ provider: (m, o) => fill(m, o, ctx) }, cloud);
   expect((cloud.provider as { allowUnlisted?: boolean }).allowUnlisted).toBeUndefined();
+});
+
+test("a bot or coding session passes the configured Azure deployment and workspace endpoint to query", async () => {
+  const home = temp("moss-fill-home-");
+  const secrets = new FileSecretStore(temp("moss-fill-empty-"));
+  const tenants = {
+    "azure-openai": tenantProfile("azure-openai", { resource: "east", deployments: "gpt-4o=chat" }),
+    "azure-anthropic": tenantProfile("azure-anthropic", { resource: "team", deployments: "claude-opus-5-6=work" }),
+    "alibaba-us": tenantProfile("alibaba-us", { workspaceId: "studio", modelId: "text" }),
+  };
+  const plugins = { snapshot: { tenants }, sessionOption: () => undefined } as unknown as ModelPlugins;
+  const fill = botProviderFill({ home, broker: recordingBroker().broker, secrets, modelPlugins: () => plugins });
+  for (const who of [ctx, undefined]) {
+    const run = async (model: string) => {
+      const o: Options = { model, cwd: home };
+      await fillProvider({ provider: (m, options) => fill(m, options, who) }, o);
+      return o;
+    };
+    expect(await run("azure-openai/gpt-4o")).toMatchObject({ model: "gpt-4o", provider: {
+      providerId: "azure-openai", connection: { baseUrl: "https://east.openai.azure.com/openai/v1", deployments: { "gpt-4o": "chat" } },
+    } });
+    expect(await run("azure-anthropic/claude-opus-5-6")).toMatchObject({ model: "work", provider: {
+      providerId: "azure-anthropic", allowUnlisted: true, connection: { baseUrl: "https://team.services.ai.azure.com/anthropic" },
+    } });
+    expect(await run("alibaba-us/text")).toMatchObject({ model: "text", provider: {
+      providerId: "alibaba-us", allowUnlisted: true, connection: { baseUrl: "https://studio.us-east-1.maas.aliyuncs.com/compatible-mode/v1" },
+    } });
+    expect((await run("siliconflow-cn/vendor/chat")).provider).toMatchObject({ providerId: "siliconflow-cn", allowUnlisted: true });
+  }
 });
