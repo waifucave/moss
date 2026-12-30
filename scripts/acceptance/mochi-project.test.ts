@@ -25,8 +25,10 @@ test("Mochi Maker opens and saves a changed project through the engine's picked-
     await writeFile(join(folder, "meshes/a.json"), '{"kind":"artMesh","uid":"a"}');
     await writeFile(join(folder, "meshes/notes.json"), "{}");
     await writeFile(join(folder, "notes.txt"), "mine");
+    // Worked out once: nothing in this home changes what is fenced, and building it anew at each of some 260 looks was half of this row's time.
+    let fenced: ReturnType<MossFence["fencedSet"]> | undefined;
     const grants = new PluginGrants({ userHome: home, mossHome, installed: id => id === pluginId,
-      fenced: () => new MossFence({ home, mossHome }).fencedSet() });
+      fenced: () => (fenced ??= new MossFence({ home, mossHome }).fencedSet()) });
     const picked = grantFiles(grants);
     const routes = filesApiRoutes({} as CoreTree, () => picked);
     delete routes["files.path"]; // No direct host access to the folder.

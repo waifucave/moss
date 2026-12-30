@@ -38,7 +38,16 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - name: The engine's file rows, the journal's and the list of calls made in place
+        run: |
+          rc=0
+          (cd packages/core && bun test test/files-pieced test/fence/plugin-grants.test.ts test/tree/pieced-replace.test.ts test/daemon-plugin-grants.test.ts test/computers/stdio-mcp-picks.test.ts src/devices/tests/device-files.test.ts src/plugin-host/tests/host-programs.test.ts test/main-thread/sync-calls.test.ts test/rename test/layout.test.ts $(grep -rl "folderSave\|FolderSaves" test src --include='*.test.ts' | sed 's#^#./#')) || rc=1
+          (cd plugins/mochi-maker && bun test test/ask.test.ts test/channel-adapter.test.ts test/editor-files.test.ts test/editor-frame.test.ts test/entry-files.test.ts test/manifest.test.ts test/tools.test.ts && mkdir -p "$RUNNER_TEMP/zz" && mv test/zz-* "$RUNNER_TEMP/zz/" && bun run typecheck; r=$?; mv "$RUNNER_TEMP"/zz/zz-* test/; exit $r) || rc=1
+          (cd packages/core && bun run typecheck) || rc=1
+          for p in office creative media whiteboard scene-files; do (cd "plugins/$p" && bun test) || rc=1; done
+          exit $rc
       - name: Idle, then with other work beside
+        if: always()
         run: |
           measure() {
             bun test ./plugins/mochi-maker/test/zz-hold.test.ts || true

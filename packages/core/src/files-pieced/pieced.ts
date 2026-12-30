@@ -31,9 +31,9 @@ export const PIECE_MAX = TREE_IO_MAX;
 
 /** Where a pieced write's bytes go: a temp beside the target, made when the backend was made. */
 export interface PiecedBackend {
-  /** `bytes` at `offset` of the temp, on the disk when it resolves. */
+  /** `bytes` at `offset` of the temp, written when it resolves. Until the commit the temp is nobody's file. */
   piece(offset: number, bytes: Uint8Array): Promise<void>;
-  /** The temp, `length` bytes long, over the target in one rename. */
+  /** The temp, `length` bytes long and on the disk, over the target in one rename. */
   commit(length: number): Promise<void>;
   /** The temp removed. */
   abort(): Promise<void>;
