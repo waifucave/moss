@@ -31,12 +31,8 @@ struct MadeFilePreview: ViewModifier {
 private extension View {
     /// The open file's name over its page, said as what it is: a name with its ending alone reads as a slip.
     func fileTitle(_ name: String) -> some View {
-        navigationTitle(Sealed.visible(name)).navigationBarTitleDisplayMode(.inline).toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(verbatim: Sealed.visible(name)).font(.headline).fadesWhenLong(wrapLines: 1)
-                    .accessibilityElement(children: .ignore).accessibilityLabel(phoneText("File {0}", Sealed.visible(name))).accessibilityAddTraits([.isHeader, .isStaticText])
-            }
-        }
+        navigationTitle(Text(verbatim: Sealed.visible(name)).accessibilityLabel(Text(verbatim: phoneText("File {0}", Sealed.visible(name)))))
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 

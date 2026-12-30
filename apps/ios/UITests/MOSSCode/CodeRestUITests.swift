@@ -127,7 +127,8 @@ final class CodeRestUITests: XCTestCase {
         XCTAssertTrue((words.value as? String)?.contains("// it's \"slow\" -- wait") == true, "typed as it is, no curly quotes: \(words.value ?? "")")
         XCTAssertTrue(save.isEnabled)
         try shot("file-edit-\(look)")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'File Retry.swift'")).firstMatch.exists, "the open file is said as a file")
+        let bar = app.navigationBars.allElementsBoundByIndex.last?.staticTexts.allElementsBoundByIndex.map(\.label) ?? []
+        XCTAssertEqual(bar, ["File Retry.swift"], "the open file is said as a file, once")
         // Another version is there by now.
         save.tap()
         let replace = app.buttons["Replace with mine"].firstMatch
