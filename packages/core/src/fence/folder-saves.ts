@@ -3,10 +3,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import { copyFile, link, lstat, open, readFile, readlink, unlink } from "node:fs/promises";
-import { hostname, uptime } from "node:os";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { ContractError } from "../contracts/common";
+import { machineName } from "../platform/machine-name";
 import { replaceUnchanged, revision } from "../files-pieced/revision";
 interface Grants {
   resolve(plugin: string, ref: string, access: "read" | "write"): { path: string; grant: { path: string; kind: string } };
@@ -20,7 +21,7 @@ type Save = Held & { plugin: string; root: string; journal: string; record?: Rec
 
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 const identity = async () => ({
-  hostname: hostname(), pid: process.pid, started: performance.timeOrigin,
+  hostname: machineName(), pid: process.pid, started: performance.timeOrigin,
   pidNamespace: process.platform === "linux" ? await readlink("/proc/self/ns/pid").catch(() => undefined) : undefined,
 });
 
