@@ -5,6 +5,9 @@
 // put away, the copy is gone.
 import { KEPT_MAX, type KeptFound, type KeptOf, type KeptToHost } from "../shared/kept-wire";
 
+/** What the panel says of a document whose copy would be larger than the largest that is kept (`KEPT_MAX`). */
+export const keptNot = (name: string): string => `${name} takes more than ${KEPT_MAX / 1024 / 1024} MB, so no copy of its unsaved changes is kept: save it often`;
+
 export interface KeptCopy extends KeptFound { bytes: Uint8Array }
 export type KeptOffer = KeptFound;
 
@@ -42,6 +45,10 @@ export interface KeptSource {
   /** Asks the plugin's half; rejects while there is no channel. */
   ask(m: KeptToHost, bytes?: Uint8Array): Promise<{ msg: unknown; bytes?: Uint8Array }>;
   changed(): void;
+  /** The document is too large for a copy: said once, until it is saved or another is open. */
+  large?(): void;
+  /** Its first copy may hold the page for seconds: it is made while the person is away, as every one that takes long. */
+  slow?: true;
 }
 
 const sum = async (bytes: Uint8Array): Promise<string | undefined> => {
@@ -97,6 +104,7 @@ export class KeptWork {
   readonly #off: (() => void)[] = [];
 
   constructor(private readonly o: KeptSource) {
+    if (o.slow === true) this.#took = LONG_MS + 1;
     const doc = o.doc;
     if (doc === undefined) return;
     const on = (at: Pick<Document, "addEventListener" | "removeEventListener"> | Pick<Window, "addEventListener" | "removeEventListener">, type: string, fn: () => void) => {
@@ -203,6 +211,7 @@ export class KeptWork {
       if (bytes.length > KEPT_MAX) {
         this.#tooLarge = true;
         this.#made = false;
+        this.o.large?.();
         return;
       }
       const is = await sum(bytes);
