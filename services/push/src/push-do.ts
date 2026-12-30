@@ -234,7 +234,7 @@ export class PushDO extends DurableObject<Env> {
    * every phone the account has: `preferThenAll`, the one rule in packages/protocol push-routing.ts). Browsers are not phones
    * and get every push, as before.
    */
-  async notify(caller: Caller, input: { badge: number; urgent: boolean; phones?: readonly string[]; sealed?: Record<string, Sealed> }): Promise<({ ok: true } & NotifyResult) | Refusal> {
+  async notify(caller: Caller, input: { badge: number; urgent: boolean; phones?: readonly string[]; sealed?: Record<string, Sealed>; /** Nothing is shown: the number and what is sealed alone. */ quiet?: boolean }): Promise<({ ok: true } & NotifyResult) | Refusal> {
     const refused = this.refuse(caller);
     if (refused) return refused;
     const now = Date.now();
@@ -250,9 +250,9 @@ export class PushDO extends DurableObject<Env> {
       rows.map(async ({ target, id }): Promise<SendOutcome> => {
         try {
           const sealed = input.sealed?.[id.slice(prefix.length)];
-          if (target.kind === "fcm") return await sendFcm(this.env, target, sealed, now, () => this.isTarget(id, target));
+          if (target.kind === "fcm") return await sendFcm(this.env, target, sealed, now, input.quiet, () => this.isTarget(id, target));
           return target.kind === "apns"
-            ? await sendApns(apnsConfig(this.env), target, input.badge, now, sealed)
+            ? await sendApns(apnsConfig(this.env), target, input.badge, now, sealed, input.quiet)
             : await sendWebPush(vapidConfig(this.env), target, payload, {
                 urgent: input.urgent,
                 now,

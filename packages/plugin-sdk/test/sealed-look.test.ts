@@ -19,7 +19,10 @@ describe("the sealed pages' look", () => {
     // A whole card page placed in MOSS Code's window is the inside of the card that holds it: three lines, for a page that says so of itself.
     const framed = PAGE_CSS.slice(PAGE_CSS.indexOf("/* Placed in MOSS Code's window"), PAGE_CSS.indexOf(".own-head { display: flex"));
     expect(framed.trimEnd().split("\n").slice(1).every((l) => l.startsWith(".seal-own[data-framed] "))).toBe(true);
-    const before = PAGE_CSS.replace(framed, "").replace(flow, "").replace(scheme, ':root[data-scheme="dark"] { color-scheme: dark }\n:root[data-scheme="light"] { color-scheme: light }\n').replace("\n  color-scheme: light;\n", "\n  color-scheme: light dark;\n");
+    // A card ends at its answers: what a press is told stands in their row, and the line with a plugin's id that stood under them is gone.
+    const foot = PAGE_CSS.slice(PAGE_CSS.indexOf("/* What a press is told stands beside the answers"), PAGE_CSS.indexOf(".own .review { margin"));
+    expect(foot.trimEnd().split("\n").slice(1).every((l) => l.startsWith(".own-foot[data-row]"))).toBe(true);
+    const before = PAGE_CSS.replace(foot, ".own .who { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }\n").replace(framed, "").replace(flow, "").replace(scheme, ':root[data-scheme="dark"] { color-scheme: dark }\n:root[data-scheme="light"] { color-scheme: light }\n').replace("\n  color-scheme: light;\n", "\n  color-scheme: light dark;\n");
     expect(before.length).toBe(14773);
     expect(digest(before)).toBe("816ad5070778749f43a3261b45e11669565f04dc0affddaaeb4abc87d288d56a");
     // One rule came with the text size, for a screen where a point isn't whole pixels; everywhere else the text is what it was before it.
