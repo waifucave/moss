@@ -4,36 +4,36 @@
   "fetch": {
     "all": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/figcraft-0.20.0-web.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/figcraft-0.20.0-web.zip",
         "sha256": "4ba39d2e303cd749cf7e2de8d703325e82ea68e30fe7df043ca01fe2ab368c54",
         "format": "zip",
         "strip": 0,
         "into": "editors/figcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/pdfcraft-0.23.2-web.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/pdfcraft-0.23.2-web.zip",
         "sha256": "660bc28edb16e8dbf8b3c9e4d2f267ab67eb4910f4a5be38eb80b7dfc827e215",
         "format": "zip",
         "strip": 0,
         "into": "editors/pdfcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/vectorcraft-0.25.3-web.zip",
-        "sha256": "c4c41ad5d381d63b009982d4d7137f899b73107ab98d51c00e69a734a8dd75e0",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/vectorcraft-0.25.3-web.zip",
+        "sha256": "f08765ceaca74b76e82177df6718be8388000502fa6a08b57316d8be3a932917",
         "format": "zip",
         "strip": 0,
         "into": "editors/vectorcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/lightcraft-0.22.0-web.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/lightcraft-0.22.0-web.zip",
         "sha256": "e54cd3c02b3f4f012e6e9bbfb59d0c7a40655eefaed61b24f303a017563a4d54",
         "format": "zip",
         "strip": 0,
         "into": "editors/lightcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/photocraft-0.24.6-web.zip",
-        "sha256": "e65390c8846a016edb5f8f2c9e3653211b7b05925c9d35e31658e36e147c6d80",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/photocraft-0.24.6-web.zip",
+        "sha256": "ea2235497f43218bcacc5c1aacc4de5857ab0315e956b5af736732bdf292e864",
         "format": "zip",
         "strip": 0,
         "into": "editors/photocraft-web"
@@ -41,7 +41,7 @@
     ],
     "darwin-arm64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/photocraft-0.24.6-darwin-arm64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/photocraft-0.24.6-darwin-arm64.zip",
         "sha256": "03c5da69d44d0cc8d9f4b1692d02aae1f854f5e346661c26e042ea794fae8ef8",
         "format": "zip",
         "strip": 0,
@@ -55,7 +55,7 @@
     ],
     "linux-arm64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/photocraft-0.24.6-linux-arm64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/photocraft-0.24.6-linux-arm64.zip",
         "sha256": "b4b1f2b6df6c90d48238605f9449c81f27d6f29dad87546de1ed2f5358bab7ce",
         "format": "zip",
         "strip": 0,
@@ -69,7 +69,7 @@
     ],
     "linux-x64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/photocraft-0.24.6-linux-x64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/photocraft-0.24.6-linux-x64.zip",
         "sha256": "1b3be1bbb88ac26254dafd660393ebfed3feb744e8aafcfb2cb1f46743fecf8d",
         "format": "zip",
         "strip": 0,
@@ -83,8 +83,8 @@
     ],
     "windows-x64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.0/photocraft-0.24.6-windows-x64.zip",
-        "sha256": "d883c795e6231e898d0b73ad37629777e271e6795cc4ca05df7c786bd6602d92",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/photocraft-0.24.6-windows-x64.zip",
+        "sha256": "be0cbb2767b42664ccc0f636bdd2cc74f9c9d49a7213ab837f16c0311983b235",
         "format": "zip",
         "strip": 0,
         "into": "editors/photocraft-cli",
