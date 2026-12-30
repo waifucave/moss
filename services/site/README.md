@@ -19,7 +19,7 @@ with static assets, or any static host, serves at `/` and `/docs/`. Why it looks
 
 ## Who answers for the privacy policy
 
-The privacy policy and the page on deleting an account ([`content/legal/`](content/legal)) name the company that is responsible. It comes from a JSON file outside this repository,
+The privacy policy, the page on deleting an account and the support page ([`content/legal/`](content/legal)) name the company that is responsible. It comes from a JSON file outside this repository,
 which the environment variable `MOSS_SITE_CONTACT` names:
 
 ```json
@@ -37,6 +37,11 @@ line on the page. A site in a `released` state isn't built without `name`, `emai
 never with what stands in it, and no log shows a value. Without the file, a draft says that the contact will follow.
 
 The built pages in `dist/` do hold it. Git ignores that folder; don't attach it anywhere.
+
+## Who a live talk goes through
+
+A page that names the companies a person can talk through writes `{{talk-makers}}` in its sentence. The build puts in the names from every plugin here that fills
+`moss.voice.conversations` ([`src/talk-makers.ts`](src/talk-makers.ts)), so a new one is on the page with its plugin.
 
 ## Commands
 

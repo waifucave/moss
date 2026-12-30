@@ -1,4 +1,4 @@
-// The privacy policy and the page on deleting an account (content/legal/). What each sentence of them stands on is the code; a change there is a change here.
+// The privacy policy, the page on deleting an account and the support page, which the App Store asks for (content/legal/). What each sentence of them stands on is the code; a change there is a change here.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SITE_DIR, type SiteConfig } from "./config";
@@ -14,7 +14,7 @@ export interface LegalPage {
 }
 
 /** Each page in English, which is the one that counts, and in Japanese (`<slug>.ja.md`). */
-const PAGES = ["privacy", "delete-account"].flatMap((slug) => [
+const PAGES = ["privacy", "delete-account", "support"].flatMap((slug) => [
   { slug, url: `/${slug}/`, other: `/ja/${slug}/`, lang: undefined },
   { slug: `${slug}.ja`, url: `/ja/${slug}/`, other: `/${slug}/`, lang: "ja" as const },
 ]);
@@ -46,7 +46,7 @@ export function legalPages(config: SiteConfig): LegalPage[] {
   });
   return PAGES.map(({ slug, url, other, lang }) => {
     const file = `content/legal/${slug}.md`;
-    const doc = renderDoc(readFileSync(join(SITE_DIR, file), "utf8"), file, blocks(lang === "ja"));
+    const doc = renderDoc(readFileSync(join(SITE_DIR, file), "utf8"), file, blocks(lang === "ja"), lang ?? "en");
     return {
       url, ...(lang === undefined ? {} : { lang }), title: `${doc.meta.title}: MOSS`, description: doc.meta.description,
       body: html`<section class="wrap legal"><header class="doc__head"><h1>${doc.meta.title}</h1><p>${lang === "ja" ? html`<a href="${other}" lang="en">English</a>` : html`<a href="${other}" lang="ja">日本語</a>`}</p></header><div class="prose">${raw(doc.html)}</div></section>`,

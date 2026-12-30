@@ -26,7 +26,7 @@ The times are estimates of the owner's own work, not of the waiting. Nobody can 
 | | What | At hand | Own time |
 |---|---|---|---|
 | 1 | **Decide.** Say yes to the beta and its commit on `main`. Choose: notifications or none (the usual iPhone build has none), where reported answers go (`reportAddress` in `phone-release.json`, empty: no report), and whether the demo stays (`demo`, on now) | This page, the pictures of `shop-pictures.yml` | 30 min |
-| 2 | **Read the legal pages.** `/privacy/` and `/delete-account/`, in English and Japanese; have them checked where that is wanted. The English is the one that counts | `services/site/content/legal/`; someone who knows the law, if wanted | 1 h, and the check |
+| 2 | **Read the legal pages.** `/privacy/` and `/delete-account/`, and `/support/` beside them, in English and Japanese; have them checked where that is wanted. The English is the one that counts | `services/site/content/legal/`; someone who knows the law, if wanted | 1 h, and the check |
 | 3 | **Make the desktop apps public and deploy the site** with the privacy page. A phone app alone shows only its demo. The contact goes into a small file outside the repository, with the day the policy holds from; the site is not deployed without it | [release-by-hand.md](release-by-hand.md), the contact's file ([how](../services/site/README.md#who-answers-for-the-privacy-policy)), the Cloudflare sign-in | The desktop release, then 30 min |
 | 4 | **Register and create.** Both app identifiers with Associated Domains, then both apps in App Store Connect. Confirm that `phones.appleTeamId` in `services/site/site.json` is the team that signs | The names in [phone-beta-texts.md](phone-beta-texts.md) | 30 min |
 | 5 | **Ask Apple** whether the demo and a film are enough, then **record the film** | A test computer, a phone, the scenes in [phone-film.md](phone-film.md) | 15 min to ask, 2 h to film |
@@ -39,7 +39,8 @@ The times are estimates of the owner's own work, not of the waiting. Nobody can 
 **The support address.** For TestFlight, Apple asks for a feedback address, which testers see and write to: an email address is enough. For the App Store, later, each app needs a Support URL. That
 is the address of a web page, not an email address. The page has to be online and lead to real contact details: the postal address, email address or telephone number the law asks
 for ([Apple's field](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information), [guideline 1.5](https://developer.apple.com/app-store/review/guidelines/#developer-information)).
-The site has no support page yet.
+That page is on the site, with the same contact as the privacy page: `https://moss.waifucave.com/support/` for the field in English, `https://moss.waifucave.com/ja/support/` for Japanese.
+They work once the site is deployed (step 3).
 
 **Only with notifications:** before step 9, Apple's push key and a Firebase project for the push service ([services-deploy.md](services-deploy.md)), and the push address in the
 iPhone's privacy manifest and in the answers of step 6.
@@ -62,7 +63,6 @@ the film's scenes ([phone-film.md](phone-film.md)).
 
 - [ ] Put the report address, the fingerprint and the TestFlight links into their files, in a branch. If a report address is set, name what is sent in the iPhone's privacy manifest too.
 - [ ] Run the site's check, and read the built pages and both files under `/.well-known/`.
-- [ ] Before the App Store, make a support page on the site that takes the contact from the same file, for Apple's Support URL.
 - [ ] After the owner's deploy, open the site's pages and the download links, and compare the Android files with their checksums.
 
 ### During the beta

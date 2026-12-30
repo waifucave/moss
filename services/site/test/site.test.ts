@@ -11,6 +11,7 @@ import { docFile, readOutline, sourcePath } from "../src/docs";
 import { appleAppSiteAssociation, AASA_PATH, ASSETLINKS_PATH, assetLinks, PAIR_HOST, PHONE_APPS, placeholdersIn } from "../src/pairing";
 import { PAIR_APPS, PAIR_LINK_BASE } from "../../../apps/moss/src/window/settings/pair-link";
 import { serveSite } from "../src/serve";
+import { talkMakersSaid } from "../src/talk-makers";
 import { connectorList, partList, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
 import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
@@ -128,6 +129,7 @@ describe("the built site", () => {
     const r = await build("unreleased", { state: "unreleased" });
     for (const path of ["/", "/docs/", "/docs/install/"]) {
       expect(read(r, path)).toContain('href="/privacy/"');
+      expect(read(r, path)).toContain('href="/support/"');
       expect(read(r, path)).toContain('href="/terms/"');
     }
     expect(read(r, "/terms/")).toContain("coming with the first release");
@@ -139,7 +141,7 @@ describe("the built site", () => {
     expect(read(draft, "/privacy/")).toContain("will stand here before the first release");
     const contact = { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2030-01-02" };
     const out = await build("phones", { phones: RELEASED_PHONES, contact });
-    for (const path of ["/privacy/", "/delete-account/"]) {
+    for (const path of ["/privacy/", "/delete-account/", "/support/"]) {
       expect(read(out, path)).toContain('href="mailto:privacy@example.com"');
       expect(read(out, path)).not.toContain("will stand here");
     }
@@ -165,7 +167,7 @@ describe("the built site", () => {
     const out = join(root, "contact"), r = await buildWith(SAMPLE, "--state", "released", "--deploy", "--out", out);
     expect([r.code, r.said]).toEqual([0, expect.stringContaining("is in it")]);
     const page = (path: string) => readFileSync(join(out, path, "index.html"), "utf8");
-    for (const path of ["privacy", "ja/privacy", "delete-account", "ja/delete-account"]) {
+    for (const path of ["privacy", "ja/privacy", "delete-account", "ja/delete-account", "support", "ja/support"]) {
       expect(page(path)).toContain("Example Maker Ltd<br>1 Sample Street<br>Sampletown<br>");
       expect(page(path)).toContain('<a href="mailto:privacy@example.com">');
       expect(page(path)).toContain("SAMPLE-0042");
@@ -204,20 +206,61 @@ describe("the built site", () => {
     expect(refusal(() => readConfig(undefined, join(SITE_DIR, "package.json")))).toContain("inside this repository");
   }, 60_000);
 
-  test("the privacy policy and the page on deleting an account stand in Japanese too, each leading to the other language, section for section", async () => {
+  test("the privacy policy, the page on deleting an account and the support page stand in Japanese too, each leading to the other language, section for section", async () => {
     const contact = { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" };
     const draft = await build("unreleased", { state: "unreleased" }), out = await build("phones", { phones: RELEASED_PHONES, contact });
-    for (const slug of ["privacy", "delete-account"]) {
+    for (const slug of ["privacy", "delete-account", "support"]) {
       const [en, ja] = [read(draft, `/${slug}/`), read(draft, `/ja/${slug}/`)];
       expect(en).toContain(`href="/ja/${slug}/"`);
       expect(ja).toContain(`href="/${slug}/"`);
+      // Bold that ends in a full stop right before Japanese text isn't read as bold, and its stars stay.
+      for (const text of [en, ja]) expect(text).not.toContain("**");
       expect(ja).toContain('tabindex="-1" lang="ja"');
-      for (const part of [/<h2/g, /<strong>/g, /<li>/g]) if (slug === "privacy" || String(part) !== "/<strong>/g") expect([slug, String(part), ja.match(part)?.length]).toEqual([slug, String(part), en.match(part)?.length]);
+      for (const part of [/<h2/g, /<h3/g, /<strong>/g, /<li>/g]) if (slug === "privacy" || String(part) !== "/<strong>/g") expect([slug, String(part), ja.match(part)?.length]).toEqual([slug, String(part), en.match(part)?.length]);
       expect(ja).toContain("最初のリリース");
       expect(read(out, `/ja/${slug}/`)).toContain('href="mailto:privacy@example.com"');
     }
     expect(read(out, "/ja/privacy/")).toContain("2030年1月2日から有効です。");
     expect(read(out, "/ja/privacy/")).not.toContain("下書きです。");
+  }, 60_000);
+
+  test("the support page sends a person to places the apps have, by the apps' own words in both languages, and keeps keys and private conversations out of public reports", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const words = (path: string) => JSON.parse(readFileSync(join(REPO_ROOT, path), "utf8")) as Record<string, string>;
+    const flat = (o: object): Record<string, string> => Object.fromEntries(Object.entries(o).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : Object.entries(flat(v as object)))));
+    const settings = "plugins/moss/plugins/settings/locales", phone = words("apps/android/shared/src/main/assets/locales/ja.json");
+    for (const [lang, path] of [["en", "/support/"], ["ja", "/ja/support/"]] as const) {
+      const page = read(r, path), own = flat(words(`${settings}/${lang}.json`));
+      for (const key of ["section.account", "section.keys", "section.devices", "setupGuide", "pairBegin", "eraseEverything"]) expect([key, own[`moss.settings.${key}`] !== undefined && page.includes(own[`moss.settings.${key}`]!)]).toEqual([key, true]);
+      for (const word of ["Account", "Help", "Feedback", "Details", "Unpair"]) expect([word, page.includes(`<strong>${lang === "ja" ? phone[word] : word}</strong>`)]).toEqual([word, true]);
+      expect(page).toContain(`href="${base.repository}/issues"`);
+      expect(page).toContain(`href="${base.repository}/security/advisories/new"`);
+    }
+    expect(read(r, "/support/")).toContain("Never post a key, a password or a private conversation");
+    expect(read(r, "/ja/support/")).toContain("絶対に載せないでください");
+  }, 60_000);
+
+  test("whoever a person can talk through live is named on the privacy page in both languages, from the plugins that offer it, a new one too", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const fills = [...new Bun.Glob("plugins/**/moss.json").scanSync({ cwd: REPO_ROOT })].filter((f) => !f.includes("node_modules")).flatMap((f) => {
+      const points = (JSON.parse(readFileSync(join(REPO_ROOT, f), "utf8")) as { contributes?: Record<string, { name: string }[]> }).contributes;
+      return points?.["moss.voice.conversations"] ?? [];
+    });
+    expect(fills.length).toBeGreaterThanOrEqual(4);
+    for (const [path, lang] of [["/privacy/", "en"], ["/ja/privacy/", "ja"], ["/docs/voice/", "en"]] as const) {
+      const text = read(r, path);
+      expect(text).toContain(talkMakersSaid(lang));
+      expect(text).not.toContain("{{");
+      for (const { name } of fills) expect([path, name, talkMakersSaid(lang).includes(name)]).toEqual([path, name, true]);
+    }
+    const root2 = join(root, "makers");
+    for (const [id, name] of [["one", "Zeta Voice"], ["two", "Alpha Voice"], ["three", "Beta Voice"]] as const) {
+      mkdirSync(join(root2, "plugins", "moss", "plugins", id), { recursive: true });
+      writeFileSync(join(root2, "plugins", "moss", "plugins", id, "moss.json"), JSON.stringify({ contributes: { "moss.voice.conversations": [{ id, name }] } }));
+    }
+    expect([talkMakersSaid("en", root2), talkMakersSaid("ja", root2)]).toEqual(["Alpha Voice, Beta Voice or Zeta Voice", "Alpha Voice、Beta Voice、Zeta Voice"]);
+    expect(read(r, "/privacy/")).toContain("the company whose image model does it");
+    expect(read(r, "/ja/privacy/")).toContain("その画像モデルの会社に送られます");
   }, 60_000);
 
   test("the phone apps: not out yet, or a button for each place they are got", async () => {
