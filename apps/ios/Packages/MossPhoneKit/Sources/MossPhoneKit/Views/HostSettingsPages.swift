@@ -764,7 +764,7 @@ struct DevicesTab: View {
         if d.isUnconfirmed { return phoneText(d.kind.rawValue) + phoneText(" · Not confirmed, so it isn't let in") }
         let since = paired ? d.added.map { [phoneText("Paired ") + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
         let seen = d.online ? phoneText("Online now") : d.lastSeen.map { phoneText("Last seen ") + TimeText.divider(at: $0, now: now) } ?? phoneText("Not seen yet")
-        return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
+        return ([phoneText(d.kind.rawValue)] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
     }
 }
 

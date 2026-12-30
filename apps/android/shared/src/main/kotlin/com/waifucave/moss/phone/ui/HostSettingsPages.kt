@@ -278,8 +278,8 @@ private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit
 internal fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true,
                        /** When it was paired, where two of one name have to be told apart. */
                        paired: Boolean = false): String =
-    if (d.isUnconfirmed) phoneText("{0} · Not confirmed, so it isn't let in", d.kind.name) else
-    (listOf(d.kind.name) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
+    if (d.isUnconfirmed) phoneText("{0} · Not confirmed, so it isn't let in", phoneText(d.kind.name)) else
+    (listOf(phoneText(d.kind.name)) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
         listOfNotNull(d.added?.takeIf { paired }?.let { phoneText("Paired ") + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) }) +
         if (d.online) phoneText("Online now") else d.lastSeen?.let { phoneText("Last seen ") + TimeText.divider(it, now) } ?: phoneText("Not seen yet")).joinToString(" · ")
 

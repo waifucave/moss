@@ -99,7 +99,7 @@ internal fun PluginAccess(model: SettingsModel, plugin: HostPlugin, close: () ->
             }
             if (detail.scope != "own-bot") {
                 val scopes = listOf("default", "bots", "agents", "both")
-                AdvancedChoice(phoneText("Available to"), scopes, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
+                AdvancedChoice(phoneText("Available to"), listOf("Default", "Bots", "Agents", "Bots and agents").map { phoneText(it) }, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
             }
             if (detail.tools.isNotEmpty()) SheetSection(phoneText("Access")) { detail.tools.forEach { CodeNote(it) } }
             var files by remember { mutableStateOf(emptyList<PickedFile>()) }

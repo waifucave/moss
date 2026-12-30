@@ -74,8 +74,8 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
         var renaming by remember(open.id) { mutableStateOf(false) }
         Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
             ConversationScreen(model, cards, onBack = back, onRename = { renaming = true })
-            if (renaming) SessionActionPanel(open, sessions, CodeAction.Rename, {}) { renaming = false }
         }
+        if (renaming) SessionActionPanel(open, sessions, CodeAction.Rename, {}) { renaming = false }
     }
 }
 
