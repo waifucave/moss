@@ -5,16 +5,18 @@
 // or registered: a disposable runner is its only target, and a Mac or a Windows PC of a person is never one.
 //
 //   bun scripts/release/install-check.ts mac|win [--dir <the build's folder>]
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 import { check as askProgram } from "../craft/program-check";
 import { engineFile } from "./lib";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
+import { oneCopyPipe } from "../../packages/core/src/update/one-copy";
 import { installersOf, type AppKey } from "./artifacts";
 import { HOST_HELPER, HOST_TREE_DIR, hostExecutableName } from "./two-apps";
 import { mountDmg, unmountDmg, type Runner } from "./disk-image";
@@ -152,6 +154,8 @@ function holds(dir: string): { digest: string; second: number; bytes: number; wh
   const all = createHash("sha256");
   let second = 0, bytes = 0, whole = 0;
   for (const rel of (readdirSync(dir, { recursive: true }) as string[]).sort()) {
+    // What an ended step left beside a file has its own row (`leftOver`).
+    if (rel.endsWith(".moss-one")) continue;
     const st = lstatSync(join(dir, rel));
     if (!st.isFile()) continue;
     whole += st.size;
@@ -164,26 +168,66 @@ function holds(dir: string): { digest: string; second: number; bytes: number; wh
   return { digest: all.digest("hex"), second, bytes, whole };
 }
 
+const secondNames = (dir: string): number => (readdirSync(dir, { recursive: true }) as string[]).filter((rel) => {
+  const st = lstatSync(join(dir, rel), { throwIfNoEntry: false });
+  return st?.isFile() === true && st.nlink > 1;
+}).length;
+
+const leftOver = (dir: string): string[] => (readdirSync(dir, { recursive: true }) as string[]).filter((rel) => rel.endsWith(".moss-one"));
+
+const powershell = (script: string): string => run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]).out;
+
+/** The one-copy steps that run now, each with its priority and its window (0: none). */
+function stepsRunning(): Array<{ pid: number; priority: string; window: string }> {
+  const out = powershell("Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'moss-core.exe' -and $_.CommandLine -like '* engine one-copy --other *' } | ForEach-Object { $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($p) { '{0} {1} {2}' -f $p.Id, $p.PriorityClass, [int64]$p.MainWindowHandle } }");
+  return out.split(/\r?\n/).flatMap((l) => {
+    const m = /^(\d+) (\S+) (-?\d+)$/.exec(l.trim());
+    return m === null ? [] : [{ pid: Number(m[1]), priority: m[2]!, window: m[3]! }];
+  });
+}
+
+/** The line each step that ended has added to the home's log. */
+function stepLines(): string[] {
+  const log = join(homedir(), ".moss", "logs", "installer-hooks.log");
+  return existsSync(log) ? readFileSync(log, "utf8").split(/\r?\n/).filter((l) => l.includes("moss-core engine one-copy:")) : [];
+}
+
+/** Waits for the step a setup started: it has added its line (there were `before`) and no step runs. */
+function stepEnds(before: number): void {
+  for (const until = Date.now() + 15 * 60_000; stepLines().length <= before || stepsRunning().length > 0; Bun.sleepSync(3_000)) {
+    if (Date.now() > until) must("the setup's one-copy step ends and says so", false, `${stepsRunning().length} running, ${stepLines().length - before} new lines`);
+  }
+}
+
 /** Fewer second names than this is not "kept once": the shared files of 16 KiB and more are over a thousand. */
 const ONE_COPY_MOST = 1000;
 
 /**
- * What both apps carry is kept once (`engine one-copy`, at the end of an install). Called with both installed, MOSS after
- * MOSS Code, and leaves them so. A setup run over an installed app is what a repair and an update both do.
+ * What both apps carry is kept once (`engine one-copy`, which a setup starts and does not wait for). Called with both
+ * installed, MOSS after MOSS Code, and leaves them so. A setup run over an installed app is what a repair and an update both do.
  */
-function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string>): void {
+async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string>): Promise<void> {
   const setup = (key: AppKey) => join(dist, installersOf(version, "win", key)[0]!);
   const engine = (key: AppKey) => join(dirs[key], "resources", "daemon", engineFile("win"));
-  const install = (key: AppKey, to?: string) => {
+  /** The setup alone, to its end: its step may still run. The seconds it took. */
+  const setUp = (key: AppKey, to?: string): number => {
+    const from = performance.now();
     const r = run([setup(key), "/S", ...(to === undefined ? [] : [`/D=${to}`])]);
     must(`${APPS[key].product}'s installer runs silently`, r.status === 0, r.out);
     const exe = join(to ?? dirs[key], `${APPS[key].product}.exe`);
     for (let i = 0; i < 60 && !existsSync(exe); i++) Bun.sleepSync(1000);
     must(`${APPS[key].product} is installed in ${to ?? dirs[key]}`, existsSync(exe));
+    return (performance.now() - from) / 1000;
+  };
+  const install = (key: AppKey, to?: string) => {
+    const before = stepLines().length;
+    setUp(key, to);
+    if (existsSync(engine(key === "code" ? "moss" : "code"))) stepEnds(before);
   };
   const remove = (key: AppKey, at = dirs[key]) => {
     const r = run([join(at, `Uninstall ${APPS[key].product}.exe`), "/S", `_?=${at}`]);
     must(`${APPS[key].product} uninstalls silently`, r.status === 0, r.out);
+    must(`${APPS[key].product}'s program and engine are gone`, !existsSync(join(at, `${APPS[key].product}.exe`)) && !existsSync(join(at, "resources", "daemon", engineFile("win"))));
     rmSync(at, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   };
   const once = (what: string, key: AppKey) => {
@@ -208,8 +252,6 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
     }
   };
 
-  // The installers write what they ran into the home's hook log, where the home is: made here so the lines are kept.
-  mkdirSync(join(homedir(), ".moss"), { recursive: true });
   once("MOSS installed after MOSS Code", "moss");
   const code = holds(dirs.code).digest;
   beside("code", () => install("moss"));
@@ -246,15 +288,88 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
   }
   install("moss");
   once("MOSS set up again after that", "moss");
-  const took = readFileSync(join(homedir(), ".moss", "logs", "installer-hooks.log"), "utf8").split(/\r?\n/).filter((l) => l.includes("moss-core engine one-copy"));
-  must("the installers say what the one copy did and how long it took", took.length > 0);
-  for (const line of took) console.log(`install-check: one copy, the setup's own step: ${/exit \S+: .*$/.exec(line)?.[0] ?? line}`);
+  // The setup does not wait for the step, so the step runs beside whatever the person does next.
+  const whole = { moss: holds(dirs.moss).digest, code: holds(dirs.code).digest };
+  const full = secondNames(dirs.moss);
+  /** A setup of MOSS whose step still runs when it has ended. */
+  const startStep = () => {
+    const before = stepLines().length, seconds = setUp("moss"), running = stepsRunning();
+    must("the setup has ended and its step still runs, one of them", running.length === 1, JSON.stringify(running));
+    return { before, seconds, ...running[0]! };
+  };
+  const gone = (pid: number) => !stepsRunning().some((s) => s.pid === pid);
+  const first = startStep();
+  must("the step is below normal priority and shows no window", first.priority === "BelowNormal" && first.window === "0", `${first.priority}, window ${first.window}`);
+  setUp("moss");
+  must("a setup of the same app, run while the step runs, ends it and ends whole", gone(first.pid));
+  stepEnds(first.before);
+  once("MOSS set up again while its step ran", "moss");
+  const second = startStep();
+  setUp("code");
+  must("a setup of the other app ends it too", gone(second.pid));
+  stepEnds(second.before);
+  once("MOSS Code set up while MOSS's step ran", "code");
+  must("both apps are whole", holds(dirs.moss).digest === whole.moss && holds(dirs.code).digest === whole.code);
+  for (const removed of ["code", "moss"] as const) {
+    const step = startStep(), kept = removed === "code" ? "moss" : "code";
+    remove(removed);
+    must(`${APPS[removed].product} removed while the step ran: the step is gone and ${APPS[kept].product} is whole`, gone(step.pid) && holds(dirs[kept]).digest === whole[kept]);
+    install(removed);
+  }
+
+  // Ended halfway, as a shut-down ends it.
+  const halfway = startStep();
+  for (const until = Date.now() + 5 * 60_000; secondNames(dirs.moss) === 0 && Date.now() < until; ) Bun.sleepSync(500);
+  run(["taskkill", "/F", "/PID", String(halfway.pid)]);
+  for (let i = 0; i < 20 && !gone(halfway.pid); i++) Bun.sleepSync(500);
+  const linked = secondNames(dirs.moss);
+  must("the step was ended halfway", linked > 0 && linked < full, `${linked} of ${full}`);
+  must("both apps are whole", holds(dirs.moss).digest === whole.moss && holds(dirs.code).digest === whole.code);
+  for (const key of ["moss", "code"] as const) writeFileSync(join(dirs[key], "resources", "left-by-an-ended-step.moss-one"), "left");
+  install("moss");
+  once("MOSS set up after a step was ended halfway", "moss");
+  must("nothing an ended step left stays", leftOver(dirs.moss).length + leftOver(dirs.code).length === 0, [...leftOver(dirs.moss), ...leftOver(dirs.code)].join(", "));
+
+  // One step at a time: while the name is held, as a running step holds it, the next one waits.
+  const held = createServer();
+  await new Promise<void>((done, bad) => void held.once("error", bad).listen(oneCopyPipe(), () => done()));
+  const waiting = startStep();
+  await Bun.sleep(30_000);
+  must("while another step holds the name, this one waits", !gone(waiting.pid) && secondNames(dirs.moss) === 0, `${secondNames(dirs.moss)} second names`);
+  held.close();
+  stepEnds(waiting.before);
+  once("MOSS set up while another step ran", "moss");
+
+  // The app started while the step runs, as the setup's own "run now" does.
+  const used = startStep();
+  const home = mkdtempSync(join(tmpdir(), "moss-one-copy-app-"));
+  const app = Bun.spawn([join(dirs.moss, `${APPS.moss.product}.exe`)], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
+  try {
+    stepEnds(used.before);
+    await Bun.sleep(30_000);
+    must("MOSS started while the step ran is up", app.exitCode === null, `exit ${app.exitCode}`);
+    must("and put its engine under its home", existsSync(join(home, "bin", "daemon", engineFile("win"))));
+    const line = stepLines().at(-1)!;
+    must("a file in use is not an error: the step ended and said what it kept", /"linked":\d+,"bytes":\d+,"kept":\d+/.test(line), line);
+    console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}`);
+    once("MOSS started while its step ran", "moss");
+  } finally {
+    run(["taskkill", "/T", "/F", "/PID", String(app.pid)]);
+    powershell(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${home}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
+    await Bun.sleep(3_000);
+    rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  }
+  install("moss");
+  for (const line of stepLines()) console.log(`install-check: one copy, a setup's step: ${line.slice(line.indexOf("{"))}`);
   const kept = holds(dirs.code).digest;
   remove("moss");
   must("MOSS removed: MOSS Code's files are as they were", holds(dirs.code).digest === kept);
   remove("code");
   install("moss");
   must("MOSS alone has no file with a second name", holds(dirs.moss).second === 0, `${holds(dirs.moss).second}`);
+  const lone = setUp("moss");
+  console.log(`install-check: one copy: MOSS's setup over itself took ${first.seconds.toFixed(0)} s with MOSS Code installed, ${lone.toFixed(0)} s alone`);
+  must("the setup does not wait for the step", first.seconds < lone + 25, `${first.seconds.toFixed(0)} s against ${lone.toFixed(0)} s`);
   const alone = holds(dirs.moss).digest;
   install("code");
   once("MOSS Code installed after MOSS", "code");
@@ -325,10 +440,13 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
   } else console.log("install-check: one copy: this computer has no drive D:, so the home-on-another-drive row did not run");
 }
 
-export function checkWin(dist: string, version: string): void {
+export async function checkWin(dist: string, version: string): Promise<void> {
   const local = process.env.LOCALAPPDATA;
   if (local === undefined || local === "") throw new Error("no LOCALAPPDATA: a per-user install needs a user profile");
   const dirs = { code: windowsInstallDir(local, "code"), moss: windowsInstallDir(local, "moss") };
+  // The installers and their one-copy steps write what they did into the home's hook log, where the home is: made here.
+  mkdirSync(join(homedir(), ".moss"), { recursive: true });
+  const stepsBefore = stepLines().length;
   for (const [key, app] of Object.entries(APPS) as Array<[AppKey, (typeof APPS)[AppKey]]>) {
     const exe = join(dist, installersOf(version, "win", key)[0]!);
     // /S: silent (and a silent install doesn't start the app); it returns when the install is done.
@@ -339,6 +457,8 @@ export function checkWin(dist: string, version: string): void {
     for (let i = 0; i < 60 && !existsSync(exePath); i++) Bun.sleepSync(1000);
     must(`${app.product} is installed in ${dirs[key]}`, existsSync(exePath), whereIs(local, app.product));
     must(`${app.product} carries the engine and the bundled tree`, existsSync(join(dirs[key], "resources", "daemon", engineFile("win"))) && existsSync(join(dirs[key], "resources", "plugins", "moss", "moss.json")));
+    // MOSS's setup, with MOSS Code there, has started its step: the checks below come after it.
+    if (key === "moss") stepEnds(stepsBefore);
     const engine = join(dirs[key], "resources", "daemon", engineFile("win"));
     engineSays(engine, version);
     checkWindowsScriptWorker(engine, app.product);
@@ -370,7 +490,7 @@ export function checkWin(dist: string, version: string): void {
   const hostRun = run([process.execPath, join(import.meta.dir, "host-identity-check.ts"), "win-host", join(dirs.code, `${APPS.code.product}.exe`), host]);
   console.log(hostRun.out.trim());
   must("the installed hosts' processes have the installed files' identity", hostRun.status === 0, hostRun.out);
-  checkOneCopy(dist, version, dirs);
+  await checkOneCopy(dist, version, dirs);
   // Removing one app leaves the other working: MOSS first (MOSS Code stays), then MOSS Code. `_?=<dir>` makes the uninstaller
   // synchronous (it otherwise copies itself aside and returns at once); it leaves its own exe and folder behind.
   for (const key of ["moss", "code"] as const) {
@@ -393,7 +513,7 @@ if (import.meta.main) {
   const version = (JSON.parse(readFileSync(join(root, "apps", "desktop", "package.json"), "utf8")) as { version: string }).version;
   try {
     if (argv[0] === "mac") checkMac(dist, version);
-    else if (argv[0] === "win") checkWin(dist, version);
+    else if (argv[0] === "win") await checkWin(dist, version);
     else { console.error("usage: bun scripts/release/install-check.ts mac|win [--dir <folder>]"); process.exit(2); }
   } catch (err) {
     // stdout, and an exit code set rather than process.exit: Bun on Windows can drop stderr at an immediate exit.

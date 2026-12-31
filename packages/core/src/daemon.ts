@@ -74,6 +74,7 @@ import { UnlockCards, openPassword } from "./approvals/unlock-card";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
 import { keptListings } from "./runtime-sdk/turn-loop/kept-listings";
+import { FarCommands } from "./tree/far-commands";
 import { ConnectorTasks } from "./runtime-sdk/turn-loop/connector-tasks";
 import { ConnectorSignInCards, conversationOf, takesItsCards } from "./approvals/connector-sign-in-card";
 import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
@@ -2990,6 +2991,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     ask: (o) => pluginMcp === undefined ? Promise.reject(new ContractError("not_installed", "the plugins aren't running yet")) : pluginMcp.askAbout(o),
     card: (req, answered) => offlineParts?.broker?.raiseHeld(req, answered), withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
     openPage: (session, url) => openPage(programOf(session), url), log: (line) => console.error(`[plugins] ${line}`),
+  });
+  // Background commands and watches of a session on another environment: held here, through a lost link and a restart.
+  const farCommands = new FarCommands({
+    file: join(mossHome, "run", "far-commands.json"), now: () => Date.now(), host: () => offlineParts?.side()?.host, gate: () => offlineParts?.side()?.gate,
+    tools: () => daemonParts?.node?.tools, log: (line) => console.error(`[sessions] ${line}`),
   });
   // "Connect" on the Plugins page, MOSS Code's own: the sign-in follows the yes.
   const connectThrough = new ConnectThrough({
@@ -6746,7 +6752,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           return pages.length ? { ...item, pages } : item;
         }) };
       },
-      connectorTasks,
+      // (Both take up what ran before the start, once the sessions are up.)
+      connectorTasks: { answer: (...a: Parameters<ConnectorTasks["answer"]>) => connectorTasks.answer(...a), restore: () => { connectorTasks.restore(); farCommands.restore(); } },
+      farCommands,
       signInConnector: async (session, plugin) => {
         const servers = connectorSignIns.waitingOf(plugin);
         if (servers.length === 0) throw new ContractError("not_found", "This connector waits for no sign-in now.");
@@ -7196,7 +7204,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // A command the person allowed, running in the background (lane M16), stops by its task id through TaskStop; on
           // Windows (lane WS7) the core's background commands too.
           stopTask: async (ctx: BotSessionContext, id: string) =>
-            connectorTasks.stopFor(ctx.sessionId, id) ?? (await waitingCommands?.stopTask(ctx.sessionId, id)) ?? (process.platform === "win32" ? answerWindowsTask(ctx.sessionId, "TaskStop", { task_id: id }) : null),
+            connectorTasks.stopFor(ctx.sessionId, id) ?? farCommands.stopFor(ctx.sessionId, id) ?? (await waitingCommands?.stopTask(ctx.sessionId, id)) ?? (process.platform === "win32" ? answerWindowsTask(ctx.sessionId, "TaskStop", { task_id: id }) : null),
           stopReaches: process.platform === "win32" ? "background" : "approved",
         });
         // Whether the conversation's shell can already write `folder`: inside its drawn write roots now (at accept edits
@@ -7496,7 +7504,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             toTreePath: (computer: string, real: string) => node.tree.toTreePath(computer, real),
             toDiskPath: (computer: string, real: string) => node.tree.toDiskPath(computer, real),
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
-            attachments,
+            attachments, far: () => farCommands,
             // The person's phones: environments with the files of their MOSS folder, and on an iPhone the browser (`tree/route.ts`).
             ...(phones === undefined ? {} : { phones }),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
@@ -7592,6 +7600,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     botSync = undefined;
     // Nothing a connector ends now starts a turn in a session that is closing: it is told after the next start.
     connectorTasks.close();
+    farCommands.close();
     if (parts !== undefined) await tracked("the parts' close (the approval broker, the sync, the bot side and its agents, the node)", parts.close());
     offBotKeysWatch?.();
     offBotKeysWatch = undefined;

@@ -486,7 +486,26 @@ export const COMPUTERS_METHODS = {
       answer: SignedCardAnswer.optional(),
     }),
     result: z.object({ output: z.unknown(), isError: z.boolean() }),
-    doc: "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops).",
+    doc: "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops). With `keep: true` beside `background` a lost link doesn't end it: its output is kept, and its caller reads on with `tool.follow`.",
+  }),
+  toolFollow: defineMethod({
+    name: "tool.follow", owner: "J", roles: ["peer"],
+    params: z.object({
+      session: SessionId, callId: utf16(128, 1),
+      /** The number (`tool_output`'s `n`) of the first piece of output the caller hasn't had. */
+      next: z.number().int().nonnegative(),
+    }),
+    result: z.object({
+      /** False: no such command is kept here (it was never started, was stopped, or MOSS was started again). */
+      known: z.boolean(),
+      pieces: z.array(z.object({ chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]) })).max(10_000).optional(),
+      next: z.number().int().nonnegative().optional(),
+      /** Characters of output that came out while nobody read and are no longer kept. */
+      dropped: z.number().int().nonnegative().optional(),
+      /** The command has ended, and `pieces` is all that was left: what `tool.run` would have answered. */
+      end: z.object({ output: z.unknown(), isError: z.boolean() }).optional(),
+    }),
+    doc: "Reads on in a `tool.run` started with `keep: true` whose link was lost: what it printed since, and how it ended. Waits a while when there is nothing new. Only the computer and session that started the call can.",
   }),
   toolInput: defineMethod({
     name: "tool.input", owner: "J", roles: ["peer"],
@@ -662,7 +681,7 @@ export const HoldsChangedEvent = coreEvent("holds_changed", { computer: Computer
 export const AtWorkChangedEvent = coreEvent("computers_at_work_changed", { list: z.array(AtWork).max(256) });
 export const ScreenUseChangedEvent = coreEvent("computers_screen_use_changed", ScreenUses);
 export const ActionRunningEvent = coreEvent("action_running", { computer: ComputerName, running: z.boolean() });
-export const ToolOutputEvent = coreEvent("tool_output", { callId: utf16(128, 1), session: SessionId.optional(), chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]) });
+export const ToolOutputEvent = coreEvent("tool_output", { callId: utf16(128, 1), session: SessionId.optional(), chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]), /** Which piece this is, from 0, of a command started with `keep: true`. */ n: z.number().int().nonnegative().optional() });
 
 /** What a refusal carries when the user's answer would lift it (ruling R1): the holder's own card for the call, for the
  *  calling computer to show on any of the user's devices; the signed answer then travels with the call again. In a

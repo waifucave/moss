@@ -90,7 +90,7 @@ const LINES: Lines = [
   // (What is sent with it is looked at here first; then it goes as its device signed it, within the time a send may take: links/bot-relay.ts.)
   [{ of: "session", key: "id", first: "press", older: "message" }, "session.send"],
   // (A page of this app speaking for the person, which the engine hands to session.send.)
-  [{ of: "here" }, "user.send"],
+  [{ of: "here" }, "user.send session.ping"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
   [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],

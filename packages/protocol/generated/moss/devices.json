@@ -3539,6 +3539,13 @@
                       "command",
                       "outcome"
                     ]
+                  },
+                  "ping": {
+                    "type": "string",
+                    "enum": [
+                      "wait",
+                      "now"
+                    ]
                   }
                 },
                 "required": [

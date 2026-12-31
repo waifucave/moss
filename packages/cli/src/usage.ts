@@ -6,7 +6,9 @@ export const mainUsage = (version: string): string => `${t("cli.help.title", { v
   (none)                                       ${t("cli.help.chat")}
   daemon run|start|stop|install|uninstall|status | daemon check-server --image <path> [--json]
   autostart enable|disable|stop|remove|refresh|start|status | supervise | server install|uninstall
-  ping | sessions | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
+  ping | ping <bot|session> "<text>" [--now] [--json]   ${t("cli.help.ping")}
+  ping <bot|session> ["<text>"] [--now] [--json] --after -- <command>   ${t("cli.help.pingAfter")}
+  sessions | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
   steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
   status | doctor                              ${t("cli.help.status")}
   doctor --repair <operation>                  ${t("cli.help.repair")}
@@ -97,6 +99,7 @@ export async function usageOf(argv: readonly string[], autostart: string): Promi
     case "engine": return [usageOfCore(ENGINE_INSTALL_USAGE), ENGINE_PREPARE_USAGE, usageOfCore(ENGINE_RESET_USAGE)].join("\n");
     case "erase": return usageOfCore(ERASE_USAGE);
     case "mcp": return MCP_USAGE;
+    case "ping": return (await import("./ping-cli")).PING_USAGE;
     case "plugin": return argv[1] === "claude" ? CLAUDE_PLUGIN_USAGE : (await import("./moss-plugin-cli")).PLUGIN_USAGE;
     case "quarantine": return usageOfCore(QUARANTINE_USAGE);
     case "routines": return ROUTINES_USAGE;
