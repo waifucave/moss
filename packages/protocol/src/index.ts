@@ -22,6 +22,7 @@ export * from "./approvals";
 export * from "./library";
 export * from "./phone-files";
 export * from "./sessions";
+export * from "./ping";
 export * from "./devices";
 export * from "./card-starter";
 export * from "./pair-words-card";

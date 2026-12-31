@@ -33,6 +33,8 @@ export interface TaskInfo {
   /** Work a connector does for the session (`runtime-sdk/turn-loop/connector-tasks.ts`): the engine's to end, not the agent's, so it goes on
    *  when the agent's process ends. */
   connector?: true;
+  /** A command on another environment (`tree/far-commands.ts`): the engine's too, and the person's to stop also for a bot. */
+  far?: true;
   /** When it began, for one kept over a restart. */
   startedAt?: number;
   /** A task of many agents at once: the call that began it. */
@@ -113,16 +115,17 @@ export class SessionTasks {
   /** Whether this is one of the agents of such a task: that task alone wakes the session. */
   ofMany(session: string, id: string): boolean { return this.#sessions.get(session)?.get(id)?.of !== undefined; }
 
-  /** Whether this is work a connector does for the session. */
+  /** Whether this is work the engine keeps for the session: a connector's, or a command on another environment. */
   ofConnector(session: string, id: string): boolean {
-    return this.#sessions.get(session)?.get(id)?.connector === true;
+    const t = this.#sessions.get(session)?.get(id);
+    return t?.connector === true || t?.far === true;
   }
 
   /** The agent went away: everything it ran ended with it. What goes on without it, by id, is given back. */
   gone(session: string): string[] {
     const on: string[] = [];
     for (const t of this.#sessions.get(session)?.values() ?? []) {
-      if (t.connector !== true) this.ended(session, t.id);
+      if (t.connector !== true && t.far !== true) this.ended(session, t.id);
       else if (t.endedAt === undefined) on.push(t.id);
     }
     return on;

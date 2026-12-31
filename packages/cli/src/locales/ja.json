@@ -952,6 +952,16 @@
     "cli.doctor.none": "問題は見つかりませんでした",
     "cli.doctor.binding": "サンドボックスでの許可の方式：",
     "cli.doctor.status": "MOSSの状態を取得できません：{reason}",
-    "cli.doctor.startMoss": "MOSSを起動して、もう一度お試しください"
+    "cli.doctor.startMoss": "MOSSを起動して、もう一度お試しください",
+    "cli.help.ping": "どの環境のボットやセッションにも通知を送り、動かします",
+    "cli.help.pingAfter": "コマンドを実行し、終わったら結果を知らせます",
+    "cli.ping.upHelp": "MOSSが起動しているかを確認します",
+    "cli.ping.target": "{name}（{id}、{computer}）",
+    "cli.ping.started": "{to}に送りました。対応を始めています。",
+    "cli.ping.joined": "{to}に送りました。実行中のターンに加わりました。",
+    "cli.ping.queued": "{to}に送りました。実行中のターンが終わると読まれます。",
+    "cli.ping.waiting": "{computer}に今は接続できません。{to}への通知は保留され、接続が戻ると届きます。",
+    "cli.ping.several": "「{name}」に当てはまるものが複数あります。何も送っていません。正式な名前かIDを指定してください：",
+    "cli.core.pingNobody": "「{name}」というボットやセッションは、この環境にも他の環境にもありません。"
   }
 }

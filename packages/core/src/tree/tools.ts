@@ -20,7 +20,7 @@ import type { HereJudge } from "./here-judge";
 import { secretReadPlaces } from "../contracts/fence";
 import { pathWithin } from "../fence/fold";
 import { backgroundTimeoutMs } from "../fence/command-timeout";
-import { TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer, type TreePatchChange, type TreeWas } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_KEPT_COMMANDS, TOOL_INPUT_MAX_BYTES, type Caller, type Level, type SessionKind, type SignedCardAnswer, type TreePatchChange, type TreeWas } from "@waifucave/moss-protocol";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
@@ -67,12 +67,13 @@ export interface TreeToolContext {
   /** A running Bash call's output, as it comes, in arrival order. THIS SINK IS WHERE THE OUTPUT LIVES: the carrier keeps no
    *  copy of what it hands over (the consumer writes it to the session's task output file); the call's result carries only
    *  what the holder's own capped copy holds. */
-  onOutput?(chunk: string, stream: "stdout" | "stderr"): void;
+  onOutput?(chunk: string, stream: "stdout" | "stderr", next?: number): void;
   /** Bash on another computer: keep the command's stdin open for `input` (`tool.run`'s `stdin: true`). An older holder
    *  ignores it, and its `tool.input` is then answered with the one-line update message. */
   stdin?: boolean;
   /** Bash on another computer: no default timeout (`tool.run`'s `background: true`); it runs until it ends, is cancelled,
-   *  its session ends, or the link drops. An older holder runs it under its default timeout, and when that ends it the
+   *  its session ends, or the link drops; where that computer keeps such commands (`LINK_FEATURE_KEPT_COMMANDS`) a lost link doesn't end
+   *  it, and the call goes on until it hears the end (`TreeTools.follow`). An older holder runs it under its default timeout, and when that ends it the
    *  result says so (`TIMED_OUT_OLDER_HOLDER`). */
   background?: boolean;
   /** In-process only: this computer's own bot check for the call (`here-judge.ts`, the driver's). Without it nothing
@@ -110,6 +111,8 @@ export interface TreeToolsOptions {
   asked?: AskedOf;
   fence?: ActFence;
   ask?: AnswerAsker;
+  /** Tests shorten how long a kept command's environment may be away (`FOLLOW_AWAY_MS`). */
+  followAwayMs?: number;
 }
 
 /** What a caller says when the other computer's MOSS is too old to open a path outside its home (`disk/<Computer>/…`). */
@@ -127,6 +130,33 @@ const OLD_HOLDER_PATH_REFUSAL = /^(tree|tool)\.\w+: .*\(home\|bots\)/;
 
 /** What a caller says when an older holder's default timeout ended a command that asked to run in the background. */
 export const TIMED_OUT_OLDER_HOLDER = "this command was ended by the other environment's default time limit: its MOSS is older and runs a background command under it";
+
+/** What a kept background command ends with when its environment has it no more, or never came back (`TreeTools.follow`). */
+export const lostForGood = (computer: string): string => `${computer} was away and no longer has this command: MOSS was started again there, or the command was stopped. How it ended can't be said`;
+export const neverBack = (computer: string, hours: number): string => `${computer} has been out of reach for ${hours} hour${hours === 1 ? "" : "s"}. The command may still run there; how it ended can't be said`;
+/** The lines a command's end reads when its link was lost under it, for whoever words that end (`exec-tools`). */
+export const LOST_COMMAND = /was lost; its command was stopped there$|how it ended can't be said$/i;
+
+/** How long a kept command's environment may be out of reach before its end is given up. */
+export const FOLLOW_AWAY_MS = 12 * 3_600_000;
+/** One `tool.follow`'s time: more than its holder waits for news. */
+const FOLLOW_ANSWER_MS = 45_000;
+/** The waits between tries to reach it: the link coming back ends one early. */
+const FOLLOW_RETRY_MS = 1_000, FOLLOW_RETRY_MAX_MS = 60_000;
+/** How often a holder is asked again for a command it doesn't know: it may still be judging it. */
+const FOLLOW_UNKNOWN_TRIES = 3;
+
+/** A kept command to read on in (`TreeTools.follow`): `next`, the first piece of its output that hasn't come. */
+export interface FollowedCommand {
+  session: string;
+  callId: string;
+  device: string;
+  /** What that environment was called when the command began. */
+  computer: string;
+  next: number;
+  onOutput(chunk: string, stream: "stdout" | "stderr", next: number): void;
+  signal?: AbortSignal;
+}
 
 /** A call's files (`TreeTools.files`): the tree's own file calls, bound to the call's options. Every method may throw a `ContractError`. */
 export interface TreeFiles {
@@ -340,7 +370,7 @@ export const TRANSFER_GLOB_MAX = 1000;
 export class TreeTools {
   readonly #o: TreeToolsOptions;
   /** Output listeners for remote calls, by `runKey(device, session, callId)`. */
-  readonly #outputs = new Map<string, (chunk: string, stream: "stdout" | "stderr") => void>();
+  readonly #outputs = new Map<string, (chunk: string, stream: "stdout" | "stderr", n?: number) => void>();
   readonly #offOutput: Unsubscribe;
   /** Calls running on another computer, by session and call id. */
   readonly #calls = new Map<string, RemoteCall>();
@@ -348,14 +378,99 @@ export class TreeTools {
   constructor(opts: TreeToolsOptions) {
     this.#o = opts;
     this.#offOutput = opts.transport.onNotify("tool_output", (params, from) => {
-      const p = params as { session?: string; callId?: string; chunk?: string; stream?: "stdout" | "stderr" };
+      const p = params as { session?: string; callId?: string; chunk?: string; stream?: "stdout" | "stderr"; n?: number };
       if (typeof p.session !== "string" || typeof p.callId !== "string" || typeof p.chunk !== "string") return;
-      this.#outputs.get(runKey(from, p.session, p.callId))?.(p.chunk, p.stream === "stderr" ? "stderr" : "stdout");
+      this.#outputs.get(runKey(from, p.session, p.callId))?.(p.chunk, p.stream === "stderr" ? "stderr" : "stdout", p.n);
     });
   }
 
   close(): void {
+    this.#closed = true;
     this.#offOutput();
+    for (const wake of [...this.#wakes]) wake();
+  }
+
+  #closed = false;
+  readonly #wakes = new Set<() => void>();
+
+  /** Until the link to `device` comes up, `ms` pass, or `signal` aborts. */
+  #untilBack(device: string, ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((done) => {
+      let off: Unsubscribe | undefined;
+      const fin = () => { clearTimeout(timer); off?.(); this.#wakes.delete(fin); signal?.removeEventListener("abort", fin); done(); };
+      const timer = setTimeout(fin, ms);
+      (timer as { unref?: () => void }).unref?.();
+      this.#wakes.add(fin);
+      signal?.addEventListener("abort", fin, { once: true });
+      off = this.#o.transport.watch((v) => { if (v.peer === device && v.up) fin(); });
+      if (signal?.aborted) fin();
+    });
+  }
+
+  /** Stops a command on `device`, once that can be reached. True when it was told now. */
+  async #cancel(device: string, session: string, callId: string): Promise<boolean> {
+    const tell = async () => { await (await this.#o.transport.connect(device)).request("tool.cancel", { session, callId, ...fenceParam(this.#o.fence) }, { timeoutMs: FOLLOW_ANSWER_MS }); };
+    try { await tell(); return true; } catch { /* later */ }
+    void (async () => {
+      const until = Date.now() + (this.#o.followAwayMs ?? FOLLOW_AWAY_MS);
+      while (!this.#closed && Date.now() < until) {
+        await this.#untilBack(device, FOLLOW_RETRY_MAX_MS);
+        if (this.#closed) return;
+        try { return await tell(); } catch (e) { if (e instanceof ContractError && e.code === "refused") return; }
+      }
+    })();
+    return false;
+  }
+
+  /** Reads on in a command that `device` keeps (`kept-commands.ts`), until it ends: through lost links, for as long as that environment is away no
+   *  longer than `FOLLOW_AWAY_MS`. Aborted, it is stopped there, at once or when the link is back. Rejects when how it ended can't be known. */
+  async follow(c: FollowedCommand): Promise<{ output: unknown; isError: boolean }> {
+    const awayMs = this.#o.followAwayMs ?? FOLLOW_AWAY_MS;
+    const name = () => this.#o.directory.byDevice?.(c.device)?.name ?? c.computer;
+    const stoppedLater = () => ({ output: { stdout: "", stderr: "", code: null, aborted: true, note: `${name()} is out of reach now: the command is stopped there as soon as it is back` }, isError: true });
+    let next = c.next, last = Date.now(), wait = FOLLOW_RETRY_MS, unknown = 0, stopped = false;
+    for (;;) {
+      if (this.#closed) throw new ContractError("closed", "MOSS is stopping");
+      if (c.signal?.aborted && !stopped) {
+        stopped = true;
+        if (!(await this.#cancel(c.device, c.session, c.callId))) return stoppedLater();
+      }
+      try {
+        const link = await this.#o.transport.connect(c.device);
+        // Its MOSS was put back to one that keeps no command.
+        if (link.view().features?.includes(LINK_FEATURE_KEPT_COMMANDS) !== true) throw new ContractError("computer_offline", lostForGood(name()), { computer: name(), lost: true });
+        const call = this.#calls.get(`${c.session}\0${c.callId}`);
+        if (call !== undefined) call.link = link;
+        const asked = link.request<{ known: boolean; pieces?: { chunk: string; stream: "stdout" | "stderr" }[]; next?: number; dropped?: number; end?: { output: unknown; isError: boolean } }>(
+          "tool.follow", { session: c.session, callId: c.callId, next, ...fenceParam(this.#o.fence) }, { priority: "control", timeoutMs: FOLLOW_ANSWER_MS });
+        // A stop doesn't wait for news of the command: the next round tells it, and reads its end.
+        const r = await Promise.race([asked, ...(c.signal === undefined || stopped ? [] : [aborted(c.signal)])]);
+        if (r === undefined) { void asked.catch(() => {}); continue; }
+        last = Date.now();
+        wait = FOLLOW_RETRY_MS;
+        if (!r.known) {
+          if (stopped) return { output: { stdout: "", stderr: "", code: null, aborted: true }, isError: true };
+          if (++unknown >= FOLLOW_UNKNOWN_TRIES) throw new ContractError("computer_offline", lostForGood(name()), { computer: name(), lost: true });
+          await new Promise<void>((done) => setTimeout(done, wait));
+          continue;
+        }
+        if (r.dropped !== undefined) c.onOutput(`\n[MOSS: ${r.dropped} characters printed while the link was lost were not kept]\n`, "stderr", next);
+        const from = (r.next ?? next) - (r.pieces?.length ?? 0);
+        r.pieces?.forEach((p, i) => c.onOutput(p.chunk, p.stream, from + i + 1));
+        next = r.next ?? next;
+        if (r.end !== undefined) return r.end;
+      } catch (e) {
+        // A caller that isn't one of the person's any more, or a holder that takes no such call: nothing to wait for.
+        if (!(e instanceof ContractError) || (e.detail as { lost?: unknown } | undefined)?.lost === true || e.code === "refused" || e.code === "invalid" || e.code === "closed" && this.#closed) throw e;
+        if (stopped) {
+          void this.#cancel(c.device, c.session, c.callId);
+          return stoppedLater();
+        }
+        if (Date.now() - last >= awayMs) throw new ContractError("computer_offline", neverBack(name(), Math.max(1, Math.round(awayMs / 3_600_000))), { computer: name(), lost: true });
+        await this.#untilBack(c.device, Math.min(wait, Math.max(1, last + awayMs - Date.now())), c.signal);
+        wait = Math.min(wait * 2, FOLLOW_RETRY_MAX_MS);
+      }
+    }
   }
 
   /** Gives a command still running on another computer (started with `stdin: true`) input, in order, in pieces of at most
@@ -668,6 +783,8 @@ export class TreeTools {
     const shell = callShell(i.shell, ctx.attached === true, c?.os);
     const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(shell === undefined ? {} : { shell }), ...(ctx.stdin === true ? { stdin: true } : {}), ...(ctx.background === true ? { background: true } : {}) };
     const output = ctx.onOutput ?? (() => {});
+    /** The first piece of a kept command's output that hasn't come (`tool_output`'s `n`). */
+    let next = 0;
     // A command in this computer's folders is never run here for a session: it runs in the session's own shell, under
     // the runtime's sandbox and the approval check (tree/route.ts routes it there). The node's executor serves only
     // another computer's judged calls (tree/service.ts); reaching it here would skip the level and the secret places.
@@ -681,7 +798,10 @@ export class TreeTools {
     const actor = actorField(as);
     const level = strictestLevel([...(c === undefined ? [] : [targetLevel(c, actor.actor)]), ...(ctx.level === undefined ? [] : [ctx.level])])!;
     const key = runKey(device, ctx.session, ctx.callId);
-    this.#outputs.set(key, output);
+    this.#outputs.set(key, (chunk, stream, n) => {
+      if (n !== undefined) next = n + 1;
+      output(chunk, stream, next);
+    });
     let link: Awaited<ReturnType<LinkTransport["connect"]>>;
     try {
       link = await this.#o.transport.connect(device);
@@ -689,18 +809,26 @@ export class TreeTools {
       this.#outputs.delete(key);
       throw offlineAs(loc.computer, e);
     }
+    // A background command goes on there while the link is down, where that environment's MOSS keeps such commands.
+    const keep = ctx.background === true && link.view().features?.includes(LINK_FEATURE_KEPT_COMMANDS) === true;
     const off = ctx.signal ? onAbort(ctx.signal, () => { void link.request("tool.cancel", { session: ctx.session, callId: ctx.callId, ...fenceParam(this.#o.fence) }).catch(() => {}); }) : () => {};
     const callKey = `${ctx.session}\0${ctx.callId}`;
     this.#calls.set(callKey, { link, computer: loc.computer, chain: Promise.resolve() });
     try {
       const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }) };
       const r = await withAnswer(ctx.answer === undefined ? this.#o.ask : undefined, askCtx, (answer) => link.request<{ output: unknown; isError: boolean }>("tool.run", {
-        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...actor, ...askedParam(this.#o.asked, as), ...fenceParam(this.#o.fence),
+        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input: keep ? { ...input, keep: true } : input, level, ...actor, ...askedParam(this.#o.asked, as), ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
       }, { priority: "control" }));
       const older = ctx.background === true && timeoutMs === undefined && (r.output as { timedOut?: unknown } | null)?.timedOut === true;
       return { ...r, computer: loc.computer, cwd, ...(older ? { output: { ...(r.output as object), note: TIMED_OUT_OLDER_HOLDER } } : {}), ...(movesFolder(command) ? { movedInside: true as const } : {}) };
     } catch (e) {
+      if (keep && e instanceof ContractError && (e.code === "offline" || e.code === "closed" || e.code === "computer_offline") && e.detail?.notSent !== true) {
+        this.#outputs.delete(key);
+        off();
+        output(`\n[MOSS: the link to ${loc.computer} was lost; the command goes on there]\n`, "stderr", next);
+        return { ...(await this.follow({ session: ctx.session, callId: ctx.callId, device, computer: loc.computer, next, onOutput: output, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }) })), computer: loc.computer, cwd, ...(movesFolder(command) ? { movedInside: true as const } : {}) };
+      }
       // Only a link going down stops the holder's open commands (service.ts). A connection can end
       // while the link stays up on another one, in which case there is no such assurance.
       if (isContractError(e, "offline") && (e.detail?.notSent === true || (e.detail?.lostInFlight === true && link.view().up))) {
@@ -1057,6 +1185,11 @@ export function shownLocallyAs(path: string): "an image" | "a PDF" | undefined {
   const dot = name.lastIndexOf(".");
   const ext = dot <= 0 ? "" : name.slice(dot);
   return IMAGE_EXTS.has(ext) ? "an image" : ext === ".pdf" ? "a PDF" : undefined;
+}
+
+/** Settles, with nothing, once `signal` aborts. */
+function aborted(signal: AbortSignal): Promise<undefined> {
+  return new Promise((done) => { if (signal.aborted) done(undefined); else signal.addEventListener("abort", () => done(undefined), { once: true }); });
 }
 
 export function onAbort(signal: AbortSignal, fn: () => void): Unsubscribe {
