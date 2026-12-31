@@ -7,6 +7,7 @@ extension TabWatchModel: Identifiable {
 
 /// A tab a bot or a coding session works in on the person's computer: its pictures, and live from "Take over" on.
 public struct TabWatchScreen: View {
+    static func iwOmit(_ part: String) -> Bool { (ProcessInfo.processInfo.arguments.first { $0.hasPrefix("-iwOmit=") } ?? "").dropFirst(8).contains(part) }
     @Bindable var model: TabWatchModel
     /// It is part of a page (the bot's Screen) and no sheet of its own: no title and no Done.
     var within = false
@@ -69,7 +70,7 @@ public struct TabWatchScreen: View {
 
     private var head: some View {
         VStack(spacing: 12) {
-            if !filled, bar {
+            if !filled, bar, !Self.iwOmit("H") {
                 HStack {
                     if URL(string: model.tab.url)?.isFileURL == true {
                         MossGlyph(AttachmentSymbol.forName(model.tab.name)).accessibilityHidden(true)
@@ -109,7 +110,7 @@ public struct TabWatchScreen: View {
                     RoundedRectangle(cornerRadius: filled ? 0 : 10, style: .continuous).strokeBorder(Color.primary.opacity(0.15)).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .background { TabKeyboard(active: model.typesInPage, onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
+            .background { TabKeyboard(active: model.typesInPage && !Self.iwOmit("K"), onText: { model.type($0) }, onReturn: { model.pressReturn() }, onBackspace: { model.pressBackspace() }).frame(width: 1, height: 1).accessibilityHidden(true) }
             .accessibilityIdentifier(model.pointing == nil ? "tab-picture" : "page-pointer")
     }
 
@@ -117,10 +118,10 @@ public struct TabWatchScreen: View {
         VStack(spacing: 12) {
             if let page = model.pointing { PointControls(model: model, page: page) { if let added { added() } else { dismiss() } } }
             else {
-                if !crowded { status }
+                if !crowded, !Self.iwOmit("S") { status }
                 control
             }
-            if model.tab.heldByUser, !crowded {
+            if model.tab.heldByUser, !crowded, !Self.iwOmit("S") {
                 Text("You are using this tab on your environment.").font(.footnote).foregroundStyle(Theme.subtle)
             }
         }
@@ -168,7 +169,7 @@ public struct TabWatchScreen: View {
     /// Take over, and while it is held the line that says so and Give back.
     @ViewBuilder private var control: some View {
         VStack(spacing: 8) {
-            if model.held, !crowded {
+            if model.held, !crowded, !Self.iwOmit("S") {
                 Text(phoneText(TabWatchModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-holding-note")
             }
@@ -203,7 +204,7 @@ public struct TabWatchScreen: View {
     }
     @ViewBuilder private var hold: some View {
         if model.held {
-            Button { Task { await model.giveBack() } } label: { Text("Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+            Button { Task { await model.giveBack() } } label: { Text(Self.iwOmit("G") ? "" : "Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                 .accessibilityIdentifier("tab-give-back")
         } else if model.canTakeOver, !barred {
@@ -247,7 +248,7 @@ private struct SheetBar: ViewModifier {
     @Environment(\.dynamicTypeSize) private var letters
     func body(content: Content) -> some View {
         if shown {
-            content.navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
+            content.navigationTitle(TabWatchScreen.iwOmit("T") ? "" : "Browser").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { done() } } }
         } else { content }
     }
