@@ -22,7 +22,7 @@ export type Told =
   /** Whether a second, smaller place shows her too (the bot's row in the side panel). */
   | { type: "small"; on: boolean }
   /** The chat is scrolled where the phone's frames don't keep up: she stops as she stands and gives one picture of it (`held`), which the app shows in place of
-   *  this page, whose own drawing would be put on the screen again with every frame of the scroll. */
+   *  this page until the chat has come to rest. */
   | { type: "hold"; on: boolean }
   | { type: "dark"; dark: boolean };
 export type Heard = { type: "ready" } | { type: "stands"; stands: boolean }
