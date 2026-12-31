@@ -160,25 +160,3 @@ final class CodePanelsAudits: XCTestCase {
         try audit("codeRoutine", CodePanels.list, look) { $0.newRoutine() }
     }
 }
-
-/// Temporary: pictures of what a person sees now (taken out again).
-@MainActor
-final class CodePanelsIWPictures: XCTestCase {
-    private func shot(_ name: String, _ arguments: [String], _ opens: (CodePanels) -> Void) {
-        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        app.launchArguments = arguments + ["-stillMotion", "-UIPreferredContentSizeCategoryName", AuditRunner.largest]
-        app.launch()
-        opens(CodePanels(app: app))
-        Thread.sleep(forTimeInterval: 3)
-        AuditRunner.printScreen(name, header: nil)
-    }
-    func testIWPictures() {
-        shot("fileEditor", CodePanels.session) { panels in
-            panels.editFile()
-            let words = panels.app.textViews["file-editor"].firstMatch
-            words.tap(); words.typeText("// ")
-        }
-        shot("watchedPage", CodePanels.session) { $0.pageAsAPhones(); $0.toTheTop() }
-        shot("routine", CodePanels.list) { $0.newRoutine() }
-    }
-}
