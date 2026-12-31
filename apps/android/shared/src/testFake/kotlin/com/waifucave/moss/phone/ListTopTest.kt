@@ -73,4 +73,20 @@ class ListTopTest {
     @Test fun mossKeepsItsTopInPlaceWhileTheListScrolls() = check(false, "bots-list", "Pip")
 
     @Test fun mossCodeKeepsItsTopInPlaceWhileTheListScrolls() = check(true, "sessions-list", "Fix the flaky pairing test")
+
+    /** The circle at the list's foot stands in the list's own column, not at the panel's edge. */
+    @Test fun mossCodesAccountStandsInTheListsColumn() {
+        val l = FakeLaunch.of(Screen.search).still()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(remember { l.client() }, l.launch, false) }
+        }
+        val circle = hasContentDescription("Settings") and hasAnyAncestor(hasTestTag("list-account"))
+        compose.waitUntil(20_000) { compose.onAllNodes(circle).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        val density = compose.activity.resources.displayMetrics.density
+        val panel = compose.onNodeWithTag("list-top").fetchSemanticsNode().boundsInRoot
+        val left = compose.onNodeWithTag("list-account").fetchSemanticsNode().boundsInRoot.left
+        assertEquals("20 dp in from the panel's edge, as its rows", 20 * density, left - panel.left, 1f)
+        assertTrue("the circle is not further out", compose.onNode(circle, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left >= left - 1f)
+    }
 }
