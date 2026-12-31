@@ -4,15 +4,15 @@
   "fetch": {
     "all": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/filmcraft-0.21.1-web.zip",
-        "sha256": "2d686176008624c0a86a9ddf6cdf499424fb287a01cdceea0d9caffeaaae5323",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/filmcraft-0.21.1-web.zip",
+        "sha256": "06860b698287edacf33d8eefa984420bb977906a6c045e6449e79ef67e3071ab",
         "format": "zip",
         "strip": 0,
         "into": "editors/filmcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/effectcraft-0.26.0-web.zip",
-        "sha256": "7d35e92204972473ef2527fc5bdaddb102257e1b804ec8da0506741c05ad2524",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/effectcraft-0.26.0-web.zip",
+        "sha256": "e67e31bbbc0bc6142734099d18cb2eb48cc0312f5d41b9e68a18d7d2888dad0d",
         "format": "zip",
         "strip": 0,
         "into": "editors/effectcraft-web"

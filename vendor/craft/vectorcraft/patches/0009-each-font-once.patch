@@ -1,0 +1,95 @@
+diff --git a/crates/text/build.rs b/crates/text/build.rs
+index 99eb158..be807d6 100644
+--- a/crates/text/build.rs
++++ b/crates/text/build.rs
+@@ -151,7 +151,7 @@ fn web_font_entries(dir: &Path) -> Result<(String, Vec<String>), String> {
+             e.startup,
+             e.demand,
+             scripts.join(", "),
+-            web_fonts::url(sha, file),
++            e.url(sha, file),
+             integrity,
+         );
+     }
+diff --git a/crates/text/build/web_fonts.rs b/crates/text/build/web_fonts.rs
+index ac58913..3e59dba 100644
+--- a/crates/text/build/web_fonts.rs
++++ b/crates/text/build/web_fonts.rs
+@@ -78,6 +78,18 @@ pub fn url(sha256: &str, file: &str) -> String {
+     format!("fonts/{}/{name}", sha256.get(..16).unwrap_or(sha256))
+ }
+ 
++impl Listed<'_> {
++    /// MOSS: the interface fetches the face too, from `fonts/ui/` (`SERVED_FONTS`).
++    pub fn interface(&self) -> bool {
++        self.startup || self.demand
++    }
++
++    /// MOSS: the URL the documents fetch the face at: the interface's own file where it has one, so the site holds each face once.
++    pub fn url(&self, sha256: &str, file: &str) -> String {
++        if self.interface() { format!("fonts/ui/{}", file.strip_prefix("fonts/").unwrap_or(file)) } else { url(sha256, file) }
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/text/src/craft_fonts.rs b/crates/text/src/craft_fonts.rs
+index 6c2e4b2..56cd8d2 100644
+--- a/crates/text/src/craft_fonts.rs
++++ b/crates/text/src/craft_fonts.rs
+@@ -31,7 +31,8 @@ pub struct WebFont {
+     pub demand: bool,
+     /// ISO 15924 scripts the face is for (its craft-fonts manifest row), e.g. `"Hang"`.
+     pub scripts: &'static [&'static str],
+-    /// Site-relative URL, `fonts/<first 16 hex digits of the SHA-256>/<file name>`.
++    /// Site-relative URL, `fonts/<first 16 hex digits of the SHA-256>/<file name>`, or in `fonts/ui/` for a face the
++    /// interface fetches too.
+     pub url: &'static str,
+     /// Subresource Integrity value, `sha256-<base64>`; the browser rejects other bytes.
+     pub integrity: &'static str,
+@@ -161,7 +162,7 @@ mod tests {
+             let face = CRAFT_FONTS.iter().find(|f| f.family == w.family && f.style == w.style);
+             assert_eq!(face.map(|f| f.scripts), Some(w.scripts), "{} {}: the manifest's scripts", w.family, w.style);
+             let (dir, name) = w.url.strip_prefix("fonts/").and_then(|r| r.split_once('/')).unwrap();
+-            assert!(dir.len() == 16 && dir.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "{}", w.url);
++            assert!(if l.interface() { dir == "ui" } else { dir.len() == 16 && dir.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) }, "{}", w.url);
+             assert!(name.ends_with(".ttf") || name.ends_with(".otf"), "{}", w.url);
+             assert!(w.integrity.starts_with("sha256-") && w.integrity.len() == "sha256-".len() + 44, "{}", w.integrity);
+         }
+diff --git a/xtask/src/web_fonts.rs b/xtask/src/web_fonts.rs
+index f6a79f2..7146bf0 100644
+--- a/xtask/src/web_fonts.rs
++++ b/xtask/src/web_fonts.rs
+@@ -28,7 +28,8 @@ fn run_with(root: &Path, craft_fonts: Option<PathBuf>, staging: Option<PathBuf>)
+     // Relative like build.rs: from the workspace root, not the directory Trunk runs hooks in.
+     let dir = if dir.is_absolute() { dir } else { root.join(dir) };
+     let staging = staging.ok_or("TRUNK_STAGING_DIR is unset: run this as the Trunk post_build hook")?;
+-    let (copied, skipped) = copy(&root.join("crates/text/web-fonts.txt"), &dir, &staging)?;
++    // MOSS: the interface's faces are published below, once for it and the documents.
++    let (copied, skipped) = copy_some(&root.join("crates/text/web-fonts.txt"), &dir, &staging, |e| !e.interface())?;
+     if !skipped.is_empty() {
+         eprintln!("warning: web build won't fetch {} (not in CRAFT_FONTS_DIR={}; an older craft-fonts?)", skipped.join(", "), dir.display());
+     }
+@@ -69,14 +70,20 @@ fn serve(list_path: &Path, dir: &Path, site: &Path, required: Option<bool>) -> R
+ 
+ /// Copy the faces `list_path` names from the craft-fonts checkout `dir` into `site` (at their
+ /// `fonts/…` URLs). Returns how many were copied and the listed faces the checkout lacks.
++#[cfg(test)]
+ fn copy(list_path: &Path, dir: &Path, site: &Path) -> Result<(usize, Vec<String>), String> {
++    copy_some(list_path, dir, site, |_| true)
++}
++
++/// [`copy`] for the listed faces `wanted` answers yes to.
++fn copy_some(list_path: &Path, dir: &Path, site: &Path, wanted: fn(&list::Listed<'_>) -> bool) -> Result<(usize, Vec<String>), String> {
+     let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
+     let list = read(list_path)?;
+     let manifest = read(&dir.join("fonts/manifest.txt"))?;
+     let rows: Vec<Vec<&str>> =
+         manifest.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| l.split(" | ").map(str::trim).collect()).collect();
+     let (mut copied, mut skipped) = (0, Vec::new());
+-    for e in list::parse_list(&list)? {
++    for e in list::parse_list(&list)?.into_iter().filter(wanted) {
+         let Some(row) = rows.iter().find(|r| r.first() == Some(&e.family) && r.get(1) == Some(&e.style)) else {
+             skipped.push(format!("{} {}", e.family, e.style));
+             continue;
