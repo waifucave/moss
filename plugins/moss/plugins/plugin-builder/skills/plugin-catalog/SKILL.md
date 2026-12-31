@@ -132,6 +132,7 @@ How to read it:
 | `account.read` | Read whether MOSS is signed in to an account, with which provider, and the account's id, name and email | sees the name and email of your MOSS account | a warning |
 | `commands.run` | From the composer it fills: list every running plugin's commands and, on the user's own press, run one as the user, with that plugin's own powers (a carded action still raises its… | runs your plugins' commands as you when you press a key in it | a warning |
 | `sessions.read` | Read the user's code sessions and follow them live, and nothing of bots' conversations; sealed card fields never reach it | reads your code sessions |  |
+| `sessions.names` | See which of the user's bots' and code sessions on this environment have the plugin: each one's id, name, kind and whether it is working, idle or has ended, and hear when one begi… | sees which of your bots' and code sessions there are, by name, and when each begins and ends, but nothing said in them |  |
 | `sessions.start` | Start a session with a coding agent, on the user's own press, in a folder the user picked in the app's own dialog or one of the folders the user used recently (never a path the pl… | starts sessions with a coding agent, in a folder you pick or one you used recently without asking you again, and sees the names of the folders you used recently | a warning |
 | `sessions.work` | On the user's own press in its frame: switch the branch of a code session's folder, push that branch and make a pull request from it with the user's own GitHub sign-in on that env… | switches a code session's branch, publishes it as a pull request with your GitHub sign-in, and stops its background tasks, when you press its controls | a warning |
 | `sessions.delete` | On the user's own press in its frame, ask to delete one of the user's code sessions; the deletion is a sealed card the user answers, which the part cannot answer | asks to delete your code sessions when you press its controls (MOSS's own card asks you first) | a warning |
@@ -171,6 +172,7 @@ How to read it:
 - **usage.read**: `usage.plans` (both), `usage.rows` (both), `usage.summary` (both), `usage.watch` (both)
 - **notify**: `notify.send` (both)
 - **sessions.read**: `sessions.follow` (both), `sessions.get` (both), `sessions.history` (both), `sessions.list` (both), `sessions.watch` (both)
+- **sessions.names**: `sessions.names` (host), `sessions.watchNames` (host)
 - **activity.read.***: `activity.list` (both), `activity.watch` (both)
 - **picture.read.***: `pictures.list` (both), `pictures.open` (both), `pictures.watch` (both)
 - **tools.read**: `tools.read` (moss)

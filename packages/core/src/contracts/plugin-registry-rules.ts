@@ -94,7 +94,7 @@ export function registryChanges(before: RegistrySnapshot, after: RegistrySnapsho
   let anyStopped = false;
   for (const [id, rec] of after.records) {
     const was = before.records.get(id);
-    if (!was || was.state !== rec.state || was.reason !== rec.reason || JSON.stringify(was.waitingFor) !== JSON.stringify(rec.waitingFor) || was.placeChoice !== rec.placeChoice) {
+    if (!was || was.state !== rec.state || was.reason !== rec.reason || JSON.stringify(was.waitingFor) !== JSON.stringify(rec.waitingFor) || was.placeChoice !== rec.placeChoice || was.scope !== rec.scope) {
       pluginChanges.push({ type: "plugin", id, state: rec.state });
       if (was && (was.state === "running" || was.state === "waiting") && rec.state !== "running" && rec.state !== "waiting") anyStopped = true;
     }

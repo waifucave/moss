@@ -11,7 +11,7 @@
 
 /** The plugin API this SDK describes. */
 // 1.1.0: a setting's `about`, `dependsOn`, `userOnly` and scope `bot-device`; an entry's `when.anySetting`; the spot `bot.head`; a point entry's
-// `version`; `place`, a stdio server's `process` and `outside`, `host.outside.write` and the point `session.contacts`. An older MOSS refuses a
+// `version`; `place`, a stdio server's `process` and `outside`, `host.outside.write`, the point `session.contacts` and the capability `sessions.names`. An older MOSS refuses a
 // manifest with these fields.
 export const PLUGIN_API_VERSION = "1.1.0";
 

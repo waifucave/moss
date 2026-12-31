@@ -11,7 +11,7 @@ import type { PluginProvenance, SealedValue } from "@waifucave/moss-protocol";
 import { WANTED_BY } from "../approvals/wanted-by";
 import { nameInLine, trustedTitleName } from "../approvals/title-name";
 import type { CardWords } from "../approvals/card-words";
-import { UNSHOWN_POINTS, type ManifestReport } from "@waifucave/moss-plugin-sdk";
+import { capabilityOkText, UNSHOWN_POINTS, type ManifestReport } from "@waifucave/moss-plugin-sdk";
 import { connectorAt } from "./connector-list";
 
 export interface OkWords {
@@ -50,6 +50,9 @@ function serviceOf(report: ManifestReport, provenance: PluginProvenance): { url:
   return typeof url !== "string" || !URL.canParse(url) ? undefined : { url, host: new URL(url).host };
 }
 
+/** The capability `sessions.names` as the OK lists it. */
+const SEES_NAMES = `It ${capabilityOkText("sessions.names")}.`;
+
 /** One technical line in plain words, `[]` for one another sentence says already, undefined for one this file doesn't know. */
 function plain(line: string, id: string, service: { host: string } | undefined): string[] | undefined {
   if (line === `${id} is data only: files, no code.`) return service !== undefined ? [] : ["It is files only and runs no code."];
@@ -58,6 +61,7 @@ function plain(line: string, id: string, service: { host: string } | undefined):
   const adds = /^It adds: (.+)\.$/.exec(line)?.[1];
   const shown = adds?.split(", ").filter((p) => !UNSHOWN_POINTS.has(p));
   if (shown !== undefined) return service !== undefined || shown.length === 0 ? [] : [`It adds ${listed([...new Set(shown.map((p) => (Object.hasOwn(ADDS, p) ? ADDS[p]! : p)))])}.`];
+  if (line === SEES_NAMES) return ["It sees which of your bots' and code sessions there are, by name, and when each begins and ends. It reads nothing that is said in them."];
   if (service !== undefined && line === `Its components reach only ${service.host}.`) return [];
   if (line === "Its code reaches no host.") return ["Its code reaches no address at all."];
   if (line === "Its components reach no host; its host code can reach any host.") return ["Its code can reach any address on the network."];

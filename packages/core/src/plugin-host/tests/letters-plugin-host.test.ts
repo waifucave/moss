@@ -23,7 +23,6 @@ import { PluginSecretFiles } from "../../registry/secret-files";
 import { PluginMcp } from "../../runtime-sdk/turn-loop/plugin-mcp";
 import { PluginContacts } from "../../sessions/plugin-contacts";
 import { pluginPlace } from "../../tree/route";
-import { areasApi } from "../api/areas";
 import { startPluginHost } from "../daemon-host";
 
 const temps: string[] = [];
@@ -34,7 +33,7 @@ const MANIFEST = {
   manifest: 1, id: "letters", name: "Letters", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` },
   place: "home",
   host: { entry: "host/index.js", process: "own", start: "each", outside: { write: ["~/.letters"] } },
-  capabilities: ["conversation.post"],
+  capabilities: ["conversation.post", "sessions.names"],
   contributes: {
     mcpServers: { box: { type: "stdio", command: "bun", args: ["${plugin}/server.js"], process: "session", outside: { write: ["~/.letters"] } } },
     "session.contacts": [{ id: "pals", handler: "contacts" }],
@@ -70,12 +69,15 @@ process.stdin.on("data", (c) => {
 
 /** The running half: it watches the letterbox and hands each letter to the session of that name; what a session sends goes into the other box. */
 const HOST = `
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const root = join(process.env.HOME, ".letters"), names = () => (existsSync(join(root, "names.json")) ? JSON.parse(readFileSync(join(root, "names.json"), "utf8")) : {});
-let timer;
-export const start = (api) => {
+const note = (what) => appendFileSync(join(root, "sessions.log"), JSON.stringify(what) + "\\n");
+let timer, off;
+export const start = async (api) => {
   for (const box of ["in", "out"]) mkdirSync(join(root, box), { recursive: true });
+  off = api.sessions.watchNames((news) => note(news));
+  note({ now: await api.sessions.names() });
   const had = new Set();
   timer = setInterval(() => {
     for (const file of readdirSync(join(root, "in")).filter((f) => f.endsWith(".json"))) {
@@ -87,10 +89,12 @@ export const start = (api) => {
     }
   }, 20);
 };
-export const stop = () => clearInterval(timer);
+export const stop = () => { clearInterval(timer); off?.(); };
 export const contacts = {
   list: ({ session }) => [{ address: "pen-pal", name: "Pen pal", status: "writing", about: "Answers " + (names()[session.id] ?? "nobody yet") }],
-  send: ({ session, address, text, id }) => {
+  send: async ({ session, address, text, id }) => {
+    // One that is in the middle of something: it takes a letter once it is free.
+    if (address === "busy-pal") { while (!existsSync(join(root, "free"))) await new Promise((r) => setTimeout(r, 20)); return { said: "taken" }; }
     if (address !== "pen-pal") return { refused: "nobody of that name" };
     writeFileSync(join(root, "out", id + ".json"), JSON.stringify({ from: names()[session.id], to: address, text }));
     return { said: "posted" };
@@ -102,7 +106,7 @@ export const contacts = {
 async function plugins(home: string, computer: string, side: () => BotSide | undefined, secrets: MemorySecretStore, ok: boolean) {
   const broker = new FakeApprovalBroker({ clock: new FakeClock() }), logs: string[] = [];
   const opened = await openPluginRegistry({ mossHome: home, os: "linux", broker, secrets, settleMs: 50 });
-  const ph = await startPluginHost({ home, computer, registry: opened.registry, secrets, userHome: homedir(), handlers: [areasApi({ bots: side, node: () => undefined, links: () => undefined })], log: (l) => logs.push(l) });
+  const ph = await startPluginHost({ home, computer, registry: opened.registry, secrets, userHome: homedir(), areas: { bots: side, node: () => undefined, links: () => undefined }, log: (l) => logs.push(l) });
   let card: ReturnType<FakeApprovalBroker["cards"]>[number] | undefined;
   if (ok) {
     const asked = await opened.registry.installed("letters", "app");
@@ -204,6 +208,32 @@ describe.skipIf(process.platform === "win32")("Letters, a plugin that keeps an i
       expect(sent).toEqual({ isError: false, text: 'Sent to letters:pen-pal through Letters. It says: "posted". An answer, if any, comes to you as a message of its own.' });
       const out = readdirSync(join(letters, "out"));
       expect(out.map((f) => JSON.parse(readFileSync(join(letters, "out", f), "utf8")))).toEqual([{ from: "wren", to: "pen-pal", text: "Thank you" }]);
+
+      // One it writes to is busy. That call waits; a letter for the same session comes in meanwhile, and another session's goes out.
+      const both = contacts([alpha]), waiting = both.send(alpha, "letters:busy-pal", "When you have a minute");
+      post("wait.json", { to: "wren", from: "Pen pal", text: "Meanwhile" });
+      await until(() => inputs(alpha).length === 1, 10_000, "the letter to the session that waits");
+      expect(await both.send(work, "letters:pen-pal", "Hello")).toMatchObject({ said: expect.stringContaining("Sent to letters:pen-pal") });
+      expect(await Promise.race([waiting, Promise.resolve("still waiting")])).toBe("still waiting");
+      writeFileSync(join(letters, "free"), "");
+      expect(await waiting).toMatchObject({ said: expect.stringContaining('"taken"') });
+
+      // It knows which sessions there are, by name alone, and hears one begin and end. One the person turned it off for is over for it, and is sent nothing.
+      const heard = () => readFileSync(join(letters, "sessions.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { now?: unknown[]; event?: string; session?: { id: string } });
+      expect(heard()[0]!.now).toEqual(expect.arrayContaining([{ id: alpha, kind: "bot", name: "Alpha", state: "idle" }, { id: work, kind: "coding", name: "Work", state: "idle" }]));
+      const extra = "c_extra001";
+      b.host.open({ id: extra, kind: "coding", computer: "Studio", title: "Extra" }, new FakeSessionDriver());
+      const news = (id: string) => heard().filter((n) => n.session?.id === id).map((n) => n.event);
+      await until(() => news(extra).length === 1, 10_000, "the session that began");
+      b.host.setOwn(extra, { plugin: { id: "letters", on: false } });
+      await until(() => news(extra).length === 2, 10_000, "the session it is turned off for");
+      expect(news(extra)).toEqual(["began", "ended"]);
+      writeFileSync(join(letters, "names.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(letters, "names.json"), "utf8")), [extra]: "robin" }));
+      post("off.json", { to: "robin", from: "Pen pal", text: "Are you there?" });
+      await until(() => existsSync(join(letters, "failed")), 10_000, "the refusal");
+      expect(readFileSync(join(letters, "failed"), "utf8")).toBe(`${extra} has letters turned off, so nothing was sent`);
+      expect(inputs(extra)).toEqual([]);
+      for (const f of ["failed", join("in", "off.json")]) rmSync(join(letters, f));
 
       // The engine stops and starts again: the same sessions, so the same names; the letter that was read isn't brought again.
       await studio.close();

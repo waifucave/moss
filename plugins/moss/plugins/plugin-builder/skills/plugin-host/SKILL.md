@@ -76,6 +76,9 @@ its OK card says so. The trigger example in plugin-examples is complete.
 `api.conversation.send(id, text, { sender, id })` (`conversation.post`) hands a message from outside to a session by its id, or to
 a bot by its own: it joins the running turn or starts one, as your plugin's message from `sender`, never the user's. With an
 `id` it arrives once. `"host": { "start": "each" }` starts the host half with MOSS, so it can watch for such messages.
+A session or bot that doesn't have your plugin (turned off there, or left out by `scope` or `onlyBackends`) is refused, with why.
+With `sessions.names`, `api.sessions.names()` lists those that have it (`id`, `kind`, `name`, `state`) and
+`api.sessions.watchNames(({ event, session }) => …)` says when one `began` or `ended`; neither reads what is said.
 
 `"session.contacts": [{ "id": "pals", "handler": "contacts" }]` adds others a session can write to: the export's `list({ session })`
 gives rows (`address`, `name`, `status`, `about`) for `ListAgents` and `ListSessions`, and its `send({ session, address, text, id })`

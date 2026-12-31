@@ -506,6 +506,7 @@ The network hosts a plugin talks to are listed separately, whatever its class: i
   | :- | :- |
   | `conversation.read` | Read every bot's conversations and follow them live, and nothing of the user's code sessions (§3.6); sealed card fields never reach it. **[P]** The wider read, every bot's conversations, needs a new OK: a plugin OK'd before revision 19 has no read of bots' conversations until it asks again |
   | `sessions.read` | **[P]** Read the user's code sessions and follow them live, and nothing of bots' conversations (§3.6). The OK says it "reads your code sessions", and `conversation.read` says it "reads your bots' conversations" (G6; the names of these capabilities are open, item 115) |
+  | `sessions.names` | **[P]** See which of the bots' and code sessions on its environment have the plugin: each one's id, name, kind and whether it works, is idle or has ended, and hear when one begins or ends. Host halves only, and nothing said in a session |
   | `activity.read` | **[P]** Read the activity feed (§3.6) of the kind of data it names: code sessions or bots. Its OK line names the kind, and for bots says "all your bots"; the feed carries states and names only |
   | `picture.read` | **[P]** Show a tool's live picture, by kind: a code session's, or a bot's, each with its own OK-card line (§3.6). The line warns that the picture "can include your own screen and pages you are signed in to" |
   | `conversation.post` | Leave any bot a note, which only the bot reads (the owner, 2026-12-27), or send any bot a message; a turn it starts is the plugin's, never the user's (§5.5) |
@@ -804,7 +805,7 @@ interface Manifest {
           | { of: string };                         // uses the helper of this plugin, which must list it
   botCode?: Path[];                 // folders of a runtime that runs code the bot writes (§5.2): committed files or a
                                     // pinned download (moss.build.json); the OK card says "Runs code the bot writes"
-  capabilities?: string[];          // conversation.read, sessions.read, activity.read, picture.read, conversation.post, memory.read, bots.read, routines.read,
+  capabilities?: string[];          // conversation.read, sessions.read, sessions.names, activity.read, picture.read, conversation.post, memory.read, bots.read, routines.read,
                                     // computers.read, computers.control, approvals, files, browser, usage.read,
                                     // logs.read, notify, audio, call:<plugin-id>, network:<host> (§5.4).
                                     // They gate the plugin API; they are not containment

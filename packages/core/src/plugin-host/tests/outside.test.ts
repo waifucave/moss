@@ -328,6 +328,25 @@ console.log(JSON.stringify([keep(${JSON.stringify(join(named, "out"))}), keep(${
     }
   }, 120_000);
 
+  test("a server of any usual shape starts with nothing but its own words in its log: with a package of its own, one it can do without, in TypeScript, or one that starts a program", () => {
+    const home = temp("cf-out-"), userHome = temp("cf-out-user-"), root = join(home, "plugins", "shapes");
+    const write = (file: string, text: string) => { mkdirSync(join(root, file, ".."), { recursive: true }); writeFileSync(join(root, file), text); };
+    write("package.json", JSON.stringify({ name: "shapes", type: "module" }));
+    write("node_modules/dep/package.json", JSON.stringify({ name: "dep", type: "module", main: "index.js" }));
+    write("node_modules/dep/index.js", "export const dep = \"dep\";");
+    write("server/package.js", "import { dep } from \"dep\"; console.log(dep);");
+    write("server/optional.js", "try { await import(\"not-there\"); } catch { console.log(\"without\"); }");
+    write("server/typed.ts", "const word: string = \"typed\"; console.log(word);");
+    write("server/starts.js", "import { spawnSync } from \"node:child_process\"; const r = spawnSync(\"bun\", [import.meta.dir + \"/package.js\"], { encoding: \"utf8\" }); console.log(\"started \" + r.stdout.trim() + r.stderr);");
+    const guard = { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: { userHome } };
+    const ran = (file: string) => {
+      const server = guardedMcpServer<{ command: string; args?: string[]; env?: Record<string, string> }>({ command: "bun", args: [join(root, "server", file)] }, root, guard, "shapes");
+      const r = Bun.spawnSync([server.command, ...(server.args ?? [])], { cwd: root, env: server.env, stdout: "pipe", stderr: "pipe" });
+      return [file, r.stdout.toString().trim(), r.stderr.toString()];
+    };
+    expect(["package.js", "optional.js", "typed.ts", "starts.js"].map(ran)).toEqual([["package.js", "dep", ""], ["optional.js", "without", ""], ["typed.ts", "typed", ""], ["starts.js", "started dep", ""]]);
+  }, 60_000);
+
   test("named: its folder read and its program run outside the fence; not named: refused; the folder dropped, out of its fence", async () => {
     const home = temp("cf-out-");
     const userHome = temp("cf-out-user-");

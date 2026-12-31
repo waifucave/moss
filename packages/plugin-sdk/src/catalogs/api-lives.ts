@@ -33,7 +33,7 @@ export const API_LIVES = {
   "logs.read": "plugin.logs", "logs.follow": "plugin.logs", "notify.send": "notify.send", "desktop.show": HERE, "desktop.close": HERE,
   "turns.take": HERE, "turns.done": HERE, "turns.extend": HERE, "turns.state": HERE, "turns.watch": HERE,
   "streams.open": HERE, "streams.accept": HERE, "streams.fromEngine": HERE, "streams.intoEngine": HERE, "streams.write": HERE, "streams.end": HERE, "streams.cancel": HERE, "streams.ack": HERE,
-  "sessions.list": "session.list", "sessions.get": "session.get", "sessions.watch": "session.list", "sessions.history": "session.history", "sessions.follow": "session.attach",
+  "sessions.list": "session.list", "sessions.get": "session.get", "sessions.watch": "session.list", "sessions.history": "session.history", "sessions.follow": "session.attach", "sessions.names": HERE, "sessions.watchNames": HERE,
   "talks.say": "user.send", "talks.close": "talk.end", "talks.watch": "talk.list",
   "activity.list": "activity.list", "activity.watch": "activity.list", "pictures.list": "picture.list", "pictures.watch": "picture.list", "pictures.open": "picture.open", "pictures.publish": HERE,
   "downloads.status": HERE, "downloads.fetch": HERE, "downloads.list": HERE, "downloads.read": HERE, "downloads.program": HERE, "downloads.import": HERE,

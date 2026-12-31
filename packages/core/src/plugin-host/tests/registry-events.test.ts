@@ -72,6 +72,11 @@ describe("the registry's transitions as plugin events, one per transition, ids a
     w.events.length = 0;
     for (const place of ["home", "home", null] as const) w.reg.setPlaceChoice("tarot", place);
     expect(w.events).toEqual(Array(2).fill({ type: "plugin_changed", id: "tarot", state: "running", enabled: true }));
+    // Whom it is for, too, for what watches the registry: a plugin that follows its sessions (`sessions.watchNames`) hears of those it lost or got.
+    const heard: unknown[] = [], off = w.reg.watch((c) => heard.push(c));
+    for (const scope of ["agents", "agents", null] as const) w.reg.setScopeOverride("tarot", scope);
+    off();
+    expect(heard).toEqual(Array(2).fill({ type: "plugin", id: "tarot", state: "running" }));
   });
 
   test("stopped by the crash rules and restarted; removed", () => {

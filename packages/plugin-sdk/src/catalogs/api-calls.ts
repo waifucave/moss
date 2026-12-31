@@ -196,6 +196,8 @@ export const API_CALLS = {
   "sessions.list": { capability: "sessions.read", where: "both" }, "sessions.get": { capability: "sessions.read", where: "both" },
   "sessions.watch": { capability: "sessions.read", where: "both" }, "sessions.history": { capability: "sessions.read", where: "both" },
   "sessions.follow": { capability: "sessions.read", where: "both" },
+  /** Which sessions there are and when each begins and ends, for a host half that keeps something for each: names only, by a capability of its own. */
+  "sessions.names": { capability: "sessions.names", where: "host" }, "sessions.watchNames": { capability: "sessions.names", where: "host" },
   "activity.list": { capability: "activity.read.*", where: "both" }, "activity.watch": { capability: "activity.read.*", where: "both" },
   "pictures.list": { capability: "picture.read.*", where: "both" }, "pictures.watch": { capability: "picture.read.*", where: "both" },
   "pictures.open": { capability: "picture.read.*", where: "both" },

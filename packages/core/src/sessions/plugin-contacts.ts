@@ -11,25 +11,24 @@
 // * An answer comes back as any message a plugin brings (`conversation.send`).
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { PLUGIN_CONTACTS_MAX, topPluginIdOf, type PluginContact, type SessionKind } from "@waifucave/moss-protocol";
+import { PLUGIN_CONTACTS_MAX, type PluginContact } from "@waifucave/moss-protocol";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError, isContractError } from "../contracts/common";
 import { placeOf } from "../computers/plugin-place";
-import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { oneLine } from "../runtime-sdk/turn-loop/input";
+import { withoutPlugin, type ServedSession } from "./plugin-serves";
 
 export const CONTACTS_POINT = "session.contacts";
-/** How long a listing waits for a plugin, and a message for its answer. */
-const LIST_MS = 4_000, SEND_MS = 30_000;
+/** How long a listing waits for a plugin, and a message for its answer: whom it goes to may be in a long turn. Only that one call waits: what others
+ *  send the session meanwhile is taken, and other sessions' messages through the plugin go beside it. */
+const LIST_MS = 4_000;
+export const CONTACT_SEND_MS = 120_000;
 const ADDRESS_MAX = 120;
-
-/** A session as the rule reads it. */
-export interface ContactSession { id: string; kind: SessionKind; bot?: string; backend?: string; /** The plugins turned off for it. */ off?: readonly string[] }
 
 export interface PluginContactsPort {
   registry(): Pick<PluginRegistry, "entries" | "get"> | undefined;
   /** A session that runs here; undefined for any other. */
-  session(id: string): ContactSession | undefined;
+  session(id: string): ServedSession | undefined;
   /** Whether its tools run on another environment now. */
   attachedElsewhere(id: string): boolean;
   /** Runs an entry's handler (`HostRuntime.invoke`, as the engine). */
@@ -46,14 +45,14 @@ export class PluginContacts {
   constructor(readonly port: PluginContactsPort) {}
 
   /** The plugins that add rows for this session, each once: an entry past a plugin's first isn't read. */
-  #serving(id: string): { plugin: string; name: string; handler: string; session: ContactSession }[] {
+  #serving(id: string): { plugin: string; name: string; handler: string; session: ServedSession }[] {
     const registry = this.port.registry(), session = registry === undefined ? undefined : this.port.session(id);
     if (registry === undefined || session === undefined) return [];
-    const out = new Map<string, { plugin: string; name: string; handler: string; session: ContactSession }>();
+    const out = new Map<string, { plugin: string; name: string; handler: string; session: ServedSession }>();
     for (const c of registry.entries(CONTACTS_POINT)) {
       const handler = (c.value as { handler?: unknown } | null)?.handler, plugin = c.pluginId;
       if (c.state !== "active" || typeof handler !== "string" || out.has(plugin)) continue;
-      if (session.off?.some((p) => p === plugin || p === topPluginIdOf(plugin)) === true || !partsServe(registry, plugin, session)) continue;
+      if (withoutPlugin(registry, plugin, session) !== undefined) continue;
       if (this.port.attachedElsewhere(id) && placeOf(registry, plugin, {}) !== "home") continue;
       out.set(plugin, { plugin, name: nameOf(registry, plugin), handler, session });
     }
@@ -97,7 +96,7 @@ export class PluginContacts {
     if (c === undefined || e === undefined) return { refused: `No plugin of this session has the address "${to.trim()}".` };
     let given: unknown;
     try {
-      given = await this.port.call(e, "send", { session: seen(e.session), address: c.address, text, ...(summary === undefined ? {} : { summary }), id: randomUUID() }, { session: id, timeoutMs: SEND_MS });
+      given = await this.port.call(e, "send", { session: seen(e.session), address: c.address, text, ...(summary === undefined ? {} : { summary }), id: randomUUID() }, { session: id, timeoutMs: CONTACT_SEND_MS });
     } catch (err) {
       if (isContractError(err) && err.code === "timeout") return { refused: `${c.name} didn't answer in time: it may have taken the message for ${c.to} or not.` };
       return { refused: `The message wasn't sent: ${c.name} couldn't take it${err instanceof ContractError ? ` (${oneLine(err.message, 200) ?? err.code})` : ""}.` };
@@ -110,7 +109,7 @@ export class PluginContacts {
 }
 
 /** What a plugin hears of the session that asks: the id its tools are told too (`_meta["moss/session"]`). */
-const seen = (s: ContactSession) => ({ id: s.id, kind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }) });
+const seen = (s: ServedSession) => ({ id: s.id, kind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }) });
 
 function nameOf(registry: Pick<PluginRegistry, "get">, plugin: string): string {
   const n = registry.get(plugin)?.name as string | { en?: string } | undefined;

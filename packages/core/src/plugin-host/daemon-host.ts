@@ -705,7 +705,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const areas = o.areas !== undefined ? areasParts({ pageOwner(plugin, id, url) {
     const read = reads.get(id);
     return read?.plugin === plugin && read.url === url ? read.bot : undefined;
-  }, home: o.home, dangerousAdded: o.dangerousAdded, audit: o.audit, ...o.areas }) : undefined;
+  }, home: o.home, dangerousAdded: o.dangerousAdded, audit: o.audit, plugins: o.registry, ...o.areas }) : undefined;
   // `logs.*`: a plugin's own tree's log files, as `pluginLog` writes them.
   const logs = logsApi({ home: o.home, granted: (id) => grantsInForce(o.registry.get(id)) });
   // Turns (§5.4): the one-at-a-time queues, one set for both halves of every plugin. A plugin that stops loses its turns

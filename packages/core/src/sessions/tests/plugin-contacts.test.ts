@@ -2,28 +2,30 @@
 import { describe, expect, test } from "bun:test";
 import { listedSessionsText } from "../../agents/bridge/tools";
 import { ContractError } from "../../contracts/common";
-import { contactRowsText, PluginContacts, type ContactSession } from "../plugin-contacts";
+import { CONTACT_SEND_MS, contactRowsText, PluginContacts } from "../plugin-contacts";
+import type { ServedSession } from "../plugin-serves";
 
-const SESSIONS: Record<string, ContactSession> = {
+const SESSIONS: Record<string, ServedSession> = {
   b_alpha: { id: "b_alpha", kind: "bot", bot: "alpha" }, c_work: { id: "c_work", kind: "coding", backend: "claude-code" }, c_off: { id: "c_off", kind: "coding", backend: "codex", off: ["letters"] },
 };
 
 function world(o: { manifests?: Record<string, Record<string, unknown>>; away?: string[]; answers?: Record<string, unknown>; states?: Record<string, string> } = {}) {
-  const manifests = o.manifests ?? { letters: { place: "home" } }, calls: { plugin: string; method: string; args: unknown; session: string }[] = [];
+  const manifests = o.manifests ?? { letters: { place: "home" } }, calls: { plugin: string; method: string; args: unknown; session: string }[] = [], limits: number[] = [];
   const contacts = new PluginContacts({
     registry: () => ({
       entries: (point: string) => (point !== "session.contacts" ? [] : Object.keys(manifests).map((id) => ({ point, pluginId: id, ref: "x", state: o.states?.[id] ?? "active", value: { id: "pals", handler: "contacts" } }))) as never,
       get: (id: string) => (manifests[id] === undefined ? undefined : { id, name: id === "letters" ? { en: "Letters", ja: "手紙" } : id, manifest: manifests[id] }) as never,
     }),
     session: (id) => SESSIONS[id], attachedElsewhere: (id) => o.away?.includes(id) === true,
-    call: async (e, method, args, { session }) => {
+    call: async (e, method, args, { session, timeoutMs }) => {
+      limits.push(timeoutMs);
       calls.push({ plugin: e.plugin, method, args, session });
       const a = o.answers?.[method === "list" ? e.plugin : "send"];
       if (a instanceof Error) throw a;
       return a;
     },
   });
-  return { contacts, calls };
+  return { contacts, calls, limits };
 }
 
 describe("a plugin's contacts", () => {
@@ -72,6 +74,13 @@ describe("a plugin's contacts", () => {
     expect((await sent(new ContractError("timeout", "late"))).r).toMatchObject({ refused: expect.stringContaining("may have taken the message") });
     expect((await sent(new ContractError("plugin_stopped", "it is off"))).r).toEqual({ refused: "The message wasn't sent: Letters couldn't take it (it is off)." });
     expect((await sent("yes")).r).toMatchObject({ refused: expect.stringContaining("nothing MOSS can read") });
+  });
+
+  test("one that is in a long turn has two minutes to take a message, and a list still comes within seconds", async () => {
+    const w = world({ answers: { letters: [] } });
+    await w.contacts.send("c_work", "letters:pen-pal", "Hello");
+    await w.contacts.list("c_work");
+    expect([CONTACT_SEND_MS, ...w.limits]).toEqual([120_000, 120_000, 4_000]);
   });
 
   test("ListSessions shows them after MOSS's own sessions, and alone where there are none", () => {
