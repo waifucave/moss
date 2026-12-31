@@ -14,7 +14,8 @@ final class BotFigureTests {
     deinit { try? FileManager.default.removeItem(at: folder); FigureFiles.folder = kept }
 
     private func alpha(_ portrait: String? = nil) -> Bot { var b = SampleData.bots[0]; b.portrait = portrait; return b }
-    private func until(_ what: @autoclosure () -> Bool, seconds: Double = 30) async throws { let end = Date().addingTimeInterval(seconds); while !what(), Date() < end { try await Task.sleep(for: .milliseconds(30)) } }
+    /// (Longer than the app's own patience with her page, 65 s: where the web view takes long to start, a row sees what the app makes of it.)
+    private func until(_ what: @autoclosure () -> Bool, seconds: Double = 80) async throws { let end = Date().addingTimeInterval(seconds); while !what(), Date() < end { try await Task.sleep(for: .milliseconds(30)) } }
     private func made(_ c: SampleCharacter? = SampleCharacter(), of bot: String = "alpha", metered: Bool = false) async -> (BotFigureModel, FakeEngineClient) {
         let client = FakeEngineClient(scenario: .quiet)
         await client.setCharacter(c, of: bot, portrait: nil)
