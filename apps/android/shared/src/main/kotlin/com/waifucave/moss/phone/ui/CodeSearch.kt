@@ -138,7 +138,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
         CodeRead(host, { code.usage(host, from, to, UsageSplit.Day.key) }) { perDay ->
             if (perDay.isNotEmpty()) {
                 val drawn = perDay.drawn(measure)
-                WorkHeading(drawn.perDay)
+                WorkHeading(drawn.perDay(perDay.sum().first.basis))
                 UsageChart(perDay.days(from, to, drawn))
             }
         }

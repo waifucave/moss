@@ -42,6 +42,9 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
 
     private fun node(of: AccessibilityNodeInfo?, fits: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? =
         if (of == null || fits(of)) of else (0 until of.childCount).firstNotNullOfOrNull { node(of.getChild(it), fits) }
+    /** Set where the frames are applied, so none is under way while it changes. */
+    private fun clockGoesOnByItself(on: Boolean) = compose.runOnUiThread { compose.mainClock.autoAdvance = on }
+
     /** The app's time goes on under the rule only as it is told to. */
     private fun waits(ms: Long) { val until = SystemClock.uptimeMillis() + ms; while (SystemClock.uptimeMillis() < until) { compose.mainClock.advanceTimeBy(48); SystemClock.sleep(48) } }
     /** Her row in the side panel shows the same drawing, and it moves. (Read as a person's screen reader does: while she moves the screen is never idle, which is
@@ -52,7 +55,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             while (SystemClock.uptimeMillis() < until) { node(ui.rootInActiveWindow, fits)?.let { return it }; waits(300) }
             throw AssertionError("not on the screen ($says)")
         }
-        compose.mainClock.autoAdvance = false
+        clockGoesOnByItself(false)
         find { it.contentDescription?.toString() == "Open the side panel" }.let { door -> generateSequence(door) { it.parent }.first { it.isClickable }.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         waits(4_000)
         val place = android.graphics.Rect().also { find { n -> n.contentDescription?.startsWith("$name, ") == true }.getBoundsInScreen(it) }
@@ -89,7 +92,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     val colours = colours(picture, compose.onNode(hasTestTag("bot-character"), useUnmergedTree = true).fetchSemanticsNode().boundsInWindow)
                     assertTrue("the circle is empty ($says, dark $dark): $colours colours", colours >= 4)
                     Log.i("MossE2E", "a bot's character stands at the top of its chat: $says")
-                    if (!dark) try { inThePanel(dir, if (figure == "alpha") "2d" else "3d", says, name) } finally { compose.mainClock.autoAdvance = true }
+                    if (!dark) try { inThePanel(dir, if (figure == "alpha") "2d" else "3d", says, name) } finally { clockGoesOnByItself(true) }
                 }
             }
         } finally {

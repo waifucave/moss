@@ -10,6 +10,7 @@ import { coreBinaryFile, coreFeedFile, formatCoreFeed, generateFeedKey, signFeed
 import { UpdateGate, UPDATE_RESTART_EXIT_CODE } from "@waifucave/moss-core";
 import { fetchMoving, badBinary, beginUpdatedBoot, replaceBinary, bootWasGood, coreTargetOf, healFromOld, isNewer, MAX_FEED_BYTES, oldBinary, pluginsDirOf, superviseTarget, readCapped, rolledBack, runBundledManifest, runVersion, SelfUpdater, SWAP_BACKOFF_MS, versionEnv, type Fetcher } from "../src/self-update";
 import { recoverServerPlugins, treeManifestSha256 } from "../src/plugins-install";
+import { engineSidecars } from "../../core/src/bundled-identities";
 import { realOps, type DurableOps } from "../src/durable";
 
 const posix = test.if(process.platform !== "win32");
@@ -268,6 +269,25 @@ describe("a server's daemon updating itself", () => {
     // The old version, running again, doesn't take 1.3.0 a second time.
     const again = new SelfUpdater({ ...(s.updater as unknown as { d: ConstructorParameters<typeof SelfUpdater>[0] }).d });
     expect(await again.check()).toEqual({ kind: "refused", why: "1.3.0 was rolled back here" });
+  });
+
+  test("a good start also takes the old copies an app's install left beside the engine; a server's stay with its own update", () => {
+    const left = (server: boolean) => {
+      const home = mkdtempSync(join(tmpdir(), "moss-good-"));
+      const dir = join(home, "bin", "daemon");
+      mkdirSync(dir, { recursive: true });
+      mkdirSync(join(home, "bin", "plugins.old"), { recursive: true });
+      const names = engineSidecars(process.platform).map((s) => `${s.file}.old`);
+      for (const name of ["moss-core", ...names]) writeFileSync(join(dir, name), name);
+      if (server) writeFileSync(join(home, "server-install.json"), "{}");
+      bootWasGood(home, join(dir, "moss-core"));
+      return { names, still: names.filter((name) => existsSync(join(dir, name))), tree: existsSync(join(home, "bin", "plugins.old")) };
+    };
+    const app = left(false);
+    expect(app.names.length).toBeGreaterThan(0);
+    expect([app.still, app.tree]).toEqual([[], false]);
+    const own = left(true);
+    expect(own.still).toEqual(own.names);
   });
 
   test("the boot check never throws, and does nothing without a swap behind it", () => {

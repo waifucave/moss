@@ -2,7 +2,7 @@ package com.waifucave.moss.android
 
 import android.provider.DocumentsContract
 import android.util.Log
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -21,6 +21,7 @@ import com.waifucave.moss.phone.engine.LocalInvitations
 import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
+import com.waifucave.moss.phone.screen.goesOnWhile
 import com.waifucave.moss.phonecore.RelayChoice
 import java.io.File
 import java.net.Socket
@@ -84,6 +85,9 @@ suspend fun eventually(what: String, ms: Long = 60_000, cond: suspend () -> Bool
  */
 @RunWith(AndroidJUnit4::class)
 class MossEndToEndTest {
+    // (The v2 rule: what a background task ends waits for the test's clock, which runs on the main thread. The older rule went on
+    //  at once on that task's own thread, and now and then a frame was applied there: "addObserver must be called on the main thread".
+    //  A new test class on an emulator takes the v2 rule too, and waits for the engine with goesOnWhile.)
     @get:Rule val compose = createEmptyComposeRule()
     private val TAG = "MossE2E"
 
@@ -457,7 +461,7 @@ class MossEndToEndTest {
             val title = hasTestTag("bot-top-title") and hasContentDescription(bot.name)
             compose.waitUntil(60_000) { compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
             // The person opened the requested conversation: nothing was sent, typed or staged.
-            delay(4_000)
+            compose.goesOnWhile { delay(4_000) }
             compose.waitForIdle()
             assertTrue("no injected draft", compose.onAllNodes(hasText(INJECTED, substring = true)).fetchSemanticsNodes().isEmpty())
             assertTrue("no sample file", compose.onAllNodes(hasText("Quarterly", substring = true)).fetchSemanticsNodes().isEmpty())
@@ -478,7 +482,7 @@ class MossEndToEndTest {
             val button = compose.onAllNodes(hasContentDescription(allow.label) and hasClickAction())[0]
             button.assertIsEnabled()
             button.performSemanticsAction(SemanticsActions.OnClick)
-            val drawnDecision = Runner.json("/decision?card=$drawnId").getJSONObject("decision")
+            val drawnDecision = compose.goesOnWhile { Runner.json("/decision?card=$drawnId") }.getJSONObject("decision")
             assertTrue("the drawn button approved: $drawnDecision", drawnDecision.getBoolean("allowed"))
             Log.i(TAG, "the drawn button answered the card")
 
@@ -490,8 +494,7 @@ class MossEndToEndTest {
             compose.waitUntil(60_000) { compose.onAllNodes(drawnButton).fetchSemanticsNodes().isNotEmpty() }
             val pressesBefore = Runner.json("/counts")
             compose.onAllNodes(drawnButton)[0].performSemanticsAction(SemanticsActions.OnClick)
-            eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }
-            delay(2_000)
+            compose.goesOnWhile { eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }; delay(2_000) }
             assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
             Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
             ConnectorPageOnEngine(compose).drawnAndUsed { conv.draft = "show me the page"; assertTrue("asked for the page: ${conv.errorText}", conv.send()) }

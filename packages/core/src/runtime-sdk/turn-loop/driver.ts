@@ -84,6 +84,7 @@ import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, ty
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
+import { ReportedCost } from "../../usage/reported-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
@@ -629,6 +630,8 @@ export interface IncarnationLife {
 interface Incarnation {
   toolCalls?: ToolCalls;
   meter?: AnswerMeter;
+  /** What its provider says its turns cost. */
+  cost?: ReportedCost;
   names: ReturnType<typeof botModelNames>;
   query: Query;
   life: IncarnationLife;
@@ -3264,6 +3267,7 @@ export class BotSessionDriver implements SessionDriver {
     if (main && msg.type === "result" && (t === undefined || t.ended)) {
       void Promise.resolve().then(() => this.#d.holds?.releaseSession(this.#ctx.sessionId)).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: releasing holds failed: ${err instanceof Error ? err.message : String(err)}`));
     }
+    const costs = main && msg.type === "result" ? (inc.cost ??= new ReportedCost()).of(msg) : [];
     if (t === undefined || t.ended) return;
     if (main && t.foreign === 0 && !t.startTaken && takesTurnInput(msg)) {
       t.startTaken = true;
@@ -3285,6 +3289,7 @@ export class BotSessionDriver implements SessionDriver {
       // a call that was cancelled, timed out or never reported; it goes now, never onto a later call.
       inc.displays.clear();
       inc.apps.clear();
+      for (const c of costs) t.ctl.record({ ...c });
       const usage = msg.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined;
       t.usage.inputTokens += (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0);
       t.usage.outputTokens += usage?.output_tokens ?? 0;
