@@ -6,7 +6,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runtimeSessionTemp } from "../src/fence/runtime-sockets";
-import { leftInSharedTemp, perProcessTmp, removeTree } from "./per-process-tmp";
+import { transcriptProjectKey } from "@waifucave/clover-agent-sdk";
+import { leftInSharedTemp, perProcessTmp, projectKey, removeTree } from "./per-process-tmp";
 
 const until = async (what: string, check: () => boolean, ms: number): Promise<void> => {
   const deadline = Date.now() + ms;
@@ -57,10 +58,11 @@ describe("the runtime's temp folders of the sessions a test runs", () => {
 
   test("the same where the runtime names it by a hash of the folder", () => {
     const shared = mkdtempSync(join(tmpdir(), "moss-shared-")), root = mkdtempSync(join(tmpdir(), "moss-run-"));
-    const project = join(root, "home", "project"), named = (dir: string) => createHash("sha256").update(dir.replace(/[^A-Za-z0-9]/g, "-")).digest("hex").slice(0, 8);
+    const project = join(root, "home", "project"), named = (dir: string) => createHash("sha256").update(projectKey(dir)).digest("hex").slice(0, 8);
     mkdirSync(project, { recursive: true });
     for (const n of [named(project), named("/Users/someone/project")]) mkdirSync(join(shared, `moss-${process.getuid!()}`, n), { recursive: true });
     expect(leftInSharedTemp(root, shared)).toEqual([named(project)]);
+    for (const dir of [project, "/tmp/p", `/tmp/${"long-folder/".repeat(12)}`]) expect(projectKey(dir)).toBe(transcriptProjectKey(dir));
   });
 });
 

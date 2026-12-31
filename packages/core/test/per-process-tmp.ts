@@ -110,10 +110,22 @@ function watchAndRemove(root: string): boolean {
   }
 }
 
+/** The runtime's key for a folder (`transcriptProjectKey` of the agent SDK, which not every package that runs this preload has): 64 characters
+ *  at most, a longer one cut, with a hash of the whole path behind it. */
+export function projectKey(dir: string): string {
+  const key = dir.replace(/[^A-Za-z0-9]/g, "-");
+  if (key.length <= 64) return key;
+  let hash = 0;
+  for (let i = 0; i < dir.length; i++) hash = (Math.imul(hash, 31) + dir.charCodeAt(i)) | 0;
+  const end = Math.abs(hash).toString(36);
+  return `${key.slice(0, 63 - end.length)}-${end}`;
+}
+
 /** The runtime's session folders of this run that lie in the shared folder, the one the person's own MOSS uses. Each is named after the folder its session
  *  ran in, and this run's all lie in its root, whose name no other run has. (The runtime cuts a long name short: under a Mac's own temp folder the root's
  *  name is cut off and nothing is found; under Linux's `/tmp`, as in CI, it is there.) From runtime 0.0.171 on the name is a short hash of
- *  that folder's path: it is looked for among those of this run's folders that are still there, two levels deep. */
+ *  that folder's path: it is looked for among those of this run's folders that are still there, two levels deep, so that of a folder a test
+ *  has removed isn't found (its older name was). */
 export function leftInSharedTemp(root = perProcessTmp.root, shared = "/tmp"): string[] {
   if (root === undefined || process.platform === "win32") return [];
   const who = `moss-${userInfo().uid}`;
@@ -123,7 +135,7 @@ export function leftInSharedTemp(root = perProcessTmp.root, shared = "/tmp"): st
   if (hashed.length === 0) return left;
   const ours = new Set<string>();
   for (const a of under(root)) for (const dir of [join(root, a), ...under(join(root, a)).map((b) => join(root, a, b))]) {
-    ours.add(createHash("sha256").update(dir.replace(/[^A-Za-z0-9]/g, "-")).digest("hex").slice(0, 8));
+    ours.add(createHash("sha256").update(projectKey(dir)).digest("hex").slice(0, 8));
   }
   return [...left, ...hashed.filter((n) => ours.has(n))];
 }
