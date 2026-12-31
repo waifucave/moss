@@ -125,12 +125,14 @@ import UIKit
     }
 
     /// The card that spends money in the conversation itself, a little higher than its room, as the app lays it out.
-    @Test func aCardThatSpendsWaitsForItsLastLineInTheConversation() async throws {
+    @Test(arguments: [0, 34, 120] as [CGFloat]) func aCardThatSpendsWaitsForItsLastLineInTheConversation(bars: CGFloat) async throws {
         let client = FakeEngineClient(scenario: .pictureCard)
         let model = ConversationModel(source: .bot(try #require(SampleData.bots.first { $0.id == "alpha" })), client: client), cards = CardsModel(client: client, app: .moss, now: { SampleData.now }, settleWait: .zero)
         await model.load()
         await cards.load()
         let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards).environment(\.pageBounds, CGRect(x: 0, y: 0, width: 402, height: 811))), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 811))
+        // What the system's own bars take of a real phone, which a bare window hasn't.
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: bars / 2, left: 0, bottom: bars, right: 0)
         window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil }
         try await Task.sleep(for: .seconds(3))

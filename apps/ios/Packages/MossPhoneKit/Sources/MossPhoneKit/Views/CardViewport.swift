@@ -153,7 +153,8 @@ private struct SeenInViewport: ViewModifier {
     var seesIt: Bool {
         guard let mark, mark.window != nil, mark.bounds.height > 0,
               let scroll = sequence(first: mark.superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UIScrollView }).first else { return false }
-        let at = mark.convert(mark.bounds, to: scroll), shown = scroll.bounds.inset(by: scroll.adjustedContentInset)
+        // Its frame alone: nothing lies over the words' own scroll view, and what the bars take elsewhere is no part of it.
+        let at = mark.convert(mark.bounds, to: scroll), shown = scroll.bounds
         return shown.height > 1 && at.minY >= shown.minY - 1 && at.maxY <= shown.maxY + 1
     }
 }

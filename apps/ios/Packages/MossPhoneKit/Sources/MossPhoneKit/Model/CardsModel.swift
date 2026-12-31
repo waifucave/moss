@@ -101,14 +101,18 @@ public final class CardsModel {
     func stands(_ place: String, _ now: Standing, eye: CardEye? = nil) {
         if !beside.contains(now.card) { beside.insert(now.card) }
         if scrolling.contains(now.card) != now.scrolls { if now.scrolls { scrolling.insert(now.card) } else { scrolling.remove(now.card) } }
-        standing[place] = now
         eyes[place] = eye
+        put(now, in: place)
+        ask()
+    }
+    /// What stands in a place now; what was read there holds or is over.
+    private func put(_ now: Standing, in place: String) {
+        standing[place] = now
         if now.inFront, !now.endInSight, let seen = ended[now.card], !seen.holds(for: now) {
             ended[now.card] = nil
             // What was open in it counted with the whole card.
             if seen.whole, let card = cards.first(where: { Self.key($0) == now.card }) { readToEnd.subtract(openedParts(card)) }
         }
-        ask()
     }
     /// How the cards stand and what was seen of them, for a row that fails.
     var standings: String { "stands \(standing.values.map { $0 }) seen \(ended) eyes \(eyes.values.map(\.seesIt))" }
@@ -137,6 +141,12 @@ public final class CardsModel {
             while let self, self.unanswered, !Task.isCancelled {
                 let frame = self.nextFrame
                 await frame()
+                // A yes needs the screen's own word too: where the last line isn't in what is shown, the place is put right.
+                for (place, s) in self.standing where s.inFront && s.endInSight && self.eyes[place]?.seesIt == false {
+                    var right = s
+                    right.endInSight = false
+                    self.put(right, in: place)
+                }
                 let now = (self.standing, self.opened)
                 if let before, before == now { self.count() }
                 before = now

@@ -529,7 +529,6 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                     words.frame(maxWidth: .infinity, alignment: .leading)
                     // As much room as a pill's press area reaches past it, so the last one is never cut.
                     Color.clear.frame(height: Self.reach)
-                        .onGeometryChange(for: Bool.self, of: { g in g.bounds(of: .scrollView(axis: .vertical)).map { $0.maxY >= g.size.height - 1 } ?? false }) { atEnd = $0 }
                         .background { CardEyeMark(eye: eye).allowsHitTesting(false).accessibilityHidden(true) }
                 }
                 .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
@@ -540,6 +539,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                 .padding(.horizontal, Self.reach)
                 .cardContent()
             }
+            .onScrollGeometryChange(for: Bool.self, of: { g in g.containerSize.height > 1 && g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 1 }) { _, now in atEnd = now }
             .cardViewport(model, covered: !page.isEmpty && !inSight)
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)
