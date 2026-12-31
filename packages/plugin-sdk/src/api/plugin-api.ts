@@ -1142,7 +1142,7 @@ export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageRow["source"]; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
   /** `day` is the date in `timeZone` (an IANA name; without it, the environment's own zone); a row with no bot or session groups under `-`. */
-  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number; /** By model: how fast it usually answers the bots here (medians of the last four weeks). */ speed?: { tokensPerSecond?: number; firstWordMs?: number; answers: number } }[]>;
+  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number; /** The part of `costUsd` the provider itself reported; the rest is estimated. */ reportedUsd?: number; /** By model: how fast it usually answers the bots here (medians of the last four weeks). */ speed?: { tokensPerSecond?: number; firstWordMs?: number; answers: number } }[]>;
   watch(listener: (since: number) => void): Unsubscribe;
 }
 
@@ -1361,8 +1361,9 @@ export interface TurnsApi {
 export type NotYet<T, K extends keyof T = keyof T> = Omit<T, K> & { readonly [P in K]?: never };
 
 export interface PluginApi {
-  /** Host only. One service charge, counted once by this plugin's id for the operation. Omit costUsd when unknown. */
-  recordCost?(charge: { id: string; label: string; session?: string; bot?: string; costUsd?: number }): Promise<void>;
+  /** Host only. One service charge, counted once by this plugin's id for the operation. Omit costUsd when unknown.
+   *  `reported`: the amount is the provider's own word. Without it the person reads it as an estimated cost. */
+  recordCost?(charge: { id: string; label: string; session?: string; bot?: string; costUsd?: number; reported?: boolean }): Promise<void>;
   /** Host only. One current problem in the app's bell per key. Omit text to settle it. Never a system notification. */
   bell?(matter: { key: string; text?: string }): Promise<void>;
   readonly plugin: PluginSelf;

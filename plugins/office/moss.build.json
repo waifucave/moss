@@ -4,22 +4,22 @@
   "fetch": {
     "all": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/gridcraft-0.20.0-web.zip",
-        "sha256": "137b72021520205a636f00bae853eb6aa0a36ef0d3ad08981898020a28aaae76",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/gridcraft-0.20.0-web.zip",
+        "sha256": "a479071b64970739ecadb15efec891a392ce5fd02c6b1687d0ef63045a5fd99b",
         "format": "zip",
         "strip": 0,
         "into": "editors/gridcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/wordcraft-0.21.0-web.zip",
-        "sha256": "391d63d2faf550ef4a4953911a7f79fae01c19af0e7d7beb60bdf45e4e1d58ea",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/wordcraft-0.21.0-web.zip",
+        "sha256": "39548f39970a54f7f905101df9c728bc303ec4203779d7fd0b805aebbfac7ff2",
         "format": "zip",
         "strip": 0,
         "into": "editors/wordcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/deckcraft-0.20.0-web.zip",
-        "sha256": "bb8d008c0c890ffe2296dd94784b4c9ad21cada61e897e808cda376f708f28c8",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/deckcraft-0.20.0-web.zip",
+        "sha256": "21ac6584e8c7ca029d8e2ec43201f307e0cb21c8c3242550405b6659272731ac",
         "format": "zip",
         "strip": 0,
         "into": "editors/deckcraft-web"
@@ -27,7 +27,7 @@
     ],
     "darwin-arm64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/gridcraft-0.20.0-darwin-arm64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/gridcraft-0.20.0-darwin-arm64.zip",
         "sha256": "0d9e4cb04dab68c4243a6fb98315079b9f9daf2ed908839cf9398f17a23047b2",
         "format": "zip",
         "strip": 0,
@@ -39,8 +39,8 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/wordcraft-0.21.0-darwin-arm64.zip",
-        "sha256": "b3618885cb36b708e96138a6c8e62c8e9753af0606b76fdd9bbbb04efb8693cf",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/wordcraft-0.21.0-darwin-arm64.zip",
+        "sha256": "03f756f396d55f71353e408c6e46e313b67fc60da0bb8a15b286e2ac40242c74",
         "format": "zip",
         "strip": 0,
         "into": "editors/wordcraft-cli",
@@ -51,7 +51,7 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/deckcraft-0.20.0-darwin-arm64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/deckcraft-0.20.0-darwin-arm64.zip",
         "sha256": "a3d3b6ada9ef596b384912ab5ab21e54bcaa8423f7a1a7280cc72a49ba2ad01d",
         "format": "zip",
         "strip": 0,
@@ -65,7 +65,7 @@
     ],
     "linux-arm64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/gridcraft-0.20.0-linux-arm64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/gridcraft-0.20.0-linux-arm64.zip",
         "sha256": "c260aeadbe0a74e7cb2c93a0dacb1174fe6a48d3c07731fc5a0f360232b8cfa1",
         "format": "zip",
         "strip": 0,
@@ -77,8 +77,8 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/wordcraft-0.21.0-linux-arm64.zip",
-        "sha256": "f827866a9219a8ac2d4bab2a021837e007634acf21162512da36fec14ae0d382",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/wordcraft-0.21.0-linux-arm64.zip",
+        "sha256": "b46cbee43b13099932c5ef1abc5621fdc86c2530b6e09c848cf543ea3195dc64",
         "format": "zip",
         "strip": 0,
         "into": "editors/wordcraft-cli",
@@ -89,7 +89,7 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/deckcraft-0.20.0-linux-arm64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/deckcraft-0.20.0-linux-arm64.zip",
         "sha256": "de183a67b9f87c7152b25ca4332bb4ff64fd1ba343b9050bc87b00e75fde907e",
         "format": "zip",
         "strip": 0,
@@ -103,7 +103,7 @@
     ],
     "linux-x64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/gridcraft-0.20.0-linux-x64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/gridcraft-0.20.0-linux-x64.zip",
         "sha256": "af75d782604121898a4127120107cb7d5009df536239c2a3e049e54c92fa8937",
         "format": "zip",
         "strip": 0,
@@ -115,8 +115,8 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/wordcraft-0.21.0-linux-x64.zip",
-        "sha256": "e76a545ecb1390a5f7abd0e764369fac3b47a4285e206ed6923197729e699268",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/wordcraft-0.21.0-linux-x64.zip",
+        "sha256": "3df7bacc73aeb73e9d44843bee1ddc734605eb698b2cc731a9bc2dc94179b8b9",
         "format": "zip",
         "strip": 0,
         "into": "editors/wordcraft-cli",
@@ -127,7 +127,7 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/deckcraft-0.20.0-linux-x64.zip",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/deckcraft-0.20.0-linux-x64.zip",
         "sha256": "27e32141bfabafcee618a12cffaf4bac4437cd85a507784b5f121ce58c13738c",
         "format": "zip",
         "strip": 0,
@@ -141,8 +141,8 @@
     ],
     "windows-x64": [
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/gridcraft-0.20.0-windows-x64.zip",
-        "sha256": "c2468e65880d8085d49dec88702bc33aa156fcc56aa2317c6c94251b636e3c3c",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/gridcraft-0.20.0-windows-x64.zip",
+        "sha256": "aea54aa1adb5cd2d07749bb32aa278fa5ceee6c5c26459ebe3c8fb6855a29ca6",
         "format": "zip",
         "strip": 0,
         "into": "editors/gridcraft-cli",
@@ -153,8 +153,8 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/wordcraft-0.21.0-windows-x64.zip",
-        "sha256": "af76832526ba194eb1a4c2f58eae94f3a123675d342c2475cc3e1c02712c1834",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/wordcraft-0.21.0-windows-x64.zip",
+        "sha256": "87904cc50cfa7fa48af07c9b57988f569e12e9589875a5d09f3abffa611097fa",
         "format": "zip",
         "strip": 0,
         "into": "editors/wordcraft-cli",
@@ -165,8 +165,8 @@
         }
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.1/deckcraft-0.20.0-windows-x64.zip",
-        "sha256": "3e70315eae4b2677824fff5647c2d4af44ff8e7965525c053a548a547cfd2d33",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.9.2/deckcraft-0.20.0-windows-x64.zip",
+        "sha256": "790b10bc8be27b9395720c4bcb6e27e10f9b5facc50e3046e9cd5ba929f4dc9e",
         "format": "zip",
         "strip": 0,
         "into": "editors/deckcraft-cli",

@@ -1,0 +1,16 @@
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+index 17da6e7..3c187d5 100644
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -278,7 +278,10 @@ pub(crate) fn body(app: &mut PdfCraftApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
+     }
+     let open = parts::settle(places.narrow());
+     let look = p.look();
+-    foot(app, ui, &places, &p, &look);
++    // A narrow panel's card lies over the whole row, and would let the shadow of its ground out below.
++    if !(places.narrow() && (open.right || open.left && app.right().is_some())) {
++        foot(app, ui, &places, &p, &look);
++    }
+     if app.mode == Mode::Read {
+         reading(app, ui, &places, &p, &look);
+     } else if organizing(app) {

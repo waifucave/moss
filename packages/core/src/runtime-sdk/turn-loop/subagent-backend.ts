@@ -18,6 +18,7 @@
 //   before the approval: a guard denies, a rewrite is what the approval is asked on and what runs; `tool.after` may
 //   change the result. Without them, a guard a bot holds would not cover the agents it starts.
 import { judgedAsk } from "../../approvals/command-start";
+import { ReportedCost } from "../../usage/reported-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { openEnv } from "../../fence/open-env";
 import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
@@ -224,6 +225,7 @@ class InProcessSession implements AgentSession {
   #abort = new AbortController();
   /** Which launch of the runtime this is (a reopen for a changed rule makes a new one), and the read rules it holds. */
   #gen = 0;
+  #cost = new ReportedCost();
   #rulesSignature: string | undefined;
   /** The session's level now (`setLevel`), and whether the open runtime was given no sandbox for it (`fence/open-level.ts`). */
   #level: Level | undefined;
@@ -600,6 +602,7 @@ class InProcessSession implements AgentSession {
     await fillProvider(deps, options);
     this.#queue = queue;
     const gen = ++this.#gen;
+    this.#cost = new ReportedCost();
     this.#query = (deps.query ?? sdkQuery)({ prompt: queue, options });
     this.#pump = this.#run(this.#query, gen);
     this.#state = "ready";
@@ -661,6 +664,8 @@ class InProcessSession implements AgentSession {
       const usage = msg.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined;
       const u = { inputTokens: (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0), outputTokens: usage?.output_tokens ?? 0 };
       this.#emit({ type: "usage", ...u });
+      const rows = this.#cost.of(msg);
+      if (rows.length > 0) this.#emit({ type: "cost", rows });
       const t = this.#turn;
       if (t === undefined) {
         // A turn the runtime ran by itself for a background task that finished after the last turn: kept, never dropped.

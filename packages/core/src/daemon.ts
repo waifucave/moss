@@ -1995,6 +1995,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const pluginGrants = new PluginGrants({
     mossHome, userHome: opts.parts?.userHome ?? homedir(),
     fenced: () => new MossFence({ home: opts.parts?.userHome ?? homedir(), mossHome }).fencedSet(),
+    name: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this environment"),
     // A pick is only for a plugin installed here; before the registry opens, none is known yet.
     installed: (id) => {
       if (grantRegistry === undefined) throw new ContractError("refused", "the plugin registry is still opening; try again in a moment");

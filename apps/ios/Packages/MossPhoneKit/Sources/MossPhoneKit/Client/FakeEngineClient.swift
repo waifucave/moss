@@ -1551,6 +1551,7 @@ public actor FakeEngineClient: EngineClient {
         return ToolPictures(items: [])
     }
     public func phoneControls() async throws -> PhoneControls {
+        if scenario == .sideChats { return PhoneControls(features: ["deleteSideChats"], privateChats: []) }
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
@@ -1629,20 +1630,21 @@ public actor FakeEngineClient: EngineClient {
     public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
         // A longer period has more of it.
         let part = from == 0 ? 6 : Double(to - from) / 604_800_000
-        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?, _ speed: UsageTotals.Speed? = nil) -> UsageTotals.Total {
-            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part }, speed: speed)
+        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?, _ speed: UsageTotals.Speed? = nil, reported: Double? = nil) -> UsageTotals.Total {
+            // Of all time some of it is a provider's own word; of a week all of it is reckoned.
+            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part }, speed: speed, reportedUsd: from == 0 ? reported.map { $0 * part } : nil)
         }
         switch group {
-        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04)])
-        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, .init(tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120)), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
-        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35), of("alpha", 1_200_000, 120_000, 3.1), of("luna", 90_000, 8000, 0)])
+        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, reported: 0.04)])
+        case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, .init(tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120), reported: 3.35), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
+        case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35, reported: 2.35), of("alpha", 1_200_000, 120_000, 3.1, reported: 1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
         case "day":
             // Each week alike: a day without use, one with nothing priced, one free.
             let week: [(part: Double, cost: Double?)?] = [(0.22, 1.2), (0.1, nil), nil, (0.31, 2.4), (0.05, 0), (0.18, 0.9), (0.14, 0.95)]
             let days = UsageTotals(groups: []).days(from: from, to: to, by: .tokens, most: 42).reversed()
             return UsageTotals(groups: days.enumerated().compactMap { i, day in
-                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost) }
+                week[i % 7].map { .init(key: day.key, inputTokens: Int64(3_450_000 * $0.part), outputTokens: Int64(330_000 * $0.part), costUsd: $0.cost, reportedUsd: from == 0 && i % 7 == 3 ? $0.cost : nil) }
             })
         case "session": return UsageTotals(groups: [of("-", 40_000, 3000, nil), of("c1", 1_200_000, 120_000, 3.1)])
         case "kind" where bot == "alpha": return UsageTotals(groups: [of("-", 960_000, 100_000, 2.48), of("own", 240_000, 20_000, 0.5), of("service:Voice", 0, 0, 0.12)])
@@ -1861,8 +1863,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var deletedCodingSessions: [String] = []
     public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
         try await maybeFail()
-        guard confirmed, scenario == .work, !privateChats.contains(id),
-              sessionList.contains(where: { $0.id == id && $0.canDeleteFromCode }) else { throw SessionEditUnavailable() }
+        guard confirmed, scenario == .work || scenario == .sideChats, !privateChats.contains(id),
+              sessionList.contains(where: { $0.id == id && ($0.canDeleteFromCode || $0.sideOf != nil) }) else { throw SessionEditUnavailable() }
         deletedCodingSessions.append(id)
         sessionList.removeAll { $0.id == id }
         conversations[id] = nil
@@ -2452,7 +2454,7 @@ public actor FakeEngineClient: EngineClient {
             let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
             return answeredQuestions.contains(q.callId) ? nil : q
         }
-        guard let q = SampleData.questions[asksNow && session == "c2" ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
+        guard let q = SampleData.questions[asksNow && Self.spokenIn.contains(session) ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
     }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
@@ -3132,17 +3134,18 @@ public actor FakeEngineClient: EngineClient {
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
     private var asksNow = false
+    private static let spokenIn = ["c2", "c3"]
     /// Once the microphone is on (a scripted ear): an answer begins and ends, a bot's card and a session's question come, and one more message.
     private func comesWhileSpeaking() async {
         while !ScriptedEar.began { try? await Task.sleep(for: .milliseconds(100)) }
-        let sessions = ["s_alpha", "c2"]
+        let sessions = ["s_alpha"] + Self.spokenIn
         for s in sessions { statusLines[s] = "Thinking"; emit(.statusLine(subject: s, line: "Thinking")) }
         try? await Task.sleep(for: .seconds(2))
         for s in sessions { finishTurn(session: s, reply: "This answer is done.") }
         try? await Task.sleep(for: .seconds(1))
         asksNow = true
         raise(SampleData.cards[0])
-        emit(.questionChanged(subject: "c2"))
+        for s in Self.spokenIn { emit(.questionChanged(subject: s)) }
         try? await Task.sleep(for: .seconds(2))
         for s in sessions { finishTurn(session: s, reply: "One more message.") }
     }

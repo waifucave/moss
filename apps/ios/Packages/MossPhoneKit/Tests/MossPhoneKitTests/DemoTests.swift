@@ -257,4 +257,39 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(seen.whole, 852, accuracy: 0.5)
         window.isHidden = true
     }
+
+    /// An iPad shows the app twice: the demo opens in one window, and the other, on the person's own environment, stays as it is.
+    @MainActor func testTheDemoInOneWindowLeavesTheOtherAsItIs() async {
+        func shown(_ page: some View) -> UIWindow {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 820, height: 1180))
+            window.rootViewController = UIHostingController(rootView: page)
+            window.isHidden = false
+            window.layoutIfNeeded()
+            return window
+        }
+        func close(_ window: UIWindow) { window.isHidden = true; window.rootViewController = nil }
+        func kept() -> [String: String] {
+            UserDefaults.standard.dictionaryRepresentation().filter { $0.key.hasPrefix("moss") }.mapValues { "\($0)" }
+        }
+        let engine = FakeEngineClient(scenario: .work)
+        let own = shown(MossCodeRoot(engine: engine))
+        defer { close(own) }
+        for _ in 0..<100 where CodeWindows.shared.lead == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        try? await Task.sleep(for: .seconds(1))
+        let lead = CodeWindows.shared.lead, sessions = try? await engine.sessions(), before = kept()
+        XCTAssertNotNil(lead)
+        CodeWindows.drafts.setDraft("Not sent yet", host: "own", session: "c1")
+        defer { CodeWindows.drafts.setDraft("", host: "own", session: "c1") }
+
+        let demo = shown(DemoPhone(app: .code, engine: client()) {})
+        try? await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(CodeWindows.shared.lead, lead, "the person's own window still answers what comes from outside")
+        XCTAssertEqual(CodeWindows.drafts.draft(host: "own", session: "c1"), "Not sent yet")
+        XCTAssertEqual(kept(), before, "nothing of the demo is kept on the phone")
+        close(demo)
+        try? await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(CodeWindows.shared.lead, lead)
+        let after = try? await engine.sessions()
+        XCTAssertEqual(after, sessions)
+    }
 }
