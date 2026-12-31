@@ -51,7 +51,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ScreenOnEngineTest {
     // (The v2 rule: what a background task ends waits for the test's clock, which runs on the main thread. The older rule went on
-    //  at once on that task's own thread, and now and then a frame was applied there: "addObserver must be called on the main thread".)
+    //  at once on that task's own thread, and now and then a frame was applied there: "addObserver must be called on the main thread".
+    //  A new test class on an emulator takes the v2 rule too, and waits for the engine with goesOnWhile.)
     @get:Rule val compose = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
