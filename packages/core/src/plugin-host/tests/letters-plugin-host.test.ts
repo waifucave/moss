@@ -1,12 +1,13 @@
 // A small made-up plugin, Letters, that keeps a letterbox in a folder of its own beside MOSS (`~/.letters`): it is used at home only, has one process for
 // each session, brings letters in and takes letters out. The real registry, plugin host, server launcher, router and session host run it, on two
-// environments of which one has it. The engine knows nothing of it: only what its manifest says.
+// environments of which one has it. The engine knows nothing of it: only what its manifest says. (On Linux and on a Mac, where a plugin has a sandbox.)
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import type { Caller } from "@waifucave/moss-protocol";
+import { onDarwin } from "../../../test/helpers/darwin-only";
 import { Cluster, until } from "../../../test/tree/cluster-support";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir, type Boot } from "../../bots/tests/fixtures";
 import { botToolDefs } from "../../bots/tools";
@@ -35,7 +36,7 @@ const MANIFEST = {
   host: { entry: "host/index.js", process: "own", start: "each", outside: { write: ["~/.letters"] } },
   capabilities: ["conversation.post"],
   contributes: {
-    mcpServers: { box: { type: "stdio", command: process.execPath, args: ["${plugin}/server.js"], process: "session", outside: { write: ["~/.letters"] } } },
+    mcpServers: { box: { type: "stdio", command: "bun", args: ["${plugin}/server.js"], process: "session", outside: { write: ["~/.letters"] } } },
     "session.contacts": [{ id: "pals", handler: "contacts" }],
   },
 };
@@ -109,17 +110,20 @@ async function plugins(home: string, computer: string, side: () => BotSide | und
     await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" });
   }
   if (opened.registry.get("letters") !== undefined) await until(() => opened.registry.get("letters")?.state === "running", 10_000, "Letters to run");
+  // Its server runs as the engine starts one: in the sandbox where the system has one.
+  const prepare = pluginStdioPrepare({
+    registry: opened.registry, guard: { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: { userHome: homedir() } }, secretFiles: new PluginSecretFiles(home),
+    dataDir: (id) => join(home, "plugin-data", id), settings: () => ({ account: {}, device: {} }), secrets: () => ({ get: async () => null }),
+  });
+  const said: string[] = [], sandboxed: boolean[] = [];
   const launcher = new StdioMcpLauncher({
-    prepare: pluginStdioPrepare({
-      registry: opened.registry, guard: { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: false }, secretFiles: new PluginSecretFiles(home),
-      dataDir: (id) => join(home, "plugin-data", id), settings: () => ({ account: {}, device: {} }), secrets: () => ({ get: async () => null }),
-    }),
-    stopGraceMs: 500,
+    prepare: async (...a) => { const r = await prepare(...a); sandboxed.push((r.config.args ?? []).includes("/usr/bin/sandbox-exec")); return r; },
+    stderr: (_plugin, _server, line) => said.push(line), stopGraceMs: 500,
   });
   const mcp = new PluginMcp({ registry: opened.registry, host: ph.host, stdio: launcher, self: () => computer, computers: () => [computer], log: (l) => logs.push(l) });
   await mcp.refresh();
   return {
-    registry: opened.registry, ph, mcp, launcher, card, logs,
+    registry: opened.registry, ph, mcp, launcher, card, logs, said, sandboxed,
     close: async () => { mcp.close?.(); await launcher.close(); await ph.close(); opened.close(); },
   };
 }
@@ -211,6 +215,9 @@ describe.skipIf(process.platform === "win32")("Letters, a plugin that keeps an i
       await flush();
       expect(inputs(work).map((r) => (r as unknown as { input: { text: string } }).input.text)).toEqual(["The tests are green", "And one more"]);
       expect(existsSync(join(letters, "failed"))).toBe(false);
+
+      // Its server ran in the sandbox where there is one, and nothing but its own words would stand in its log.
+      expect([new Set(studio.sandboxed), studio.said]).toEqual([new Set([onDarwin]), []]);
 
       // A session that ended takes its process with it; the other's goes on.
       studio.mcp.sessionEnded(work);

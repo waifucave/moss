@@ -321,8 +321,7 @@ console.log(JSON.stringify([keep(${JSON.stringify(join(named, "out"))}), keep(${
       const guard = { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: { userHome } };
       const server = guardedMcpServer<{ command: string; args?: string[]; env?: Record<string, string> }>({ command: "bun", args: ["probe.mjs"] }, root, guard, "letters", undefined, { session: "s_1", writes: foldersHere(["~/.letters"], { userHome, mossHome: home }) });
       const r = Bun.spawnSync([server.command, ...(server.args ?? [])], { cwd: root, env: server.env, stdout: "pipe", stderr: "pipe" });
-      const said = r.stdout.toString().trim();
-      expect(said === "" ? r.stderr.toString() : said).toBe(JSON.stringify(["from s_1", "refused"]));
+      expect([r.stdout.toString().trim(), r.stderr.toString()]).toEqual([JSON.stringify(["from s_1", "refused"]), ""]);
     } finally {
       await ph.close();
       opened.close();
