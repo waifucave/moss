@@ -492,7 +492,7 @@ export class TreeService {
     if (kept !== undefined) entry.kept = kept;
     this.#running.set(key, entry);
     // (The link may have dropped while the call was judged.)
-    if (this.#down.has(from)) { if (kept === undefined) abort.abort(); else kept.wait(); }
+    if (this.#down.has(from)) kept?.wait();
     const t = this.#o.transport;
     let link: Awaited<ReturnType<LinkTransport["connect"]>> | null = null;
     t.connect(from).then((l) => (link = l), () => {});
