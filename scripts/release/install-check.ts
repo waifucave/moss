@@ -342,22 +342,28 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
 
   // The app started while the step runs, as the setup's own "run now" does.
   const used = startStep();
-  const home = mkdtempSync(join(tmpdir(), "moss-one-copy-app-"));
-  const app = Bun.spawn([join(dirs.moss, `${APPS.moss.product}.exe`)], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
+  const appHome = mkdtempSync(join(tmpdir(), "moss-one-copy-app-"));
+  const app = Bun.spawn([join(dirs.moss, `${APPS.moss.product}.exe`)], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: appHome, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
   try {
     stepEnds(used.before);
     await Bun.sleep(30_000);
     must("MOSS started while the step ran is up", app.exitCode === null, `exit ${app.exitCode}`);
-    must("and put its engine under its home", existsSync(join(home, "bin", "daemon", engineFile("win"))));
+    must("and put its engine under its home", existsSync(join(appHome, "bin", "daemon", engineFile("win"))));
     const line = stepLines().at(-1)!;
+    // Linked from the app's folder while the step was working on it: the home's files, and both apps', are still one.
+    const one = ["", "code"].map((other) => join(other === "" ? dirs.moss : dirs.code, "resources", "plugins", "moss", "bin", "deno", "deno.exe")).concat(join(appHome, "bin", "plugins", "moss", "bin", "deno", "deno.exe")).map((file) => lstatSync(file, { bigint: true }).ino);
+    must("MOSS, MOSS Code and the home have one deno", new Set(one).size === 1, one.join(", "));
+    const shared = secondNames(join(appHome, "bin"));
+    console.log(`install-check: one copy, the home's engine placed while the step ran: ${shared} files have a second name`);
+    must("the engine it put under its home takes next to no room", shared > ONE_COPY_MOST, `${shared}`);
     must("a file in use is not an error: the step ended and said what it kept", /"linked":\d+,"bytes":\d+,"kept":\d+/.test(line), line);
     console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}`);
     once("MOSS started while its step ran", "moss");
   } finally {
     run(["taskkill", "/T", "/F", "/PID", String(app.pid)]);
-    powershell(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${home}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
+    powershell(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${appHome}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
     await Bun.sleep(3_000);
-    rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    rmSync(appHome, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
   install("moss");
   for (const line of stepLines()) console.log(`install-check: one copy, a setup's step: ${line.slice(line.indexOf("{"))}`);
