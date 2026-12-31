@@ -53,8 +53,9 @@ struct PagePointer: View {
                 ZStack(alignment: .topLeading) {
                     ForEach(page.parts.indices, id: \.self) { i in
                         let at = page.parts[i].at
-                        Button(PagePart.name(of: page.parts[i])) { model.choose(.part(i)) }
-                            .frame(width: at.width * k, height: at.height * k).offset(x: at.minX * k, y: at.minY * k)
+                        // Exactly the part, at every text size: its name is said, not drawn.
+                        Button { model.choose(.part(i)) } label: { Color.clear.frame(width: at.width * k, height: at.height * k) }
+                            .accessibilityLabel(PagePart.name(of: page.parts[i])).offset(x: at.minX * k, y: at.minY * k)
                     }
                 }
             }
@@ -104,10 +105,7 @@ struct PointControls: View {
 
 /// The page as its environment has it, or as a phone's or a tablet's: turned, or at a size of the person's choosing.
 struct PageSizeMenu: View {
-    let model: TabWatchModel
-    @State private var asks = false
-    @State private var width = ""
-    @State private var height = ""
+    @Bindable var model: TabWatchModel
     var body: some View {
         Menu {
             Picker("Device", selection: Binding(get: { model.device?.kind }, set: { kind in Task { await model.show(kind.map(PageDevice.usual)) } })) {
@@ -118,7 +116,7 @@ struct PageSizeMenu: View {
             if let device = model.device {
                 Section(phoneText("{0} × {1}", device.width, device.height)) {
                     Button(phoneText("Rotate"), moss: .rotateDevice) { Task { await model.show(device.turned) } }
-                    Button(phoneText("Size"), moss: .expand) { width = "\(device.width)"; height = "\(device.height)"; asks = true }
+                    Button(phoneText("Size"), moss: .expand) { model.asksSize = true }
                 }
             }
         } label: {
@@ -127,11 +125,57 @@ struct PageSizeMenu: View {
         .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
         .accessibilityLabel(phoneText("Device")).accessibilityIdentifier("page-device")
         .accessibilityValue(model.device.map { phoneText("{0} × {1}", $0.width, $0.height) } ?? phoneText("Fit"))
-        .alert("Size", isPresented: $asks) {
-            TextField("Width", text: $width).keyboardType(.numberPad)
-            TextField("Height", text: $height).keyboardType(.numberPad)
-            Button("Apply") { if let size = model.device?.sized(width, height) { Task { await model.show(size) } } }.disabled(model.device?.sized(width, height) == nil)
-            Button("Cancel", role: .cancel) {}
-        } message: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)) }
+        .sheet(isPresented: $model.asksSize) { PageSizeSheet(model: model) }
+        .onDisappear { model.asksSize = false }
+    }
+}
+
+/// A size of the person's own. A sheet, not the system's question with fields: over a sheet on an iPad that one puts the keyboard away at the first press after
+/// typing, slides from under the finger, and the press is lost.
+struct PageSizeSheet: View {
+    let model: TabWatchModel
+    @State private var width: String
+    @State private var height: String
+    /// The first field, or the other.
+    @FocusState private var typed: Bool?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
+    init(model: TabWatchModel) {
+        self.model = model
+        _width = State(initialValue: model.device.map { "\($0.width)" } ?? ""); _height = State(initialValue: model.device.map { "\($0.height)" } ?? "")
+    }
+    private var size: PageDevice? { model.device?.sized(width, height) }
+    /// Its name and its number, under each other at the largest letters.
+    private func side(_ name: LocalizedStringKey, _ number: Binding<String>, first: Bool) -> some View {
+        (letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())) {
+            Text(name).accessibilityHidden(true)
+            TextField(name, text: number).focused($typed, equals: first).keyboardType(.numberPad).multilineTextAlignment(letters.isAccessibilitySize ? .leading : .trailing).accessibilityLabel(name)
+        }
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    side("Width", $width, first: true)
+                    side("Height", $height, first: false)
+                } footer: { Text(phoneText("Each side is between {0} and {1}.", PageDevice.side.lowerBound, PageDevice.side.upperBound)).foregroundStyle(Theme.subtle) }
+            }
+            // The keys for numbers have no Return: a pull on the page puts them away.
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle("Size").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Apply") {
+                        guard let size else { return }
+                        Task { await model.show(size) }
+                        dismiss()
+                    }.disabled(size == nil)
+                }
+            }
+            .onAppear { typed = true }
+        }
+        // Of full height, with the keys and without: half as high it is glass, and a white page shines through its words.
+        .tint(.primary)
     }
 }

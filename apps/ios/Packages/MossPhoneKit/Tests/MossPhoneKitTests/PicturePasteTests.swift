@@ -27,6 +27,19 @@ final class PicturePasteTests: XCTestCase {
         await fulfillment(of: [both], timeout: 10)
     }
 
+    /// Out of a search field straight into the box: the keyboard is the search field's for some frames more.
+    func testOnlyTheBoxesOwnFieldIsServed() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800)), pastes = PicturePaste()
+        let place = UIView(frame: CGRect(x: 40, y: 700, width: 300, height: 24)), own = UITextView(frame: place.frame), search = UITextField(frame: CGRect(x: 40, y: 60, width: 300, height: 24))
+        for view in [search, place, own] { window.addSubview(view) }
+        XCTAssertFalse(pastes.isOwn(own), "nothing before the box says where it is")
+        pastes.place = place
+        XCTAssertTrue(pastes.isOwn(own))
+        XCTAssertFalse(pastes.isOwn(search))
+        own.removeFromSuperview()
+        XCTAssertFalse(pastes.isOwn(own))
+    }
+
     func testTheFieldStaysWhatItWas() {
         let field = UITextView(), pastes = PicturePaste()
         field.text = "Words"

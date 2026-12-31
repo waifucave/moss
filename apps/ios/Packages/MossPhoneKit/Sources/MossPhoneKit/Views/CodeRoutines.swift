@@ -231,15 +231,18 @@ private struct ScheduleEditor: View {
                 }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-environment")
             } else { LabeledContent("Environment", value: Sealed.visible(form.draft.computer)) }
             if !form.folders.isEmpty {
-                Menu("Used before") {
+                Menu {
                     ForEach(form.folders, id: \.self) { root in
                         Button(Sealed.visible(String(root.dropFirst("home/\(form.draft.computer)/".count)))) { form.draft.root = root }
                     }
-                }.accessibilityIdentifier("code-routine-used")
+                } label: {
+                    // It fills its row: pressed anywhere on it, and read as one button.
+                    Text("Used before").padding(.horizontal, 20).padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.listRowInsets(EdgeInsets()).accessibilityIdentifier("code-routine-used")
             }
             Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }
                 .disabled(form.draft.computer.isEmpty)
-            TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).accessibilityLabel("Working folder").autocorrectionDisabled().textInputAutocapitalization(.never)
                 .accessibilityIdentifier("code-routine-folder")
         } header: { Text("Folder") } footer: { Text("Each run starts a session in this folder, with the environment’s time and approval level.") }
     }

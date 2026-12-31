@@ -317,4 +317,15 @@ final class SettingsTests: XCTestCase {
         _ = SettingsScreen(model: codeModel, appName: "MOSS Code", onUnpaired: {}, onDone: {})
         XCTAssertFalse(mossModel.olderMossLine.localizedCaseInsensitiveContains("computer"))
     }
+
+    func testAOneLineSettingTakesReturnAsItsSaveAndNoBreak() {
+        XCTAssertNil(SettingEntryRow.oneLine("http://a", "http://ab"))
+        for (old, new) in [("http://a:1", "http://a:1\n"), ("http://a:1", "http://a\n:1"), ("", "\n")] {
+            let line = SettingEntryRow.oneLine(old, new)
+            XCTAssertEqual(line?.words, old); XCTAssertEqual(line?.done, true)
+        }
+        let pasted = SettingEntryRow.oneLine("", "http://a:1\n")
+        XCTAssertEqual(pasted?.words, "http://a:1"); XCTAssertEqual(pasted?.done, false)
+        XCTAssertEqual(SettingEntryRow.oneLine("", "one\r\ntwo\n")?.words, "one two")
+    }
 }

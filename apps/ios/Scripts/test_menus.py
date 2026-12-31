@@ -41,8 +41,8 @@ MENUS = {
     "RestWatch.swift": ["short", "short", "short", "short"],  # Tests only: an empty page to measure beside ours. RestUITests opens it.
     "ScreenClipboardButton.swift": ["opens testTheWatchedScreensMore"],
     "ScreenWatchScreen.swift": ["list"],
-    "SessionTerminal.swift": ["list", "list", "short"],
-    "SessionsSidebar.swift": ["opens testTheListsMenu", "opens testTheListsView", "opens testTheListsMenu", "opens testTheListsMenu"],
+    "SessionTerminal.swift": ["list", "opens testTheTerminalsFunctionKeys", "short"],
+    "SessionsSidebar.swift": ["opens testTheListsMenu", "opens testTheListsView", "opens testTheListsMenu", "opens testTheListsAccount"],
     "SettingsScreen.swift": ["list"],
     "WorkOverview.swift": ["short", "list"],
 }
