@@ -40,10 +40,13 @@ internal class ScrollFrames {
         const val STRETCH = 12
         /** A display with more pictures than sixty a second isn't slow for one it leaves out. */
         const val LEAST_NANOS = 1_000_000_000L / 60
-        /** Between a finger's lifting and the list's running on by itself there may be a moment without either. (600 ms was tried on 2026-12-31 and gave fewer pictures.) */
+        /** Between a finger's lifting and the list's running on by itself there may be a moment without either. */
         const val COMES_TO_REST_MS = 150L
     }
 }
+
+/** What a build for tests hears of a chat's list at every frame, with a character at its top or without: when the frame was (ns), and where the list stands. */
+object ScrollSteps { @Volatile var hears: ((at: Long, item: Int, offset: Int) -> Unit)? = null }
 
 /** Where the frames don't keep up, the character holds her pose while the chat is scrolled, and goes on once it has come to rest. [next] waits for the next frame and
  *  says when it is. */
@@ -65,6 +68,10 @@ internal fun HoldsWhileScrolled(figure: BotFigureModel, list: LazyListState, fra
             Log.i("MossCharacter", "the frames don't keep up: she holds her pose while the chat is scrolled, at ${SystemClock.uptimeMillis()}")
         }
         figure.holds(true)
+    }
+    if (tests) LaunchedEffect(list) {
+        val hears = ScrollSteps.hears ?: return@LaunchedEffect
+        while (true) withFrameNanos { hears(it, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
     }
     // (From when until when her picture stood in her place, on the clock the frames have: a build for tests says it, for the frames to be counted from there.)
     if (tests) LaunchedEffect(figure, picture) {

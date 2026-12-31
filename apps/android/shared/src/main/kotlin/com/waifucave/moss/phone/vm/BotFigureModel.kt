@@ -209,8 +209,8 @@ internal class BotFigureModel(
         if (rest.saves && !was.saves) { job?.cancel(); if (page != null || state != State.None) end(State.Rests) }
         if (!rest.saves && was.saves) open()
     }
-    /** The chat is being scrolled and this phone's frames don't keep up with both: she holds her pose until it has come to rest. (Not her drawing costs the frames:
-     *  a web view is put on the screen again with every one of them. So her page gives a picture of her pose, and that stands in its place.) */
+    /** The chat is being scrolled and this phone's frames don't keep up with both: she holds her pose until it has come to rest. Her page gives a
+     *  picture of her pose, and that stands in its place. (What this brings the chat's frames: see the long chat's row, `CharacterOnEngine`.) */
     fun holds(on: Boolean) {
         if (holds == on) return
         holds = on
