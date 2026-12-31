@@ -48,7 +48,7 @@ describe("one copy of what both apps carry", () => {
     expect(await runOneCopy(["--other", engine("a")], env(engine("a")))).toBe(2);
     expect(await runOneCopy(["--other", engine("b")], env(engine("a")))).toBe(0);
     // The running program itself stays a copy.
-    expect(JSON.parse(said.at(-1)!)).toEqual({ linked: 1, bytes: 20_000, kept: 0 });
+    expect(JSON.parse(said.at(-1)!)).toEqual({ linked: 1, bytes: 20_000, kept: 0, ms: expect.any(Number) });
     expect(errors.length).toBe(2);
   });
 });
