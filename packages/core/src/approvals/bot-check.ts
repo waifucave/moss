@@ -861,7 +861,7 @@ export function botApprovalCheck(
     // What a command is for, in the asker's own words: the card's sentence, which says whose they are.
     if (isBuiltinTool(tool, hostTools) && COMMAND_TOOLS.has(tool) && typeof input.description === "string") req.words = { ...req.words, described: { text: input.description } };
     if (known.what !== undefined) req.fields.what = { type: "code", code: plainOf(known.what) };
-    if (known.act !== undefined) req.words = { ...req.words, act: known.act, title: "Send a message?", does: "send this message to another session", acts: ["detail", "source"] };
+    if (known.act !== undefined) req.words = { ...req.words, act: known.act, title: "Send a message?", does: known.does ?? "send this message to another session", acts: ["detail", "source"] };
     if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: cardPrefix(plainOf(r.value.toWellFormed()), 4000), ...(r.name === true ? { name: true as const } : {}) })) };
     if (known.command !== undefined) req.fields.command = { type: "code", code: plainOf(known.command) };
     if (known.host !== undefined) req.fields.host = { type: "code", code: plainOf(known.host) };
@@ -1303,6 +1303,8 @@ export interface MessageTarget {
   /** The computer it runs on (its level is that computer's), and how the card names it. */
   computer: string;
   label: string;
+  /** An address a plugin added (sessions/plugin-contacts.ts): the message leaves through that plugin, and is judged as a call of its tool. */
+  plugin?: { id: string; name: string };
 }
 
 /** What MOSS knows of a call beyond its name. */
@@ -1315,6 +1317,8 @@ interface Known {
   what?: string;
   /** What the sentence says it wants to do (`CardWords.act`), in MOSS's own words. */
   act?: string;
+  /** With `act`: what the card says it does, where that isn't to message another session. */
+  does?: string;
   /** Rows for the card's `source`, when the line says who or what it is about (values are their own text, never part of `what`). */
   source?: { label: string; value: string; name?: true }[];
   host?: string;
@@ -1424,6 +1428,13 @@ function messageKnown(
   if (opts.messageTarget === undefined) return {};
   const target = to === "" ? undefined : opts.messageTarget(ctx, to);
   if (target === undefined || target.own) return { contained: true };
+  if (target.plugin !== undefined) {
+    return {
+      ruleKey: `${OTHER_TOOL_KEY}SendMessage@${target.plugin.id}`,
+      what: `SendMessage through ${target.plugin.id}`, act: "send a message through a plugin", does: "send this message through a plugin",
+      source: [{ label: "To", value: target.label, name: true }, { label: "The plugin", value: target.plugin.name, name: true }],
+    };
+  }
   const mine = ctx.level ?? opts.levelOf?.(ctx.computer);
   const theirs = opts.levelOf?.(target.computer);
   if (mine !== undefined && theirs !== undefined && LEVELS.indexOf(theirs) <= LEVELS.indexOf(mine)) return { contained: true };

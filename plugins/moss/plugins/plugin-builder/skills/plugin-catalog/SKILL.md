@@ -88,6 +88,7 @@ How to read it:
 
 - `webhook.ingress` (list, code, declared by moss/trigger-webhook): Ways for webhooks to reach a device: the waifucave forwarder, the user's cloud environment, a tunnel (§7).
 - `usage.sources` (list, code, declared by moss/usage): A tool of the user's installed on this environment whose usage MOSS reads: its plan windows (`plan`) and the token counts its own session files hold (`ingest`), through its own program and its own folders (`host.outside…
+- `session.contacts` (list, code, declared by core): Others a session may write to through the plugin, beside MOSS's own bots and sessions: rows in `ListAgents` and `ListSessions`, each marked with the plugin's name, and the addresses `SendMessage` hands to it (`ContactsH…
 - `island.line` (list, code, declared by island): Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before.
 
 ## Capabilities (`capabilities` in the manifest; each is a line on the OK card)
@@ -95,7 +96,7 @@ How to read it:
 | capability | what it lets | the OK card says | |
 | :- | :- | :- | :- |
 | `conversation.read` | Read every bot's conversations and follow them live (there is no per-bot grant yet); sealed card fields never reach it | reads your conversations with all your bots |  |
-| `conversation.post` | Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's | leaves notes and sends messages to any of your bots |  |
+| `conversation.post` | Leave any bot or session a note, which only it reads, or send it a message, one from outside too, with who wrote it (there is no per-bot grant yet); a turn it starts is the plugin… | leaves notes and sends messages to any of your bots and sessions |  |
 | `memory.read` | Read bots' memories | reads your bots' memories |  |
 | `bots.read` | Read the list of every bot and their settings (there is no per-bot grant yet) | sees all your bots and their settings |  |
 | `routines.read` | Read the list of routines and their runs | sees your routines and their runs |  |

@@ -66,6 +66,14 @@ describe("the registry's transitions as plugin events, one per transition, ids a
     for (const e of w.events) expect(Object.keys(e).sort()).toEqual(e.type === "plugin_changed" ? ["enabled", "id", "state", "type"] : Object.keys(e).sort());
   });
 
+  test("the person's choice of where its tools run is a change, so an open page reads again; the same choice twice is one", () => {
+    const w = world();
+    w.reg.put({ id: "tarot", manifest: m("Tarot"), treeHash: "sha256:t", approved: true });
+    w.events.length = 0;
+    for (const place of ["home", "home", null] as const) w.reg.setPlaceChoice("tarot", place);
+    expect(w.events).toEqual(Array(2).fill({ type: "plugin_changed", id: "tarot", state: "running", enabled: true }));
+  });
+
   test("stopped by the crash rules and restarted; removed", () => {
     const w = world();
     w.reg.put({ id: "tarot", manifest: m("Tarot"), treeHash: "sha256:t", approved: true });

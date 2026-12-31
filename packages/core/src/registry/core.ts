@@ -3,7 +3,7 @@
 // come from the contract's rules (`computeRegistry`), as the fake's do, so the conformance suite pins both. Where
 // plugins come from (folders, their tree hashes and what a change since the OK does) is `folders.ts`'s; this takes
 // each one as a `RegistryInput`.
-import { APP_PARTS_SUFFIX, BUNDLED_ROOT_PLUGIN, GRANT_REVISION, type PluginClass, type Scope, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
+import { APP_PARTS_SUFFIX, BUNDLED_ROOT_PLUGIN, GRANT_REVISION, type PluginClass, type PluginPlace, type Scope, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type {
   ApproveResult, Contribution, InstallFrom, PluginRecord, PluginRegistry, RegisteredPoint, RegistryChange, SwitchResult,
@@ -99,6 +99,8 @@ interface Held {
   appParts: boolean;
   /** The user's override of its scope (`plugin.setScope`); absent, the manifest's. */
   scope?: Scope;
+  /** The user's choice of where its servers are used from (`plugin.setPlace`); absent, the plugin's own. */
+  place?: PluginPlace;
 }
 
 /** The parts of a scan's put, as the loop watch names them (`#update`): which of them held the loop is in the log. */
@@ -556,6 +558,10 @@ export class RegistryCore implements PluginRegistry {
         const scope = this.#plugins.get(input.id)?.scope ?? stored?.scope;
         return scope === undefined ? {} : { scope };
       })(),
+      ...((): { place?: PluginPlace } => {
+        const place = this.#plugins.get(input.id)?.place ?? stored?.place;
+        return place === undefined ? {} : { place };
+      })(),
     });
   }
 
@@ -596,6 +602,7 @@ export class RegistryCore implements PluginRegistry {
         const manifest = h.scope === undefined ? i.manifest : { ...i.manifest, scope: h.scope };
         const p: RegistryPlugin = { id, manifest, approved: h.approved, refused: h.refused, enabled: h.enabled, hash: h.hash, cardHeld: h.cardHeld };
         if (!h.appParts) p.appParts = false;
+        if (h.place !== undefined) p.place = h.place;
         // Its parts beside its bot (§5.5), as the SDK reads its manifest (a child's scope defaults to its top plugin's).
         const beside = pluginParts(i.manifest, this.#plugins.get(parentOf(id) ?? id)?.input.manifest).beside;
         if (beside.length > 0) p.beside = { refs: beside.map((b) => b.ref), kinds: beside.map((b) => b.kind) };
@@ -664,6 +671,7 @@ export class RegistryCore implements PluginRegistry {
       if (h.cardHeld) s.cardHeld = true;
       if (!h.appParts) s.appParts = false;
       if (h.scope !== undefined) s.scope = h.scope;
+      if (h.place !== undefined) s.place = h.place;
       plugins[id] = s;
     }
     // Records a development folder stood over while it was on (#drop keeps them): kept until the installed plugin is
@@ -716,6 +724,20 @@ export class RegistryCore implements PluginRegistry {
     if ((held.scope ?? null) === scope) return;
     if (scope === null) delete held.scope;
     else held.scope = scope;
+    this.#update();
+  }
+
+  /** The user's choice of where a plugin's servers are used from (`plugin.setPlace`), or undefined for the plugin's own. */
+  placeChoice(id: string): PluginPlace | undefined {
+    return this.#plugins.get(id)?.place;
+  }
+
+  /** Keeps that choice, or (null) goes back to the plugin's own. Nothing else changes. */
+  setPlaceChoice(id: string, place: PluginPlace | null): void {
+    const held = this.#mustGet(id);
+    if ((held.place ?? null) === place) return;
+    if (place === null) delete held.place;
+    else held.place = place;
     this.#update();
   }
 

@@ -163,6 +163,13 @@
                     }
                   ]
                 },
+                "place": {
+                  "type": "string",
+                  "enum": [
+                    "attached",
+                    "home"
+                  ]
+                },
                 "adult": {
                   "type": "boolean"
                 },
@@ -484,6 +491,13 @@
                     "type": "string",
                     "const": "own-bot"
                   }
+                ]
+              },
+              "place": {
+                "type": "string",
+                "enum": [
+                  "attached",
+                  "home"
                 ]
               },
               "adult": {
@@ -1074,6 +1088,84 @@
         "required": [
           "id",
           "scope"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "applied"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": false
+              },
+              "card": {
+                "type": "string",
+                "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+              }
+            },
+            "required": [
+              "applied",
+              "card"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "plugin.setPlace": {
+      "doc": "The user's choice of where a plugin's servers are used from while a session is attached elsewhere: `attached`, the environment in use; `home`, the one the session or bot lives on; null goes back to the plugin's own.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "layer",
+        "remote"
+      ],
+      "userOnly": true,
+      "change": "core",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "attached",
+                  "home"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "place"
         ]
       },
       "result": {

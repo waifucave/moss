@@ -330,7 +330,7 @@ export interface AgentReportItem extends ItemBase {
   seq?: number;
   /** Who sent it: a background agent, another bot, another session, or a plugin. A plugin's message is
    *  lane B's `plugin_message` session event (`{ from: { kind: "plugin", pluginId }, text, app? }`): `id` is
-   *  its `pluginId`, `name` the plugin's name as the host resolves it. It is never drawn as the user's. */
+   *  its `pluginId`, `name` the plugin's name as the host resolves it, with who the plugin says wrote it (`from.sender`). It is never drawn as the user's. */
   from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string; /** A session this one started. */ nested?: true };
   /** A plugin's message that came from its MCP Apps page (`ui/message`): the tool call that drew the page. */
   app?: { callId: string };

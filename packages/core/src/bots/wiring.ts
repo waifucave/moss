@@ -47,6 +47,7 @@ import { forkToolDef } from "./fork-tool";
 import { WebhookIngress, type WebhookIngressOptions } from "../routines/webhooks";
 import { readUiSettings } from "../plugin-host/ui-settings";
 import { workshopToolDefs, type PluginWorkshop } from "../registry/workshop";
+import type { PluginContacts } from "../sessions/plugin-contacts";
 import { appScreenshotToolDef, type AppScreenshotDeps } from "./app-screenshot";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -166,6 +167,8 @@ export interface BotSideOptions {
   workshop?: PluginWorkshop;
   /** `AppScreenshot` in a bot's own sessions: a look at a place in this computer's app (bots/app-screenshot.ts). */
   appScreenshot?: AppScreenshotDeps;
+  /** Whom a session may write to through its plugins (sessions/plugin-contacts.ts). */
+  contacts?: PluginContacts;
   /** A new bot's own beginning, and the plans its own routines spend (own-work.ts), where the routines run; absent: every new bot opens with its written greeting. */
   ownWork?: Pick<OwnWorkDeps, "plans" | "onAccount" | "usedUp" | "tell">;
   /** This computer's routines (§7): the engine runs when given. */
@@ -673,7 +676,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(grants === undefined ? {} : { grants }),
     questions,
     tools: (sessionId) => {
-      const defs = botToolDefs({ host, bots, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }) }, sessionId);
+      const defs = botToolDefs({ host, bots, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }), ...(o.contacts === undefined ? {} : { contacts: o.contacts }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
       if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => host.unasked(sessionId) }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.

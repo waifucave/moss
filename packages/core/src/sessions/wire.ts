@@ -449,7 +449,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
       return undefined;
     case "plugin":
       return {
-        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
+        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId, ...(input.sender === undefined ? {} : { sender: input.sender }) }, text: input.text,
         ...(input.app === undefined ? {} : { app: input.app }),
       };
     case "note":

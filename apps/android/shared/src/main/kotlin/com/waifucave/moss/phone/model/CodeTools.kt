@@ -94,7 +94,9 @@ sealed interface PluginSourceChoice {
 }
 data class PluginListing(val title: String, val about: String, val source: PluginSourceChoice?, val installed: String? = null)
 data class PluginInfo(val version: String, val description: String, val scope: String, val pinned: Boolean, val tools: List<String>,
-    val computers: Map<String, List<String>>)
+    val computers: Map<String, List<String>>,
+    /** From where its tools on a device are used: `attached` or `home`. None: it has no tools there. */
+    val place: String? = null)
 fun validIndexAddress(url: String): Boolean = runCatching {
     val parsed = java.net.URI(url)
     parsed.scheme.equals("https", true) && !parsed.host.isNullOrEmpty() && parsed.rawUserInfo == null
@@ -132,6 +134,7 @@ interface CodeTools {
     suspend fun updatePlugin(id: String): PluginResult
     suspend fun pinPlugin(id: String, pinned: Boolean): PluginResult
     suspend fun pluginScope(id: String, scope: String?): PluginResult
+    suspend fun pluginPlace(id: String, place: String): PluginResult
     suspend fun pluginComputers(id: String, target: String, computers: List<String>): PluginResult
     suspend fun optOut(id: String, computer: String, out: Boolean): PluginResult
     suspend fun signOut(id: String, index: Int): PluginResult

@@ -27,6 +27,7 @@ export interface CoreAnswers {
       treeHash?: string;
       namespace: string;
       scope: ("bots" | "agents" | "both") | "own-bot";
+      place?: "attached" | "home";
       adult: boolean;
       children: string[];
       labels?: string[];
@@ -103,6 +104,7 @@ export interface CoreAnswers {
       treeHash?: string;
       namespace: string;
       scope: ("bots" | "agents" | "both") | "own-bot";
+      place?: "attached" | "home";
       adult: boolean;
       children: string[];
       labels?: string[];
@@ -352,6 +354,12 @@ export interface CoreAnswers {
     card: string;
   };
   "plugin.setEnabled": {
+    applied: true;
+  } | {
+    applied: false;
+    card: string;
+  };
+  "plugin.setPlace": {
     applied: true;
   } | {
     applied: false;

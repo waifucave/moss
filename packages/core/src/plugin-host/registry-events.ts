@@ -16,13 +16,13 @@ export interface RegistryEventsOptions {
   emit(event: { type: string; [key: string]: unknown }): void;
 }
 
-type Seen = Pick<PluginRecord, "state" | "enabled">;
+type Seen = Pick<PluginRecord, "state" | "enabled" | "placeChoice">;
 
 /** Emits the plugin events from now on; what is there at the start is known, not announced. */
 export function registryEvents(o: RegistryEventsOptions): () => void {
   const seen = new Map<string, Seen>();
-  const announce = (r: Pick<PluginRecord, "id" | "state" | "enabled">) => {
-    seen.set(r.id, { state: r.state, enabled: r.enabled });
+  const announce = (r: Pick<PluginRecord, "id" | "state" | "enabled" | "placeChoice">) => {
+    seen.set(r.id, { state: r.state, enabled: r.enabled, ...(r.placeChoice === undefined ? {} : { placeChoice: r.placeChoice }) });
     o.emit({ type: "plugin_changed", id: r.id, state: r.state, enabled: r.enabled });
   };
   const off = o.registry.watch((c) => {
@@ -33,7 +33,7 @@ export function registryEvents(o: RegistryEventsOptions): () => void {
       return;
     }
     const was = seen.get(r.id);
-    if (was !== undefined && was.state === r.state && was.enabled === r.enabled) return;
+    if (was !== undefined && was.state === r.state && was.enabled === r.enabled && was.placeChoice === r.placeChoice) return;
     announce(r);
   });
   const offCards = o.okCards?.(({ id, card }) => {

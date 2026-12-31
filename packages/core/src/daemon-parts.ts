@@ -236,6 +236,8 @@ export interface DaemonBotsInput {
   drops?: { pending(bot: string): readonly string[] };
   /** The bots' `AppScreenshot`: this computer's app draws a place for them. */
   appScreenshot?: BotSideOptions["appScreenshot"];
+  /** Whom a session may write to through its plugins: the bots' tools and the agents' bridge read the same. */
+  contacts?: BotSideOptions["contacts"];
   // Lane D's bot-side inputs: what the daemon holds that the bot side's options are built from (`botSideOptions`).
   /** The URL the app loads a plugin's file from (a bot's portrait). */
   assetUrl?: BotSideOptions["assetUrl"];
@@ -1127,7 +1129,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.pageContext ? { pageContext: a.pageContext } : {}),
-            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
+            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}), ...(b.contacts ? { contacts: b.contacts } : {}),
             ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}), sessionCopy: (id) => there?.copy(id),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
@@ -1189,7 +1191,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),
-        ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}),
+        ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}), ...(b.contacts ? { contacts: b.contacts } : {}),
         ...(b.pillTargets ? { pillTargets: b.pillTargets } : {}),
         ...(b.pluginSettings ? { pluginSettings: b.pluginSettings } : {}),
         ...(b.settingsList ? { settingsList: b.settingsList } : {}),

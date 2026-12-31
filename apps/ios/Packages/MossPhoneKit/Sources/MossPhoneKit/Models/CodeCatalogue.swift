@@ -8,6 +8,8 @@ struct PluginInfo: Decodable, Sendable {
     var capabilities, networkHosts, helperPermissions: [String]?
     var computers: [String: [String]]?
     var okFrom: String?
+    /// From where its tools on a device are used: `attached` or `home`. None: it has no tools there.
+    var place: String?
 }
 struct PluginSources: Decodable, Sendable {
     struct Source: Identifiable, Decodable, Sendable {
@@ -123,6 +125,7 @@ extension HostRequest where Answer == HostOutcome {
     static func pluginScope(_ id: String, _ scope: String?) -> Self {
         change("plugin.setScope", ["id": id, "scope": scope.map { $0 as Any } ?? NSNull()])
     }
+    static func pluginPlace(_ id: String, _ place: String) -> Self { change("plugin.setPlace", ["id": id, "place": place]) }
     static func pluginTargets(_ id: String, target: String, names: [String]) -> Self {
         change("plugin.setComputers", ["id": id, "target": target, "computers": names])
     }

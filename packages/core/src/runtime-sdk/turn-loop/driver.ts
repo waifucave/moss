@@ -128,7 +128,7 @@ import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { windowsDriveHint } from "../../fence/win-network-drive";
 import { noNetworkHint } from "./network-hint";
-import { TreeRouter, bashFailed, elsewhereHint, pluginPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import { TreeRouter, bashFailed, elsewhereHint, pluginPlace, shellModeOf, treeBashFailed, type ShellMode, type PluginRunsAt, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
 import { insideEnginePlace } from "../../tree/engine-places";
 import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type RoutedOutcome, type TreeHandOffTools } from "../../tree/door";
@@ -1414,13 +1414,13 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** Resolve the current host at invocation without changing the registered tools. */
-  #placeFor(server: BotMcpServer, tool: string): { at: string } | { line: string } | undefined {
+  #placeFor(server: BotMcpServer, tool: string): PluginRunsAt | undefined {
     const router = this.#router;
     if (router === undefined || router.shell !== "attached") return undefined;
     if (server.computers === undefined) return { at: router.attachedTo };
     const self = this.#d.tree?.directory.self() ?? this.#ctx.computer;
     const t = server.tools.find((x) => x.name === tool);
-    return pluginPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory }, t?.followsAttach === true);
+    return pluginPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory }, t?.followsAttach === true, server.atHome === true);
   }
 
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
