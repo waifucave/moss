@@ -96,19 +96,20 @@ final class CharacterOnEngineUITests: XCTestCase {
     /// What each of the web view's programs used of the processor in five seconds, in seconds. (Each by itself: the system starts a spare one now and then and ends it again,
     /// and a sum of all of them took that for her drawing, once even for less than nothing.)
     private struct Drawn {
-        var each: [Int: Double] = [:], went: Set<Int> = [], said = ""
-        func uses(_ hers: Set<Int>) -> Double { each.filter { hers.contains($0.key) }.values.reduce(0, +) }
-        /// Those that work while she stands in front.
-        var working: Set<Int> { Set(each.filter { $0.value >= 0.02 }.keys) }
+        var each: [Int: (name: String, uses: Double)] = [:], said = ""
+        func uses(_ hers: [Int]) -> Double { hers.reduce(0) { $0 + (each[$1]?.uses ?? 0) } }
+        /// Hers, where she stands in front: the page and the graphics program that work the most.
+        var hers: [Int] { ["page", "graphics"].compactMap { name in each.filter { $0.value.name == name && $0.value.uses >= 0.02 }.max { $0.value.uses < $1.value.uses }?.key } }
     }
     private func draws(_ harness: Harness) async throws -> Drawn {
         let from = try await used(harness).pages, began = Date()
         try await Task.sleep(for: .seconds(5))
         let to = try await used(harness).pages, long = Date().timeIntervalSince(began)
         var out = Drawn()
-        for (pid, was) in from { if let now = to[pid] { out.each[pid] = (now.cpu - was.cpu) / long * 5 } else { out.went.insert(pid) } }
-        let each = out.each.sorted { $0.key < $1.key }.map { "\(from[$0.key]?.name ?? "?") \($0.key): \(String(format: "%.3f", $0.value))" }
-        out.said = (each + out.went.sorted().map { "\($0) ended" } + to.keys.filter { from[$0] == nil }.sorted().map { "\(to[$0]?.name ?? "?") \($0) began" }).joined(separator: ", ")
+        for (pid, was) in from { if let now = to[pid] { out.each[pid] = (was.name, (now.cpu - was.cpu) / long * 5) } }
+        let each = out.each.sorted { $0.key < $1.key }.map { "\($0.value.name) \($0.key): \(String(format: "%.3f", $0.value.uses))" }
+        let ended = from.filter { to[$0.key] == nil }.map { "\($0.value.name) \($0.key) ended" }, came = to.filter { from[$0.key] == nil }.map { "\($0.value.name) \($0.key) began" }
+        out.said = (each + ended + came).joined(separator: ", ")
         return out
     }
 
@@ -200,16 +201,25 @@ final class CharacterOnEngineUITests: XCTestCase {
             print("IW long chat, \(name): the app \(short.memory) MB with 60 messages, \(long.memory) MB with 240; her page's programs \(short.pageMemory) and \(long.pageMemory) MB")
 
             // Away: another tab, then another app.
-            let ahead = try await draws(harness), hers = ahead.working, front = ahead.uses(hers)
-            var each = ["in front \(ahead.said)"], ended: Set<Int> = ahead.went.intersection(hers)
-            func uses(_ when: String) async throws -> Double { let d = try await draws(harness); each.append("\(when) \(d.said)"); ended.formUnion(d.went.intersection(hers)); return d.uses(hers) }
+            // Hers are looked for again each time she is back: another tab closes her page, and she comes anew, in another program.
+            var hers: [Int] = [], missing: [String] = []
+            func said(_ when: String, _ d: Drawn) { print("IW long chat, \(name), \(when): \(d.said)") }
+            func ahead(_ when: String) async throws -> Double { let d = try await draws(harness); hers = d.hers; said(when, d); return d.uses(hers) }
+            func uses(_ when: String, closed: Bool = false) async throws -> Double {
+                let d = try await draws(harness)
+                said(when, d)
+                if !closed, !hers.contains(where: { d.each[$0]?.name == "page" }) { missing.append(when) }
+                return d.uses(hers)
+            }
+            let front = try await ahead("in front")
             XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Routines"].waitForExistence(timeout: 20), "the bar at the foot isn't there; the keyboard is up: \(app.keyboards.firstMatch.exists)")
             app.otherElements["phone-tabs"].buttons["Routines"].tap()
             XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 20))
             try await Task.sleep(for: .seconds(2))
-            let tab = try await uses("behind another tab")
+            let tab = try await uses("behind another tab", closed: true)
             app.otherElements["phone-tabs"].buttons["Chat"].tap()
             stands(says, "\(name), back from another tab")
+            let back = try await ahead("back from another tab")
             XCUIDevice.shared.press(.home)
             // (Followed for a while: what the system does once as it puts an app away isn't drawing, and drawing would go on.)
             var away: [Double] = []
@@ -217,10 +227,12 @@ final class CharacterOnEngineUITests: XCTestCase {
             let behind = away[3]
             app.activate()
             stands(says, "\(name), back in front")
+            let open = try await ahead("back in front")
             print("IW long chat, \(name): her page used \(front) s of processor in 5 s in front, \(tab) s behind another tab, and behind another app \(away.map { String(format: "%.3f", $0) }.joined(separator: ", ")) s in four times 5 s one after the other")
             XCTAssertGreaterThan(front, 0.05, "\(name): she draws in front")
             XCTAssertLessThan(tab, front / 4, "\(name): she draws behind another tab")
-            XCTAssertLessThan(behind, front / 4, "\(name): she still draws behind another app after 15 s: \(away)")
+            XCTAssertGreaterThan(min(back, open), 0.05, "\(name): she draws once she is back: \(back), \(open)")
+            XCTAssertLessThan(behind, back / 4, "\(name): she still draws behind another app after 15 s: \(away)")
 
             // Under a page that lies over the chat.
             app.buttons["drawer-open"].firstMatch.tap()
@@ -230,9 +242,8 @@ final class CharacterOnEngineUITests: XCTestCase {
             try await Task.sleep(for: .seconds(2))
             let under = try await uses("under Settings")
             print("IW long chat, \(name): her page used \(under) s of processor in 5 s under Settings")
-            print("IW long chat, \(name): each program: \(each.joined(separator: " | "))")
-            XCTAssertLessThan(under, front / 4, "\(name): she draws under Settings")
-            XCTAssertTrue(ended.isEmpty, "\(name): one of her programs ended, so nothing is said of her: \(ended)")
+            XCTAssertLessThan(under, open / 4, "\(name): she draws under Settings")
+            XCTAssertTrue(missing.isEmpty, "\(name): her page's program wasn't there, so nothing is said of her: \(missing)")
 
             // With less motion she stands still: the edge of her hair beside her face, which a blink and her mouth leave as it is, is the same picture again and again.
             // (The 3D one: of the 2D one nothing moves by itself but her eyes, her mouth and her shoulders, which the chat's top doesn't show. That she is told is
@@ -253,7 +264,7 @@ final class CharacterOnEngineUITests: XCTestCase {
                 stands(says, "\(name), less motion \(less)")
                 try await Task.sleep(for: .seconds(3))
                 let moved = try await moves(), now = try await draws(harness)
-                return (moved, now.uses(now.working))
+                return (moved, now.uses(now.hers))
             }
             let still = try await again(less: true), lively = try await again(less: false)
             print("IW long chat, \(name): with less motion her hair moves: \(still.moves), her page uses \(still.uses) s in 5 s; without: \(lively.moves), \(lively.uses) s")
