@@ -73,13 +73,20 @@ function engineSays(core: string, version: string): void {
  *  a person's own: a release build refuses to start under a test's keychain variables, which is why only a disposable runner may. */
 async function engineUp(core: string, home: string, version: string, seconds: number): Promise<boolean> {
   for (const until = Date.now() + seconds * 1000; ; await Bun.sleep(3_000)) {
-    const r = run([core, "status"], { MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" });
-    if (r.status === 0 && parseStatus(r.out)?.version === version) return true;
+    const r = spawnSync(core, ["status"], { encoding: "utf8", timeout: 15_000, windowsHide: true, env: { ...process.env, MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" } });
+    if (r.status === 0 && parseStatus(r.stdout)?.version === version) return true;
     if (Date.now() >= until) return false;
   }
 }
 
 const tailOf = (file: string, lines = 40): string => `${file}:\n${existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).slice(-lines).join("\n") : "(none)"}`;
+
+/** A plugin the engine of `home` turned away: what a file it cannot take (one with two names, say) would leave in its log. */
+function refusesNothing(what: string, home: string): void {
+  const file = join(home, "logs", "daemon.log");
+  const lines = existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).filter((l) => l.includes("bundled plugin refused")) : [];
+  must(`${what} takes every bundled plugin`, existsSync(file) && lines.length === 0, existsSync(file) ? lines.slice(0, 5).join("\n") : `no ${file}`);
+}
 
 /** Use the installed executable as the bot's script worker, with the same launcher and bridge as a packaged session. */
 function checkWindowsScriptWorker(engine: string, product: string): void {
@@ -253,12 +260,13 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   const beside = async (key: AppKey, step: () => void) => {
     const home = mkdtempSync(join(tmpdir(), "moss-one-copy-"));
     const said = join(home, "run.out"), out = openSync(said, "a");
-    const running = Bun.spawn([engine(key), "daemon", "run"], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home }, stdout: out, stderr: out });
+    const running = Bun.spawn([engine(key), "daemon", "run"], { cwd: home, env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" }, stdout: out, stderr: out });
     try {
       must(`${APPS[key].product}'s engine runs and answers`, await engineUp(engine(key), home, version, 90), tailOf(said));
       step();
       const up = await engineUp(engine(key), home, version, 30);
       must(`${APPS[key].product}'s engine still runs and answers after the other's install`, running.exitCode === null && up, tailOf(said));
+      refusesNothing(`${APPS[key].product}'s engine, running from files with two names,`, home);
     } finally {
       running.kill();
       await running.exited;
@@ -373,7 +381,8 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   const home = join(homedir(), ".moss");
   must("the home has no engine yet", !existsSync(join(home, "bin")));
   const said = join(tmpdir(), "moss-one-copy-app.out"), appOut = openSync(said, "w"), exe = join(dirs.moss, `${APPS.moss.product}.exe`);
-  const app = Bun.spawn([exe], { env: { ...process.env, ...USAGE_INERT_ENV }, stdout: appOut, stderr: appOut });
+  // Without a window, as the other installed rows start it: a windowed start also looks for a newer release, and would set it up.
+  const app = Bun.spawn([exe, "--moss-headless"], { env: { ...process.env, ...USAGE_INERT_ENV }, stdout: appOut, stderr: appOut });
   const core = join(home, "bin", "daemon", engineFile("win"));
   try {
     stepEnds(used.before);
@@ -383,10 +392,11 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     if (!up) for (const file of [said, join(home, "logs", "moss-app.log"), join(home, "logs", "daemon.log")]) console.log(tailOf(file, 80));
     must("MOSS started while the step ran is up", app.exitCode === null, `exit ${app.exitCode}`);
     must("and the engine it put under the home answers", up);
-    const line = stepLines().at(-1)!;
+    const line = stepLines().at(-1)!, kept = Number(/"kept":(\d+),/.exec(line)?.[1] ?? Number.NaN), second = secondNames(dirs.moss);
     must("the step beside it ended without an error", /"linked":\d+,"bytes":\d+,"kept":\d+/.test(line), line);
-    console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}`);
-    once("MOSS started while its step ran", "moss");
+    console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}; ${second} of ${full} files have a second name, ${kept} were in use and stay copies`);
+    must("every shared file has a second name or was in use", second + kept >= full, `${second} + ${kept} of ${full}`);
+    refusesNothing("the engine MOSS started", home);
   } finally {
     spawnSync(exe, ["--quit"], { timeout: 60_000 });
     if (existsSync(core)) run([core, "autostart", "remove"]);
