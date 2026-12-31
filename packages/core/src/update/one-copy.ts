@@ -45,16 +45,18 @@ export async function oneCopy(mine: string, other: string, o: { skip?: readonly 
     let theirs = await look(b);
     if (theirs === undefined && rel.startsWith(HOST)) theirs = await look((b = join(other, rel.slice(HOST.length))));
     if (theirs === undefined || theirs.size !== mineNow.size || (theirs.dev === mineNow.dev && theirs.ino === mineNow.ino)) continue;
-    const [from, onto] = mineNow.nlink > 1n && theirs.nlink === 1n ? [a, b] : [b, a];
-    const beside = `${onto}${BESIDE}`;
+    let beside: string | undefined;
     try {
       if ((await hash(a)) !== (await hash(b))) continue;
+      // Read again: the home may have been linked from the file while both were read.
+      const [from, onto] = ((await look(a))?.nlink ?? 1n) > 1n && theirs.nlink === 1n ? [a, b] : [b, a];
+      beside = `${onto}${BESIDE}`;
       await link(from, beside);
       await rename(beside, onto);
       out.linked++;
       out.bytes += Number(mineNow.size);
     } catch (err) {
-      await rm(beside, { force: true }).catch(() => undefined);
+      if (beside !== undefined) await rm(beside, { force: true }).catch(() => undefined);
       // Another disk: no file of this folder can be linked.
       if ((err as NodeJS.ErrnoException).code === "EXDEV") break;
       out.kept++;
