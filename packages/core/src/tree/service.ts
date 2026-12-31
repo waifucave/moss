@@ -10,7 +10,7 @@ import { holderLevel, SessionActor } from "./session-level";
 //   tree 1.2 for a mount: tree.writeAt, tree.create, tree.setattr, `replace` on tree.move,
 //   tree 1.5: tree.patch (several files, all or none),
 //   tree.grant, tree.ungrant, tree.renew (a background job's grant kept past the 15-minute cap, `mount-grants.ts`),
-//   tool.run, tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
+//   tool.run, tool.follow (a background command whose link was lost, `kept-commands.ts`), tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
 // Notifications sent: `tree.changed`* (a watch's changes), `tool_output` (a running call's output, + `session`*).
 //
 // Bulk calls (reads, writes, glob, grep, and the direct path's transfers) run at most `BULK_PER_DEVICE` at once per
@@ -44,6 +44,7 @@ import { checkActFence, type ActFence } from "./fencing";
 import type { StdinPort } from "../fence/spawn";
 import { point } from "../loop-watch";
 import { mountTrace, mountTraceOn } from "../mount/trace";
+import { KeptCommand, type KeptTimes } from "./kept-commands";
 import { TOOL_INPUT_CLOSED, ToolInput } from "./tool-input";
 import { TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
 
@@ -79,6 +80,7 @@ export const TREE_PEER_PARAMS = {
   // `pages`: who asked can be shown a tool's page, so its server is told (`mcp-apps/window-words.ts`).
   "tool.run": M.toolRun.params.extend(Actor).extend(Fence).extend({ images: z.literal("inline").optional(), pages: z.literal(true).optional() }),
   "tool.input": M.toolInput.params.extend(Fence),
+  "tool.follow": M.toolFollow.params.extend(Fence),
   "tool.cancel": M.toolCancel.params.extend({ session: SessionId.optional(), ...Fence }),
 } as const;
 
@@ -133,6 +135,8 @@ export const BashInput = z.object({
   /** No default timeout: it runs until it ends, is cancelled, or the link to its caller drops (an older holder runs it
    *  under its default timeout). */
   background: z.boolean().optional(),
+  /** With `background`: a lost link doesn't end it (`kept-commands.ts`). Asked only of a holder whose hello names it. */
+  keep: z.boolean().optional(),
   /** The call's own shell choice: PowerShell on a Windows environment (the holder refuses it elsewhere; an older
    *  holder ignores it and runs its default). */
   shell: z.enum(["bash", "powershell"]).optional(),
@@ -168,6 +172,8 @@ export interface TreeServiceOptions {
   reviewer?: PeerReviewer;
   /** This environment's person's own read rules: a command that names a place they keep from bots is never plainly harmless. */
   personReads?: () => PersonReadRules | undefined;
+  /** Tests shorten how long a kept command waits for its caller. */
+  keptTimes?: KeptTimes;
 }
 
 interface Running {
@@ -177,6 +183,8 @@ interface Running {
   abort: AbortController;
   /** The command's input, when it was started with `stdin: true`. */
   input?: ToolInput;
+  /** Started with `keep: true`: it outlives its link, and stays here a while after its end. */
+  kept?: KeptCommand;
 }
 
 /** Per-device slots for bulk calls. */
@@ -217,6 +225,8 @@ export class TreeService {
   /** Watches served, by id, with the device that holds each. */
   readonly #watches = new Map<string, { device: string; stop: Unsubscribe }>();
   #watchSeq = 0;
+  /** The callers whose link went down and isn't up again. */
+  readonly #down = new Set<string>();
 
   constructor(opts: TreeServiceOptions) {
     this.#o = opts;
@@ -403,6 +413,7 @@ export class TreeService {
       if (p.eof === true) r.input.eof();
       return { ok: true };
     });
+    serve("tool.follow", (p, _call, from) => this.#running.get(runKey(from, p.session, p.callId))?.kept?.read(p.next) ?? { known: false });
     serve("tool.cancel", (p, _call, from) => {
       // By device, session and call id; a cancel that names no session reaches the call only when it is the one.
       if (p.session !== undefined) this.#running.get(runKey(from, p.session, p.callId))?.abort.abort();
@@ -414,11 +425,17 @@ export class TreeService {
     });
     // A link that goes down takes its watches with it; the caller subscribes again when it comes back.
     this.#off.push(t.watch((view) => {
+      // (A view is told for other changes too: only a link that went down or came back is one here.)
+      if (view.up !== this.#down.has(view.peer)) { if (view.up) return; } else {
+        if (view.up) this.#down.delete(view.peer);
+        else this.#down.add(view.peer);
+        for (const r of this.#running.values()) if (r.device === view.peer) r.kept?.wait();
+      }
       if (view.up) return;
       // A link that goes down takes its mounts' write grants with it.
       h.mountGrants.dropDevice(view.peer);
-      // Its commands end with the link: nothing is left running for a caller that can no longer hear it or send it input.
-      for (const r of this.#running.values()) if (r.device === view.peer) r.abort.abort();
+      // Its commands end with the link: nothing is left running for a caller that can no longer hear it or send it input. But one it asked to keep.
+      for (const r of this.#running.values()) if (r.device === view.peer && r.kept === undefined) r.abort.abort();
       h.closeKept(view.peer);
       for (const [id, w] of this.#watches) {
         if (w.device !== view.peer) continue;
@@ -430,12 +447,12 @@ export class TreeService {
 
   /** How many tool calls and watches are running here, for tests. */
   get counts(): { running: number; watches: number } {
-    return { running: this.#running.size, watches: this.#watches.size };
+    return { running: [...this.#running.values()].filter((r) => r.kept?.ended !== true).length, watches: this.#watches.size };
   }
 
   close(): void {
     for (const off of this.#off.splice(0)) off();
-    for (const r of this.#running.values()) r.abort.abort();
+    for (const r of this.#running.values()) { r.abort.abort(); r.kept?.close(); }
     for (const w of this.#watches.values()) w.stop();
     this.#watches.clear();
     this.#o.holder.closeKept();
@@ -464,26 +481,44 @@ export class TreeService {
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
     const pipe = input.data.stdin === true ? new ToolInput() : undefined;
-    this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort, ...(pipe === undefined ? {} : { input: pipe }) });
+    const entry: Running = { device: from, session: p.session, callId: p.callId, abort, ...(pipe === undefined ? {} : { input: pipe }) };
+    const kept = input.data.keep !== true || input.data.background !== true ? undefined : new KeptCommand({
+      ...this.#o.keptTimes, up: () => !this.#down.has(from), paired: () => this.#o.mayCall(from),
+      drop: () => {
+        abort.abort();
+        if (this.#running.get(key) === entry) this.#running.delete(key);
+      },
+    });
+    if (kept !== undefined) entry.kept = kept;
+    this.#running.set(key, entry);
+    // (The link may have dropped while the call was judged.)
+    if (this.#down.has(from)) kept?.wait();
     const t = this.#o.transport;
     let link: Awaited<ReturnType<LinkTransport["connect"]>> | null = null;
     t.connect(from).then((l) => (link = l), () => {});
     try {
-      return await tools.run(p.tool, input.data, {
+      const answer = await tools.run(p.tool, input.data, {
         as: call.as, session: p.session, callId: p.callId, cwd, treeCwd: input.data.cwd, signal: abort.signal,
         ...(write === undefined ? {} : { write }),
         ...(pipe === undefined ? {} : { stdin: pipe }),
         ...(input.data.background === true ? { background: true } : {}),
         level: pass.level, ...(open === undefined ? {} : { open: true }),
         output: (chunk, stream) => {
-          const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream }, { priority: "tokens" });
+          const n = kept?.push(chunk, stream);
+          const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream, ...(n === undefined ? {} : { n }) }, { priority: "tokens" });
           if (link) send(link);
           else void t.connect(from).then((l) => { link = l; send(l); }, () => {});
         },
       });
+      kept?.end(answer);
+      return answer;
+    } catch (e) {
+      kept?.end({ output: { error: e instanceof Error ? e.message : String(e) }, isError: true });
+      throw e;
     } finally {
       pipe?.ended();
-      this.#running.delete(key);
+      // A kept one stays for a caller that didn't get this answer; it goes by itself (`KeptCommand.wait`).
+      if (kept === undefined) this.#running.delete(key);
     }
   }
 

@@ -14,6 +14,7 @@
 import { toolPreview } from "../tool-preview";
 import type { ApplyPatchInput, ExecCommandInput, ExecSession, ExecToolResult, MossExecTools, WriteStdinInput } from "../contracts/exec-tools";
 import type { RoutedOutcome } from "../tree/door";
+import { LOST_COMMAND } from "../tree/tools";
 import { stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { applyPatchFor, type PatchDeps } from "./patch";
@@ -75,8 +76,6 @@ const CAP_REASON = `this session had ${MAX_PROCESSES} commands; the oldest unuse
 const prunedLine = (p: { id: number; command: string }): string => `session ${p.id} (${clip(p.command.replace(/\s+/g, " "), 60)}) was stopped: ${CAP_REASON}`;
 /** What a command that was still running is told when the call that started or polled it was interrupted. */
 const INTERRUPTED = "The call was interrupted; the command keeps running.";
-/** A link that dropped under a command on another computer (`TreeTools`): the plain line it ends with. */
-const LOST = /was lost; its command was stopped there$/;
 
 const err = (t: string): ExecToolResult => ({ text: t, isError: true });
 const clip = toolPreview;
@@ -108,7 +107,7 @@ function endOf(outcome: RoutedOutcome): CommandEnd {
       if (raw.aborted === true) return { code: null, why: "stopped", ...(note === undefined ? {} : { note }) };
       return { code: typeof raw.code === "number" ? raw.code : 0, why: "exited", ...(note === undefined ? {} : { note }) };
     }
-    if (LOST.test(outcome.text)) return { code: null, why: "lost", note: outcome.text };
+    if (LOST_COMMAND.test(outcome.text)) return { code: null, why: "lost", note: outcome.text };
     return { code: null, why: "refused", note: outcome.text.replace(/^Error: /, "") };
   }
   if (outcome.kind === "denied") return { code: null, why: "refused", note: outcome.reason };

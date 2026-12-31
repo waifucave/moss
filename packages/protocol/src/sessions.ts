@@ -18,6 +18,7 @@ import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TY
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
+import { PingResult } from "./ping";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply, MessageReplyOn } from "./messages";
 import { SEND_SUMMARY_MAX, SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
@@ -1331,6 +1332,21 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, message: UserMessageInput }),
     result: z.object({ seq: z.number().int().nonnegative() }),
     doc: "The user's message: it interrupts a bot's main conversation at once; it needs a live connection to the computer running the bot (`BOT_ASLEEP`).",
+  }),
+  sessionPing: defineMethod({
+    name: "session.ping", owner: "D", roles: ["cli"],
+    chat: NOT_A_SETTING.talk,
+    params: z.object({
+      /** A bot's or a session's id or name. */
+      to: utf16(200, 1),
+      text: utf16(100_000, 1),
+      /** Joins a running turn instead of waiting for its end. */
+      now: z.boolean().optional(),
+      /** The caller's id for this ping, the same when it asks again: it arrives once. */
+      id: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),
+    }),
+    result: PingResult,
+    doc: "`moss ping`: a notice from a script or a command on this computer to a bot or a session, wherever in the group it lives. It wakes it as a finished background command does, and is never the person's message. For a computer that is off it waits, and arrives once.",
   }),
   sessionResend: defineMethod({
     name: "session.resend", owner: "D", roles: ["app", "remote"], userOnly: true,

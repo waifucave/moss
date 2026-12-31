@@ -13,7 +13,25 @@
 - **A plugin can add others to write to** (`session.contacts`, `sessions/plugin-contacts.ts`): rows after MOSS's own in `ListAgents` and `ListSessions`, and `SendMessage` to `<plugin id>:<address>`. Both tools ask `PluginContacts.named` before they look for a bot or a session, `reachRefusal` has no part in it, and `notifyWhenIdle` isn't for them. [Plugins](plugins.md) has the rest.
 - Sessions that start sessions are held to 8 in a row without the person (`agents/start-chain.ts`).
 - Nothing counts the messages, neither a minute's nor those without the person (the owner, 2026-12-29). A MOSS from before still counts at its end, so what goes over a link says `depth: 0` (`inputForPeer` in `links/bot-relay.ts`).
+- **A ping** (`moss ping`, below) is no session's message: it is the engine's notice under "ping, on <environment>", so `reachRefusal` has no part in it.
 - A message goes to where its target runs. A bot or a session on another environment is reached through the link ([devices-and-environments.md](devices-and-environments.md)).
+
+## `moss ping`: a script tells a bot or a session
+
+```sh
+moss ping luna "The backup is done"                # a bot, by its name or id
+moss ping "Fix the login" "CI is red" --now         # a session, by its title or id; --now joins a running turn
+moss ping luna "Nightly build" --after -- make all  # runs the command, then pings with its exit code and the end of its output
+moss ping luna "Hello" --json                       # {"ok":true,"state":"started","to":{…}}
+moss ping                                           # with nobody named: whether the engine is up, as before
+```
+
+- It works on any environment of the group. The command (`packages/cli/src/ping-cli.ts`) asks the engine there (`session.ping`, `sessions/ping.ts`), which looks the name up among every session it lists, the copies of the others' too, and delivers it as any notice (`DurableSessionHost.deliver`).
+- **A name:** an id, else the whole name, else a part of it. One that fits several sends nothing and lists them.
+- **When it is read:** it starts a turn, and waits for the end of a running one. With `--now` it folds into the running turn, where the agent can take that. `state` says which: `started`, `queued`, `joined`, or `waiting`.
+- **Its environment is off:** the ping is held in the outbox as an agent's report is (`heldDelivery` in `links/outbox.ts`), however long that takes, and arrives once by its delivery id, over a restart on either side too. An environment that was removed is refused.
+- **`--after`** ends with the command's own exit code, so a hook or a build that wraps a step in it still fails where the step did. It waits a minute for an engine that is starting again.
+- What tells bots and agents of it is one line in each prompt: `PING_LINE` (`runtime-sdk/turn-loop/prompt.ts`) and `bridgeInstructions` (`agents/bridge/tools.ts`).
 
 The rest of this page is about the older kinds of session (`code`, `dispatch`, `chat`), which the CLI's terminal interface and `moss -p` use. The fold is the runtime's own and holds for bots as well. Paths are under `packages/core/src`.
 

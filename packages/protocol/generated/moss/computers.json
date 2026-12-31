@@ -17359,7 +17359,7 @@
       }
     },
     "tool.run": {
-      "doc": "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops).",
+      "doc": "Runs a tool call (Bash, a local MCP server's tool) on the computer that holds its folder; output streams as `tool_output`. A Bash input may carry `stdin: true` (the command's input stays open for `tool.input`) and `background: true` (no default timeout: it runs until it ends, is cancelled or the link to its caller drops). With `keep: true` beside `background` a lost link doesn't end it: its output is kept, and its caller reads on with `tool.follow`.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -18014,6 +18014,103 @@
         "required": [
           "output",
           "isError"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "tool.follow": {
+      "doc": "Reads on in a `tool.run` started with `keep: true` whose link was lost: what it printed since, and how it ended. Waits a while when there is nothing new. Only the computer and session that started the call can.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "callId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "session",
+          "callId",
+          "next"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "known": {
+            "type": "boolean"
+          },
+          "pieces": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "chunk": {
+                  "type": "string",
+                  "maxLength": 1000000
+                },
+                "stream": {
+                  "type": "string",
+                  "enum": [
+                    "stdout",
+                    "stderr"
+                  ]
+                }
+              },
+              "required": [
+                "chunk",
+                "stream"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "dropped": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "end": {
+            "type": "object",
+            "properties": {
+              "output": {},
+              "isError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "output",
+              "isError"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "known"
         ],
         "additionalProperties": false
       }
@@ -21855,6 +21952,11 @@
               "stdout",
               "stderr"
             ]
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [

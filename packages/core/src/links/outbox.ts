@@ -11,8 +11,8 @@
 // * **In order, per sender and session.** The entries for one computer go one at a time, oldest first. One that can't
 //   go now because the computer is out of reach holds back everything for that computer; one the receiver asks to send
 //   again (`busy`) holds back only its lane, that sender's later messages to that session (`laneOf`).
-// * **Held, or failed fast.** A message for a computer that is off fails; it never waits for it to come back. Only what
-//   a session owes a bot is held for a computer that is off: an agent's report (its turn's end or its final one) and a
+// * **Held, or failed fast.** A message for a computer that is off fails; it never waits for it to come back. Only a ping
+//   (`moss ping`, sessions/ping.ts: whoever sent it has gone on, a script or a build) and what a session owes a bot are held for a computer that is off: an agent's report (its turn's end or its final one) and a
 //   routine's result for its bot's conversation (`heldDelivery`). It waits however long that computer is off while it is
 //   paired. Everything else (a bot's, a session's or an agent's message, the engine's other notices, every stop) gets a
 //   short window for a computer that is waking or reconnecting (`OUTBOX_OFFLINE_WINDOW_MS`), counted from when this
@@ -141,12 +141,12 @@ export function senderOfInput(input: DeliveredInput): string | undefined {
 }
 
 /** Whether the outbox holds `input` for a computer that is off, however long that takes: what a session owes a bot, an
- *  agent's report (as itself, or as the engine's notice, `AGENT_REPORT_LABEL`) and a routine's result. Anything else is
+ *  agent's report (as itself, or as the engine's notice, `AGENT_REPORT_LABEL`) and a routine's result; and a ping. Anything else is
  *  refused once the offline window runs out. */
 export function heldDelivery(input: DeliveredInput, session: string): boolean {
   // A routine's result goes to its bot's main conversation (`b_…`); the run's own input to its side thread never waits.
   if (input.from === "routine") return session.startsWith(SESSION_ID_PREFIX.bot);
-  return input.from === "task-notification" || (input.from === "notice" && input.label === AGENT_REPORT_LABEL);
+  return input.from === "task-notification" || (input.from === "notice" && (input.ping !== undefined || input.label === AGENT_REPORT_LABEL));
 }
 
 /** Whether a failed try may still have landed: its answer never came (`timeout`, `cancelled`), the link was cut while it
@@ -878,7 +878,7 @@ function laneOf(e: Entry): string {
   let from = "stop";
   if (e.kind === "deliver") {
     const i = e.input;
-    from = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" || i.from === "task-notification" ? i.agent : i.from === "routine" ? `routine:${i.routine}` : `engine:${i.from}`;
+    from = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" || i.from === "task-notification" ? i.agent : i.from === "routine" ? `routine:${i.routine}` : i.from === "notice" && i.ping !== undefined ? "ping" : `engine:${i.from}`;
   }
   return `${from}\u0000${e.session}`;
 }

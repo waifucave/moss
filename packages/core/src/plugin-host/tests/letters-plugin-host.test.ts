@@ -101,7 +101,7 @@ export const contacts = {
 async function plugins(home: string, computer: string, side: () => BotSide | undefined, secrets: MemorySecretStore, ok: boolean) {
   const broker = new FakeApprovalBroker({ clock: new FakeClock() }), logs: string[] = [];
   const opened = await openPluginRegistry({ mossHome: home, os: "linux", broker, secrets, settleMs: 50 });
-  const ph = await startPluginHost({ home, computer, registry: opened.registry, secrets, handlers: [areasApi({ bots: side, node: () => undefined, links: () => undefined })], log: (l) => logs.push(l) });
+  const ph = await startPluginHost({ home, computer, registry: opened.registry, secrets, userHome: homedir(), handlers: [areasApi({ bots: side, node: () => undefined, links: () => undefined })], log: (l) => logs.push(l) });
   let card: ReturnType<FakeApprovalBroker["cards"]>[number] | undefined;
   if (ok) {
     const asked = await opened.registry.installed("letters", "app");

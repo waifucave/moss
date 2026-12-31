@@ -8,7 +8,8 @@ import { SESSIONS_METHODS, type Caller, type SessionView } from "@waifucave/moss
 import { darwinTest, onDarwin } from "../../../test/helpers/darwin-only";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { chatFolderOf } from "../../bots/staged-files";
-import { buildCoreBrand } from "../../runtime-sdk/brand";
+import { runtimeSessionTemp } from "../../fence/runtime-sockets";
+import { buildCoreBrand, CORE_BRAND } from "../../runtime-sdk/brand";
 import { runtimeModelId } from "../../runtime-sdk/model-tag";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { chatFileRefusal, chatReads, chatSendFile, freeInChat } from "../chat";
@@ -683,6 +684,17 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect(readFileSync(join(folder, "made.txt"), "utf8")).toBe("made\n");
     expect([back(api).includes("greetings"), back(api).includes(folder), back(api).includes("dear-aunt")]).toEqual([true, true, false]);
     expect(w.approvals.cards()).toEqual([]);
+  }, 60_000);
+
+  commandTest("a command's TMPDIR is the very folder MOSS names for its session, and it can write there", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, call("Bash", { command: `echo kept > "$TMPDIR/kept.txt"; cat "$TMPDIR/kept.txt"; echo "at=$TMPDIR=" > where.txt` }));
+    const said = /at=(.*)=/.exec(readFileSync(join(folder, "where.txt"), "utf8"))![1]!;
+    expect(said).toBe(runtimeSessionTemp({ cwd: folder, sessionId: w.manager.movable(id)!.agentSession!, brand: CORE_BRAND })!);
+    expect(readFileSync(join(said, "kept.txt"), "utf8")).toBe("kept\n");
   }, 60_000);
 });
 

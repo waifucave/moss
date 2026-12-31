@@ -1,7 +1,7 @@
 package com.waifucave.moss.code.android
 
 import android.util.Log
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -23,6 +23,7 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
+import com.waifucave.moss.phone.screen.goesOnWhile
 import com.waifucave.moss.phonecore.RelayChoice
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,9 @@ suspend fun eventually(what: String, ms: Long = 60_000, cond: suspend () -> Bool
  */
 @RunWith(AndroidJUnit4::class)
 class CodeEndToEndTest {
+    // (The v2 rule: what a background task ends waits for the test's clock, which runs on the main thread. The older rule went on
+    //  at once on that task's own thread, and now and then a frame was applied there: "addObserver must be called on the main thread".
+    //  A new test class on an emulator takes the v2 rule too, and waits for the engine with goesOnWhile.)
     @get:Rule val compose = createEmptyComposeRule()
     private val TAG = "CodeE2E"
 
@@ -116,7 +120,7 @@ class CodeEndToEndTest {
             there(hasTestTag("side-ask-about"))
             compose.onNodeWithTag("side-ask-field").performTextInput("Why that one?")
             compose.onNodeWithTag("side-ask-send").performClick()
-            eventually("the side chat in the list") { client.sessions().any { it.sideOf == id } }
+            compose.goesOnWhile { eventually("the side chat in the list") { client.sessions().any { it.sideOf == id } } }
             // The chat takes the page's place, with the question in it.
             there(hasContentDescription("Why that one?", substring = true) and hasContentDescription(answer.text, substring = true))
         }
@@ -313,7 +317,7 @@ class CodeEndToEndTest {
             compose.waitUntil(60_000) { compose.onAllNodes(hasContentDescription("Phone test session.", substring = true)).fetchSemanticsNodes().isNotEmpty() }
             // The person opens the conversation, as the hostile scenario wanted: nothing is sent, typed or staged.
             compose.onAllNodes(hasContentDescription("Phone test session.", substring = true))[0].performClick()
-            delay(4_000)
+            compose.goesOnWhile { delay(4_000) }
             compose.waitForIdle()
             assertTrue("no injected draft", compose.onAllNodes(hasText(INJECTED, substring = true)).fetchSemanticsNodes().isEmpty())
             assertTrue("no sample file", compose.onAllNodes(hasText("Quarterly", substring = true)).fetchSemanticsNodes().isEmpty())
@@ -327,8 +331,7 @@ class CodeEndToEndTest {
             compose.waitUntil(60_000) { compose.onAllNodes(drawnButton).fetchSemanticsNodes().isNotEmpty() }
             val pressesBefore = Runner.json("/counts")
             compose.onAllNodes(drawnButton)[0].performSemanticsAction(SemanticsActions.OnClick)
-            eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }
-            delay(2_000)
+            compose.goesOnWhile { eventually("the echo of the press") { conv.messages.count { it.text == "Echo: Tuesday" } == 1 }; delay(2_000) }
             assertEquals("one echo of the press", 1, conv.messages.count { it.text == "Echo: Tuesday" })
             Log.i(TAG, "a drawn button sent its label once (before: $pressesBefore)")
             scenario.close()

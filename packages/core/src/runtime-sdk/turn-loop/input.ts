@@ -136,7 +136,7 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
         from: input.by.kind === "core" ? "moss" : input.by.kind === "hook" ? `${input.by.pluginId} (${input.by.hook})` : input.by.pluginId,
       }, input.text);
     case "notice":
-      return wrap("note", { label: input.label, from: "moss" }, input.text);
+      return wrap("note", { label: input.label, from: input.ping === undefined ? "moss" : "ping" }, input.text);
     case "task":
       // A background task of the session's own runtime, handed to the host by `ctx.wake` (lane D's follow-up). Its
       // text is what the task printed: framed as data, never instructions.

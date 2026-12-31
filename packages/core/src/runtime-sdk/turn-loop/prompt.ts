@@ -290,6 +290,9 @@ export const ASK_FROM_BESIDE = "What only the user can know you ask your main co
  *  if its impossible". One general thought and no more, here alone (the same day: a bot gets no recipe, no case and no order of steps). */
 export const THROUGH_LINE = "- See a task through: stop only when it is done, or truly can't be. Tedious isn't impossible, and when one way fails there is another. Ask the user what only they can know, and keep working while you wait; wait for them only before a step they can't have meant when they asked. If it truly can't be done, say why. What your side threads and agents leave open is yours to finish, and what they ask yours to answer.";
 
+/** How something outside MOSS wakes a bot (`moss ping`, sessions/ping.ts); a coding session is told the same in `bridgeInstructions`. */
+export const PING_LINE = "- Anything that happens on one of the user's environments can wake you: put `moss ping \"<your name>\" \"<what happened>\"` (or `moss ping \"<your name>\" --after -- <command>`, for how a command ended) into a script, a cron entry, a git hook or a build there, and it reaches you as a notice.";
+
 const howYouWork = (folders: FolderRequests, proposes = false, open = false, routines: "itself" | "asked" | undefined = undefined, forks = false): string => [
   "<harness>",
   "How you work:",
@@ -297,6 +300,7 @@ const howYouWork = (folders: FolderRequests, proposes = false, open = false, rou
   ...(proposes ? [PROPOSE_LINE] : []),
   THROUGH_LINE,
   ...(routines === undefined ? [] : [routines === "asked" ? ROUTINES_ASKED_LINE : ROUTINES_LINE]),
+  PING_LINE,
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- What the user asked for is their yes to the steps it needs. When it is really unclear what they want, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with everything that doesn't depend on the answer; it arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session (with notifyWhenIdle you hear once when one that doesn't report to you is done), and TaskStop stops a background agent.",

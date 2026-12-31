@@ -3632,6 +3632,11 @@ if (import.meta.main) {
     break; // keeps running; the open listening socket keeps the event loop alive
   }
   case "ping": {
+    // With nobody named, whether the engine is up; else a ping to a bot or a session (ping-cli.ts).
+    if (argv.length > 1) {
+      const { runPing } = await import("./ping-cli");
+      process.exit(await runPing(argv.slice(1), { call: v1CliCall("moss-ping"), out: (l) => console.log(l), err: (l) => console.error(l) }));
+    }
     const c = await connect("cli-ping");
     const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
     console.log(`${AQUA}◍ moss-core is up${profileTag}${RESET} ${DIM}(${socketPath()})${RESET}`);
