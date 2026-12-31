@@ -301,8 +301,9 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 judged += "${called(k)}: the chat's frames take longer: $took" to (middle(k) <= middle(kinds[0]) + 17)
             }
             // With less motion (a phone without animations) she stands still at the top: the edge of her hair beside her face, which a blink and her mouth leave as it
-            // is, is the same picture again and again. (Its edge: in the middle the 2D one's hair is one colour, and looks the same however she moves.)
-            for ((figure, says) in listOf("alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)")) {
+            // is, is the same picture again and again. (The 3D one: of the 2D one nothing moves by itself but her eyes, her mouth and her shoulders, which the chat's top
+            // doesn't show. That she is told is for her page's own rows.)
+            for ((figure, says) in listOf("alpha-vrm" to "MOSS (3D)")) {
                 fun looked(motion: Int): Boolean {
                     shell("settings put global animator_duration_scale $motion")
                     var moves = false

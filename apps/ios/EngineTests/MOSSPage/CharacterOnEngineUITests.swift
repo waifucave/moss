@@ -220,7 +220,9 @@ final class CharacterOnEngineUITests: XCTestCase {
             XCTAssertLessThan(under, front / 4, "\(name): she draws under Settings")
 
             // With less motion she stands still: the edge of her hair beside her face, which a blink and her mouth leave as it is, is the same picture again and again.
-            // (Its edge: in the middle the 2D one's hair is one colour, and looks the same however she moves.)
+            // (The 3D one: of the 2D one nothing moves by itself but her eyes, her mouth and her shoulders, which the chat's top doesn't show. That she is told is
+            // for her page's own rows.)
+            guard name == "3D" else { continue }
             func hair() throws -> Data { try Self.part(XCUIScreen.main.screenshot().image, CGRect(x: top.frame.midX + 21, y: top.frame.minY + 5, width: 14, height: 34)) }
             func moves() async throws -> Bool {
                 let first = try hair()
