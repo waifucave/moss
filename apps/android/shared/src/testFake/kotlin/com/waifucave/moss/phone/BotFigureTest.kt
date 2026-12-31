@@ -388,8 +388,9 @@ class BotFigureInTheAppTest {
         assertFalse("she goes on once it has come to rest", a.holds())
         // Another chat, though the frames would keep up now: from the first moment, without a look at them.
         val b = stands(second, app); apart = 16; asked = 0
-        goes(100) { scrolled = true }
-        assertTrue("another chat looks anew", b.holds() && asked == 0)
+        goes(400) { scrolled = true }
+        assertEquals("another chat looks at the frames anew", 0, asked)
+        assertTrue("another chat doesn't have her hold", b.holds())
         goes(400) { scrolled = false }
         // The app started anew, and its frames keep up.
         val c = stands(third, quick)
