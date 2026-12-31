@@ -105,7 +105,7 @@ gh workflow run ios.yml -R waifucave/moss --ref <branch> -f quick=true -f only_t
 gh workflow run android.yml -R waifucave/moss --ref <branch>
 ```
 
-A quick iPhone run does the package tests, both apps' builds, the Release-build check, and the UI test classes you name (`MOSSUITests/<Class>`, `MOSSCodeUITests/<Class>`). `pictures=true` draws the screens. The full run gives every UI test of both apps to 22 runners side by side (`apps/ios/Scripts/ui-parts.py`); a new test is dealt out by itself, and counts as 30 s until `ui-parts.py times` is run on the logs of a few whole runs.
+A quick iPhone run does the package tests, both apps' builds, the Release-build check, and the UI test classes you name (`MOSSUITests/<Class>`, `MOSSCodeUITests/<Class>`). `repeat=10` runs each of them ten times without a second attempt, to catch a failure that comes and goes. `pictures=true` draws the screens. Every UI job prints the crash reports of our own apps into its log, under `APP CRASH` (`apps/ios/Scripts/app-crashes.py`). The full run gives every UI test of both apps to 22 runners side by side (`apps/ios/Scripts/ui-parts.py`); a new test is dealt out by itself, and counts as 30 s until `ui-parts.py times` is run on the logs of a few whole runs.
 
 ## MOSS Code from source, and driving it
 
