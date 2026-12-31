@@ -343,7 +343,8 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   // The app started while the step runs, as the setup's own "run now" does.
   const used = startStep();
   const home = mkdtempSync(join(tmpdir(), "moss-one-copy-app-"));
-  const app = Bun.spawn([join(dirs.moss, `${APPS.moss.product}.exe`)], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
+  const appOut = openSync(join(home, "app.out"), "a");
+  const app = Bun.spawn([join(dirs.moss, `${APPS.moss.product}.exe`)], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: appOut, stderr: appOut });
   try {
     stepEnds(used.before);
     // A first start copies the engine and its tree under the home (gigabytes, each file read by Defender as it is written):
@@ -351,8 +352,12 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     const placed = join(home, "bin", "engine.json"), from = performance.now();
     while (!existsSync(placed) && app.exitCode === null && performance.now() - from < 10 * 60_000) await Bun.sleep(5_000);
     console.log(`install-check: one copy: MOSS's engine was under its home ${((performance.now() - from) / 1000).toFixed(0)} s after the step ended: ${existsSync(placed)}`);
-    const appLog = join(home, "logs", "moss-app.log");
-    if (!existsSync(placed) && existsSync(appLog)) console.log(readFileSync(appLog, "utf8").split(/\r?\n/).slice(-60).join("\n"));
+    if (!existsSync(placed)) {
+      for (const file of [join(home, "app.out"), join(home, "logs", "moss-app.log")]) console.log(`${file}:\n${existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).slice(-60).join("\n") : "(none)"}`);
+      console.log((readdirSync(home, { recursive: true }) as string[]).filter((p) => p.split(/[\\/]/).length <= 3).join("\n"));
+      const again = run([engine("moss"), "engine", "prepare", "--app", dirs.moss], { ...USAGE_INERT_ENV, MOSS_HOME: home });
+      console.log(`install-check: one copy: engine prepare asked by hand on that home: exit ${again.status}: ${again.out.slice(-2000)}`);
+    }
     await Bun.sleep(10_000);
     must("MOSS started while the step ran is up", app.exitCode === null, `exit ${app.exitCode}`);
     must("and put its engine under its home", existsSync(placed));
@@ -362,6 +367,7 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     once("MOSS started while its step ran", "moss");
   } finally {
     run(["taskkill", "/T", "/F", "/PID", String(app.pid)]);
+    closeSync(appOut);
     powershell(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${home}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
     await Bun.sleep(3_000);
     rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
