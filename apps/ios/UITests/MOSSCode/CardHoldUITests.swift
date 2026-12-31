@@ -22,7 +22,11 @@ final class CardHoldUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(box.frame.minY, notice.frame.maxY - 1)
         XCTAssertLessThanOrEqual(box.frame.maxY, tabs.frame.minY + 1)
         let visible = try XCTUnwrap(AuditRunner.bringIntoView(found.element, app))
-        XCTAssertTrue(box.frame.insetBy(dx: -1, dy: -1).contains(visible.frame))
+        // The words' box as it stands now: read to their end, the line that said what Allow waits for is gone, and they have its room too.
+        let after = try app.snapshot(), now = try XCTUnwrap(AuditRunner.find(visible, near: visible.frame, in: after)?.within.last { $0.elementType == .scrollView })
+        XCTAssertTrue(now.frame.insetBy(dx: -1, dy: -1).contains(visible.frame), "\(visible.frame) in \(now.frame)")
+        XCTAssertGreaterThanOrEqual(now.frame.minY, notice.frame.maxY - 1)
+        XCTAssertLessThanOrEqual(now.frame.maxY, tabs.frame.minY + 1)
         XCTAssertTrue(details.isHittable)
         AuditRunner.printScreen("approval-details-largest", header: nil)
     }
