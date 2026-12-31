@@ -348,7 +348,7 @@ export function diskError(err: unknown, what: string): ContractError {
     case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`, { errno: "ENOTDIR" });
     case "EISDIR": return new ContractError("invalid", `${what} is a folder`, { errno: "EISDIR" });
     case "ELOOP": return new ContractError("refused", `${what} goes through a link that can't be followed`);
-    case "EACCES": case "EPERM": return new ContractError("refused", `this environment refused ${what}`);
+    case "EACCES": case "EPERM": case "EROFS": return new ContractError("refused", `this environment refused ${what}`);
     case "ENAMETOOLONG": return new ContractError("invalid", `${what} is too long a path`);
     default: return new ContractError("failed", `${what}: ${code ?? (err as Error)?.message ?? "failed"}`);
   }

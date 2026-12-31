@@ -215,7 +215,11 @@ class DemoTest {
         compose.onNodeWithContentDescription(phoneText("Send")).performClick()
         compose.waitForIdle()
     }
-    private fun panel() { compose.onNode(hasContentDescription(phoneText("Open the side panel")) and hasClickAction()).performClick(); compose.waitForIdle() }
+    private fun panel() {
+        // (The bots are read first: the button comes with them.)
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription(phoneText("Open the side panel")) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription(phoneText("Open the side panel")) and hasClickAction()).performClick(); compose.waitForIdle()
+    }
     private fun picture(name: String) {
         repeat(20) { Thread.sleep(50); compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
@@ -341,6 +345,8 @@ class DemoTest {
         first(code)
         compose.waitForIdle()
         for (tab in tabs) {
+            // (The bots are read first: their tabs come with them.)
+            compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription(tab) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(hasContentDescription(tab) and hasClickAction()).onLast().performClick()
             picture("demo-${if (code) "code" else "moss"}-android-tab-${tab.lowercase()}-light")
             for (words in listOf("Try again", "Can’t reach", "Can't reach", "Connecting")) assertEquals("$tab: $words", 0, compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().size)
@@ -353,7 +359,8 @@ class DemoTest {
     /** What needs a computer says so quietly, and the way out of the demo stays. */
     private fun needsAComputer(place: String) {
         first(code = false)
-        compose.waitForIdle()
+        // (The bots are read first: their tabs come with them.)
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("More") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasContentDescription("More") and hasClickAction()).onLast().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("place-$place", useUnmergedTree = true).performClick()

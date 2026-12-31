@@ -20,7 +20,7 @@ import { UNSAVED, watchUnsaved } from "../json-file";
 import { FileDeviceRegistry } from "../registry";
 
 const homes: string[] = [];
-const temp = (): string => { const d = realpathSync(mkdtempSync(join(tmpdir(), "moss-h-files-"))); homes.push(d); return d; };
+const temp = (): string => { const d = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-h-files-"))); homes.push(d); return d; };
 const realFlush = fsWriteIo.flush!;
 afterEach(async () => { fsWriteIo.flush = realFlush; await fileWritesSettled(); for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
 const until = async (what: () => unknown): Promise<void> => { for (let n = 0; !what(); n++) { if (n > 2_000) throw new Error("timed out"); await Bun.sleep(1); } };

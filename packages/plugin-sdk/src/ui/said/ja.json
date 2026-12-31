@@ -1135,6 +1135,8 @@
     "moss.kit.said.itNeedsYourAzureResource": "このプロバイダーの設定でAzureのリソース名を入力してください",
     "moss.kit.said.itNeedsYourProjectId": "このプロバイダーの設定でプロジェクトIDを入力してください",
     "moss.kit.said.noPriceKnown": "料金はわかりません。",
-    "moss.kit.said.conversationNotSaved": "この会話は保存できなくなりました：{why}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。"
+    "moss.kit.said.conversationNotSaved": "この会話は保存できなくなりました：{why}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。",
+    "moss.kit.said.readOnlyFile": "{environment}の「{name}」は読み取り専用のため、上書きしませんでした。別の名前で保存してください。",
+    "moss.kit.said.unwritableFile": "{environment}では「{name}」に書き込めません。システムで許可されていません。別の名前か別のフォルダーに保存してください。"
   }
 }
