@@ -65,12 +65,14 @@ public final class CardsModel {
     /// How a card stands in one place: which card (id and hash), whether its words scroll and their last line is in sight, and whether the place is in front.
     public struct Standing: Equatable, Sendable {
         public var card: String
+        /// The height of its words, and what of it their place shows.
         public var height: CGFloat
+        public var room: CGFloat
         public var scrolls: Bool
         public var endInSight: Bool
         public var inFront: Bool
-        public init(_ card: Card, height: CGFloat, scrolls: Bool, endInSight: Bool, inFront: Bool) {
-            self.card = CardsModel.key(card); self.height = height; self.scrolls = scrolls; self.endInSight = endInSight; self.inFront = inFront
+        public init(_ card: Card, height: CGFloat, room: CGFloat, scrolls: Bool, endInSight: Bool, inFront: Bool) {
+            self.card = CardsModel.key(card); self.height = height; self.room = room; self.scrolls = scrolls; self.endInSight = endInSight; self.inFront = inFront
         }
     }
     @ObservationIgnored private var standing: [String: Standing] = [:]
@@ -78,7 +80,13 @@ public final class CardsModel {
     private var beside: Set<String> = []
     /// The ones among them whose words scroll, for what they say they wait for.
     private var scrolling: Set<String> = []
-    public private(set) var ended: Set<String> = []
+    /// The cards whose last line was in sight, by id and hash, and how they stood then. It holds for that much room: a card that stood whole and is cut
+    /// short by a smaller place or larger letters has to be read to its end again.
+    private var ended: [String: Seen] = [:]
+    private struct Seen: Equatable {
+        let place: String, height: CGFloat, room: CGFloat, whole: Bool
+        func holds(for now: Standing, in place: String) -> Bool { place != self.place || (now.height <= height + 1 && now.room >= room - 1) }
+    }
     @ObservationIgnored private var looking: Task<Void, Never>?
     /// Waits for the next presented frame. Rows without a screen give their own.
     @ObservationIgnored var nextFrame: @MainActor () async -> Void = { await FrameClock.presented() }
@@ -92,6 +100,11 @@ public final class CardsModel {
         if scrolling.contains(now.card) != now.scrolls { if now.scrolls { scrolling.insert(now.card) } else { scrolling.remove(now.card) } }
         standing[place] = now
         eyes[place] = eye
+        if !now.endInSight, let seen = ended[now.card], !seen.holds(for: now, in: place) {
+            ended[now.card] = nil
+            // What was open in it counted with the whole card.
+            if seen.whole, let card = cards.first(where: { Self.key($0) == now.card }) { readToEnd.subtract(openedParts(card)) }
+        }
         ask()
     }
     func leaves(_ place: String) { standing[place] = nil; eyes[place] = nil }
@@ -105,9 +118,9 @@ public final class CardsModel {
         card.cutFields.filter { opened[card.id]?.contains($0) == true }.flatMap { $0 == Card.childrenField ? (card.children ?? []).map { Self.boxField($0.id) } : [$0] }.map { Self.key(card, $0) }
     }
     private var unanswered: Bool {
-        standing.values.contains { s in
+        standing.contains { place, s in
             guard let card = inSight(s) else { return false }
-            return !ended.contains(s.card) || !s.scrolls && !openedParts(card).allSatisfy(readToEnd.contains)
+            return ended[s.card]?.holds(for: s, in: place) != true || !s.scrolls && !openedParts(card).allSatisfy(readToEnd.contains)
         }
     }
     /// Asks at each presented frame while a card stands with its last line in sight and isn't counted yet. It counts once it stood the same through a frame.
@@ -127,9 +140,9 @@ public final class CardsModel {
         }
     }
     private func count() {
-        for s in standing.values {
+        for (place, s) in standing {
             guard let card = inSight(s) else { continue }
-            if !ended.contains(s.card) { ended.insert(s.card) }
+            if ended[s.card]?.holds(for: s, in: place) != true { ended[s.card] = Seen(place: place, height: s.height, room: s.room, whole: !s.scrolls) }
             let parts = s.scrolls ? [] : openedParts(card)
             if !parts.allSatisfy(readToEnd.contains) { readToEnd.formUnion(parts) }
         }
@@ -137,7 +150,7 @@ public final class CardsModel {
     /// The places in front with a card that isn't counted yet.
     private var unread: [String] {
         guard appActive else { return [] }
-        return standing.filter { _, s in s.inFront && !ended.contains(s.card) && cards.contains { Self.key($0) == s.card } }.map(\.key)
+        return standing.filter { _, s in s.inFront && ended[s.card] == nil && cards.contains { Self.key($0) == s.card } }.map(\.key)
     }
     /// The slow look: where the last line stood in sight at two of them though nobody said so, the place is put right and asked about.
     private func watch() {
@@ -322,7 +335,7 @@ public final class CardsModel {
         let n = card.cutFields.subtracting(opened[card.id] ?? []).count
         if n > 0 { return n == 1 ? "Open the part cut short above first." : phoneText("Open the {0} parts cut short above first.", n) }
         if !seenWhole(card) { return "Scroll through what you opened, to its end, first." }
-        if byItsEnd, !ended.contains(Self.key(card)) {
+        if byItsEnd, ended[Self.key(card)] == nil {
             return scrolling.contains(Self.key(card)) ? "Scroll to the end of the card first." : "Wait a moment: this card just arrived or changed."
         }
         return nil
@@ -361,7 +374,7 @@ public final class CardsModel {
     /// busy, nothing noted. An approve also: on screen from its heading (the view's report) and every cut part opened.
     public func mayAnswer(_ card: Card, with option: CardOption) -> Bool {
         guard card.broken == nil || option.kind == .deny, !settling.contains(card.id), !answering.contains(card.id), note(for: card) == nil else { return false }
-        return option.kind == .deny || ((beside.contains(Self.key(card)) ? ended : sighted).contains(Self.key(card)) && seenWhole(card))
+        return option.kind == .deny || ((beside.contains(Self.key(card)) ? ended[Self.key(card)] != nil : sighted.contains(Self.key(card))) && seenWhole(card))
     }
     /// Whether its approve options answer now (the strictest of its buttons).
     public func mayAnswer(_ card: Card) -> Bool {
@@ -389,14 +402,14 @@ public final class CardsModel {
         var moved: [String] = [], anew = false
         for (i, c) in new.enumerated() {
             if let j = old.firstIndex(where: { $0.id == c.id }) {
-                if old[j] != c { moved.append(c.id); opened[c.id] = nil; anew = true; for k in [Self.key(old[j])] { sighted.remove(k); ended.remove(k) } }
+                if old[j] != c { moved.append(c.id); opened[c.id] = nil; anew = true; for k in [Self.key(old[j])] { sighted.remove(k); ended[k] = nil } }
                 else if j != i { moved.append(c.id) }
             } else if loaded { moved.append(c.id) }
         }
         cards = new
         // A card read again has to be seen again. Where nothing of it moved no view would say so by itself: each place settles anew and its cards report again.
         if anew { for id in surfaces.keys { unsettle(id) } }
-        for gone in old where !new.contains(where: { $0.id == gone.id }) { sighted.remove(Self.key(gone)); ended.remove(Self.key(gone)); beside.remove(Self.key(gone)); scrolling.remove(Self.key(gone)) }
+        for gone in old where !new.contains(where: { $0.id == gone.id }) { sighted.remove(Self.key(gone)); ended[Self.key(gone)] = nil; beside.remove(Self.key(gone)); scrolling.remove(Self.key(gone)) }
         for id in Set(old.map(\.id)).subtracting(new.map(\.id)) { opened[id] = nil; settleTasks[id]?.cancel(); settleTasks[id] = nil; settling.remove(id) }
         settle(moved)
         ask()

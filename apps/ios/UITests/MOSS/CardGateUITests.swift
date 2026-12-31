@@ -363,6 +363,19 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue((field.value as? String ?? "").hasPrefix("Could you also write up"), "the draft is there: \(field.value ?? "")")
     }
 
+    /// A card that spends money, a little higher than its room: its words go on under the edge, so a yes waits for their last line.
+    func testACardThatSpendsWaitsForItsLastLine() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "pictureCard", "-open", "alpha"])
+        let once = app.buttons["Allow once"].firstMatch, always = app.buttons["Always allow"].firstMatch, deny = app.buttons["Deny"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        sleep(4)
+        XCTAssertTrue(once.isHittable && always.isHittable && deny.isHittable, "its answers are in sight")
+        XCTAssertTrue(app.staticTexts["card-price"].firstMatch.isHittable, "the price stands beside them")
+        XCTAssertFalse(once.isEnabled || always.isEnabled, "its words go on below"); XCTAssertTrue(deny.isEnabled)
+        scroll(app, up: true, until: { once.isEnabled })
+        XCTAssertTrue(once.isEnabled && always.isEnabled)
+    }
+
     /// The same with a card higher than the room it has: it stands from its heading, its answers under it, and a yes is taken once its words were read to their end.
     func testATallCardStandsFromItsTopWhenTheConversationOpensToWriteIn() throws {
         let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-focus", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])

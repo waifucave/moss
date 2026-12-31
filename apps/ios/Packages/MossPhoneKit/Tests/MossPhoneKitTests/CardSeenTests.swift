@@ -7,7 +7,8 @@ import UIKit
 @Suite(.serialized) @MainActor struct CardSeenTests {
     private struct Box: View {
         let cards: CardsModel
-        var body: some View { VStack { if let card = cards.cards.first { CardView(card: card, in: cards).inTheBox().id(card.id) } }.frame(maxHeight: .infinity, alignment: .top) }
+        var page: CGFloat = 0
+        var body: some View { VStack { if let card = cards.cards.first { CardView(card: card, in: cards).inTheBox().id(card.id) } }.frame(maxHeight: .infinity, alignment: .top).environment(\.pageBounds, page == 0 ? .zero : CGRect(x: 0, y: 0, width: 402, height: page)) }
     }
     @MainActor private final class Place {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
@@ -100,6 +101,28 @@ import UIKit
         #expect(try await takesAYes(cards))
     }
 
+    /// It stood whole while its page was still being laid out, or before the letters grew: what is cut off since was never read.
+    @Test func aCardThatStoodWholeAndIsCutShortWaitsForItsLastLine() async throws {
+        let cards = CardsModel(client: FakeEngineClient(scenario: .quiet), app: .moss, now: { SampleData.now }, settleWait: .zero)
+        await cards.load()
+        let c = card("7")
+        await cards.apply(.cardRequested(Card(id: c.id, kind: c.kind, session: c.session, bot: c.bot, origin: c.origin, issuedAt: 0, expiresAt: .max, hash: c.hash,
+                                              fields: ["title": .text("Go on?"), "what": .text((1...12).map { "Line \($0) of what it does." }.joined(separator: "\n"))], options: c.options)))
+        let host = UIHostingController(rootView: Box(cards: cards, page: 1600)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 1600))
+        window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        #expect(try await takesAYes(cards))
+        host.rootView = Box(cards: cards, page: 420)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .seconds(2))
+        #expect(!cards.mayAnswer(try #require(cards.cards.first)))
+        func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
+        let box = try #require(scroll(host.view))
+        #expect(box.contentSize.height > box.bounds.height + 1)
+        box.setContentOffset(CGPoint(x: 0, y: box.contentSize.height - box.bounds.height), animated: false)
+        #expect(try await takesAYes(cards))
+    }
+
     /// The view never says that the last line came into sight: the slow look reads it from the screen.
     @Test func theSlowLookFindsWhatNobodySaid() async throws {
         let cards = CardsModel(client: FakeEngineClient(scenario: .quiet), app: .moss, now: { SampleData.now }, settleWait: .zero)
@@ -110,7 +133,7 @@ import UIKit
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil }
-        cards.stands("here", .init(waiting, height: 908, scrolls: true, endInSight: false, inFront: true), eye: eye)
+        cards.stands("here", .init(waiting, height: 908, room: 300, scrolls: true, endInSight: false, inFront: true), eye: eye)
         try await Task.sleep(for: .seconds(1))
         #expect(!cards.mayAnswer(waiting))
         func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }

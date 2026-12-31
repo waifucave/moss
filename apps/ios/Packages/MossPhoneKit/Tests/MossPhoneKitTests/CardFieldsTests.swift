@@ -256,7 +256,7 @@ final class CardFieldsTests: XCTestCase {
         var frames = 0
         model.nextFrame = { frames += 1; await Task.yield() }
         func stands(end: Bool, front: Bool = true) async {
-            model.stands("box", .init(card, height: 600, scrolls: true, endInSight: end, inFront: front))
+            model.stands("box", .init(card, height: 600, room: 300, scrolls: true, endInSight: end, inFront: front))
             for _ in 0..<50 { await Task.yield() }
         }
         await stands(end: false)
@@ -266,13 +266,15 @@ final class CardFieldsTests: XCTestCase {
         await stands(end: true, front: false)
         XCTAssertFalse(model.mayAnswer(card), "something lies over it")
         XCTAssertEqual(frames, 0, "nothing to ask yet")
-        model.stands("box", .init(card, height: 600, scrolls: true, endInSight: true, inFront: true))
+        model.stands("box", .init(card, height: 600, room: 300, scrolls: true, endInSight: true, inFront: true))
         XCTAssertFalse(model.mayAnswer(card), "not before a frame is presented after it")
         for _ in 0..<200 where !model.mayAnswer(card) { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(model.mayAnswer(card))
         XCTAssertNil(model.waitReason(card))
         await stands(end: false)
         XCTAssertTrue(model.mayAnswer(card), "read once, whatever stands in sight now")
+        model.stands("box", .init(card, height: 900, room: 300, scrolls: true, endInSight: false, inFront: true))
+        XCTAssertFalse(model.mayAnswer(card), "its words are longer now: read to their end again")
     }
 
     /// (c) The offset moved without a size change, by no hand of the person's (the anchor placing it at its bottom): the

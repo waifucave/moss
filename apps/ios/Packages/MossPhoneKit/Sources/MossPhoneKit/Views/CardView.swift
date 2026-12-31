@@ -512,11 +512,13 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     /// The page that scrolls around them, if one does.
     @Environment(\.cardSurface) private var page
 
+    /// How far a pill's press area reaches past the words.
+    private static var reach: CGFloat { 8 }
     private var free: CGFloat { max(96, room - below - 12) }
     private var long: Bool { whole > free + 1 }
     private var most: CGFloat { long && price != nil ? max(96, free - priced - 12) : free }
     private func standing(here: Bool) -> CardsModel.Standing {
-        .init(card, height: whole, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight))
+        .init(card, height: whole, room: most, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight))
     }
 
     var body: some View {
@@ -525,7 +527,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     words.frame(maxWidth: .infinity, alignment: .leading)
                     // As much room as a pill's press area reaches past it, so the last one is never cut.
-                    Color.clear.frame(height: 8)
+                    Color.clear.frame(height: Self.reach)
                         .onGeometryChange(for: Bool.self, of: { g in g.bounds(of: .scrollView(axis: .vertical)).map { $0.maxY >= g.size.height - 1 } ?? false }) { atEnd = $0 }
                         .background { CardEyeMark(eye: eye).allowsHitTesting(false).accessibilityHidden(true) }
                 }
@@ -533,6 +535,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                     // Before it has its width its words stand in a narrow, very high column: that is no height of theirs.
                     if new.width > 160 { whole = new.height }
                 }
+                // The same room at the sides, which the scroll view takes from the card's own margin: the words stand where they stood.
+                .padding(.horizontal, Self.reach)
                 .cardContent()
             }
             .cardViewport(model, covered: !page.isEmpty && !inSight)
@@ -545,6 +549,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                     Color.clear.onChange(of: around.height > 1 && around.insetBy(dx: -1, dy: -1).contains(frame), initial: true) { _, now in inSight = now }
                 }
             }
+            .padding(.horizontal, -Self.reach)
             .accessibilityIdentifier("card-words")
             VStack(alignment: .leading, spacing: 12) {
                 // Its words don't stand whole: what it costs stands beside the answers too.
