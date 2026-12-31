@@ -295,6 +295,9 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 Log.i("MossE2E", "long chat, ${called(k)}: pictures a second while it moves ${said(whole.getValue(k))}; from the moment her picture stands in ${said(holding.getValue(k))}")
                 Log.i("MossE2E", "long chat, ${called(k)}: the middle frame of three reads back ${took.getValue(k).joinToString()} ms, judged by ${middle(k)} ms")
             }
+            // OPEN, to be measured on a real slow phone: on the runners' emulator, which has no graphics chip, this is red on a slow runner. Pictures without her, with the 2D
+            // one, with the 3D one, on 2026-12-31: 204, 203, 188 (inside both limits); 172, 145, 120 (the 3D one misses both). The limits stay as they are.
+            // (The counts take in the pauses between the swipes too, where she herself or the bot's own face brings frames.)
             // Judged is what the app itself does, holding or moving on. That she moves on against the app's choice is only measured, to compare with.
             for (k in kinds.filter { it.says != null && !it.on }) {
                 judged += "${called(k)}: the chat has too few pictures: $drawn" to (pictures(k) * 4 >= pictures(kinds[0]) * 3)

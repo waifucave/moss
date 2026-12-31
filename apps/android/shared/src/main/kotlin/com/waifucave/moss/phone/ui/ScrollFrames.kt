@@ -40,9 +40,8 @@ internal class ScrollFrames {
         const val STRETCH = 12
         /** A display with more pictures than sixty a second isn't slow for one it leaves out. */
         const val LEAST_NANOS = 1_000_000_000L / 60
-        /** How long the chat rests before she goes on, where she was held (a phone that keeps up never holds her): longer than a reader's pause between two swipes.
-         *  Going on and being held anew costs such a phone more of its frames than staying held. */
-        const val COMES_TO_REST_MS = 600L
+        /** Between a finger's lifting and the list's running on by itself there may be a moment without either. (600 ms was tried on 2026-12-31 and gave fewer pictures.) */
+        const val COMES_TO_REST_MS = 150L
     }
 }
 

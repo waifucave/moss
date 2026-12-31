@@ -389,17 +389,14 @@ class BotFigureInTheAppTest {
         val a = stands(first, app)
         apart = 48; goes(1_000) { scrolled = true }
         assertTrue("the frames fall behind, and she doesn't hold within the first scroll", a.holds() && app.slow)
-        // The pause between two swipes keeps her held; a longer rest doesn't.
-        goes(300) { scrolled = false }
-        assertTrue("she goes on between two swipes", a.holds())
-        goes(300) { scrolled = true }; goes(1_000) { scrolled = false }
-        assertFalse("she doesn't go on once it has come to rest", a.holds())
+        goes(400) { scrolled = false }
+        assertFalse("she goes on once it has come to rest", a.holds())
         // Another chat, though the frames would keep up now: from the first moment, without a look at them.
         val b = stands(second, app); apart = 16; asked = 0
         goes(400) { scrolled = true }
         assertEquals("another chat looks at the frames anew", 0, asked)
         assertTrue("another chat doesn't have her hold", b.holds())
-        goes(1_000) { scrolled = false }
+        goes(400) { scrolled = false }
         // The app started anew, and its frames keep up.
         val c = stands(third, quick)
         goes(3_000) { scrolled = true }
