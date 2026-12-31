@@ -26,6 +26,7 @@ import { deliveredAs } from "../agents/bridge/messenger";
 import { isNotDeliveredOff } from "../links/outbox";
 import { AGENT_PROGRAM_MISSING, deliveryOutcome, drivenElsewhere, archivedMessage, hasEnded, noticeAlone, noticeRefusal, notDelivered, notSent, programMissingRefusal, readSendMessage, sendMessageTool, sendWithNotice, sentWords, tooLong } from "../sessions/send-message";
 import type { IdleNotices } from "../sessions/session-watches";
+import { contactRowsText, NO_NOTICE_OF_CONTACTS, type PluginContacts } from "../sessions/plugin-contacts";
 import { plainText, type BotService } from "./service";
 import { PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 
@@ -64,6 +65,8 @@ export interface BotToolsDeps {
   environments?: EnvironmentNames;
   /** Where `notifyWhenIdle` is kept, once the engine has it; without it none can be asked for. */
   notices?(): IdleNotices | undefined;
+  /** Whom a session may write to through its plugins (`session.contacts`). */
+  contacts?: PluginContacts;
 }
 
 const isEnded = (v: SessionView) => v.status === "stopped" || v.status === "failed";
@@ -171,6 +174,14 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const { to, summary } = input;
         if (to === undefined) return fail("SendMessage needs `to`: a bot's id or name, or a session id.");
         const written = input.message;
+        // An address of a plugin's (sessions/plugin-contacts.ts): the plugin takes the message as it was written.
+        const contact = deps.contacts?.named(sessionId, to);
+        if (contact !== undefined) {
+          if (written === undefined || input.notifyWhenIdle === true) return fail(NO_NOTICE_OF_CONTACTS);
+          if (written.length > SESSION_MESSAGE_MAX_CHARS) return fail(tooLong(written.length));
+          const r = await deps.contacts!.send(sessionId, contact.to, written, summary);
+          return "refused" in r ? fail(r.refused) : { text: r.said, isError: false };
+        }
         const message = written === undefined ? undefined : await messageWithFiles(written, host.fileChecks?.(sessionId));
         if (written !== undefined && (message === undefined || message.trim() === "")) return fail("SendMessage needs a message.");
         if (message !== undefined && message.length > SESSION_MESSAGE_MAX_CHARS) return fail(tooLong(message.length));
@@ -264,9 +275,12 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           .filter((v) => bot === undefined || v.bot === bot)
           .filter((v) => v.kind !== "bot" || (v.bot !== undefined && bots.has(v.bot)))
           .sort((a, b) => rank(a) - rank(b) || a.startedAt - b.startedAt);
-        if (all.length === 0) return { text: "No running sessions match.", isError: false };
+        // Whom its plugins can reach comes last, in a listing of everyone.
+        const others = kind === undefined && bot === undefined && deps.contacts !== undefined ? contactRowsText(await deps.contacts.list(sessionId)) : "";
+        if (all.length === 0) return { text: others === "" ? "No running sessions match." : others, isError: false };
         const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId, deps.agents?.waitingForBackend?.bind(deps.agents), deps.agents?.resumable?.bind(deps.agents), deps.environments));
         if (all.length > LIST_AGENTS_MAX) shown.push(`… and ${all.length - LIST_AGENTS_MAX} more; narrow it with kind or bot.`);
+        if (others !== "") shown.push(others);
         return { text: shown.join("\n"), isError: false };
       },
     },

@@ -687,6 +687,36 @@ export interface MessageFrom {
   id?: string;
 }
 
+/** Someone a plugin's `session.contacts` handler can reach for a session. MOSS shows each as a row of `ListAgents` and `ListSessions`, marked with the plugin's
+ *  name, and gives it the address `<plugin id>:<address>`. The words are shown as the plugin's, one line each. */
+export interface Contact {
+  /** What the plugin calls it: at most 120 characters, without spaces. */
+  address: string;
+  /** At most 80 characters. */
+  name?: string;
+  /** What it is doing, in a word or two (at most 40 characters). */
+  status?: string;
+  /** What it is there for, at most 200 characters. */
+  about?: string;
+}
+
+/** The session a contact is asked for: the id its MCP tools hear as `_meta["moss/session"]`, the same after a restart. */
+export interface ContactAsker {
+  id: string;
+  kind: "bot" | "side-thread" | "agent" | "coding";
+  /** The bot whose session it is. */
+  bot?: string;
+}
+
+/** The export a `session.contacts` entry names. A plugin has one entry; MOSS asks it only for sessions that have the plugin from their own environment. */
+export interface ContactsHandler {
+  /** Whom this session can reach now, at most 100. MOSS waits 4 seconds. */
+  list(args: { session: ContactAsker }, ctx: HandlerContext): Contact[] | Promise<Contact[]>;
+  /** Takes one message of the session's for one of its addresses, which the session's approvals already allowed. `id` is this message's own. An answer comes back
+   *  with `conversation.send`. `refused`: nothing was sent, and why; `said`: one line for the sender. MOSS waits 30 seconds. */
+  send(args: { session: ContactAsker; address: string; text: string; summary?: string; id: string }, ctx: HandlerContext): void | { refused?: string; said?: string } | Promise<void | { refused?: string; said?: string }>;
+}
+
 export interface ConversationApi {
   list(filter?: { bot?: string; kinds?: SessionView["kind"][] }): Promise<SessionView[]>;
   get(session: string): Promise<SessionView>;

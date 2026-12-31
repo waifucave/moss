@@ -212,6 +212,7 @@ import { APPROVED_RUN_MAX_MS, approvedRunFence, approvedRunner } from "./bots/ap
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
+import { PluginContacts } from "./sessions/plugin-contacts";
 import type { BotSessionContext } from "./bots/service";
 import type { KeptFiles } from "./sessions/kept-files";
 import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
@@ -5040,6 +5041,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
+  // Whom a session may write to through its plugins (`session.contacts`): the bots' and the agents' tools and the approvals read the one.
+  let attachedAway: (session: string) => boolean = () => false;
+  const pluginContacts = new PluginContacts({
+    registry: () => partsRegistry?.registry,
+    session: (id) => {
+      const host = daemonParts?.bots?.host, view = host?.get(id);
+      if (host === undefined || view === undefined || host.runsElsewhere(id)) return undefined;
+      const bot = host.callerOf(id).bot, off = host.pluginsOff(id);
+      return { id, kind: view.kind, ...(bot === undefined ? {} : { bot }), ...(view.backend === undefined ? {} : { backend: view.backend }), ...(off.length === 0 ? {} : { off }) };
+    },
+    attachedElsewhere: (id) => attachedAway(id),
+    call: async (e, method, args, o) => {
+      if (pluginHost === undefined) throw new Error("the plugins aren't running yet");
+      return pluginHost.host.invoke({ pluginId: e.plugin, handler: e.handler, method, args, caller: { kind: "core" }, session: o.session, timeoutMs: o.timeoutMs });
+    },
+  });
   // From here on: what the list reads exists.
   localModelMoved = () => settingsListWire.heard("local_model_changed");
   /** MOSS's own tools of a bot's conversation, as the approval check knows them. */
@@ -6692,6 +6709,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Lane B's plugin workshop (§5.6): a bot builds a plugin in its scratch, installs it for the user's OK, and edits
       // it in place afterwards under the workshop rule.
       ...(partsRegistry !== undefined ? { workshop: workshopFor(partsRegistry) } : {}),
+      contacts: pluginContacts,
       // A bot's look at this computer's app (`AppScreenshot`): the app here draws the place (`app.window.render`).
       appScreenshot: {
         home: mossHome,
@@ -6813,6 +6831,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);
+        attachedAway = (session) => {
+          const at = attachments.get(session), self = node?.registry.self();
+          return at !== undefined && self !== undefined && (node?.registry.byDevice(at) ?? node?.registry.get(at))?.name !== self.name;
+        };
         environmentsNow = node === undefined ? undefined : environmentNames({ directory: node.peers.directory(), names: () => node.registry.list().map((c) => c.name), ...(phones === undefined ? {} : { phones }) });
         settingsPlace = (session) => {
           if (!node || (!attachments.isAttached(session) && shellModeOf(side()?.host.get(session)?.shellMode) !== "attached")) return {};
@@ -7172,6 +7194,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Where a message goes (lane D's one resolution): the bot's own sessions, or a level no wider than its own.
           messageTarget: (ctx, to) => {
             const s = side();
+            const contact = pluginContacts.named(ctx.sessionId, to);
+            if (contact !== undefined) return { session: contact.to, own: false, computer: ctx.computer, label: contact.to, plugin: { id: contact.plugin, name: contact.name } };
             return s === undefined ? undefined : sendMessageTarget({ host: s.host, bots: s.bots }, ctx.sessionId, to);
           },
           // The link race's interim: while a background command runs, a write inside its folders isn't contained.

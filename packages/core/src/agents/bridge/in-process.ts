@@ -9,7 +9,7 @@ import type { BridgeHandlers } from "./handlers";
 import { bridgeMessage } from "../../sessions/send-message";
 import { RUNTIME_LOAD_KEY } from "../../runtime-sdk/turn-loop/glossary";
 import { CROSS_SESSION_TOOLS } from "@waifucave/moss-protocol";
-import { ASK_PERSON, GLOSSARY, glossaryResultText, listedBridgeTool, reachableSessionsText, type BridgeToolDef } from "./tools";
+import { ASK_PERSON, GLOSSARY, glossaryResultText, listedBridgeTool, listedSessionsText, type BridgeToolDef } from "./tools";
 
 export interface InProcessBridgeOptions {
   /** The server's name: the session's bridge server name (`moss_<id>`), as the stdio bridge's. */
@@ -43,7 +43,7 @@ export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridg
           const sent = await h.sendMessage(o.sessionId, m);
           return result(sent?.said ?? "Sent.", false);
         }
-        if (name === CROSS_SESSION_TOOLS.list) return result(reachableSessionsText((await h.listSessions(o.sessionId)).sessions), false);
+        if (name === CROSS_SESSION_TOOLS.list) return result(listedSessionsText(await h.listSessions(o.sessionId)), false);
         if (name === "Glossary") {
           const r = await h.glossary(o.sessionId, {
             ...(args["query"] === undefined ? {} : { query: args["query"] as string | string[] }),

@@ -222,10 +222,11 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "session_message") return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.engine.fromSession"), tone: "quiet", markdown: true } };
   if (e.type === "plugin_message") {
-    const from = e.from as { pluginId?: unknown } | undefined;
+    const from = e.from as { pluginId?: unknown; sender?: unknown } | undefined;
+    const sender = typeof from?.sender === "string" && from.sender !== "" ? ` · ${from.sender.slice(0, 120)}` : "";
     const plugin = typeof from?.pluginId === "string" && from.pluginId !== "" ? from.pluginId.slice(0, 80) : windowText("moss.bots.report.unnamedPlugin");
     // A plugin wrote it: plain text, as a plugin's note is.
-    return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.report.from", { name: plugin }), tone: "quiet", markdown: false } };
+    return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.report.from", { name: `${plugin}${sender}` }), tone: "quiet", markdown: false } };
   }
   // A coding agent the bot started is up: its session's block, as the bot's own, where it stands in the chat. One that wasn't started
   // (`agent_start_refused`) is for the bot, which says itself what the person should know (the owner, 2026-12-24).

@@ -52,6 +52,13 @@ export const ListSessionsToolInput = z.strictObject({});
 export const ReachableSession = SessionView.pick({ id: true, kind: true, title: true, status: true, backend: true, bot: true, parent: true, startedBy: true, sideOf: true });
 export type ReachableSession = z.infer<typeof ReachableSession>;
 
+/** The most rows plugins add to one listing. */
+export const PLUGIN_CONTACTS_MAX = 100;
+/** Someone a session may write to through a plugin (the point `session.contacts`), as `ListSessions` gives it: `to` is what `SendMessage` takes (the plugin's
+ *  id, a colon, the plugin's own address), `plugin` its name. The rest is the plugin's words. */
+export const PluginContact = z.strictObject({ to: utf16(200, 1), plugin: utf16(60, 1), name: utf16(80, 1).optional(), status: utf16(40, 1).optional(), about: utf16(200, 1).optional() });
+export type PluginContact = z.infer<typeof PluginContact>;
+
 /** A session as the rule reads it. */
 export interface ReachEnd {
   id: string;
