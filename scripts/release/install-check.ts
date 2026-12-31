@@ -346,9 +346,16 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   const app = Bun.spawn([join(dirs.moss, `${APPS.moss.product}.exe`)], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
   try {
     stepEnds(used.before);
-    await Bun.sleep(30_000);
+    // A first start copies the engine and its tree under the home (gigabytes, each file read by Defender as it is written):
+    // minutes here. The install's marker is written last.
+    const placed = join(home, "bin", "engine.json"), from = performance.now();
+    while (!existsSync(placed) && app.exitCode === null && performance.now() - from < 10 * 60_000) await Bun.sleep(5_000);
+    console.log(`install-check: one copy: MOSS's engine was under its home ${((performance.now() - from) / 1000).toFixed(0)} s after the step ended: ${existsSync(placed)}`);
+    const appLog = join(home, "logs", "moss-app.log");
+    if (!existsSync(placed) && existsSync(appLog)) console.log(readFileSync(appLog, "utf8").split(/\r?\n/).slice(-60).join("\n"));
+    await Bun.sleep(10_000);
     must("MOSS started while the step ran is up", app.exitCode === null, `exit ${app.exitCode}`);
-    must("and put its engine under its home", existsSync(join(home, "bin", "daemon", engineFile("win"))));
+    must("and put its engine under its home", existsSync(placed));
     const line = stepLines().at(-1)!;
     must("a file in use is not an error: the step ended and said what it kept", /"linked":\d+,"bytes":\d+,"kept":\d+/.test(line), line);
     console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}`);
