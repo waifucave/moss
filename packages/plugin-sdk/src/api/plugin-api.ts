@@ -747,10 +747,11 @@ export interface SessionsApi {
    *  a session reads as empty. From a page alone. */
   history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
-  /** `sessions.names`, host halves only: every session of this environment that has the plugin, a bot's too, those `conversation.send` takes a message for. */
-  names(): Promise<SessionName[]>;
-  /** `sessions.names`, host halves only: each one that begins or ends from now on. Watch first, then read `names`, and none is missed. */
-  watchNames(listener: (news: SessionNews) => void): Unsubscribe;
+  /** `sessions.names`, host halves only (absent in components): every session of this environment that has the plugin, a bot's too, those `conversation.send`
+   *  takes a message for. */
+  names?(): Promise<SessionName[]>;
+  /** `sessions.names`, host halves only (absent in components): each one that begins or ends from now on. Watch first, then read `names`, and none is missed. */
+  watchNames?(listener: (news: SessionNews) => void): Unsubscribe;
 }
 
 /** One session as `sessions.names` gives it: nothing of its work and nothing said in it. */
