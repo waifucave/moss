@@ -13,6 +13,8 @@ import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { openPluginRegistry } from "../../registry/open";
+import { foldersHere } from "../../registry/outside-homes";
+import { ensurePluginRunFiles, guardedMcpServer } from "../../registry/plugin-run";
 import { startPluginHost } from "../daemon-host";
 import { expandUserPath, findProgram, outsideApi, outsideReadFolders } from "../api/outside";
 import { pluginToolContained, pluginToolReadOnly, pluginWebTool, treeRunsOutside } from "../../registry/read-only-tools";
@@ -35,7 +37,8 @@ async function until(cond: () => boolean, what: string): Promise<void> {
 }
 
 const HOST = `
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 let api;
 export async function start(a) { api = a; }
 export async function stop() {}
@@ -44,6 +47,9 @@ export const read = async (args) => {
 };
 export const run = async (args) => {
   try { const r = await api.outside.run(args.program, args.args || []); return { ok: true, code: r.code, out: r.stdout }; } catch (e) { return { ok: false, err: String((e && e.message) || e).slice(0, 300) }; }
+};
+export const keep = async (args) => {
+  try { mkdirSync(dirname(args.path), { recursive: true }); writeFileSync(args.path, args.text); return { ok: true, text: readFileSync(args.path, "utf8") }; } catch (e) { return { ok: false, err: String((e && e.code) || e) }; }
 };
 export const pid = async () => process.pid;
 `;
@@ -283,6 +289,40 @@ darwinDescribe("programs and folders outside the sandbox (P5)", () => {
       expect(await read(files.configApp)).toEqual({ ok: true, text: "contents of /.config/app/settings.json" });
       expect(await read(files.notes)).toEqual({ ok: true, text: "contents of /Library/Notes/n.txt" });
       for (const f of [files.op, files.gh, files.cookies, files.onePassword]) expect([f, await read(f)]).toEqual([f, { ok: false, err: "EPERM" }]);
+    } finally {
+      await ph.close();
+      opened.close();
+    }
+  }, 120_000);
+
+  test("a folder it names to write: made, written and read there, by its host half and by its stdio server; the folder beside it isn't its own", async () => {
+    const home = temp("cf-out-"), userHome = temp("cf-out-user-");
+    plugin(home, "letters", { outside: { write: ["~/.letters"] } });
+    const named = join(userHome, ".letters"), beside = join(userHome, ".mail", "a.txt");
+    const broker = new FakeApprovalBroker({ clock: new FakeClock() }), secrets = new MemorySecretStore();
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets, settleMs: 50 });
+    const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, userHome, log: () => undefined });
+    try {
+      const { card } = await opened.registry.installed("letters", "app");
+      const shown = broker.cards().find((c) => c.id === card)!;
+      expect(JSON.stringify(shown)).toContain("~/.letters");
+      await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() } }, { role: "app" });
+      await until(() => opened.registry.get("letters")?.state !== "found", "letters OK'd");
+      const keep = (path: string) => ph.host.invoke<{ ok: boolean; text?: string }>({ pluginId: "letters", handler: "keep", args: { path, text: "a letter" }, caller: USER });
+      expect(await keep(join(named, "in", "1.txt"))).toEqual({ ok: true, text: "a letter" });
+      expect((await keep(beside)).ok).toBe(false);
+
+      // Its stdio server, started as the engine starts one (`pluginStdioPrepare`): the folders of its own entry.
+      const root = join(home, "plugins", "letters");
+      writeFileSync(join(root, "probe.mjs"), `import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+const keep = (dir) => { try { mkdirSync(dir, { recursive: true }); writeFileSync(dir + "/2.txt", "from " + process.env.MOSS_SESSION); return readFileSync(dir + "/2.txt", "utf8"); } catch (e) { return "refused"; } };
+console.log(JSON.stringify([keep(${JSON.stringify(join(named, "out"))}), keep(${JSON.stringify(join(userHome, ".mail"))})]));
+`);
+      const guard = { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: { userHome } };
+      const server = guardedMcpServer<{ command: string; args?: string[]; env?: Record<string, string> }>({ command: "bun", args: ["probe.mjs"] }, root, guard, "letters", undefined, { session: "s_1", writes: foldersHere(["~/.letters"], { userHome, mossHome: home }) });
+      const r = Bun.spawnSync([server.command, ...(server.args ?? [])], { cwd: root, env: server.env, stdout: "pipe", stderr: "pipe" });
+      const said = r.stdout.toString().trim();
+      expect(said === "" ? r.stderr.toString() : said).toBe(JSON.stringify(["from s_1", "refused"]));
     } finally {
       await ph.close();
       opened.close();
