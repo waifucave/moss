@@ -191,6 +191,7 @@
     "moss.composer.goBackComes": "Comes back",
     "moss.composer.goBackChanges": "Changes",
     "moss.composer.goBackMore": "and {n} more",
+    "moss.composer.closing": "Where things stand",
     "moss.composer.goBackGo": "Take back",
     "moss.composer.goBackLeave": "Leave as it is",
     "moss.composer.wentBack": "The files are as they were then. To return, pick “Before you went back” under /rewind.",

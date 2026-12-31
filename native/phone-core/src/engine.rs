@@ -352,6 +352,9 @@ pub struct SessionRow {
     /// A sentence of a reply, independent of the counts of cards that really wait.
     #[uniffi(default = None)]
     pub input_question: Option<InputQuestion>,
+    /// The card its agent left as it ended its turn (`SessionView.closing`).
+    #[uniffi(default = None)]
+    pub closing: Option<ClosingCard>,
     #[uniffi(default = None)]
     pub label: Option<String>,
     #[uniffi(default = None)]
@@ -418,6 +421,29 @@ pub struct InputQuestion {
     pub seq: i64,
     pub start: i64,
     pub end: i64,
+}
+
+/// The card an agent left as it ended its turn: where things stand, and at most one question with short answers. Gone once the person writes, puts it
+/// away (`session.putAway`), or a new turn begins.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ClosingCard {
+    /// What `session.putAway` names.
+    pub id: String,
+    pub recap: String,
+    #[uniffi(default = None)]
+    pub ask: Option<String>,
+    /// Answers to `ask`, the recommended one first: a press sends its words as the person's message, exactly as they are shown.
+    #[uniffi(default = [])]
+    pub actions: Vec<String>,
+}
+
+fn closing_card(v: &Value) -> Option<ClosingCard> {
+    let id = raw_str(v, "id").filter(|i| !i.is_empty() && i.len() <= 64 && !i.chars().any(unshown))?.to_string();
+    let recap = text(v, "recap", 600)?;
+    let ask = text(v, "ask", 240);
+    // Answers without their question say nothing.
+    let actions = if ask.is_none() { Vec::new() } else { arr(v, "actions").iter().take(4).filter_map(|a| a.as_str()).map(|a| sealed_escape(&a.chars().take(80).collect::<String>(), false)).filter(|a| !a.trim().is_empty()).collect() };
+    Some(ClosingCard { id, recap, ask, actions })
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -502,6 +528,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
             let end = int(q, "end")?;
             (seq >= 0 && start >= 0 && end > start).then_some(InputQuestion { seq, start, end })
         }),
+        closing: get(v, "closing").and_then(closing_card),
         chat: get(v, "chat").is_some_and(Value::is_object),
         // A malformed one never hides the chat: it stands as a chat of its own.
         version: get(v, "chat").and_then(|c| get(c, "version")).and_then(|c| {

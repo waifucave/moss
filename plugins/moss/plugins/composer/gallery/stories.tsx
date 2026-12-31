@@ -355,6 +355,28 @@ export const stories: Story[] = [
     render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "near", window: "weekly", used: 92, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
   },
   {
+    id: "composer/closing-card",
+    title: "What an agent leaves as its turn ends",
+    notes: "Where things stand, its question, and the answers it offers: the first in black with its key. A press sends the answer as the person's message; the cross puts the card away.",
+    height: 260,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} closing={{ card: { recap: "All twelve walks have a map and a route card, and the proof prints cleanly. The index is still empty.", ask: "Group the index by distance?", actions: ["Group by distance", "By starting point"] }, busy: false, onAnswer: noop, onAway: noop }} /></Bottom>,
+  },
+  {
+    id: "composer/closing-card-narrow",
+    title: "The same beside a wide panel, in Japanese, with four answers",
+    notes: "The words and the answers wrap; nothing is cut and the cross keeps its corner.",
+    width: 420,
+    height: 350,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} closing={{ card: { recap: "十二のコースすべてに地図とルートカードができ、試し刷りも問題ありません。索引はまだ空のままです。", ask: "索引は距離順にまとめますか？", actions: ["距離順にまとめる", "出発地点ごとにまとめる", "索引なしで印刷する", "あとで決める"] }, busy: false, onAnswer: noop, onAway: noop }} /></Bottom>,
+  },
+  {
+    id: "composer/closing-card-recap",
+    title: "The same with nothing to decide",
+    notes: "The recap alone, with its cross.",
+    height: 200,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} closing={{ card: { recap: "The index is grouped by distance and the guide is ready to print." }, busy: false, onAnswer: noop, onAway: noop }} /></Bottom>,
+  },
+  {
     id: "composer/talk-button",
     title: "A talk can be opened",
     notes: "The wave beside the microphone, as in the look reference's picture 169.",

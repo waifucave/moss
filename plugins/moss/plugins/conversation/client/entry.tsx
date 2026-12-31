@@ -268,7 +268,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   // view says it; an archived one's can't be told, so its spots need both reads.
   /** The level the session goes on with once its plan is started; undefined: it doesn't plan. */
   const [planThen, setPlanThen] = useState<string | undefined>(undefined);
-  const [input, setInput] = useState<Pick<SessionView, "id" | "inputQuestion" | "needsYou">>();
+  const [input, setInput] = useState<Pick<SessionView, "id" | "inputQuestion" | "needsYou" | "closing">>();
   const [kindOf, setKindOf] = useState<{ session: string; kind: string; backend?: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
@@ -564,7 +564,7 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
   }), [events, cardEvents, names, nameOf, props.sessionKind, shownKind, archived]);
   // An open plan or question can predate the first page. Only a press reads further back for it.
   const [seeking, setSeeking] = useState<string>();
-  const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > 0 && !items.some((i) => i.kind === "question" && i.state === "pending");
+  const missingCard = input?.id === props.session && (input.needsYou?.questions ?? 0) > (input.closing?.ask === undefined ? 0 : 1) && !items.some((i) => i.kind === "question" && i.state === "pending");
   useEffect(() => {
     if (!seeking) return;
     if (seeking === props.session && missingCard && hasEarlier && !earlierFailed) { void loadEarlier(); return; }

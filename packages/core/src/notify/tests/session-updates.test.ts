@@ -243,6 +243,44 @@ describe("a coding session's pushes go to the MOSS Code phones", () => {
   });
 });
 
+describe("a question an agent leaves as its turn ends (`WrapUp`)", () => {
+  const leave = async (w: ReturnType<typeof world>, d: ReturnType<ReturnType<typeof world>["open"]>, card: { recap: string; ask?: string }, ran = FINISH_MIN_MS, end?: Parameters<typeof d.end>[0]) => {
+    await w.user("s_code", `turn ${w.clock.now()}`);
+    await w.settle();
+    w.clock.advance(ran);
+    w.host.leaveClosing("s_code", card);
+    d.end(end ?? { text: "done" });
+    await w.settle();
+  };
+
+  test("it is told once, as a question, and the end of that turn isn't told beside it; without a question the end is, as ever", async () => {
+    const w = world();
+    const d = w.open(CODING);
+    await leave(w, d, { recap: "Done.", ask: "Publish it?" });
+    expect(w.heard.map((u) => u.kind)).toEqual(["question"]);
+    expect(w.notices.waiting()).toEqual([{ kind: "question", session: "s_code", sessionKind: "coding" }]);
+    await leave(w, d, { recap: "Done." });
+    expect(w.heard.map((u) => u.kind)).toEqual(["question", "agent-finished"]);
+  });
+
+  test("the person's answer clears it; a turn that failed is told as failed; what the agent just notified of isn't told again", async () => {
+    const w = world();
+    const d = w.open(CODING);
+    await leave(w, d, { recap: "Done.", ask: "Publish it?" }, 1_000);
+    expect(w.heard.map((u) => u.kind)).toEqual(["question"]);
+    await leave(w, d, { recap: "Done.", ask: "And now?" }, 1_000, { reason: "failed" });
+    expect(w.cleared.length).toBeGreaterThan(0);
+    expect(w.heard.map((u) => u.kind)).toEqual(["question", "agent-finished"]);
+    await w.user("s_code", "again");
+    await w.settle();
+    w.notices.say("s_code", "It is ready for you to look at.");
+    w.host.leaveClosing("s_code", { recap: "Ready.", ask: "Publish it?" });
+    d.end({ text: "done" });
+    await w.settle();
+    expect(w.heard.map((u) => u.kind)).toEqual(["question", "agent-finished", "message"]);
+  });
+});
+
 describe("an agent tells the person something itself (`NotifyPerson`)", () => {
   const SENT = "Sent to the user's phone.";
   const turn = async (w: ReturnType<typeof world>, text: string) => { await w.user("s_code", text); await w.settle(); };

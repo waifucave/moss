@@ -190,6 +190,7 @@
     "moss.composer.goBackComes": "復元",
     "moss.composer.goBackChanges": "変更内容",
     "moss.composer.goBackMore": "他{n}件",
+    "moss.composer.closing": "現在の状況",
     "moss.composer.goBackGo": "取り消す",
     "moss.composer.goBackLeave": "そのままにする",
     "moss.composer.wentBack": "ファイルを当時の状態に戻しました。元に戻すには /rewind で「復元前」を選んでください。",

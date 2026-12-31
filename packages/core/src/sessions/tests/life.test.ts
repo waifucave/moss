@@ -890,6 +890,11 @@ describe("an agent's live tab reads its ACP records as a code session's (item 90
     // Any other title as it was; a server that only looks like the bridge's keeps its name.
     expect(acpRecordEvent({ type: "agent_tool_call", id: "c3", kind: "execute", title: "bun test", status: "pending" })).toMatchObject({ name: "bun test" });
     expect(acpRecordEvent({ type: "agent_tool_call", id: "c4", kind: "other", title: "mcp__moss_xyz__t", status: "pending" })).toMatchObject({ name: "mcp__moss_xyz__t" });
+    // The call that leaves a card at a turn's end is no step of the conversation, as each make of agent names it; a tool of a connector's by that name is.
+    for (const title of ["mcp__moss_0123456789abcdef__WrapUp", "mcp.moss_0123456789abcdef.WrapUp", "moss_0123456789abcdef/WrapUp", "Tool: moss_0123456789abcdef/WrapUp"]) {
+      expect(acpRecordEvent({ type: "agent_tool_call", id: "c5", kind: "other", title, status: "pending", rawInput: { recap: "Done." } })).toBeUndefined();
+    }
+    expect(acpRecordEvent({ type: "agent_tool_call", id: "c6", kind: "other", title: "mcp__moss_0123456789abcdef__notes__WrapUp", status: "pending" })).toMatchObject({ name: "mcp__notes__WrapUp" });
     // The output the agent told reaches the result; without one, as before.
     expect(acpRecordEvent({ type: "agent_tool_call_update", id: "c1", status: "completed", output: "acme-pong: hi" })).toEqual({ type: "tool_result", callId: "c1", output: "acme-pong: hi", isError: false });
     expect(acpRecordEvent({ type: "agent_tool_call_update", id: "c1", status: "completed" })).toEqual({ type: "tool_result", callId: "c1", output: "", isError: false });

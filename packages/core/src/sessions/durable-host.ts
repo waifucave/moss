@@ -62,6 +62,7 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { randomUUID } from "node:crypto";
 import { archivedMessage } from "./send-message";
 import { HEARD_MAX, isIdleNotice, type IdleNotice } from "./session-watches";
 import { isWatched, WATCHED_MAX, type WatchedPr } from "./work/watches";
@@ -93,6 +94,7 @@ import {
 } from "../contracts/session-host";
 import { EARLIER_ON, letters, saidOf } from "./wire";
 import type { InputHint } from "./input-question";
+import { CLOSING_CARD_AWAY_EVENT, CLOSING_CARD_EVENT, closingAfter, type ClosingCard, type HeldClosing } from "./closing-card";
 import { blocking } from "../loop-watch";
 import { readJson, readJsonOrWhy, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
@@ -228,7 +230,7 @@ export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "ses
  *  this one). */
 export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted", INPUTS_TAKEN_EVENT, INPUTS_WITHDRAWN_EVENT, INPUTS_DROPPED_EVENT, OWED_EVENT, OWED_DONE_EVENT,
   "secret_saved", "outbound_delivery", "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn",
-  "command_approval_started", "command_approval_finished", "command_approval_not_run"]);
+  "command_approval_started", "command_approval_finished", "command_approval_not_run", CLOSING_CARD_EVENT, CLOSING_CARD_AWAY_EVENT]);
 
 /** What a copied `session_grant` becomes in this computer's log (review N7, H-M3): a record of another computer's grant,
  *  which grants nothing here (`SessionGrants` reads only `session_grant`) and, core-only, is never sent to clients. */
@@ -679,6 +681,8 @@ interface Hosted {
   /** The turn a release or an engine stop just ended, whose late acks may still take its put-back inputs out of line. */
   lastEnded?: Running;
   questions: Map<string, OpenQuestion>;
+  /** The card its agent left as it ended its turn (`closing-card.ts`). */
+  closing?: HeldClosing;
   cards: number;
   /** A turn's start the disk refused, to be tried again. */
   retry?: ReturnType<Clock["setTimeout"]>;
@@ -910,6 +914,7 @@ class Replay {
   /** Whether the log's first record is a copy from another computer. */
   copy: boolean | undefined;
   readonly questions = new Map<string, OpenQuestion>();
+  closing: HeldClosing | undefined;
   /** The running turn's own inputs when its driver says what it took (`acks`): its start, what folded into it in the order
    *  it was handed, how many were taken, and which were put back already (by their first record's seq). */
   turn: { start: QueueItem | undefined; folds: QueueItem[]; taken: number; back: Set<number>; stoppedByUser?: true } | undefined;
@@ -931,6 +936,7 @@ class Replay {
       rememberSend(this, r);
       return;
     }
+    this.closing = closingAfter(this.closing, r);
     switch (r.type) {
       case "input": {
         // An input put back in line: where the host put it, and never a second answer to its sender's id.
@@ -2824,6 +2830,23 @@ export class DurableSessionHost implements SessionHost {
     return kept;
   }
 
+  /** Its agent leaves a card as it ends its turn. False: this turn has left one already. */
+  leaveClosing(id: string, card: Omit<ClosingCard, "id">): boolean {
+    const s = this.#must(id);
+    if (s.closing !== undefined && !s.closing.shows) return false;
+    this.recordCore(id, { type: CLOSING_CARD_EVENT, id: randomUUID(), ...card });
+    return true;
+  }
+
+  /** The person puts that card away; one that is gone already stays gone. The words it was said with bring no reminder of the same question. */
+  putAwayClosing(id: string, card: string): void {
+    const s = this.#must(id);
+    if (s.closing?.shows !== true || s.closing.card.id !== card) return;
+    const asked = s.closing.card.ask !== undefined;
+    const { seq } = this.recordCore(id, { type: CLOSING_CARD_AWAY_EVENT, id: card });
+    if (asked) this.rememberInput(id, { seq, closed: true });
+  }
+
   /** Changes what a session's view says about it: its computer, title, model or effort (a bot's main conversation
    *  follows its bot's settings). */
   update(id: string, patch: SessionSpecPatch): SessionView {
@@ -3311,6 +3334,7 @@ export class DurableSessionHost implements SessionHost {
     for (const [k, v] of replay.deliveryIds) s.deliveryIds.set(k, v);
     s.questions.clear();
     for (const [k, q] of replay.questions) s.questions.set(k, q);
+    holdClosing(s, replay.closing);
     if (replay.running && replay.runningOn !== undefined && replay.runningOn !== this.#computer) s.foreignTurn = { on: replay.runningOn };
     else delete s.foreignTurn;
     s.late = undefined;
@@ -3418,6 +3442,7 @@ export class DurableSessionHost implements SessionHost {
     for (const [k, v] of hosted.clientIds) replay.clientIds.set(k, v);
     for (const [k, v] of hosted.deliveryIds) replay.deliveryIds.set(k, v);
     for (const [k, q] of hosted.questions) replay.questions.set(k, q);
+    replay.closing = hosted.closing;
     let appended = 0;
     /** The drive took only the first of them (it is full): the log holds those, so the session does too, and the sync asks for the rest again. */
     let refused: { why: unknown } | undefined;
@@ -3446,6 +3471,7 @@ export class DurableSessionHost implements SessionHost {
     for (const [k, v] of replay.deliveryIds) hosted.deliveryIds.set(k, v);
     hosted.questions.clear();
     for (const [k, q] of replay.questions) hosted.questions.set(k, q);
+    holdClosing(hosted, replay.closing);
     // A turn the runner has open is caught up only if this computer takes the session over.
     if (replay.running && replay.runningOn !== undefined && replay.runningOn !== this.#computer) hosted.foreignTurn = { on: replay.runningOn };
     else delete hosted.foreignTurn;
@@ -4894,6 +4920,7 @@ export class DurableSessionHost implements SessionHost {
     s.pending = s.pending.filter(held);
     for (const ids of [s.clientIds, s.deliveryIds]) for (const [id, at] of [...ids]) if (at.seq >= told) ids.delete(id);
     for (const [id, q] of [...s.questions]) if (q.seq >= told) s.questions.delete(id);
+    if (s.closing !== undefined && s.closing.seq >= told) delete s.closing;
     delete s.late;
     for (const w of waited) if (w.fail !== undefined) this.#letOut(s, () => w.fail!(err));
     this.#emitView(s);
@@ -5088,6 +5115,7 @@ export class DurableSessionHost implements SessionHost {
     // A copy's owed deliveries are the computer running it's to deliver.
     if (!s.copy) for (const [k, v] of replay.owed) s.owed.set(k, v);
     for (const [k, q] of replay.questions) s.questions.set(k, q);
+    holdClosing(s, replay.closing);
     for (const c of replay.closedCalls) s.closedCalls.add(c);
     this.#sessions.set(meta.id, s);
     // A reaction the engine stopped before the bot heard of it.
@@ -5609,8 +5637,11 @@ export class DurableSessionHost implements SessionHost {
     indexReport(s, record);
     if (body.type === "input" && body.input.from === "user") this.#answeredInput(s, record.seq);
     const moved = body.type === "driver" && trackQuestion(s.questions, body.event, { seq: record.seq, ts: record.ts });
+    const closed = s.closing?.shows === true;
+    holdClosing(s, closingAfter(s.closing, record));
     this.#tell(s, record);
-    if (moved) this.#emitView(s);
+    // (One that begins to show is told with the status that follows its turn's end: a turn that begins at once leaves none.)
+    if (moved || (closed && s.closing === undefined)) this.#emitView(s);
     return record;
   }
 
@@ -5748,12 +5779,14 @@ export class DurableSessionHost implements SessionHost {
   #viewOf(s: Hosted): SessionView {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
-    const { icon: _copied, turnTokens: _then, manyAgents: _many, inputQuestion: _old, ...was } = structuredClone(s.view);
+    const { icon: _copied, turnTokens: _then, manyAgents: _many, inputQuestion: _old, closing: _shown, ...was } = structuredClone(s.view);
     const listed = s.meta.kept?.listed;
     const view = listed === undefined ? was : { ...was, status: listed.status, updatedAt: listed.at, listed: true as const };
     if (s.statusLabel && !view.label && view.status === "idle") view.label = s.statusLabel;
     const hint = s.meta.inputHint;
-    if (this.#inputQuestions && hint && !("closed" in hint)) Object.assign(view, { inputQuestion: { ...hint } });
+    const closing = listed === undefined && s.closing?.shows === true ? s.closing.card : undefined;
+    // (The card holds the question already: no reminder of the same words beside it.)
+    if (this.#inputQuestions && hint && !("closed" in hint) && closing?.ask === undefined) Object.assign(view, { inputQuestion: { ...hint } });
     // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.
     const about = view.project === undefined ? undefined : this.projects.get(view.project.id);
     if (about?.finishedAt !== undefined) delete view.project;
@@ -5766,7 +5799,7 @@ export class DurableSessionHost implements SessionHost {
     const shows = this.#shows.get(s.meta.id);
     const terminals = this.#terminals.get(s.meta.id);
     const remote = this.#remoteCards.get(s.meta.id) ?? 0;
-    const result: SessionView = { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards + remote, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.tasks.manyOf(s.meta.id)), ...graph, ...(icon === undefined ? {} : { icon }) };
+    const result: SessionView = { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards + remote, questions: s.questions.size + (closing?.ask === undefined ? 0 : 1) }, ...(closing === undefined ? {} : { closing: { ...closing } }), ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.tasks.manyOf(s.meta.id)), ...graph, ...(icon === undefined ? {} : { icon }) };
     if (remote > 0 && listed === undefined) this.#localCounts.set(result, s.cards);
     return result;
   }
@@ -5781,6 +5814,11 @@ export class DurableSessionHost implements SessionHost {
 /** Whether the event is an answer someone gave a question: kept as a message is, before the agent has it. */
 const answersQuestion = (event: { type: string; [key: string]: unknown }): boolean =>
   event.type === "question_resolved" && !["aborted", "superseded", "timeout", "emit-failure"].includes(String(event["by"]));
+
+function holdClosing(s: Hosted, closing: HeldClosing | undefined): void {
+  if (closing === undefined) delete s.closing;
+  else s.closing = closing;
+}
 
 /** Later messages win across environments. At the same message an explicit dismissal wins. */
 function newerHint(s: Hosted, next: InputHint): boolean {

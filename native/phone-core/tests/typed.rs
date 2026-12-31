@@ -679,6 +679,24 @@ fn a_question_in_a_reply_is_optional_and_does_not_count_as_a_card() {
 }
 
 #[test]
+fn the_card_an_agent_left_comes_with_its_question_and_answers_or_as_a_recap_alone() {
+    let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+    assert_eq!(engine::session_row(&v).unwrap().closing, None);
+    v["closing"] = json!({ "id": "k1", "recap": "The rows are in.", "ask": "Publish the page?", "actions": ["Publish it", "Pub\u{200b}lish", 7, " "], "later": true });
+    let card = engine::session_row(&v).unwrap().closing.unwrap();
+    assert_eq!((card.id.as_str(), card.recap.as_str(), card.ask.as_deref()), ("k1", "The rows are in.", Some("Publish the page?")));
+    // What never shows is drawn, so what is sent is what was read.
+    assert_eq!(card.actions, ["Publish it", "PubU+200Blish"]);
+    // Answers without a question say nothing, and a card that can't be put away or says nothing is none; the session stays.
+    v["closing"] = json!({ "id": "k2", "recap": "Done.", "actions": ["Yes"] });
+    assert_eq!(engine::session_row(&v).unwrap().closing, Some(engine::ClosingCard { id: "k2".into(), recap: "Done.".into(), ask: None, actions: vec![] }));
+    for bad in [json!({ "recap": "Done." }), json!({ "id": "k3" }), json!("k4")] {
+        v["closing"] = bad;
+        assert_eq!(engine::session_row(&v).unwrap().closing, None);
+    }
+}
+
+#[test]
 fn a_session_says_how_far_the_person_has_seen_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
