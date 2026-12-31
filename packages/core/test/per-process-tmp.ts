@@ -50,6 +50,7 @@
 // `.bun-version`'s prints (./bun-pin-warning.ts).
 import "./bun-pin-warning";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { basename, join } from "node:path";
@@ -111,11 +112,20 @@ function watchAndRemove(root: string): boolean {
 
 /** The runtime's session folders of this run that lie in the shared folder, the one the person's own MOSS uses. Each is named after the folder its session
  *  ran in, and this run's all lie in its root, whose name no other run has. (The runtime cuts a long name short: under a Mac's own temp folder the root's
- *  name is cut off and nothing is found; under Linux's `/tmp`, as in CI, it is there.) */
+ *  name is cut off and nothing is found; under Linux's `/tmp`, as in CI, it is there.) From runtime 0.0.171 on the name is a short hash of
+ *  that folder's path: it is looked for among those of this run's folders that are still there, two levels deep. */
 export function leftInSharedTemp(root = perProcessTmp.root, shared = "/tmp"): string[] {
   if (root === undefined || process.platform === "win32") return [];
   const who = `moss-${userInfo().uid}`;
-  try { return readdirSync(join(shared, who, who)).filter((n) => n.includes(basename(root))); } catch { return []; }
+  const under = (dir: string): string[] => { try { return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? [e.name] : [])); } catch { return []; } };
+  const left = under(join(shared, who, who)).filter((n) => n.includes(basename(root)));
+  const hashed = under(join(shared, who)).filter((n) => /^[0-9a-f]{8}$/.test(n));
+  if (hashed.length === 0) return left;
+  const ours = new Set<string>();
+  for (const a of under(root)) for (const dir of [join(root, a), ...under(join(root, a)).map((b) => join(root, a, b))]) {
+    ours.add(createHash("sha256").update(dir.replace(/[^A-Za-z0-9]/g, "-")).digest("hex").slice(0, 8));
+  }
+  return [...left, ...hashed.filter((n) => ours.has(n))];
 }
 
 function install(): PerProcessTmp {

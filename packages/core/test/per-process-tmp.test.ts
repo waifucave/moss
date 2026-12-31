@@ -1,6 +1,7 @@
 // Every test process gets its own temp root and nothing it makes outlives the run (per-process-tmp.ts).
 // The user's per-user temp folder reached ~878,000 entries because tests never cleaned up after themselves.
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +53,14 @@ describe("the runtime's temp folders of the sessions a test runs", () => {
     const mine = `-private-tmp-moss-test-Abc123-moss-home-x`;
     for (const n of [mine, "-private-tmp-moss-test-Other1-moss-home-x", "-Users-someone-project"]) mkdirSync(join(shared, who, who, n), { recursive: true });
     expect(leftInSharedTemp("/private/tmp/moss-test-Abc123", shared)).toEqual([mine]);
+  });
+
+  test("the same where the runtime names it by a hash of the folder", () => {
+    const shared = mkdtempSync(join(tmpdir(), "moss-shared-")), root = mkdtempSync(join(tmpdir(), "moss-run-"));
+    const project = join(root, "home", "project"), named = (dir: string) => createHash("sha256").update(dir.replace(/[^A-Za-z0-9]/g, "-")).digest("hex").slice(0, 8);
+    mkdirSync(project, { recursive: true });
+    for (const n of [named(project), named("/Users/someone/project")]) mkdirSync(join(shared, `moss-${process.getuid!()}`, n), { recursive: true });
+    expect(leftInSharedTemp(root, shared)).toEqual([named(project)]);
   });
 });
 
