@@ -14,6 +14,7 @@ import { spawnSync } from "node:child_process";
 import { check as askProgram } from "../craft/program-check";
 import { engineFile } from "./lib";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
+import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { installersOf, type AppKey } from "./artifacts";
 import { HOST_HELPER, HOST_TREE_DIR, hostExecutableName } from "./two-apps";
 import { mountDmg, unmountDmg, type Runner } from "./disk-image";
@@ -147,16 +148,20 @@ function whereIs(local: string, product: string): string {
 }
 
 /** What an app's folder holds: one digest over every file's path and bytes, and how many of its files have a second name. */
-function holds(dir: string): { digest: string; second: number } {
+function holds(dir: string): { digest: string; second: number; bytes: number; whole: number } {
   const all = createHash("sha256");
-  let second = 0;
+  let second = 0, bytes = 0, whole = 0;
   for (const rel of (readdirSync(dir, { recursive: true }) as string[]).sort()) {
     const st = lstatSync(join(dir, rel));
     if (!st.isFile()) continue;
-    if (st.nlink > 1) second++;
+    whole += st.size;
+    if (st.nlink > 1) {
+      second++;
+      bytes += st.size;
+    }
     all.update(`${rel}\0${createHash("sha256").update(readFileSync(join(dir, rel))).digest("hex")}\0`);
   }
-  return { digest: all.digest("hex"), second };
+  return { digest: all.digest("hex"), second, bytes, whole };
 }
 
 /** Fewer second names than this is not "kept once": the shared files of 16 KiB and more are over a thousand. */
@@ -182,14 +187,15 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
     rmSync(at, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   };
   const once = (what: string, key: AppKey) => {
-    const second = holds(dirs[key]).second;
-    console.log(`install-check: one copy, ${what}: ${second} files of ${APPS[key].product} have a second name`);
+    const { second, bytes, whole } = holds(dirs[key]);
+    const mb = (n: number) => `${(n / 1e6).toFixed(0)} MB`;
+    console.log(`install-check: one copy, ${what}: ${second} files of ${APPS[key].product} have a second name (${mb(bytes)} of its ${mb(whole)})`);
     must(`${what}: what both apps carry is kept once`, second > ONE_COPY_MOST, `${second} files with a second name`);
   };
   /** Runs `step` while `key`'s engine runs from its app folder; the engine is still there after it. */
   const beside = (key: AppKey, step: () => void) => {
     const home = mkdtempSync(join(tmpdir(), "moss-one-copy-"));
-    const running = Bun.spawn([engine(key), "daemon", "run"], { env: { ...process.env, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
+    const running = Bun.spawn([engine(key), "daemon", "run"], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
     try {
       Bun.sleepSync(20_000);
       must(`${APPS[key].product}'s engine runs`, running.exitCode === null, `exit ${running.exitCode}`);
