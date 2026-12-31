@@ -167,6 +167,8 @@ public actor FakeEngineClient: EngineClient {
         case codeQuestionsOver
         /// A coding session that plans: its finished plan waits, an earlier one is over.
         case codePlan
+        /// The coding session c1 ended its turn with a card: where things stand, a question and its answers (the second in Japanese, four of them).
+        case closingCard, closingCardJa
         /// Paired; two chats among the sessions, one still without a title.
         case chats
         /// The same, the first chat with two versions.
@@ -831,6 +833,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; if r.id == "c1" { r.level = "plan:ask-risky" }; return r }
             conversations["c1"] = SampleData.codePlan
+        case .closingCard, .closingCardJa:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { $0.id == "c1" ? SampleData.withClosing($0, japanese: scenario == .closingCardJa) : $0 }
+            conversations["c1"] = SampleData.closingTurn(japanese: scenario == .closingCardJa)
         case .codeQuestionsOver:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1730,6 +1737,18 @@ public actor FakeEngineClient: EngineClient {
     }
     public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? (id == "c1" ? "c3" : "c1") : nil }
+    public private(set) var cardsPutAway: [(session: String, card: String)] = []
+    public func putAway(_ id: String, card: String) async throws {
+        try await maybeFail()
+        cardsPutAway.append((id, card))
+        if sessionList.contains(where: { $0.id == id && $0.closing?.id == card }) { closingGoes(id) }
+    }
+    /// The person wrote or put it away.
+    private func closingGoes(_ session: String) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session && $0.closing != nil }) else { return }
+        sessionList[i].closing = nil; sessionList[i].needsYou = nil
+        emit(.sessionChanged(sessionList[i]))
+    }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         SessionOutputs(items: [.init(id: "Test report.html", name: "Test report.html", kind: "page")], more: 0)
     }
@@ -1956,6 +1975,7 @@ public actor FakeEngineClient: EngineClient {
         conversations[session, default: []].append(m)
         if loseAnswer { loseAnswer = false; throw Failure("No answer") }
         emit(.message(subject: session, m))
+        closingGoes(session)
         let isBot = botList.contains { $0.mainSession == session }
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
         statusLines[session] = line

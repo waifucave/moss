@@ -173,6 +173,7 @@ enum Records {
                                        version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) },
                                        branchOf: r.branchOf, startedBy: r.startedBy,
                                        inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
+        row.closing = r.closing.map { MossPhoneKit.ClosingCard(id: $0.id, recap: $0.recap, ask: $0.ask, actions: $0.actions) }
         row.label = r.label; row.transcript = r.transcript; row.unread = r.unread ? true : nil
         row.turnTokens = r.turnTokens; row.pinsAt = r.pinsAt
         row.repository = r.repository

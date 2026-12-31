@@ -796,6 +796,7 @@
 "Couldn’t open this repository on %@." = "Couldn’t open this repository on %1$@.";
 "Couldn’t open this repository on %lld." = "Couldn’t open this repository on %1$lld.";
 "Couldn’t preview this file" = "Couldn’t preview this file";
+"Couldn’t put that away." = "Couldn’t put that away.";
 "Couldn’t read " = "Couldn’t read ";
 "Couldn’t read more outputs." = "Couldn’t read more outputs.";
 "Couldn’t read progress." = "Couldn’t read progress.";
@@ -3680,6 +3681,7 @@
 "Where Claude runs" = "Where Claude runs";
 "Where it is kept" = "Where it is kept";
 "Where it runs" = "Where it runs";
+"Where things stand" = "Where things stand";
 "Where your messages go" = "Where your messages go";
 "Which environment becomes the main one?" = "Which environment becomes the main one?";
 "White" = "White";

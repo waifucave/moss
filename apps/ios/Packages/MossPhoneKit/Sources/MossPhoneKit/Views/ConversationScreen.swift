@@ -147,6 +147,11 @@ public struct ConversationScreen: View {
 
     /// The permission card in the message box: one at a time, the oldest first. One that is over (answered on another device, or out of time)
     /// leaves by itself and the next one comes, but not under a finger.
+    /// What the session's agent left as its turn ended; a card that asks, a recording and an open thread come before it.
+    private var closing: ClosingCard? {
+        guard model.kind != .bot, asking == nil, !hold.speaking, model.openThread == nil, let row = sessionControls?.row, row.id == model.sessionID else { return nil }
+        return row.closing
+    }
     private var asking: Card? { hold.card ?? (hold.speaking ? nil : oldest) }
     private var oldest: Card? {
         waitingCards.filter { ![.expired, .answeredElsewhere].contains(cards.note(for: $0)) }.min { $0.issuedAt < $1.issuedAt }
@@ -576,6 +581,10 @@ public struct ConversationScreen: View {
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
+                                if let card = closing {
+                                    // The next card is a new view: it stands again after one that was put away.
+                                    ClosingCardView(card: card, model: model).id(card.id)
+                                }
                                 ComposerView(model: model, placeholder: model.openThread != nil ? phoneText("Reply") : topBot.map { phoneText("Message {0}", $0.name) } ?? phoneText(model.placeholder),
                                              accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards, onCardTouch: { [hold] in hold.touched($0) }, onSpeaking: { [hold] in hold.speaking = $0 })
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }

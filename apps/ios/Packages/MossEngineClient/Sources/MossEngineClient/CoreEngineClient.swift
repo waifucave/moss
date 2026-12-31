@@ -2106,6 +2106,9 @@ public actor CoreEngineClient: EngineClient {
         struct Answer: Decodable { let session: String? }
         return try JSONDecoder().decode(Answer.self, from: try await boxCall("session.answerProposal", ["id": id, "proposal": proposal, "start": start], link())).session
     }
+    public func putAway(_ id: String, card: String) async throws {
+        _ = try await boxCall("session.putAway", ["id": id, "card": card], link())
+    }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         try JSONDecoder().decode(SessionOutputs.self, from: try await boxCall("session.outputs", ["id": id, "limit": 100], link()))
     }

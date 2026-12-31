@@ -538,6 +538,10 @@ for AP in light dark; do
   shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions
   shoot $AP code $CODE questions-over -screen session -open c1 -scenario codeQuestionsOver -scrollTo 'c1#1'
   shoot $AP code $CODE plan -screen session -open c1 -scenario codePlan
+  shoot $AP code $CODE closing-card -screen session -open c1 -scenario closingCard
+  shoot $AP code $CODE closing-card-largest -screen session -open c1 -scenario closingCard -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE closing-card-ja -screen session -open c1 -scenario closingCardJa -moss.phone.language ja
+  shoot $AP code $CODE closing-card-list -screen sessions -scenario closingCard
   shoot $AP code $CODE questions-over-end -screen session -open c1 -scenario codeQuestionsOver
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
