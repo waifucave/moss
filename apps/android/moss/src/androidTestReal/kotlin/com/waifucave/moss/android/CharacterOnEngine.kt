@@ -295,8 +295,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 judged += "${called(k)}: the chat has too few pictures: $drawn" to (pictures(k) * 4 >= pictures(kinds[0]) * 3)
                 judged += "${called(k)}: the chat's frames take longer: $took" to (middle(k) <= middle(kinds[0]) + 17)
             }
-            // With less motion (a phone without animations) she stands still at the top: her hair, which a blink and her mouth leave as it is, is the same picture
-            // again and again.
+            // With less motion (a phone without animations) she stands still at the top: the edge of her hair beside her face, which a blink and her mouth leave as it
+            // is, is the same picture again and again. (Its edge: in the middle the 2D one's hair is one colour, and looks the same however she moves.)
             for ((figure, says) in listOf("alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)")) {
                 fun looked(motion: Int): Boolean {
                     shell("settings put global animator_duration_scale $motion")
@@ -304,7 +304,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     opened(figure) {
                         stands(says, "animations $motion"); SystemClock.sleep(3_000)
                         val at = android.graphics.Rect().also { find("her") { n -> n.stateDescription?.toString() == says }.getBoundsInScreen(it) }
-                        fun hair() = ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).let { Bitmap.createBitmap(it, at.centerX() - 14, at.top + 5, 28, 8) }
+                        fun hair() = ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).let { Bitmap.createBitmap(it, at.centerX() + at.width() / 3, at.top + at.height() / 10, at.width() / 6, at.height() / 2) }
                         val first = hair()
                         repeat(12) { SystemClock.sleep(400); if (!hair().sameAs(first)) moves = true }
                         Log.i("MossE2E", "long chat, $says, animations $motion: her hair moves: $moves, her page uses ${draws(pkg)} s of processor in 5 s")
