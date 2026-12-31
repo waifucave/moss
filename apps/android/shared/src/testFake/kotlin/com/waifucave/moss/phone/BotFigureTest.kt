@@ -182,6 +182,10 @@ class BotFigureTest {
         for (none in listOf("https://example.com/a.png", "data:image/png;base64," + "A".repeat(70_000))) { held(none); assertNull(m.held) }
         held("data:image/webp;base64,AAAA"); assertEquals("data:image/webp;base64,AAAA", m.held)
         m.holds(false); assertTrue(!page.last("hold").getBoolean("on") && m.held == null)
+        // A page comes over the chat while she is held: each says its own, and she goes on only once neither keeps her.
+        m.holds(true); m.rests(BotFigureModel.Rest(hidden = true)); m.holds(false)
+        assertTrue("she goes on under the page", m.paused && page.paused && !page.last("hold").getBoolean("on"))
+        m.rests(BotFigureModel.Rest()); assertTrue("she doesn't go on", !m.paused && !page.paused && m.held == null)
         // And when it is saved again, her page goes: her picture stands.
         m.rests(BotFigureModel.Rest(saves = true))
         assertTrue(m.state == BotFigureModel.State.Rests && page.closed)
@@ -385,14 +389,17 @@ class BotFigureInTheAppTest {
         val a = stands(first, app)
         apart = 48; goes(1_000) { scrolled = true }
         assertTrue("the frames fall behind, and she doesn't hold within the first scroll", a.holds() && app.slow)
-        goes(400) { scrolled = false }
-        assertFalse("she goes on once it has come to rest", a.holds())
+        // The pause between two swipes keeps her held; a longer rest doesn't.
+        goes(300) { scrolled = false }
+        assertTrue("she goes on between two swipes", a.holds())
+        goes(300) { scrolled = true }; goes(1_000) { scrolled = false }
+        assertFalse("she doesn't go on once it has come to rest", a.holds())
         // Another chat, though the frames would keep up now: from the first moment, without a look at them.
         val b = stands(second, app); apart = 16; asked = 0
         goes(400) { scrolled = true }
         assertEquals("another chat looks at the frames anew", 0, asked)
         assertTrue("another chat doesn't have her hold", b.holds())
-        goes(400) { scrolled = false }
+        goes(1_000) { scrolled = false }
         // The app started anew, and its frames keep up.
         val c = stands(third, quick)
         goes(3_000) { scrolled = true }

@@ -225,7 +225,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         val scale = String(shell("settings get global animator_duration_scale")).trim()
         try {
             shell("settings put global animator_duration_scale 1")
-            // What is judged is judged at the end: nothing here keeps the memory's part from being measured.
+            // What is judged is judged at the end, all of it: nothing here keeps the memory's part from being measured.
             val judged = mutableListOf<Pair<String, Boolean>>()
             // Where the frames fall behind, the app has her hold her pose, within the first swipe.
             opened("alpha") { app ->
@@ -320,7 +320,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 judged += "$says: she moves although less motion is asked for" to !looked(0)
                 judged += "$says: this row can't see her move" to looked(1)
             }
-            for ((what, holds) in judged) assertTrue(what, holds)
+            val missed = judged.filter { !it.second }.map { it.first }
+            assertTrue("${missed.size} missed:\n${missed.joinToString("\n")}", missed.isEmpty())
         } finally {
             System.clearProperty("moss.character.scrolled")
             shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
