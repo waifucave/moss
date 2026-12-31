@@ -275,6 +275,10 @@ final class CardFieldsTests: XCTestCase {
         XCTAssertTrue(model.mayAnswer(card), "read once, whatever stands in sight now")
         model.stands("box", .init(card, height: 900, room: 300, scrolls: true, endInSight: false, inFront: true))
         XCTAssertFalse(model.mayAnswer(card), "its words are longer now: read to their end again")
+        await stands(end: true)
+        for _ in 0..<200 where !model.mayAnswer(card) { try? await Task.sleep(for: .milliseconds(10)) }
+        model.stands("box", .init(card, height: 900, room: 300, scrolls: true, endInSight: false, inFront: true, unfolded: "details"))
+        XCTAssertTrue(model.mayAnswer(card), "Details the person opened are beside its question")
     }
 
     /// (c) The offset moved without a size change, by no hand of the person's (the anchor placing it at its bottom): the

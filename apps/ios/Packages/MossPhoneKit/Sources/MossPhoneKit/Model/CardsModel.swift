@@ -71,7 +71,10 @@ public final class CardsModel {
         public var scrolls: Bool
         public var endInSight: Bool
         public var inFront: Bool
-        public init(_ card: Card, height: CGFloat, room: CGFloat, scrolls: Bool, endInSight: Bool, inFront: Bool) {
+        /// What the person opened in it (Details, a part cut short): its words are longer for that, and stay read.
+        public var unfolded: String
+        public init(_ card: Card, height: CGFloat, room: CGFloat, scrolls: Bool, endInSight: Bool, inFront: Bool, unfolded: String = "") {
+            self.unfolded = unfolded
             self.card = CardsModel.key(card); self.height = height; self.room = room; self.scrolls = scrolls; self.endInSight = endInSight; self.inFront = inFront
         }
     }
@@ -81,11 +84,11 @@ public final class CardsModel {
     /// The ones among them whose words scroll, for what they say they wait for.
     private var scrolling: Set<String> = []
     /// The cards whose last line was in sight, by id and hash, and how they stood then. It holds for that much room: a card that stood whole and is cut
-    /// short by a smaller place or larger letters has to be read to its end again.
+    /// short by a smaller place or larger letters, there or where its view was made anew, has to be read to its end again.
     private var ended: [String: Seen] = [:]
     private struct Seen: Equatable {
-        let place: String, height: CGFloat, room: CGFloat, whole: Bool
-        func holds(for now: Standing, in place: String) -> Bool { place != self.place || (now.height <= height + 1 && now.room >= room - 1) }
+        let height: CGFloat, room: CGFloat, whole: Bool, unfolded: String
+        func holds(for now: Standing) -> Bool { now.unfolded != unfolded || (now.height <= height + 1 && now.room >= room - 1) }
     }
     @ObservationIgnored private var looking: Task<Void, Never>?
     /// Waits for the next presented frame. Rows without a screen give their own.
@@ -100,13 +103,15 @@ public final class CardsModel {
         if scrolling.contains(now.card) != now.scrolls { if now.scrolls { scrolling.insert(now.card) } else { scrolling.remove(now.card) } }
         standing[place] = now
         eyes[place] = eye
-        if !now.endInSight, let seen = ended[now.card], !seen.holds(for: now, in: place) {
+        if now.inFront, !now.endInSight, let seen = ended[now.card], !seen.holds(for: now) {
             ended[now.card] = nil
             // What was open in it counted with the whole card.
             if seen.whole, let card = cards.first(where: { Self.key($0) == now.card }) { readToEnd.subtract(openedParts(card)) }
         }
         ask()
     }
+    /// How the cards stand and what was seen of them, for a row that fails.
+    var standings: String { "stands \(standing.values.map { $0 }) seen \(ended) eyes \(eyes.values.map(\.seesIt))" }
     func leaves(_ place: String) { standing[place] = nil; eyes[place] = nil }
 
     private func inSight(_ s: Standing) -> Card? {
@@ -118,9 +123,9 @@ public final class CardsModel {
         card.cutFields.filter { opened[card.id]?.contains($0) == true }.flatMap { $0 == Card.childrenField ? (card.children ?? []).map { Self.boxField($0.id) } : [$0] }.map { Self.key(card, $0) }
     }
     private var unanswered: Bool {
-        standing.contains { place, s in
+        standing.values.contains { s in
             guard let card = inSight(s) else { return false }
-            return ended[s.card]?.holds(for: s, in: place) != true || !s.scrolls && !openedParts(card).allSatisfy(readToEnd.contains)
+            return ended[s.card]?.holds(for: s) != true || !s.scrolls && !openedParts(card).allSatisfy(readToEnd.contains)
         }
     }
     /// Asks at each presented frame while a card stands with its last line in sight and isn't counted yet. It counts once it stood the same through a frame.
@@ -140,9 +145,9 @@ public final class CardsModel {
         }
     }
     private func count() {
-        for (place, s) in standing {
+        for s in standing.values {
             guard let card = inSight(s) else { continue }
-            if ended[s.card]?.holds(for: s, in: place) != true { ended[s.card] = Seen(place: place, height: s.height, room: s.room, whole: !s.scrolls) }
+            if ended[s.card]?.holds(for: s) != true { ended[s.card] = Seen(height: s.height, room: s.room, whole: !s.scrolls, unfolded: s.unfolded) }
             let parts = s.scrolls ? [] : openedParts(card)
             if !parts.allSatisfy(readToEnd.contains) { readToEnd.formUnion(parts) }
         }

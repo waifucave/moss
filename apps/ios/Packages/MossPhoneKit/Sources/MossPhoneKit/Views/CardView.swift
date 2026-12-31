@@ -160,7 +160,7 @@ public struct CardView: View {
 
     @ViewBuilder private var parts: some View {
         if let model {
-            WordsOverAnswers(model: model, card: card, room: max(leastOfCard, (page.isEmpty ? 700 : page.height) * 0.62 - 32), price: note == nil ? card.price : nil) { words } answers: { foot }
+            WordsOverAnswers(model: model, card: card, room: max(leastOfCard, (page.isEmpty ? 700 : page.height) * 0.62 - 32), price: note == nil ? card.price : nil, unfolded: "\(detailsShown) \(everything) \(opened.sorted().joined(separator: ","))") { words } answers: { foot }
         } else {
             VStack(alignment: .leading, spacing: 12) { words; foot }
         }
@@ -495,6 +495,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     let card: Card
     let room: CGFloat
     let price: String?
+    let unfolded: String
     @ViewBuilder let words: Words
     @ViewBuilder let answers: Answers
     @State private var whole: CGFloat = 0
@@ -518,7 +519,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     private var long: Bool { whole > free + 1 }
     private var most: CGFloat { long && price != nil ? max(96, free - priced - 12) : free }
     private func standing(here: Bool) -> CardsModel.Standing {
-        .init(card, height: whole, room: most, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight))
+        .init(card, height: whole, room: most, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight), unfolded: unfolded)
     }
 
     var body: some View {

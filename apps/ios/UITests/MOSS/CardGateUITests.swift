@@ -366,7 +366,7 @@ final class CardGateUITests: XCTestCase {
     /// A card that spends money, a little higher than its room: its words go on under the edge, so a yes waits for their last line.
     func testACardThatSpendsWaitsForItsLastLine() throws {
         let app = launch(["-screen", "conversation", "-scenario", "pictureCard", "-open", "alpha"])
-        let once = app.buttons["Allow once"].firstMatch, always = app.buttons["Always allow"].firstMatch, deny = app.buttons["Deny"].firstMatch
+        let once = app.buttons["Allow once"].firstMatch, always = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Always'")).firstMatch, deny = app.buttons["Deny"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 30))
         sleep(4)
         XCTAssertTrue(once.isHittable && always.isHittable && deny.isHittable, "its answers are in sight")

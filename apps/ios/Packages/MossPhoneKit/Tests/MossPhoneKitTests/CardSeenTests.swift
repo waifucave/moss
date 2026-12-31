@@ -8,7 +8,8 @@ import UIKit
     private struct Box: View {
         let cards: CardsModel
         var page: CGFloat = 0
-        var body: some View { VStack { if let card = cards.cards.first { CardView(card: card, in: cards).inTheBox().id(card.id) } }.frame(maxHeight: .infinity, alignment: .top).environment(\.pageBounds, page == 0 ? .zero : CGRect(x: 0, y: 0, width: 402, height: page)) }
+        var made = 0
+        var body: some View { VStack { if let card = cards.cards.first { CardView(card: card, in: cards).inTheBox().id("\(card.id) \(made)") } }.frame(maxHeight: .infinity, alignment: .top).environment(\.pageBounds, page == 0 ? .zero : CGRect(x: 0, y: 0, width: 402, height: page)) }
     }
     @MainActor private final class Place {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
@@ -102,7 +103,7 @@ import UIKit
     }
 
     /// It stood whole while its page was still being laid out, or before the letters grew: what is cut off since was never read.
-    @Test func aCardThatStoodWholeAndIsCutShortWaitsForItsLastLine() async throws {
+    @Test(arguments: [0, 1]) func aCardThatStoodWholeAndIsCutShortWaitsForItsLastLine(anew: Int) async throws {
         let cards = CardsModel(client: FakeEngineClient(scenario: .quiet), app: .moss, now: { SampleData.now }, settleWait: .zero)
         await cards.load()
         let c = card("7")
@@ -112,7 +113,7 @@ import UIKit
         window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil }
         #expect(try await takesAYes(cards))
-        host.rootView = Box(cards: cards, page: 420)
+        host.rootView = Box(cards: cards, page: 420, made: anew)
         window.layoutIfNeeded()
         try await Task.sleep(for: .seconds(2))
         #expect(!cards.mayAnswer(try #require(cards.cards.first)))
@@ -121,6 +122,28 @@ import UIKit
         #expect(box.contentSize.height > box.bounds.height + 1)
         box.setContentOffset(CGPoint(x: 0, y: box.contentSize.height - box.bounds.height), animated: false)
         #expect(try await takesAYes(cards))
+    }
+
+    /// The card that spends money in the conversation itself, a little higher than its room, as the app lays it out.
+    @Test func aCardThatSpendsWaitsForItsLastLineInTheConversation() async throws {
+        let client = FakeEngineClient(scenario: .pictureCard)
+        let model = ConversationModel(source: .bot(try #require(SampleData.bots.first { $0.id == "alpha" })), client: client), cards = CardsModel(client: client, app: .moss, now: { SampleData.now }, settleWait: .zero)
+        await model.load()
+        await cards.load()
+        let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards).environment(\.pageBounds, CGRect(x: 0, y: 0, width: 402, height: 811))), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 811))
+        window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        try await Task.sleep(for: .seconds(3))
+        let card = try #require(cards.cards.first)
+        func mark(_ v: UIView) -> UIScrollView? {
+            if v is CardEyeView { return sequence(first: v.superview, next: { $0?.superview }).lazy.compactMap { $0 as? UIScrollView }.first }
+            return v.subviews.lazy.compactMap(mark).first
+        }
+        let box = try #require(mark(host.view), "\(cards.standings)")
+        #expect(box.contentSize.height > box.bounds.height + 1, "\(cards.standings)")
+        #expect(!cards.mayAnswer(card), "\(cards.standings) box \(box.bounds) of \(box.contentSize) insets \(box.adjustedContentInset)")
+        box.setContentOffset(CGPoint(x: 0, y: box.contentSize.height - box.bounds.height), animated: false)
+        #expect(try await takesAYes(cards), "\(cards.standings)")
     }
 
     /// The view never says that the last line came into sight: the slow look reads it from the screen.

@@ -157,8 +157,9 @@ private struct SeenInViewport: ViewModifier {
         return shown.height > 1 && at.minY >= shown.minY - 1 && at.maxY <= shown.maxY + 1
     }
 }
+final class CardEyeView: UIView {}
 struct CardEyeMark: UIViewRepresentable {
     let eye: CardEye
-    func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; eye.mark = v; return v }
+    func makeUIView(context: Context) -> UIView { let v = CardEyeView(); v.isUserInteractionEnabled = false; eye.mark = v; return v }
     func updateUIView(_ v: UIView, context: Context) { eye.mark = v }
 }
