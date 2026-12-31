@@ -171,7 +171,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             return seen.toList().zipWithNext().filter { (a, b) -> a.second != b.second || a.third != b.third }.map { (a, b) -> a.first to b.first }
         }
         fun List<Pair<Double, Double>>.middleStep(): Int = map { (a, b) -> b - a }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2].toInt() }
-        fun List<Pair<Double, Double>>.aSecond(): Int = if (isEmpty()) 0 else (size * 1000 / sumOf { (a, b) -> b - a }).toInt()
+        fun List<Pair<Double, Double>>.aSecond(): Int = if (isEmpty()) 0 else (this.size * 1000 / sumOf { (a, b) -> b - a }).toInt()
         /** From when until when her picture stood in her place since `from`, as the app's log has it. */
         fun held(from: Long): List<Pair<Long, Long>> {
             val out = mutableListOf<Pair<Long, Long>>()
