@@ -10,7 +10,7 @@ export const TALK_STEP = "a talk with a coding session, aloud: no button while i
 
 const VOICE = "acceptance-voice", STOPPED = "The stand-in stopped by itself.", STAND_IN = "=Acceptance conversation Stand-in";
 /** What the stand-in hears each time, and what it says it cost (its host half's TALK_HEARD and TALK_COST). */
-const HEARD = "Say hello to the talk", COST = "It cost about $0.12";
+const HEARD = "Say hello to the talk", COST = "Estimated cost: $0.12";
 const WAVE = ".cl-composer .cl-voice-wave", ROW = ".cl-sidebar__talk";
 /** In Settings, Voice: the switch, and the stand-in among who one can talk through. */
 const SWITCH = "[data-item=talk] [role=switch]", PICK = "[data-item=talk] .cl-voice-choice__pick[role=radio]";

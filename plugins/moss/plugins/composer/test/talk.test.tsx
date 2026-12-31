@@ -70,7 +70,7 @@ test("ended by itself it says why and leads to Settings; ended, what it cost; bo
   expect([failed.onSettings.mock.calls.length, failed.onAway.mock.calls.length]).toEqual([1, 1]);
   cleanup();
   setup({ phase: "over", costUsd: 0.12 });
-  expect(screen.getByText("It cost about $0.12")).toBeDefined();
+  expect(screen.getByText("Estimated cost: $0.12")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
 });
 

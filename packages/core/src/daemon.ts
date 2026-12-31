@@ -1995,6 +1995,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const pluginGrants = new PluginGrants({
     mossHome, userHome: opts.parts?.userHome ?? homedir(),
     fenced: () => new MossFence({ home: opts.parts?.userHome ?? homedir(), mossHome }).fencedSet(),
+    name: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this environment"),
     // A pick is only for a plugin installed here; before the registry opens, none is known yet.
     installed: (id) => {
       if (grantRegistry === undefined) throw new ContractError("refused", "the plugin registry is still opening; try again in a moment");
@@ -4945,6 +4946,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let coreNotices: CoreNotices | undefined;
   /** What this computer's desktop tells the person of coding sessions, made with them. */
   let deskNotices: DeskNotices | undefined;
+  /** Whether this desktop tells the person of their bots now, while they are at it. */
+  let botsTold: (() => Promise<boolean>) | undefined;
   /** `Suggest`: what an agent or a bot finds and proposes to the person (`registry/suggest.ts`), once the registry is open. */
   let suggestions: Suggestions | undefined, partConnects: PartConnects | undefined;
   // Picked files (`plugin.grant.*`, lane G's pickers): served from the start, not through the registry's late-bound
@@ -5594,7 +5597,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
     store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
     device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
-    desk: async () => deskNotices?.telling(), waiting: () => coreNotices?.waiting(),
+    desk: async () => deskNotices?.telling(), bots: async () => (await botsTold?.()) === true, waiting: () => coreNotices?.waiting(),
   });
   let stopPresence: (() => void) | undefined;
   mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
@@ -6081,6 +6084,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const activeNotices = new ActiveNotices({
       registry: opened.registry,
       language: () => uiLanguage(mossHome),
+      filled: (point) => { if (point.name === "desktop.notifier") engineNotices.drop("desktop-notifier-unavailable"); },
       tell: (point, title, text, unavailable) => {
         if (unavailable && point.name === "desktop.notifier") {
           engineNotices.add({ kind: "desktop-notifier-unavailable", text });
@@ -6627,7 +6631,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
           // The notices of what the person read, archived or deleted go with it.
           if (letGo || e.type === "bot_deleted") { notifyService?.answered(e.id); phoneAlerts.settle(); }
-          if (e.type === "bot_summary_changed") coreNotices?.summary(e.summary.id, e.summary.unread);
+          if (e.type === "bot_summary_changed") { coreNotices?.summary(e.summary.id, e.summary.unread); if (!e.summary.unread) desktopPort.read(); }
           if (e.type === "session_removed") { coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
@@ -6653,21 +6657,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
         let unreadAtStart: Map<string, boolean> | undefined;
-        const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { const push = () => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }; if (deskNotices === undefined) push(); else void deskNotices.phone(u, push); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line),
+        const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, how) => { const push = () => { void phoneAlerts.notify(u, preview, how).catch(() => {}); }; if (deskNotices === undefined) push(); else void deskNotices.phone(u, push, how); }, name: (id) => (side.bots.has(id) ? plainText(side.bots.effective(id).name) : undefined), standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line),
           unread: (bot) => (unreadAtStart ??= new Map(side.bots.summaries().map((s) => [s.id, s.unread]))).get(bot) === true, over: () => phoneAlerts.settle() });
         phoneAlerts.settle();
-        const offLeft = desktopPort.follow(side.host);
+        const offLeft = desktopPort.follow(side.host, (id) => notices?.isUnread(id) === true);
         const router = mossServer!.surfaces.router;
+        const botNoticeOff = async (key: string) => ((await mossServer!.dispatch("plugin.settings.get", { id: "moss/notifications" }, { caller: { kind: "user", client: "app" }, role: "app" })) as { settings?: { key: string; value?: unknown }[] }).settings?.find((s) => s.key === key)?.value === false;
+        const atDesk = async () => {
+          const at = hostSupervision?.door.hostConn() ?? mossServer!.connections().find((c) => c.role === "app" && c.surface === "code");
+          return at !== undefined && ((await mossServer!.ask(at, "app.atDesk", {}, 2_000)) as { active?: unknown }).active === true;
+        };
+        // What the bots' notifier shows the person here, while they are at this computer with MOSS open.
+        const botsToldHere = async (kind?: string) => router.open("moss") && partsRegistry?.registry.entries("notifiers").some((e) => e.pluginId === "moss/notifications" && e.state === "active") === true && !(kind !== "message" && await botNoticeOff("needsYou")) && await atDesk();
+        botsTold = () => botsToldHere();
         const desk = deskNotices = new DeskNotices({
           host: side.host, clock: new SystemClock(), desktop: desktopPort, level: () => deskLevelFrom(settings), inSight: (id) => router.inSight(id), watchSight: (fn) => router.watchSight(fn), open: () => router.open("code"), elsewhere: () => phoneAlerts.deskElsewhere(),
           // The person's "Sounds" switch, which stands with the bots' notices.
-          silent: async () => ((await mossServer!.dispatch("plugin.settings.get", { id: "moss/notifications" }, { caller: { kind: "user", client: "app" }, role: "app" })) as { settings?: { key: string; value?: unknown }[] }).settings?.find((s) => s.key === "sounds")?.value === false,
-          atDesk: async () => {
-            const at = hostSupervision?.door.hostConn() ?? mossServer!.connections().find((c) => c.role === "app" && c.surface === "code");
-            return at !== undefined && ((await mossServer!.ask(at, "app.atDesk", {}, 2_000)) as { active?: unknown }).active === true;
-          },
+          silent: () => botNoticeOff("sounds"), atDesk,
+          bots: { stands: (u) => notices?.stands(u) === true, told: async (u) => (u.kind !== "card" && phoneAlerts.botsElsewhere()) || (await botsToldHere(u.kind)) },
         });
-        return () => { settingsChangeListeners.delete(refreshLabels); sessionLabels?.close(); sessionLabels = undefined; offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; desk.close(); deskNotices = undefined; offLeft(); };
+        return () => { settingsChangeListeners.delete(refreshLabels); sessionLabels?.close(); sessionLabels = undefined; offSuggestions(); offBots(); offEnded(); notices?.close(); coreNotices = undefined; desk.close(); deskNotices = undefined; botsTold = undefined; offLeft(); };
       },
       registry: registry,
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's

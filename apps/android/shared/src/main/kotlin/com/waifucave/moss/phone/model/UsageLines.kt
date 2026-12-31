@@ -29,8 +29,8 @@ internal object UsagePeriod {
 internal enum class UsageMeasure(private val word: String, private val over: String) {
     Cost("Cost", "Cost per day"), Tokens("Tokens", "Tokens per day");
     val title: String get() = phoneText(word)
-    /** Over the bars. */
-    val perDay: String get() = phoneText(over)
+    /** Over the bars. [basis]: whose figure their costs are. */
+    fun perDay(basis: CostBasis?): String = phoneText(if (this == Cost && basis == CostBasis.Estimated) "Estimated cost per day" else over)
 }
 
 /** A day of the person's own, for its bar: [key] `2026-11-25`, [date] "Nov 25", [amount] "$1.20" or "34k tokens". */
@@ -55,9 +55,25 @@ internal val AnswerSpeed.words: String get() {
 private val TokenAmount.tokens get() = input + output
 /** "1.2M in · 34k out". */
 internal val TokenAmount.tokenWords get() = phoneText("{0} in · {1} out", UsageWords.compact(input), UsageWords.compact(output))
+/** Whose figure a cost is: MOSS's own, reckoned from a price list, the provider's, or some of each. None where nothing was paid, or nobody knows. */
+internal enum class CostBasis(private val word: String) {
+    Estimated("Estimated cost"), Partly("Partly estimated"), Reported("Cost");
+    val title: String get() = phoneText(word)
+}
+internal val TokenAmount.basis: CostBasis? get() {
+    val all = usd?.takeIf { it > 0 } ?: return null
+    val told = reported ?: 0.0
+    return if (told >= all - 1e-9) CostBasis.Reported else if (told > 0) CostBasis.Partly else CostBasis.Estimated
+}
+/** The cost with its name, where it stands without one: "Estimated cost $3.10", "$3.10, partly estimated"; a reported one is the sum. */
+internal val TokenAmount.namedCost get() = when (basis) {
+    CostBasis.Estimated -> phoneText("Estimated cost {0}", costWords)
+    CostBasis.Partly -> phoneText("{0}, partly estimated", costWords)
+    else -> costWords
+}
 /** A sum, that it was free, or that nobody knows its price. */
 internal val TokenAmount.costWords get() = if (usd == 0.0 && tokens > 0) phoneText("Free of charge") else usd?.let { UsageWords.money(it) } ?: phoneText("Not priced")
-internal val TokenAmount.words get() = "$tokenWords · $costWords"
+internal val TokenAmount.words get() = "$tokenWords · $namedCost"
 private fun TokenAmount.value(by: UsageMeasure) = if (by == UsageMeasure.Cost) usd ?: 0.0 else tokens.toDouble()
 private fun TokenAmount.amount(by: UsageMeasure) = if (by == UsageMeasure.Tokens) phoneText("{0} tokens", UsageWords.compact(tokens)) else costWords
 
@@ -67,7 +83,7 @@ internal fun List<TokenAmount>.sum(): Pair<TokenAmount, Boolean> {
     val unpriced = size > priced.size
     // Free use beside use without a price: 0 would say it was all free.
     val cost = if (priced.isEmpty()) null else priced.sum().takeUnless { it == 0.0 && unpriced }
-    return TokenAmount("", sumOf { it.input }, sumOf { it.output }, cost) to (cost != null && unpriced)
+    return TokenAmount("", sumOf { it.input }, sumOf { it.output }, cost, reported = mapNotNull { it.reported }.takeIf { it.isNotEmpty() && cost != null }?.sum()) to (cost != null && unpriced)
 }
 
 /** Where all of it was free the cost draws no bars and shares of 0: how much was used says something. [models]: the same use by model. */
@@ -81,7 +97,7 @@ internal fun List<TokenAmount>.headline(by: UsageMeasure, models: List<TokenAmou
     val all = if (missing && sum.usd == 0.0) sum.copy(usd = null) else sum
     val note = if (missing) phoneText("Cost is incomplete. Usage by model couldn’t be loaded.") else phoneText("Some of it is not priced: the cost is at least this").takeIf { partly }
     if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, note)
-    return Triple(all.costWords, all.tokenWords, note)
+    return Triple(all.costWords, all.basis?.let { it.title + " · " + all.tokenWords } ?: all.tokenWords, note)
 }
 
 /** Of totals by day: every day of the person's own ([zone], the one they were asked for) from [from] to [to], one without use at 0, oldest first; the
@@ -91,9 +107,11 @@ internal fun List<TokenAmount>.days(from: Long, to: Long, by: UsageMeasure, zone
     val words = DateTimeFormatter.ofPattern(if (PhoneWords.language == "ja") "M月d日" else "MMM d", PhoneWords.locale)
     fun day(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
     val first = day(from)
+    // One name over the bars says it for all of them, or each says its own.
+    val mixed = sum().first.basis == CostBasis.Partly
     return generateSequence(day(to)) { it.minusDays(1) }.takeWhile { it >= first }.take(most).map { d ->
         val total = used[d.toString()] ?: TokenAmount(d.toString(), 0, 0, 0.0)
-        UsageDay(d.toString(), d.format(words), total.value(by), total.amount(by))
+        UsageDay(d.toString(), d.format(words), total.value(by), if (by == UsageMeasure.Cost && mixed) total.namedCost else total.amount(by))
     }.toList().asReversed()
 }
 
@@ -120,7 +138,7 @@ internal fun List<TokenAmount>.lines(split: UsageSplit, drawn: UsageMeasure = Us
         listOfNotNull(UsageLine(title(a.title), a.words, share(a.value(drawn)), speed = a.speed?.words?.takeIf { split == UsageSplit.Model }), own[a.title]?.takeIf { split == UsageSplit.Bot }?.let { UsageLine(phoneText("On its own"), it.words, share(it.value(drawn)), true) }) +
             parts.filter { service(it.title) }.groupBy { it.title.substringAfter(':') }.toSortedMap().map { (key, uses) ->
                 val (part, partial) = uses.sum()
-                UsageLine(label(key), part.costWords + if (partial) " + ?" else "", share(part.value(drawn)), service = true)
+                UsageLine(label(key), part.namedCost + if (partial) " + ?" else "", share(part.value(drawn)), service = true)
             }
     }
     val rest = sorted.drop(shown.size)

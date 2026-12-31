@@ -249,12 +249,12 @@ export function turnUsageOf(result: ResultFrame): { input: number; output: numbe
  * the turn with its cache split and the runtime's own price, so this reads the SAME cumulative ledger
  * row by row and differences each row against the previous result's copy of it. The runtime's row
  * fields: `inputTokens` (uncached), `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`,
- * `costUSD` (cumulative, priced generations only), `costBasis` (`"list"` only on a row something
- * priced), `canonicalModel`, `provider`. A row whose fields went DOWN is a fresh ledger (a new child
+ * `costUSD` (cumulative, priced generations only), `costBasis` (only on a row something priced: `"list"`,
+ * `"reported"` where the provider itself said it, another word for a mix), `reportedCostUSD` (the reported part), `canonicalModel`, `provider`. A row whose fields went DOWN is a fresh ledger (a new child
  * incarnation starts at zero) and counts whole. A turn with no ledger but a claude-shaped per-turn
  * `usage` block is its own figure (no delta), keyed on the session's model.
  */
-export interface LedgerSnapshot { input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number }
+export interface LedgerSnapshot { input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number; /** The part the provider reported; absent when it never did. */ reportedUsd?: number }
 
 export interface TurnModelUsageRow {
   /** The ledger's row key (the qualified `provider/model` catalog key on the MOSS runtime). */
@@ -265,9 +265,11 @@ export interface TurnModelUsageRow {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  /** This turn's share of the runtime's own price — only for a row the runtime priced (`costBasis: "list"`). */
+  /** This turn's share of the runtime's own price — only for a row the runtime priced. `reported`: all of it is what the provider said. */
   costUsd?: number;
-  costBasis?: "list";
+  costBasis?: "list" | "reported";
+  /** The provider's own part of `costUsd`, for a model it reported any for. */
+  reportedUsd?: number;
 }
 
 const costOf = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -287,22 +289,26 @@ export function turnModelUsageOf(
         input: num(r.inputTokens), output: num(r.outputTokens), cacheRead: num(r.cacheReadInputTokens),
         cacheWrite: num(r.cacheCreationInputTokens), costUsd: costOf(r.costUSD),
       };
+      const told = typeof r.reportedCostUSD === "number" ? costOf(r.reportedCostUSD) : r.costBasis === "reported" ? now.costUsd : undefined;
+      if (told !== undefined) now.reportedUsd = Math.min(told, now.costUsd);
       snapshot.set(key, now);
       const before = previous.get(key);
       const reset = before !== undefined && (now.input < before.input || now.output < before.output
         || now.cacheRead < before.cacheRead || now.cacheWrite < before.cacheWrite || now.costUsd < before.costUsd);
-      const base = before === undefined || reset ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 } : before;
+      const base: LedgerSnapshot = before === undefined || reset ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 } : before;
       const row = {
         inputTokens: now.input - base.input, outputTokens: now.output - base.output,
         cacheReadTokens: now.cacheRead - base.cacheRead, cacheWriteTokens: now.cacheWrite - base.cacheWrite,
       };
       if (row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens === 0) continue;
-      const priced = r.costBasis === "list";
+      const priced = typeof r.costBasis === "string" && r.costBasis !== "" && r.costBasis !== "unknown";
+      const costUsd = Math.max(0, now.costUsd - base.costUsd);
+      const reportedUsd = now.reportedUsd === undefined ? undefined : Math.min(costUsd, Math.max(0, now.reportedUsd - (base.reportedUsd ?? 0)));
       const canonicalModel = typeof r.canonicalModel === "string" && r.canonicalModel.length > 0 ? r.canonicalModel.slice(0, 200) : undefined;
       const provider = typeof r.provider === "string" && r.provider.length > 0 ? r.provider.slice(0, 64) : undefined;
       rows.push({
         model: key.slice(0, 200), ...(canonicalModel === undefined ? {} : { canonicalModel }), ...(provider === undefined ? {} : { provider }),
-        ...row, ...(priced ? { costUsd: Math.max(0, now.costUsd - base.costUsd), costBasis: "list" as const } : {}),
+        ...row, ...(priced ? { costUsd, costBasis: reportedUsd !== undefined && costUsd - reportedUsd < 1e-9 ? "reported" as const : "list" as const, ...(reportedUsd === undefined ? {} : { reportedUsd }) } : {}),
       });
     }
     return { rows, snapshot };

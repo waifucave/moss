@@ -17,7 +17,8 @@
 //   (`usePiecedRecord`). A temp on another computer is removed when its handle ends or the engine stops; one left there by
 //   a crash of this engine stays (that computer's engine never made it, so it doesn't know it).
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, unlinkSync } from "node:fs";
+import { mkdir, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { ContractError } from "../contracts/common";
 import { TREE_IO_MAX } from "../tree/holder";
@@ -31,9 +32,9 @@ export const PIECE_MAX = TREE_IO_MAX;
 
 /** Where a pieced write's bytes go: a temp beside the target, made when the backend was made. */
 export interface PiecedBackend {
-  /** `bytes` at `offset` of the temp, on the disk when it resolves. */
+  /** `bytes` at `offset` of the temp, written when it resolves. Until the commit the temp is nobody's file. */
   piece(offset: number, bytes: Uint8Array): Promise<void>;
-  /** The temp, `length` bytes long, over the target in one rename. */
+  /** The temp, `length` bytes long and on the disk, over the target in one rename. */
   commit(length: number): Promise<void>;
   /** The temp removed. */
   abort(): Promise<void>;
@@ -106,7 +107,7 @@ export class PiecedWrites {
     const handle = `pw_${randomUUID()}`;
     this.#entries.set(handle, { pluginId, backend, written: 0, last: this.#now(), chain: Promise.resolve(), inFlight: 0, ended: false });
     this.#arm();
-    if (backend.local !== undefined) writeRecord();
+    if (backend.local !== undefined) await writeRecord();
     return handle;
   }
 
@@ -146,7 +147,7 @@ export class PiecedWrites {
           await e.backend.abort().catch(() => {});
           throw err;
         }
-      } finally { this.#settled(e); }
+      } finally { await this.#settled(e); }
     });
   }
 
@@ -170,7 +171,7 @@ export class PiecedWrites {
       this.#forget(handle, e);
       // After a piece under way, if any: the temp goes once nothing writes it.
       await this.#queue(e, () => e.backend.abort()).catch(() => {});
-      this.#settled(e);
+      await this.#settled(e);
     }
     return ending.length;
   }
@@ -184,9 +185,9 @@ export class PiecedWrites {
 
   /** An ended handle's temp is gone or in the file's place: it leaves the record (kept there until then, so a stop
    *  that couldn't wait for it leaves it for the next start). */
-  #settled(e: Entry): void {
+  async #settled(e: Entry): Promise<void> {
     this.#settling.delete(e);
-    if (e.backend.local !== undefined) writeRecord();
+    if (e.backend.local !== undefined) await writeRecord();
   }
 
   #own(pluginId: string, handle: unknown): Entry {
@@ -254,22 +255,28 @@ export function usePiecedRecord(runDir: string): number {
       removed++;
     } catch { /* gone already */ }
   }
-  writeRecord();
+  void writeRecord();
   return removed;
 }
 
-/** The record as it is now: every store's temps on this disk. */
-function writeRecord(): void {
-  if (recordFile === undefined) return;
-  const temps = [...allStores].flatMap((s) => s.localTemps());
-  try {
-    mkdirSync(dirname(recordFile), { recursive: true });
-    const tmp = `${recordFile}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ version: 1, temps }));
-    renameSync(tmp, recordFile);
-  } catch (err) {
-    console.error(`[files] the pieced writes' record wasn't written: ${(err as Error).message}`);
-  }
+/** The record as it is now: every store's temps on this disk. Written off the engine's main thread (a rename over a file
+ *  can wait for a busy disk), one write after another, so the last one holds what is so now. */
+let recorded: Promise<void> = Promise.resolve();
+function writeRecord(): Promise<void> {
+  const file = recordFile;
+  if (file === undefined) return Promise.resolve();
+  recorded = recorded.then(async () => {
+    const temps = [...allStores].flatMap((s) => s.localTemps());
+    try {
+      await mkdir(dirname(file), { recursive: true });
+      const tmp = `${file}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify({ version: 1, temps }));
+      await rename(tmp, file);
+    } catch (err) {
+      console.error(`[files] the pieced writes' record wasn't written: ${(err as Error).message}`);
+    }
+  });
+  return recorded;
 }
 
 /** One store per folder tree (per engine): the routes are made again for each call, the handles outlive them. */

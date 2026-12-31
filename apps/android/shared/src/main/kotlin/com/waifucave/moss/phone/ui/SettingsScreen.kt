@@ -242,7 +242,7 @@ fun SettingsScreen(
                     }
                 }
                 if (preview != null) Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                    BotFace(preview.name, preview.face, size = 96.dp, modifier = Modifier.testTag("look-preview"))
+                    BotPicture(preview, size = 96.dp, modifier = Modifier.testTag("look-preview"))
                 }
                 if (page == "instructions") model.instructions?.let { BotInstructions(bot.name, it) }
                 else if (page == "memory") BotMemory(bot.id, bot.name, model.client)

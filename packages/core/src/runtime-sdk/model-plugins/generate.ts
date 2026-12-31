@@ -56,9 +56,11 @@ interface OwnPart {
   engines?: Record<string, string>;
   host?: Record<string, unknown>;
   capabilities?: string[];
+  /** Beside the generated ones, for what only its host half needs. */
+  settings?: Record<string, unknown>;
   contributes?: Record<string, unknown>;
 }
-const OWN_KEYS = ["description", "engines", "host", "capabilities", "contributes"];
+const OWN_KEYS = ["description", "engines", "host", "capabilities", "settings", "contributes"];
 
 function ownPart(providerId: string): OwnPart {
   const path = join(BUNDLED_CHILDREN_DIR, modelPluginFolder(providerId), "moss.own.json");
@@ -104,20 +106,22 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
       description: own.description ?? `${name}'s models, on its ${entry.endpoint.protocol} endpoint. Generated from the SDK's catalog.`,
       ...(own.engines !== undefined ? { engines: own.engines } : {}),
       ...(own.host !== undefined ? { host: own.host } : {}),
-      ...(providerId === "azure-anthropic" || providerId === "alibaba-us" || providerId === "cloudflare-workers-ai" || providerId === "snowflake-cortex" ? { settings: tenantSettings[providerId] } : keys.length > 0 || takesWebSocket(provider)
-        ? { settings: { ...Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])), ...(takesWebSocket(provider) ? websocketSettings : {}) } }
+      ...(providerId === "azure-anthropic" || providerId === "alibaba-us" || providerId === "cloudflare-workers-ai" || providerId === "snowflake-cortex" ? { settings: tenantSettings[providerId] } : keys.length > 0 || takesWebSocket(provider) || own.settings !== undefined
+        ? { settings: { ...Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])), ...(takesWebSocket(provider) ? websocketSettings : {}), ...own.settings } }
         : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
       contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.id, provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
     };
   } else {
     if (code === undefined) throw new Error(`${providerId} runs on ${provider.adapterId}, a code plugin's adapter, and bundled.ts has no template for it`);
+    const azure = { ...tenantSettings["azure-openai"], websocket: { ...websocketSettings.websocket, description: azureWebsocketHelp } };
     manifest = {
       manifest: 1,
       name,
       description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
-      ...(providerId === "azure-openai" ? { settings: { ...tenantSettings["azure-openai"], websocket: { ...websocketSettings.websocket, description: azureWebsocketHelp } } } : takesWebSocket(provider) ? { settings: websocketSettings } : {}),
+      ...(providerId === "azure-openai" ? { settings: azure } : takesWebSocket(provider) ? { settings: websocketSettings } : {}),
+      ...(own.settings !== undefined ? { settings: { ...(providerId === "azure-openai" ? azure : {}), ...own.settings } } : {}),
       ...(providerId === "bedrock" ? { settings: bedrockSettings } : {}),
       ...(providerId === CLAUDE_ON_GOOGLE ? claudeOnGoogleManifest : {}),
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },

@@ -484,7 +484,7 @@ private fun SessionCanvas(graph: CanvasGraph, browser: CodeBrowserState, directo
                     Row(Modifier.fillMaxSize().then(if (row != null) Modifier.clickable { pick(row) } else Modifier)
                         .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (row == null) {
-                            BotFace(block.title, block.bot?.face, block.bot?.state?.faceMood ?: FaceMood.idle, 34.dp)
+                            block.bot?.let { BotPicture(it, it.state?.faceMood ?: FaceMood.idle, 34.dp) } ?: BotFace(block.title, null, FaceMood.idle, 34.dp)
                             Spacer(Modifier.width(10.dp))
                         }
                         Column(Modifier.weight(1f)) {

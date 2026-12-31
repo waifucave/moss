@@ -29,6 +29,7 @@
 //
 // The client advertises neither `fs` nor `terminal`: agents use their own tools, inside their own sandbox (§9.3).
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
+import { isTurnUsage } from "../../usage/counter";
 import type { FileEdit, Level, SessionContextFill } from "@waifucave/moss-protocol";
 import type {
   AgentCommand, AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
@@ -1361,6 +1362,9 @@ export class AcpAgentSession implements AgentSession {
           if (Number.isInteger(used) && used >= 0) turn.contextTokens = used;
           const written = Number(obj(obj(update?.["_meta"])?.["moss"])?.["written"]);
           if (Number.isInteger(written) && written > 0) this.#emit({ type: "written", tokens: written });
+          const cost = obj(obj(update?.["_meta"])?.["moss"])?.["cost"];
+          const rows = Array.isArray(cost) ? cost.filter(isTurnUsage) : [];
+          if (rows.length > 0) this.#emit({ type: "cost", rows });
         }
         if (str(update?.["sessionUpdate"]) === "available_commands_update") this.#commands = readCommands(update?.["availableCommands"]);
         if (str(update?.["sessionUpdate"]) === "config_option_update") this.#takeConfig(update?.["configOptions"]);

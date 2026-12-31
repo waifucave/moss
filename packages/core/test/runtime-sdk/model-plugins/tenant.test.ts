@@ -10,7 +10,7 @@ test("the new and returning providers have their own key and only their own sett
   const all = generateModelPlugins();
   const expected = {
     "alibaba-us": ["modelId", "workspaceId"], "azure-anthropic": ["deployments", "resource"],
-    "azure-openai": ["apiVersion", "deployments", "resource", "websocket"],
+    "azure-openai": ["apiVersion", "deployments", "resource", "websocket", "wordsDeployment"], "alibaba": ["workspaceId"],
     "cloudflare-workers-ai": ["accountId"], "snowflake-cortex": ["accountIdentifier"],
     "stepfun-intl": [], "tencent-tokenhub-intlsite": [], "tencent-tokenhub-intlsite-anthropic": [],
     "hyperbolic": [], "siliconflow-cn": [],

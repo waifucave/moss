@@ -37,7 +37,7 @@ export const CONNECTOR_ROW = "connector:";
 export const ADDS: Readonly<Record<string, string>> = {
   bot: "a bot", models: "models", mcpServers: "tools", skills: "skills", agents: "agents your bots can start", agentBackends: "coding agents", hooks: "steps of its own in your bots' turns",
   commands: "commands", triggers: "ways to start a routine", turns: "turns other plugins can take", computerProviders: "a cloud computer service", computer: "a cloud computer",
-  relays: "a relay between your devices", notifiers: "notifications", companions: "a way in from other devices", themes: "looks", "app.root": "a window of its own in place of MOSS's",
+  relays: "a relay between your devices", notifiers: "notifications", companions: "a way in from other devices", figures: "your bots' characters on your phones", themes: "looks", "app.root": "a window of its own in place of MOSS's",
   "app.surface": "floating windows", "app.background": "parts that run with no window", locales: "translations", ui: "parts of the window",
 };
 const listed = (items: readonly string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);

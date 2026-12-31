@@ -26,6 +26,8 @@ export interface FakeFiles extends FilesLike {
   writes: string[];
   removes: string[];
   readCalls: { path: string; offset?: number; length?: number }[];
+  /** The bytes of each piece of a pieced write, in order. */
+  pieces: number[];
   picks: { folder: { token: string; name: string }[]; open: { token: string; name: string }[] };
   pickedFolderWriting: boolean[];
 }
@@ -48,7 +50,7 @@ export function fakeFiles(): FakeFiles {
     override clear() { for (const key of this.keys()) this.delete(key); }
   }();
   const f: FakeFiles = {
-    tree, diskPath, writable, writes: [], removes: [], readCalls: [], pickedFolderWriting: [],
+    tree, diskPath, writable, writes: [], removes: [], readCalls: [], pieces: [], pickedFolderWriting: [],
     picks: { folder: [], open: [] },
     async pickFolder(opts) {
       f.pickedFolderWriting.push(opts?.forWriting === true);
@@ -239,6 +241,10 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
           if (hash !== options.expectedHash) throw Object.assign(new Error("replaced"), { code: "conflict" });
         }
         return pieced.writeBegin(path);
+      },
+      async writePiece(handle: string, data: Uint8Array, offset: number) {
+        files.pieces.push(data.length);
+        return pieced.writePiece(handle, data, offset);
       },
       ...(older === true ? {} : { folderSave: async (token: string, op: FolderSaveOperation) => {
         if (older === "unsupported") throw Object.assign(new Error("old"), { code: "unsupported" });

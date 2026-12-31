@@ -95,6 +95,7 @@ struct PrivateEntryCard: View {
     let entries: PrivateEntries
     /// The bot's own colour, which Save wears as every approval does.
     var accent: String?
+    @Environment(\.demoExamples) private var examples
     @Environment(\.scenePhase) private var phase
     @Environment(\.cardsCovered) private var covered
     @Environment(\.drawerCoversPage) private var drawer
@@ -123,7 +124,7 @@ struct PrivateEntryCard: View {
                     .buttonStyle(.plain).hoverEffect(.highlight)
                     .accessibilityLabel(phoneText("Where it is kept"))
                     .popover(isPresented: $tellsWhere, arrowEdge: .bottom) {
-                        Text(verbatim: phoneText("Kept in your keychain, not in the chat.")).font(.subheadline).padding(.horizontal, 16).padding(.vertical, 12)
+                        Text(verbatim: examples == nil ? phoneText("Kept in your keychain, not in the chat.") : phoneText("This is a demo. Nothing you type here is kept.")).font(.subheadline).padding(.horizontal, 16).padding(.vertical, 12)
                             .presentationCompactAdaptation(.popover)
                     }
                 }
