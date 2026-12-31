@@ -1,9 +1,11 @@
 // The plan's note over the box, as it is read and pressed: at any width the same words and the same two presses.
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, setSystemTime, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PlanNote } from "../client/PlanNote";
 
-afterEach(cleanup);
+// (On the day itself the note says the time alone: the row has a day of its own.)
+beforeEach(() => { setSystemTime(new Date(2026, 11, 28, 9)); });
+afterEach(() => { setSystemTime(); cleanup(); });
 
 test("it says what it is, then when the plan begins anew, then the button to Usage and the cross, each its own press", () => {
   const onOpen = mock(() => undefined), onAway = mock(() => undefined);
