@@ -166,7 +166,7 @@ describe.skipIf(process.platform === "win32")("Letters, a plugin that keeps an i
       expect([...at.Laptop.node.mcpRemoteServers("bot"), ...at.Laptop.node.mcpRemoteServers("coding", undefined, { raw: true })]).toEqual([]);
 
       // The bot is attached to Laptop, the coding session to nothing: both calls run on Studio, each in the session's own process.
-      const place = (attached: string) => pluginPlace({ self: "Studio", attached, computers: served.computers, directory: at.Studio.node.tree.directory }, false, served.atHome === true);
+      const place = (attached: string) => pluginPlace({ self: "Studio", attached, computers: served.computers ?? [], directory: undefined }, false, served.atHome === true);
       const who = async (session: string, as: Caller, attached: string) => {
         const p = place(attached) as { at: string; ran?: string };
         const r = await at.Studio.node.mcp!.run(served.server, "whoami", {}, { session, as, callId: crypto.randomUUID(), at: p.at });
@@ -195,8 +195,8 @@ describe.skipIf(process.platform === "win32")("Letters, a plugin that keeps an i
         call: (e, method, args, o) => studio.ph.host.invoke({ pluginId: e.plugin, handler: e.handler, method, args, caller: { kind: "core" }, session: o.session, timeoutMs: o.timeoutMs }),
       });
       const tools = botToolDefs({ host: b.host, bots: b.bots, contacts: contacts([alpha]) }, alpha), tool = (name: string) => tools.find((t) => t.name === name)!;
-      expect((await tool("ListAgents").run({}, {} as never)).text).toContain('- letters:pen-pal · Letters · "Pen pal" · "writing" · "Answers wren"');
-      const sent = await tool("SendMessage").run({ to: "letters:pen-pal", message: "Thank you" }, {} as never);
+      expect((await tool("ListAgents").run({})).text).toContain('- letters:pen-pal · Letters · "Pen pal" · "writing" · "Answers wren"');
+      const sent = await tool("SendMessage").run({ to: "letters:pen-pal", message: "Thank you" });
       expect(sent).toEqual({ isError: false, text: 'Sent to letters:pen-pal through Letters. It says: "posted". An answer, if any, comes to you as a message of its own.' });
       const out = readdirSync(join(letters, "out"));
       expect(out.map((f) => JSON.parse(readFileSync(join(letters, "out", f), "utf8")))).toEqual([{ from: "wren", to: "pen-pal", text: "Thank you" }]);
