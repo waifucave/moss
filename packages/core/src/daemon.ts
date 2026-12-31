@@ -213,6 +213,7 @@ import { APPROVED_RUN_MAX_MS, approvedRunFence, approvedRunner } from "./bots/ap
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
+import { PluginContacts } from "./sessions/plugin-contacts";
 import type { BotSessionContext } from "./bots/service";
 import type { KeptFiles } from "./sessions/kept-files";
 import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
@@ -5046,6 +5047,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
+  // Whom a session may write to through its plugins (`session.contacts`): the bots' and the agents' tools and the approvals read the one.
+  let attachedAway: (session: string) => boolean = () => false;
+  const pluginContacts = new PluginContacts({
+    registry: () => partsRegistry?.registry,
+    session: (id) => {
+      const host = daemonParts?.bots?.host, view = host?.get(id);
+      if (host === undefined || view === undefined || host.runsElsewhere(id)) return undefined;
+      const bot = host.callerOf(id).bot, off = host.pluginsOff(id);
+      return { id, kind: view.kind, ...(bot === undefined ? {} : { bot }), ...(view.backend === undefined ? {} : { backend: view.backend }), ...(off.length === 0 ? {} : { off }) };
+    },
+    attachedElsewhere: (id) => attachedAway(id),
+    call: async (e, method, args, o) => {
+      if (pluginHost === undefined) throw new Error("the plugins aren't running yet");
+      return pluginHost.host.invoke({ pluginId: e.plugin, handler: e.handler, method, args, caller: { kind: "core" }, session: o.session, timeoutMs: o.timeoutMs });
+    },
+  });
   // From here on: what the list reads exists.
   localModelMoved = () => settingsListWire.heard("local_model_changed");
   /** MOSS's own tools of a bot's conversation, as the approval check knows them. */
@@ -6057,6 +6074,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const stopConnects = opened.registry.watch((change) => {
       if (change.type !== "entries") connectThrough.state(change.id, change.type === "removed" ? "removed" : change.state);
     });
+    // A plugin that stays at home from now on goes off the others' lists, and one that follows a session comes back onto them.
+    const placesNow = () => JSON.stringify(opened.registry.list().flatMap((r) => (r.placeChoice === undefined ? [] : [[r.id, r.placeChoice]])));
+    let places = placesNow();
+    const stopPlaces = opened.registry.watch((change) => {
+      if (change.type !== "plugin") return;
+      const now = placesNow();
+      if (now !== places) { places = now; daemonParts?.node?.mcpListedAnew(); }
+    });
     const stopGrantDrops = opened.registry.watch((change) => {
       talks.look();
       // A plugin stopped, switched off or removed: its unfinished pieced writes end, their temps removed.
@@ -6104,7 +6129,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
       },
     });
-    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); partConnects?.close(); };
+    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); stopPlaces(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); partConnects?.close(); };
     glossary = new GlossaryIndex({ registry: opened.registry });
     const notifyRouter = pluginHost.gate;
     // What a plugin runs outside its module, ended before a removal moves its data folder (`plugin.remove`, and the start's
@@ -6638,7 +6663,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The notices of what the person read, archived or deleted go with it.
           if (letGo || e.type === "bot_deleted") { notifyService?.answered(e.id); phoneAlerts.settle(); }
           if (e.type === "bot_summary_changed") { coreNotices?.summary(e.summary.id, e.summary.unread); if (!e.summary.unread) desktopPort.read(); }
-          if (e.type === "session_removed") { coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          if (e.type === "session_removed") { pluginMcp?.sessionEnded(e.id); coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -6650,6 +6675,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (view.status === "idle") { appAccess.turnEnded(view.id); browserChoice.turnEnded(view.id); accessLink?.turnEnded(view.id); }
           if (takesItsCards(view)) connectorCards.sessionEnded(view.id);
           if (view.status !== "stopped" && view.status !== "failed") return;
+          pluginMcp?.sessionEnded(view.id);
           shellGrants?.forgetSession(view.id);
           appAccess.sessionEnded(view.id);
           screenLock.sessionEnded(view.id);
@@ -6697,6 +6723,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // Lane B's plugin workshop (§5.6): a bot builds a plugin in its scratch, installs it for the user's OK, and edits
       // it in place afterwards under the workshop rule.
       ...(partsRegistry !== undefined ? { workshop: workshopFor(partsRegistry) } : {}),
+      contacts: pluginContacts,
       // A bot's look at this computer's app (`AppScreenshot`): the app here draws the place (`app.window.render`).
       appScreenshot: {
         home: mossHome,
@@ -6820,6 +6847,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);
+        attachedAway = (session) => {
+          const at = attachments.get(session), self = node?.registry.self();
+          return at !== undefined && self !== undefined && (node?.registry.byDevice(at) ?? node?.registry.get(at))?.name !== self.name;
+        };
         environmentsNow = node === undefined ? undefined : environmentNames({ directory: node.peers.directory(), names: () => node.registry.list().map((c) => c.name), ...(phones === undefined ? {} : { phones }) });
         settingsPlace = (session) => {
           if (!node || (!attachments.isAttached(session) && shellModeOf(side()?.host.get(session)?.shellMode) !== "attached")) return {};
@@ -7179,6 +7210,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Where a message goes (lane D's one resolution): the bot's own sessions, or a level no wider than its own.
           messageTarget: (ctx, to) => {
             const s = side();
+            const contact = pluginContacts.named(ctx.sessionId, to);
+            if (contact !== undefined) return { session: contact.to, own: false, computer: ctx.computer, label: contact.to, plugin: { id: contact.plugin, name: contact.name } };
             return s === undefined ? undefined : sendMessageTarget({ host: s.host, bots: s.bots }, ctx.sessionId, to);
           },
           // The link race's interim: while a background command runs, a write inside its folders isn't contained.

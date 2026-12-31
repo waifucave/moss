@@ -109,6 +109,11 @@ export const S = {
   servers: (names: string) => t("moss.plugin-index.servers", { names }),
   get settings() { return t("moss.plugin-index.settings"); },
   get settingsNone() { return t("moss.plugin-index.settingsNone"); },
+  /** From where a plugin's tools on a device are used (`plugin.setPlace`). */
+  get runsOn() { return t("moss.plugin-index.runsOn"); },
+  get runsAttached() { return t("moss.plugin-index.runsAttached"); },
+  get runsHome() { return t("moss.plugin-index.runsHome"); },
+  get runsOnDetail() { return t("moss.plugin-index.runsOnDetail"); },
   get keySet() { return t("moss.plugin-index.keySet"); },
   get keyUnset() { return t("moss.plugin-index.keyUnset"); },
   get keyEnter() { return t("moss.plugin-index.keyEnter"); },

@@ -101,6 +101,10 @@ internal fun PluginAccess(model: SettingsModel, plugin: HostPlugin, close: () ->
                 val scopes = listOf("default", "bots", "agents", "both")
                 AdvancedChoice(phoneText("Available to"), listOf("Default", "Bots", "Agents", "Bots and agents").map { phoneText(it) }, scopes.indexOf(detail.scope)) { i -> apply { code.pluginScope(id, scopes[i].takeUnless { i == 0 }) } }
             }
+            detail.place?.let { place ->
+                val places = listOf("attached", "home")
+                AdvancedChoice(phoneText("Runs on"), listOf("The device in use", "The bot’s or session’s own device").map { phoneText(it) }, places.indexOf(place)) { i -> apply { code.pluginPlace(id, places[i]) } }
+            }
             if (detail.tools.isNotEmpty()) SheetSection(phoneText("Access")) { detail.tools.forEach { CodeNote(it) } }
             var files by remember { mutableStateOf(emptyList<PickedFile>()) }
             LaunchedEffect(id, revision) { files = workReply { model.client.host(AccountCalls.pickedFiles(id)) }.orEmpty() }

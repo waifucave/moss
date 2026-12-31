@@ -483,7 +483,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         val item = requireNotNull(call("plugin.get", p("id" to id))["plugin"].obj())
         return PluginInfo(clean(item["version"].str().orEmpty()), clean(Decode.text(item["description"]).orEmpty()),
             item["scope"].str().orEmpty(), item["pinned"].bool() == true, listOf("capabilities", "networkHosts", "helperPermissions").flatMap { item[it].arr() }.mapNotNull { it.str()?.let(clean) },
-            item["computers"].obj().orEmpty().mapValues { (_, v) -> v.arr().mapNotNull { it.str() } })
+            item["computers"].obj().orEmpty().mapValues { (_, v) -> v.arr().mapNotNull { it.str() } }, item["place"].str())
     }
     private fun pluginResult(o: JsonElement?) = when {
         o["card"].str() != null || o["more"].arr().any { it["card"].str() != null } -> PluginResult.Card
@@ -521,6 +521,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun pinPlugin(id: String, pinned: Boolean) = pluginResult(call("plugin.pin", p("id" to id, "pinned" to pinned)))
     override suspend fun pluginScope(id: String, scope: String?) = pluginResult(call("plugin.setScope", p("id" to id, "scope" to JsonPrimitive(scope))))
+    override suspend fun pluginPlace(id: String, place: String) = pluginResult(call("plugin.setPlace", p("id" to id, "place" to place)))
     override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = pluginResult(call("plugin.setComputers",
         p("id" to id, "target" to target, "computers" to JsonArray(computers.map { JsonPrimitive(it) }))))
     override suspend fun optOut(id: String, computer: String, out: Boolean) =

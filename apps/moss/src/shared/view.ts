@@ -498,6 +498,8 @@ export interface PluginRow {
   unconnected?: string[];
   /** The servers of its connectors that say of none of their tools whether it only reads. */
   unmarked?: string[];
+  /** From where its tools on a device are used; absent where it has none there. */
+  place?: "attached" | "home";
 }
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */

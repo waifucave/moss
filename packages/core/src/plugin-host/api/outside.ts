@@ -38,6 +38,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:p
 import { outputOf } from "../../platform/program-answer";
 import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
 import { realPathSync } from "../../real-path";
+import { foldersHere, outsideWritesOf } from "../../registry/outside-homes";
 import { inPlaced } from "../../registry/placed";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
@@ -270,18 +271,12 @@ const inside = (p: string, root: string, windows: boolean = process.platform ===
 /** The folders a plugin's host process reads outside its sandbox: its manifest's `host.outside.read`, in the user's home,
  *  as real paths; never the MOSS home or anything in it, and never the whole home. */
 export function outsideReadFolders(record: Pick<PluginRecord, "manifest"> | undefined, o: { userHome: string; mossHome: string }): string[] {
-  const home = real(o.userHome);
-  const moss = real(o.mossHome);
-  const out: string[] = [];
-  for (const p of outsideOf(record).read) {
-    const at = expandUserPath(p, o.userHome);
-    const r = real(at);
-    // Never the whole home or a folder that holds it (`/Users`), never MOSS's home, in it or holding it.
-    if (r === "/" || inside(home, r) || inside(r, moss) || inside(moss, r)) continue;
-    out.push(r);
-    if (r !== at) out.push(at);
-  }
-  return [...new Set(out)];
+  return foldersHere(outsideOf(record).read, o);
+}
+
+/** The folders of the user's it reads and writes there: its manifest's `host.outside.write`, held to the same. */
+export function outsideWriteFolders(record: Pick<PluginRecord, "manifest"> | undefined, o: { userHome: string; mossHome: string }): string[] {
+  return foldersHere(outsideWritesOf(record?.manifest).host, o);
 }
 
 /** What Windows runs by name: `PATHEXT`'s programs MOSS can start (`.exe`, `.com`, and `.cmd`/`.bat` through `cmd.exe`), in its order. */

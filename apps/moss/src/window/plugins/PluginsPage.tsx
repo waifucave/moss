@@ -30,6 +30,11 @@ export const PERMISSION: readonly { value: ToolRow["permission"]; label: string 
   { value: "deny", get label() { return windowText("moss.bots.alwaysBlock"); } },
 ];
 
+const PLACES: readonly { value: NonNullable<PluginRow["place"]>; label: string }[] = [
+  { value: "attached", get label() { return windowText("moss.bots.runsAttached"); } },
+  { value: "home", get label() { return windowText("moss.bots.runsHome"); } },
+];
+
 /** What MOSS shows of a plugin, said once for the page (MOSS can't tell a plugin's parts apart without its manifest). */
 export const WHAT_MOSS_SHOWS = "Plugins add tools, models and voices to your bots. Some plugins also add windows or panels: those open in MOSS Code.";
 
@@ -154,6 +159,12 @@ export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a s
           <section key={p.id} className="plugin ma2-plugin" data-plugin={p.id}>
             <h2>{p.name}{!p.enabled ? <span className="chip chip--paused">{windowText("moss.bots.turnedOff")}</span> : null}</h2>
             {p.labels?.length ? <div data-labels className="ma2-labels" aria-label={S.brings}>{p.labels.map(label => <span className="chip" key={label}>{chip(label)}</span>)}</div> : null}
+            {p.place === undefined || !bridge().settingsCall ? null : (
+              <div className="ma2-place">
+                <span>{windowText("moss.bots.runsOn")}</span>
+                <Choice label={windowText("moss.bots.named.runsOn", { name: p.name })} kind="place" value={p.place} options={PLACES} onPick={(place) => { if (place !== p.place) void change("plugin.setPlace", { id: p.id, place }); }} />
+              </div>
+            )}
             {p.tools.length === 0 && !p.labels?.length && p.unconnected === undefined ? <p className="muted">{windowText("moss.bots.noToolsItsModelsVoicesOrParts")}</p> : null}
             {(p.unconnected ?? []).map((name) => <p key={name} className="muted" data-unconnected>{(p.services ?? []).length + (p.unconnected ?? []).length > 1 ? windowText("moss.bots.named.pluginParts", { name }) : windowText("moss.bots.its")} {windowText("moss.bots.toolsShowHereOnceItSConnected")}</p>)}
             {p.tools.length === 0 ? null : (

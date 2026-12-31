@@ -32,7 +32,7 @@ import type { McpServerConfig } from "@waifucave/clover-agent-sdk";
 import type { McpServerSettingsEntry, Settings } from "../settings";
 import { extractRawMcpServers, parseProjectMcpServers, projectMcpConfigPath } from "../agent/mcp/project-file";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
-import { guardedMcpServer, type PluginRunGuard } from "../registry/plugin-run";
+import { guardedMcpServer, type PluginRunGuard, type ServerStart } from "../registry/plugin-run";
 import type { ProjectAccess } from "../registry/plugin-fence";
 import { interpolate, type InterpolationValues } from "@waifucave/moss-plugin-sdk";
 import { PluginSecretFiles } from "../registry/secret-files";
@@ -101,8 +101,9 @@ export function pluginStdioMcpServer(
   pluginId?: string,
   /** The session's project folders, and whether the plugin holds `project.write` (readable always, writable with it). */
   project?: ProjectAccess,
+  start?: ServerStart,
 ): McpServerConfig {
-  return stdio(guardedMcpServer(entry, pluginRoot, guard, pluginId, project));
+  return stdio(guardedMcpServer(entry, pluginRoot, guard, pluginId, project, start));
 }
 
 /** `settings.mcpServers`' own entry shape (already `type`-discriminated by the schema, batch 3 item
@@ -217,6 +218,8 @@ export interface PluginServerValues {
   secretFiles: PluginSecretFiles;
   /** Its plugin's helper (§5.2): `${helperSocket}`, `${helperData}` and `${helperName}`. Absent for a plugin that brings none. */
   helper?: { socket: string; data: string; name: string };
+  /** The user's folders it writes, and the session it runs for (`ServerStart`). */
+  start?: ServerStart;
 }
 
 /** `pluginStdioMcpServer` with the entry's placeholders filled; a missing setting or secret throws (a server never
@@ -245,7 +248,7 @@ export function resolvedPluginStdioMcpServer(
       ...(entry.args !== undefined ? { args: entry.args.map((a) => interpolate(a, fill)) } : {}),
       ...(entry.env !== undefined ? { env: Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, interpolate(v, fill)])) } : {}),
     };
-    return { config: pluginStdioMcpServer(resolved, pluginRoot, guard, values.pluginId), release };
+    return { config: pluginStdioMcpServer(resolved, pluginRoot, guard, values.pluginId, undefined, values.start), release };
   } catch (err) {
     release();
     throw err;

@@ -113,7 +113,7 @@ type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 /** This computer's own record of a plugin's server, by the plugin and the server's declared name (lane A, from the
  *  plugin registry): the key this computer would serve it under, and its scope here (both by default). `undefined`
  *  when this computer doesn't know the plugin, or gives that server no key (refused here). */
-export type KnownMcpPlugin = (plugin: string, name: string) => { server: string; scope?: McpScope } | undefined;
+export type KnownMcpPlugin = (plugin: string, name: string) => { server: string; scope?: McpScope; /** Used at home only here: another computer's copy is never offered. */ home?: true } | undefined;
 
 /** Serves this computer's listing of the local servers ticked here to the paired computers. */
 export function serveMcpList(o: { transport: LinkTransport; mayCall: (device: string) => boolean; listing: () => readonly McpListing[] }): Unsubscribe {

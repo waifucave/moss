@@ -48,8 +48,9 @@ import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { PreviewLifetime } from "./preview-lifetime";
 import { toolsApi } from "./api/tools";
-import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgramAsync, resolveStagedProgramAsync, type StagedPrograms } from "./api/outside";
+import { envValue, noUserHome, outsideApi, outsideOf, outsideReadFolders, outsideWriteFolders, outsideServersApi, outsideSpawnsApi, resolveOutsideProgramAsync, resolveStagedProgramAsync, type StagedPrograms } from "./api/outside";
 import { PluginServers } from "./api/outside-servers";
+import { foldersHere, outsideWritesOf } from "../registry/outside-homes";
 import { PluginSpawns } from "./api/outside-spawns";
 import { builtCopy } from "../approvals/bundled-tools";
 import { pointChanges, pointsApi } from "./api/points";
@@ -103,18 +104,20 @@ export function hostProcessFence(o: {
   reads: readonly string[]; outsideReads: readonly string[]; helperReads: readonly string[]; helperSocket?: string;
   network: PluginFenceInput["network"]; execBun: string; programs?: { read: readonly string[]; write: readonly string[] };
   downloadReads?: readonly string[];
+  /** The user's folders its manifest names to write (`host.outside.write`), for a process of its own. */
+  outsideWrites?: readonly string[];
 }): PluginFenceInput {
   const helperSockets = o.helperSocket !== undefined ? { sockets: [o.helperSocket] } : {};
   const read = [o.tree, ...o.reads, ...o.outsideReads, ...o.helperReads];
   return o.programs !== undefined
     ? {
       mossHome: o.mossHome, userHome: o.userHome,
-      read: [...read, ...(o.downloadReads ?? [])], write: [o.data, o.tmp, ...o.programs.write], exec: "any", tools: true, network: o.network,
+      read: [...read, ...(o.downloadReads ?? [])], write: [o.data, o.tmp, ...o.programs.write, ...(o.outsideWrites ?? [])], exec: "any", tools: true, network: o.network,
       ...(o.programs.read.length > 0 ? { picked: o.programs.read } : {}), ...helperSockets,
     }
     : {
       mossHome: o.mossHome, userHome: o.userHome,
-      read, write: [o.data, o.tmp], exec: "plugin", execs: [o.execBun], fork: false, network: o.network,
+      read, write: [o.data, o.tmp, ...(o.outsideWrites ?? [])], exec: "plugin", execs: [o.execBun], fork: false, network: o.network,
       ...(o.key === "moss" ? { noNativeCode: true } : {}), ...helperSockets,
     };
 }
@@ -492,8 +495,13 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const programsNow = (pluginId: string) => (!runsPrograms(pluginId) ? undefined : hostProgramsPicksViaFiles(o.registry.get(pluginId)?.manifest) ? { read: [], write: [] } : o.picked?.(pluginId) ?? { read: [], write: [] });
   /** P5: the folders its manifest names to read outside its sandbox, as its own process's fence takes them. */
   const outsideReadsNow = (pluginId: string): string[] => outsideReadFolders(o.registry.get(pluginId), { userHome: o.userHome ?? noUserHome(), mossHome: o.home });
+  /** The ones it names to write, for the same process alone (a `stdio` server has its own: `pluginStdioPrepare`). */
+  const outsideWritesNow = (pluginId: string): string[] => outsideWriteFolders(o.registry.get(pluginId), { userHome: o.userHome ?? noUserHome(), mossHome: o.home });
+  /** Every folder of the user's a plugin can write, so that no program in one counts as the user's own. */
+  const writableNow = (pluginId: string): string[] => [...(o.picked?.(pluginId)?.write ?? []),
+    ...foldersHere([...outsideWritesOf(o.registry.get(pluginId)?.manifest).host, ...Object.values(outsideWritesOf(o.registry.get(pluginId)?.manifest).servers).flat()], { userHome: o.userHome ?? noUserHome(), mossHome: o.home })];
   const fenceKey = (programs: { read: readonly string[]; write: readonly string[] } | undefined, pluginId?: string) =>
-    `${programs === undefined ? "no programs" : picksKey(programs)}|${pluginId === undefined ? "" : outsideReadsNow(pluginId).join("\u0000")}|${pluginId === undefined ? "" : downloadReadsNow(pluginId).join("\u0000")}`;
+    `${programs === undefined ? "no programs" : picksKey(programs)}|${pluginId === undefined ? "" : [...outsideReadsNow(pluginId), "", ...outsideWritesNow(pluginId)].join("\u0000")}|${pluginId === undefined ? "" : downloadReadsNow(pluginId).join("\u0000")}`;
   // A live own process whose fence no longer says what its plugin's OK'd tree and picks say (it gained or lost
   // `programs`, or its picks changed): it must not serve the plugin again.
   const staleOwn = (pluginId: string): { key: string; live: { peer: RpcPeer; kill(): void } } | undefined => {
@@ -570,9 +578,10 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     // files, the tools' credential files) still hold inside them.
     const userHome = o.userHome ?? noUserHome();
     const outsideReads = key.startsWith("own:") ? outsideReadsNow(dataOf) : [];
+    const outsideWrites = key.startsWith("own:") ? outsideWritesNow(dataOf) : [];
     const helperReads = helper !== undefined ? [helper.data] : [];
     const fence = hostProcessFence({
-      mossHome: o.home, userHome, tree, tmp, data, key, reads: l.reads ?? [], outsideReads, helperReads, ...(helper !== undefined ? { helperSocket: helper.socket } : {}),
+      mossHome: o.home, userHome, tree, tmp, data, key, reads: l.reads ?? [], outsideReads, ...(outsideWrites.length > 0 ? { outsideWrites } : {}), helperReads, ...(helper !== undefined ? { helperSocket: helper.socket } : {}),
       network, execBun: l.cmd[0]!, ...(programs !== undefined ? { programs, downloadReads: key.startsWith("own:") ? downloadReadsNow(dataOf) : [] } : {}),
     });
     // A process of its own that reads the user's folders (`host.outside`) is told the one home the door and the fence use.
@@ -765,7 +774,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     ...(staged !== undefined ? { staged } : {}),
     home: o.home, userHome: o.userHome ?? noUserHome(), registry: o.registry, downloads, log,
     notify: (pluginId, event, value) => o.emit?.({ type: "plugin_ui_message", pluginId, event, value }),
-    writable: (id) => o.picked?.(id)?.write ?? [],
+    writable: writableNow,
   });
   // A plugin's own spawned programs (`host.outside.spawns`, `outside.spawn`): started as the person, kept running, and talked to through
   // their input and output as the engine's own streams on the hub (`outside/…`). It follows the registry itself, as the servers do.
@@ -773,7 +782,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const spawns = new PluginSpawns({
     hub: streams, userHome: o.userHome ?? noUserHome(), registry: o.registry, log,
     declared: (id) => outsideOf(o.registry.get(id)).spawns,
-    resolve: (id, record, program) => resolveOutsideProgramAsync(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: o.picked?.(id)?.write ?? [], downloads, ...(staged !== undefined ? { staged } : {}) }),
+    resolve: (id, record, program) => resolveOutsideProgramAsync(program, { pluginId: id, record }, { mossHome: o.home, path: envValue(process.env, "PATH"), writable: writableNow(id), downloads, ...(staged !== undefined ? { staged } : {}) }),
   });
   // A manifest the registry loaded and accepted names the downloads that are its own: the folders of any other name are orphans
   // (a download the manifest dropped) and go, but not while a server or spawn of the plugin runs from them. A manifest that failed to
@@ -798,7 +807,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     // P5: the programs a plugin's manifest names, run by the daemon outside its sandbox with the user's own access.
     outsideApi({
       preview,
-      userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [], downloads,
+      userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: writableNow, downloads,
       // A file the build staged for a tree (`staged:`): only for a plugin of the build's verified copy, checked at each start.
       ...(staged !== undefined ? { staged } : {}),
     }),

@@ -17,6 +17,7 @@ import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@w
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
 import type { HereJudge } from "../../tree/here-judge";
+import type { PluginRunsAt } from "../../tree/route";
 import type { CopyPoint } from "./copied-chat";
 import { actsOnScreen, endedByPause, type ActGate } from "./held-acts";
 import { descriptionDigest } from "./description-by-level";
@@ -100,6 +101,8 @@ export interface BotMcpServer {
   reachable?: boolean;
   /** Home has it too (`PluginMcp.remoteOnly`): one of the person's own apps, here for the other computers that have it. */
   home?: true;
+  /** Used only from the session's own environment (`computers/plugin-place.ts`): its calls run there, wherever the session is attached. */
+  atHome?: true;
 }
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
@@ -196,8 +199,8 @@ export function routedMcpServer(o: {
   onRan?(call: { server: string; tool: string; computer: string }): void;
   /** An attached session's say on where each call runs (`McpCallContext.at`), asked at each call: a computer by name, or the
    *  one line the agent gets instead when the environment it is attached to can't serve the tool (nothing runs). Undefined:
-   *  the router picks, as before. */
-  place?(tool: string): { at: string } | { line: string } | undefined;
+   *  the router picks, as before. `ran`: a line said after the answer, for a call that runs on another environment than the one in use. */
+  place?(tool: string): PluginRunsAt | undefined;
   /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
   here?(command: string, signal?: AbortSignal): HereJudge | undefined;
   /** Where a result's `structuredContent` waits, by call id, for the projector's `tool_result.display`
@@ -261,7 +264,8 @@ export function routedMcpServer(o: {
         }
         const got = Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }];
         const content = o.says === undefined ? got : got.map((c) => { const line = c as { type?: unknown; text?: unknown }; return line.type === "text" && typeof line.text === "string" && line.text.startsWith("Saved a") ? { ...line, text: o.says!(line.text) } : c; });
-        return { content: page === undefined ? content : [...content, { type: "text", text: page }], isError: result.isError === true };
+        const after = [page, place?.ran].filter((t): t is string => t !== undefined).map((t) => ({ type: "text", text: t }));
+        return { content: after.length === 0 ? content : [...content, ...after], isError: result.isError === true };
       } catch (err) {
         // A call that failed, timed out or was cancelled: nothing of it waits to be shown.
         o.displays?.drop(callId);

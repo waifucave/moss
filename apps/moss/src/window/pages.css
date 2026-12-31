@@ -28,6 +28,7 @@
 /* ---- The Plugins page ---- */
 .ma2-labels, .ma2-updates .cl-plugin-index__action { display: flex; flex-wrap: wrap; gap: 6px; }
 .ma2-labels { margin-block: 6px 12px; }
+.ma2-place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-block: 6px 12px; }
 .ma2-labels .chip { margin: 0; background: var(--chip-off); color: var(--muted); }
 .ma2-updates .cl-plugin-index__results { list-style: none; padding: 0; }
 .ma2-updates .cl-plugin-index__result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line); padding-block: 10px; }

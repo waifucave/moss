@@ -12,6 +12,8 @@
 //   daemon stops), a crash (the process exits on its own), `stop` (one server, unticked here), `stopPlugin` (the
 //   plugin removed) and `close` (the daemon stops). A stop ends the whole process group: SIGTERM, then SIGKILL after
 //   the grace.
+// * **One for each session**, where the server says so (`process: "session"`): `openMcp` with the session's id. Its process has the id in `MOSS_SESSION`,
+//   and everything here holds for each such process on its own; the crashes count for the plugin, as any server's.
 // * **Crashes** (§5.1, "Crashes and logs"): a server that exits on its own is a crash of its plugin on this computer.
 //   The next open waits 1 second after it, the wait doubling with each crash in a row up to 1 minute (a run that lasted
 //   the whole window starts the count again). After 3 crashes in 10 minutes the plugin stops here: every open of its
@@ -40,6 +42,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import { parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { McpChannel } from "../contracts/plugin-host";
@@ -49,6 +52,7 @@ import type { PluginHelperAccess } from "../registry/plugin-helper";
 import type { PluginRunGuard } from "../registry/plugin-run";
 import type { PluginSecretFiles } from "../registry/secret-files";
 import { resolvedPluginStdioMcpServer } from "../runtime-sdk/external-mcp";
+import { foldersHere } from "../registry/outside-homes";
 import { pluginLogWriter } from "../plugin-host/daemon-host";
 
 /** A server ready to start: its command (guarded and fenced), the folder it starts in, and what to undo when it stops. */
@@ -64,8 +68,8 @@ export interface StdioServerSpec {
 }
 
 /** Prepares `server` (its name in the manifest) of `pluginId` to start; throws when it can't (a missing setting or
- *  secret: it never starts half-configured). */
-export type StdioPrepare = (pluginId: string, server: string) => Promise<StdioServerSpec>;
+ *  secret: it never starts half-configured). `session`: whose process it is, for a server with one for each (`process: "session"`). */
+export type StdioPrepare = (pluginId: string, server: string, session?: string) => Promise<StdioServerSpec>;
 
 export const STDIO_MCP_FIRST_DELAY_MS = 1_000;
 export const STDIO_MCP_MAX_DELAY_MS = 60_000;
@@ -148,6 +152,8 @@ interface PluginCrashes {
 interface Running {
   pluginId: string;
   server: string;
+  /** Whose process it is, for a server with one for each session. */
+  session?: string;
   child: ChildProcess;
   channel: StdioChannel;
   spec: StdioServerSpec;
@@ -252,7 +258,7 @@ class StdioChannel implements McpChannel {
   }
 }
 
-const keyOf = (pluginId: string, server: string) => `${pluginId}\u0000${server}`;
+const keyOf = (pluginId: string, server: string, session?: string) => `${pluginId}\u0000${server}${session === undefined ? "" : `\u0000${session}`}`;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 export class StdioMcpLauncher {
@@ -270,14 +276,15 @@ export class StdioMcpLauncher {
   }
 
   /** Starts `server` of `pluginId` and answers its channel (`PluginHost.openMcp`'s contract). A running one is stopped
-   *  first (one process per server). */
-  openMcp(pluginId: string, server: string): Promise<McpChannel> {
-    return this.#serial(pluginId, server, () => this.#open(pluginId, server));
+   *  first (one process per server; with `session`, one per server and session). */
+  openMcp(pluginId: string, server: string, session?: string): Promise<McpChannel> {
+    return this.#serial(keyOf(pluginId, server, session), () => this.#open(pluginId, server, session));
   }
 
-  /** Stops one server here (unticked); its plugin's crash record stays. */
-  stop(pluginId: string, server: string): Promise<void> {
-    return this.#serial(pluginId, server, () => this.#stop(this.#running.get(keyOf(pluginId, server))));
+  /** Stops one server here (unticked), every session's process of it included; its plugin's crash record stays. */
+  async stop(pluginId: string, server: string): Promise<void> {
+    const keys = new Set([keyOf(pluginId, server), ...[...this.#running.values()].filter((r) => r.pluginId === pluginId && r.server === server).map((r) => keyOf(pluginId, server, r.session))]);
+    await Promise.all([...keys].map((key) => this.#serial(key, () => this.#stop(this.#running.get(key)))));
   }
 
   /** Stops every server of `pluginId` (removed), and forgets its crashes. */
@@ -345,7 +352,7 @@ export class StdioMcpLauncher {
     }
     if (r.stopping || r.released || this.#closed) return;
     this.#o.log?.(`stdio MCP ${r.pluginId}/${r.server}: the files picked for it changed; it starts again at its next use`);
-    await this.#serial(r.pluginId, r.server, () => this.#stop(r));
+    await this.#serial(keyOf(r.pluginId, r.server, r.session), () => this.#stop(r));
   }
 
   /** Until `r` has no call in flight ("idle"), `ms` pass ("timeout"), or its plugin's picks change again ("changed"). */
@@ -369,9 +376,9 @@ export class StdioMcpLauncher {
     });
   }
 
-  /** The servers running now, as `pluginId`/`server`. */
-  running(): { pluginId: string; server: string; pid?: number }[] {
-    return [...this.#running.values()].map((r) => ({ pluginId: r.pluginId, server: r.server, ...(r.child.pid === undefined ? {} : { pid: r.child.pid }) }));
+  /** The servers running now, as `pluginId`/`server` (and whose, for one with a process for each session). */
+  running(): { pluginId: string; server: string; session?: string; pid?: number }[] {
+    return [...this.#running.values()].map((r) => ({ pluginId: r.pluginId, server: r.server, ...(r.session === undefined ? {} : { session: r.session }), ...(r.child.pid === undefined ? {} : { pid: r.child.pid }) }));
   }
 
   /** The daemon stops: every server stops, and nothing starts again. */
@@ -380,8 +387,7 @@ export class StdioMcpLauncher {
     await Promise.all([...this.#running.values()].map((r) => this.#stop(r)));
   }
 
-  #serial<T>(pluginId: string, server: string, run: () => Promise<T>): Promise<T> {
-    const key = keyOf(pluginId, server);
+  #serial<T>(key: string, run: () => Promise<T>): Promise<T> {
     const next = (this.#queue.get(key) ?? Promise.resolve()).then(run, run);
     const settled = next.then(() => {}, () => {});
     this.#queue.set(key, settled);
@@ -397,9 +403,9 @@ export class StdioMcpLauncher {
     if (stopped !== undefined) throw new ContractError("plugin_stopped", `plugin stopped: ${stopped}`);
   }
 
-  async #open(pluginId: string, server: string): Promise<McpChannel> {
+  async #open(pluginId: string, server: string, session: string | undefined): Promise<McpChannel> {
     this.#refuseIfStopped(pluginId);
-    await this.#stop(this.#running.get(keyOf(pluginId, server)));
+    await this.#stop(this.#running.get(keyOf(pluginId, server, session)));
     const c = this.#crashes.get(pluginId);
     if (c !== undefined && c.streak > 0 && c.last !== undefined) {
       const delay = Math.min(STDIO_MCP_FIRST_DELAY_MS * 2 ** (c.streak - 1), STDIO_MCP_MAX_DELAY_MS);
@@ -409,17 +415,18 @@ export class StdioMcpLauncher {
     }
     // The picks before `prepare` reads them for its fence: one that changes meanwhile is caught just below.
     const picks = this.#o.picked?.(pluginId) ?? NO_PICKS;
-    const spec = await this.#o.prepare(pluginId, server);
+    const spec = await (session === undefined ? this.#o.prepare(pluginId, server) : this.#o.prepare(pluginId, server, session));
     if (this.#closed) {
       spec.release();
       throw new ContractError("closed", "MOSS is stopping");
     }
-    const channel = this.#spawn(pluginId, server, spec, picks);
+    const channel = this.#spawn(pluginId, server, spec, picks, session);
     if (picksKey(this.#o.picked?.(pluginId) ?? NO_PICKS) !== picksKey(picks)) void this.picksChanged(pluginId);
     return channel;
   }
 
-  #spawn(pluginId: string, server: string, spec: StdioServerSpec, picks: Picks): McpChannel {
+  #spawn(pluginId: string, server: string, spec: StdioServerSpec, picks: Picks, session?: string): McpChannel {
+    const key = keyOf(pluginId, server, session);
     const env: Record<string, string> = {};
     for (const k of BASE_ENV) {
       const v = process.env[k];
@@ -447,7 +454,7 @@ export class StdioMcpLauncher {
     let resolveExited!: () => void;
     const exited = new Promise<void>((r) => { resolveExited = r; });
     const r: Running = {
-      pluginId, server, child, spec, startedAt: this.#now(), stopping: false, released: false, exited, stderr: [],
+      pluginId, server, ...(session === undefined ? {} : { session }), child, spec, startedAt: this.#now(), stopping: false, released: false, exited, stderr: [],
       channel: undefined as unknown as StdioChannel,
       picks,
     };
@@ -479,7 +486,7 @@ export class StdioMcpLauncher {
       () => { void this.#stop(r); },
       spec.beforeCall,
     );
-    this.#running.set(keyOf(pluginId, server), r);
+    this.#running.set(key, r);
     const record = this.#o.records !== undefined && child.pid !== undefined ? join(this.#o.records, `${child.pid}.json`) : undefined;
     if (record !== undefined) {
       try {
@@ -554,7 +561,7 @@ export class StdioMcpLauncher {
       this.#signalGroup(child, "SIGKILL", true);
       this.#release(r);
       if (record !== undefined) rmSync(record, { force: true });
-      if (this.#running.get(keyOf(pluginId, server)) === r) this.#running.delete(keyOf(pluginId, server));
+      if (this.#running.get(key) === r) this.#running.delete(key);
       if (!r.stopping) this.#crashed(r, r.crash ?? why);
       resolveExited();
     };
@@ -623,7 +630,8 @@ export class StdioMcpLauncher {
     }
     // Released even if the process never said it exited.
     this.#release(r);
-    if (this.#running.get(keyOf(r.pluginId, r.server)) === r) this.#running.delete(keyOf(r.pluginId, r.server));
+    const key = keyOf(r.pluginId, r.server, r.session);
+    if (this.#running.get(key) === r) this.#running.delete(key);
   }
 }
 
@@ -634,6 +642,7 @@ interface StdioEntry {
   command: string;
   args?: string[];
   env?: Record<string, string>;
+  outside?: { write?: unknown };
 }
 
 /** The daemon's `prepare`: `server` (by name) of `pluginId` from the registry's active `mcpServers` entries, its
@@ -651,7 +660,9 @@ export function pluginStdioPrepare(o: {
   secretFiles: PluginSecretFiles;
 }): StdioPrepare {
   const nameOf = (c: Contribution) => (c.value as { name?: string }).name ?? c.entryId ?? c.ref.split("/").pop()!;
-  return async (pluginId, server) => {
+  // The homes the folders a server names outside its data folder are held to (`outside.write`): the ones its fence has.
+  const homes = () => ({ userHome: (o.guard.fence === false ? undefined : o.guard.fence?.userHome) ?? homedir(), mossHome: o.guard.files.mossHome });
+  return async (pluginId, server, session) => {
     const c = o.registry.entries("mcpServers").find((e) => e.pluginId === pluginId && e.state === "active" && isObject(e.value) && e.value.type === "stdio" && nameOf(e) === server);
     const folder = o.registry.get(pluginId)?.folder;
     if (c === undefined || folder === undefined) throw new ContractError("not_installed", `${pluginId} has no stdio MCP server ${server} here`);
@@ -688,6 +699,7 @@ export function pluginStdioPrepare(o: {
       const dataDir = o.dataDir(pluginId);
       const { config, release } = resolvedPluginStdioMcpServer(entry, folder, o.guard, {
         pluginId, server, dataDir, secretFiles: o.secretFiles,
+        start: { ...(session === undefined ? {} : { session }), ...(entry.outside === undefined ? {} : { writes: foldersHere(Array.isArray(entry.outside.write) ? entry.outside.write.filter((p): p is string => typeof p === "string") : [], homes()) }) },
         ...(helper !== undefined ? { helper: { socket: helper.socket, data: helper.data, name: helper.name } } : {}),
         setting: (k) => {
           const v = Object.prototype.hasOwnProperty.call(settings.device, k) ? settings.device[k] : Object.prototype.hasOwnProperty.call(settings.account, k) ? settings.account[k] : undefined;

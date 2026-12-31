@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, SignInRecordId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
+  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, SignInRecordId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, PluginPlace, Scope, SemverVersion, Text,
   SessionId, SessionKind, Timestamp, TopPluginId, TreeHash,
 } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
@@ -140,6 +140,9 @@ export const PluginSummary = z.object({
   namespace: utf16(40),
   /** The manifest's scope (§5.1); `own-bot`: a bot plugin's own parts, its own bot's sessions and their agents only. */
   scope: z.union([Scope, z.literal("own-bot")]),
+  /** Where its servers are used from by a session attached to another environment, in effect now: the person's choice (`plugin.setPlace`), else what the plugin
+   *  says, else what MOSS knows of the server. Only on a plugin with a server that runs on a device of the person's; the choice means nothing for any other. */
+  place: PluginPlace.optional(),
   adult: z.boolean(),
   children: z.array(AnyPluginId).max(MAX_CHILD_PLUGINS),
   /** The small labels for what it brings (Bot, Tools, App page…), from its contributions; a top-level plugin's include its
@@ -515,6 +518,12 @@ export const PLUGINS_METHODS = {
     chat: NOT_A_SETTING.noControl,
     params: z.object({ id: AnyPluginId, scope: Scope.nullable() }), result: ChangeResult,
     doc: "The user's override of a plugin's scope; null goes back to the manifest's (§5.1).",
+  }),
+  pluginSetPlace: defineMethod({
+    name: "plugin.setPlace", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.noControl,
+    params: z.object({ id: AnyPluginId, place: PluginPlace.nullable() }), result: ChangeResult,
+    doc: "The user's choice of where a plugin's servers are used from while a session is attached elsewhere: `attached`, the environment in use; `home`, the one the session or bot lives on; null goes back to the plugin's own.",
   }),
   pluginSetComputers: defineMethod({
     name: "plugin.setComputers", owner: "B", roles: ["app", "cli", "layer", "remote"], userOnly: true, change: "core",

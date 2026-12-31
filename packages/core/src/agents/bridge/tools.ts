@@ -10,8 +10,9 @@ import type { MakesRoutine, StartsSession } from "../../approvals/bot-check";
 import { ASK_USER_QUESTION_TOOL, AskUserQuestionInput } from "../../runtime-sdk/question-bridge";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA } from "../../registry/suggest";
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
+import { contactRowsText } from "../../sessions/plugin-contacts";
 import { sendMessageTool } from "../../sessions/send-message";
-import { CROSS_SESSION_TOOLS, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { CROSS_SESSION_TOOLS, type Level, type PluginContact, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 
 /** MCP Apps: a successful call's page, waiting for the agent's own record of the call (its id is the agent's, not the bridge's):
  *  `bind` keeps the page's site under that id and gives the event's stamp. */
@@ -160,7 +161,15 @@ export const LIST_SESSIONS: BridgeToolDef = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 
+/** What the engine answers `ListSessions` with: MOSS's own sessions, and whom the session's plugins can reach. */
+export interface ListedSessions { sessions: ReachableSession[]; contacts?: PluginContact[]; silent?: string[] }
+
 /** What `ListSessions` answers an agent: one line a session, its words JSON-quoted so a title can't start a line of its own. */
+export function listedSessionsText(l: ListedSessions): string {
+  const others = contactRowsText({ rows: l.contacts ?? [], silent: l.silent ?? [] });
+  return others === "" ? reachableSessionsText(l.sessions) : l.sessions.length === 0 ? others : `${reachableSessionsText(l.sessions)}\n${others}`;
+}
+
 export function reachableSessionsText(sessions: readonly ReachableSession[]): string {
   if (sessions.length === 0) return "No other session is open that you may message.";
   const line = (s: ReachableSession) => {

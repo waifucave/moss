@@ -29,6 +29,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `adult` | no | `true` keeps the whole tree off until the user confirms they are 18+. |
 | `enabledByDefault` | no | Children only (default `true`): `false` ships it off until the user turns it on. |
 | `scope` | no | Who gets its tools, skills, agents and hooks: `bots` (bots and the agents they start), `agents` (every agent, no bot), `both` (default), or `own-bot` (in a plugin with a bot: inside the bot, only that bot, its side threads and the agents it starts). The default for its parts; each tool server, skill, agent definition, hook and command may say its own. |
+| `place` | no | From where its tools on a device are used: `attached` (default), the device the session is attached to; or `home`, the session's or bot's own device, for a plugin that keeps an identity, a memory or an account. A server may say its own. The person can change it. |
 | `onlyBackends` | no | Only these agent backends receive it, e.g. `["claude-code"]`. Rarely needed. |
 | `host` | for host code | `{ "entry": "host/index.ts", "runtime": "bun" }`; see below. |
 | `client` | for components | `{ "entry": "client/index.ts", "css": ["client/style.css"], "isolated": true }`: `isolated` (default false) makes its pages cross-origin isolated, for `SharedArrayBuffer`; see plugin-ui. |
@@ -138,7 +139,7 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `dependsOn: "<key>"` (a bot's value): shown, and counted, only while that other setting of the bot differs from its default.
 - `userOnly: true` (a `boolean` of scope `device` or `bot-device`, off by default): only the person can switch it on, in MOSS on that environment, or in the plugin's own page right after their press there. With `dependsOn`, their first pick of that setting there switches it on, and that setting back at its default switches it off.
 - `page`: only for the plugins that come with MOSS, the page of Settings a setting stands on (`appearance`, `models` or `notifications`). Leave it out: yours are on your plugin's own page.
-- `about`, `dependsOn`, `userOnly`, `bot-device` and `when.anySetting` came with version 1.1.0 of the plugin API: a plugin that uses one says `"engines": { "moss": "^1.1.0" }`. An older MOSS refuses it.
+- `about`, `dependsOn`, `userOnly`, `bot-device`, `when.anySetting`, `place`, a server's `process` and `outside`, `host.outside.write` and `session.contacts` came with version 1.1.0 of the plugin API: a plugin that uses one says `"engines": { "moss": "^1.1.0" }`. An older MOSS refuses it.
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.
@@ -190,7 +191,10 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   session of the tool call they serve (`api.pictures.publish`, not served yet), and its card says "It shows a live
   picture of what it is doing." `instructions`
   (a Markdown file, about 4 KB at most), `perComputer`, `scope` (its own, over the plugin's: `own-bot` keeps the
-  server's tools inside the plugin's bot), `when: { os }`. A session sees a tool as `mcp__<server>__<tool>`.
+  server's tools inside the plugin's bot), `place` (its own, over the plugin's), `when: { os }`. A `stdio` server also has
+  `process: "session"` (a process for each session, its id in `MOSS_SESSION`) and `outside: { "write": ["~/.letters"] }` (folders of
+  the user's it reads and writes, as `host.outside.write`: plugin-host). Every call says which session it is for in
+  `_meta["moss/session"]`, the same id after a restart. A session sees a tool as `mcp__<server>__<tool>`.
 - **`skills`** (list): a path or glob (`skills/*/SKILL.md`), or `{ "path": "<glob>", "scope": "own-bot" }` for skills
   inside the plugin's bot. Each file starts with `---` frontmatter holding `name` and `description`; the description is
   what a bot searches, so say when to use it.

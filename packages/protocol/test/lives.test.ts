@@ -31,7 +31,7 @@ describe("where a call's thing lives", () => {
     expect(LIVES.get("session.toolPreview")).toEqual({ of: "session", key: "id", by: "copy" });
     expect(LIVES.get("session.findFiles")).toEqual({ of: "session", key: "id", by: "tree", paired: "search a session folder" });
     expect(LIVES.get("library.create")).toEqual({ of: "here", paired: "create a file in the library" });
-    expect(every).toEqual({ copy: 19, told: 66, tree: 21, files: 3, page: 9 });
+    expect(every).toEqual({ copy: 19, told: 67, tree: 21, files: 3, page: 9 });
     expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
     expect(n).toMatchInlineSnapshot(`
       {

@@ -46,7 +46,7 @@
 // returns at once: the install or removal runs after it, one at a time per plugin.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { APP_PARTS_SUFFIX, ComputerName, DeviceId, SemverVersion, TopPluginId, topPluginIdOf, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
+import { APP_PARTS_SUFFIX, ComputerName, DeviceId, SemverVersion, TopPluginId, topPluginIdOf, type PluginPlace, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import { parentOf } from "../contracts/plugin-registry-rules";
@@ -398,6 +398,11 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       const s = this.#o.registry.scopeOverride(x.id);
       if (s !== undefined) scopes[x.id] = s;
     }
+    const places: Record<string, PluginPlace> = {};
+    for (const x of [r, ...kids]) {
+      const p = this.#o.registry.placeChoice(x.id);
+      if (p !== undefined) places[x.id] = p;
+    }
     const p: PluginProvenance = r.provenance;
     const ownVersion = (r.manifest as { version?: unknown } | undefined)?.version;
     const source = r.source === "bundled" || r.source === "index" || r.source === "npm" || r.source === "wrapped" ? r.source : "local";
@@ -419,6 +424,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       ...(p.wrapped !== undefined ? { wrappedFrom: p.wrapped.from } : {}),
       ...(Object.keys(switches).length > 0 ? { switches } : {}),
       ...(Object.keys(scopes).length > 0 ? { scopes } : {}),
+      ...(Object.keys(places).length > 0 ? { places } : {}),
       ...(prev?.computers !== undefined ? { computers: prev.computers } : {}),
       ...(prev?.optedOut !== undefined ? { optedOut: prev.optedOut } : {}),
     };
@@ -589,6 +595,8 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     for (const x of [id, ...reg.list().filter((c) => c.parent === id).map((c) => c.id)]) {
       const want = v.scopes?.[x] ?? null;
       if (mine(x, "scope") && (reg.scopeOverride(x) ?? null) !== want) reg.setScopeOverride(x, want);
+      const place = v.places?.[x] ?? null;
+      if (mine(x, "place") && (reg.placeChoice(x) ?? null) !== place) reg.setPlaceChoice(x, place);
     }
     this.#leftAt.set(id, { fields: this.#switchesHere(id), theirs });
   }
@@ -602,7 +610,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     return left.theirs;
   }
 
-  /** A plugin's switches and scopes here, its parts' included, each by `<id>\0on|app|scope`. */
+  /** A plugin's switches and scopes here, its parts' included, each by `<id>\0on|app|scope|place`. */
   #switchesHere(id: string): Map<string, string> {
     const reg = this.#o.registry;
     const out = new Map<string, string>();
@@ -611,6 +619,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       out.set(`${x}\0on`, JSON.stringify(r?.enabled));
       out.set(`${x}\0app`, JSON.stringify(r?.parts?.app?.enabled));
       out.set(`${x}\0scope`, JSON.stringify(reg.scopeOverride(x) ?? null));
+      out.set(`${x}\0place`, JSON.stringify(reg.placeChoice(x) ?? null));
     }
     return out;
   }
