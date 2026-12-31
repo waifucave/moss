@@ -138,7 +138,7 @@ final class CodePadPictures: XCTestCase {
     }
     /// The person speaks into the box beside a panel: an answer that ends and a question that comes don't end it, and the panel stays.
     func testSpeakingGoesOnBesideThePanel() throws {
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "only on an iPad")
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
         defer { XCUIDevice.shared.orientation = .portrait }

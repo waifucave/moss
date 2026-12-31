@@ -27,6 +27,11 @@ BETWEEN = 2.0
 # The only tests that may be skipped, each with why: a row for one app in a class that both apps build. Any other skipped test fails its part, except those
 # of ONLY_ON, on the other kind of device.
 SKIPS = {
+    "MOSSUITests/RestUITests/testTheList": "the list of sessions: MOSS Code has it",
+    "MOSSUITests/RestUITests/testAnOpenOne": "an open session: MOSS Code has it",
+    "MOSSCodeUITests/RestUITests/testWhatTheFacesCost": "a bot's face: MOSS has it",
+    "MOSSCodeUITests/RestUITests/testABotUnderSettings": "a bot's face: MOSS has it",
+    "MOSSUITests/RestUITests/testHowLongAnOpenMenuTakesToRest": "a menu of MOSS Code",
     "MOSSCodeUITests/ConnectorPageUITests/testAPageThatIsGoneCanBeAskedForAgain": "a page in a bot's chat: MOSS has it",
     "MOSSCodeUITests/ConnectorPageUITests/testJapaneseActionsWhenAPageIsGoneOrTheConversationNeedsShortening": "a page in a bot's chat: MOSS has it",
     "MOSSUITests/ConnectorPageUITests/testOpenFromSessionConnectors": "a session's own connectors: MOSS Code has them",

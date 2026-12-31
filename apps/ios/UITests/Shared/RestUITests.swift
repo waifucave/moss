@@ -36,8 +36,8 @@ final class RestUITests: XCTestCase {
 
     func testAnEmptyPage() { rests("empty", ["-emptyPage"], menu: "empty-menu") }
     /// How long the app takes to rest with its menu open: an empty page's with one part more of what the sessions' list has, and the list's own.
-    func testHowLongAnOpenMenuTakesToRest() {
-        guard code else { return }
+    func testHowLongAnOpenMenuTakesToRest() throws {
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         var pages = ["", "within", "tall", "keys", "drawings", "neighbour", "order"].map { ($0, ["-emptyPage", "-menuPart", $0], "empty-menu") }
         pages += [("the list, quiet", ["-screen", "sessions", "-scenario", "quiet", "-stillMotion"], "sessions-more")]
         for (name, arguments, menu) in pages {
@@ -53,12 +53,12 @@ final class RestUITests: XCTestCase {
             app.terminate()
         }
     }
-    func testTheList() {
-        guard code else { return }
+    func testTheList() throws {
+        try XCTSkipUnless(code, "the list of sessions: MOSS Code has it")
         rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more")
     }
-    func testAnOpenOne() {
-        guard code else { return }
+    func testAnOpenOne() throws {
+        try XCTSkipUnless(code, "an open session: MOSS Code has it")
         rests("session", ["-screen", "session", "-open", "c2", "-scenario", "quiet"], menu: "session-more")
     }
 
@@ -66,8 +66,8 @@ final class RestUITests: XCTestCase {
     private func faces(_ said: String) -> Int { said.range(of: "faces=").flatMap { Int(said[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
 
     /// What a bot's living face costs in its chat, with the side panel open, and held still.
-    func testWhatTheFacesCost() {
-        guard !code else { return }
+    func testWhatTheFacesCost() throws {
+        try XCTSkipIf(code, "a bot's face: MOSS has it")
         for (name, arguments) in [("chat", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet"]), ("panel", ["-screen", "home", "-rail"]),
                                   ("chat, still", ["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-stillMotion"])] {
             let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
@@ -81,8 +81,8 @@ final class RestUITests: XCTestCase {
     }
 
     /// A bot's face lives where it is seen. Under Settings it isn't.
-    func testABotUnderSettings() {
-        guard !code else { return }
+    func testABotUnderSettings() throws {
+        try XCTSkipIf(code, "a bot's face: MOSS has it")
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "settings", "-scenario", "quiet", "-restWatch"]
         app.launch()
