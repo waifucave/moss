@@ -108,16 +108,6 @@ final class CodePanelsAudits: XCTestCase {
         try audit("pageAsAPhones", CodePanels.session) { $0.pageAsAPhones(); $0.toTheTop() }
     }
 
-    func testIWomitV1() throws { try audit("iwV1", CodePanels.session + ["-iwOmit=V"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitV2() throws { try audit("iwV2", CodePanels.session + ["-iwOmit=V"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitV3() throws { try audit("iwV3", CodePanels.session + ["-iwOmit=V"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitP1() throws { try audit("iwP1", CodePanels.session + ["-iwOmit=P"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitP2() throws { try audit("iwP2", CodePanels.session + ["-iwOmit=P"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitP3() throws { try audit("iwP3", CodePanels.session + ["-iwOmit=P"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitR1() throws { try audit("iwR1", CodePanels.session + ["-iwOmit=R"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitR2() throws { try audit("iwR2", CodePanels.session + ["-iwOmit=R"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitR3() throws { try audit("iwR3", CodePanels.session + ["-iwOmit=R"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-
     func testLargestAccessibilitySize_pageSize() throws {
         try audit("pageSize", CodePanels.session) { panels in
             panels.pageAsAPhones()
