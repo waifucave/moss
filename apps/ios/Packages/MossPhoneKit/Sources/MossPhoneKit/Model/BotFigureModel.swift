@@ -73,6 +73,9 @@ final class BotFigureModel: NSObject {
     @ObservationIgnored var memory: () -> UInt64 = { ProcessInfo.processInfo.physicalMemory }
     @ObservationIgnored private(set) var figure: BotFigure?
     @ObservationIgnored private var rest = Rest()
+    /// What the chat asks for, and whether a page lies over her place.
+    @ObservationIgnored private var asked = Rest()
+    @ObservationIgnored private var covered = false
     @ObservationIgnored private var mood = "idle"
     @ObservationIgnored private var dark = false
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -222,7 +225,13 @@ final class BotFigureModel: NSObject {
     func moves(as mood: String) { guard self.mood != mood else { return }; self.mood = mood; say(["type": "mood", "mood": mood]) }
     func themed(dark: Bool) { guard self.dark != dark else { return }; self.dark = dark; say(["type": "dark", "dark": dark]) }
     /// Nobody sees her, or nothing at all is to move: the page stops at the picture she stands in. While power is saved she goes, and her picture stands.
-    func rests(_ rest: Rest) {
+    func rests(_ rest: Rest) { asked = rest; settles() }
+    /// A page lies over her place, or doesn't any more. Her place says it here itself: a page over the whole screen takes the chat out of its window, and what is in none
+    /// isn't brought up to date, so that a state of the chat's views would tell her too late or not at all.
+    func covers(_ covered: Bool) { self.covered = covered; settles() }
+    private func settles() {
+        var rest = asked
+        rest.hidden = rest.hidden || covered
         guard self.rest != rest else { return }
         let was = self.rest
         self.rest = rest

@@ -94,11 +94,10 @@ struct BotHead: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.drawerFacesPaused) private var drawerPaused
     @State private var seen = false
-    @State private var covered = false
     @State private var saves = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     private var rest: BotFigureModel.Rest {
-        .init(hidden: !seen || covered || phase != .active || drawerPaused, saves: saves, still: Motion.stillForTests, calm: reduceMotion)
+        .init(hidden: !seen || phase != .active || drawerPaused, saves: saves, still: Motion.stillForTests, calm: reduceMotion)
     }
     private var stands: Bool { figure?.state == .stands }
 
@@ -110,7 +109,7 @@ struct BotHead: View {
                 else { BotFaceView(name: bot.name, face: bot.face, mood: mood, size: size, tracksScroll: false).prepared(pose) }
             }
             if let figure, let web = figure.web {
-                InCircle(size: size) { FigureWeb(web: web, covered: $covered) }.opacity(stands ? 1 : 0.01).allowsHitTesting(false).id(ObjectIdentifier(web))
+                InCircle(size: size) { FigureWeb(web: web, figure: figure) }.opacity(stands ? 1 : 0.01).allowsHitTesting(false).id(ObjectIdentifier(web))
             }
         }
         .frame(width: size, height: size)
@@ -132,8 +131,11 @@ struct BotHead: View {
 
 private struct FigureWeb: UIViewRepresentable {
     let web: WKWebView
-    @Binding var covered: Bool
-    func makeUIView(context: Context) -> FigurePlace { FigurePlace(web) { covered = $0 } }
+    let figure: BotFigureModel
+    func makeUIView(context: Context) -> FigurePlace {
+        figure.covers(false)
+        return FigurePlace(web) { [weak figure] in figure?.covers($0) }
+    }
     func updateUIView(_ view: FigurePlace, context: Context) {}
     static func dismantleUIView(_ view: FigurePlace, coordinator: ()) { view.ends() }
 }
@@ -173,8 +175,7 @@ private struct FigureWeb: UIViewRepresentable {
         let now = window == nil || FaceCover.covers(self)
         guard now != covered else { return }
         covered = now
-        // (Not while the page is being put together: it is a state of the view around this one.)
-        Task { [weak self] in self?.tell?(now) }
+        tell?(now)
     }
 }
 

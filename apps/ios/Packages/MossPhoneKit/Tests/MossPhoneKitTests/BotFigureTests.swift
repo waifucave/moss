@@ -161,6 +161,17 @@ final class BotFigureTests {
         #expect(model.paused && model.state == .stands)
         model.rests(.init())
         #expect(!model.paused)
+        // A page over her place stops her whatever the chat asks for, and she goes on only once neither keeps her.
+        model.covers(true)
+        #expect(model.paused)
+        model.rests(.init(calm: true))
+        model.rests(.init())
+        #expect(model.paused)
+        model.rests(.init(hidden: true))
+        model.covers(false)
+        #expect(model.paused)
+        model.rests(.init())
+        #expect(!model.paused)
         model.rests(.init(still: true))
         #expect(model.paused && model.state == .stands)
         // With less motion asked for her page goes on: she stands still in it, and looks as her bot does.
