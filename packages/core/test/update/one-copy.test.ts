@@ -1,6 +1,6 @@
 // What both apps carry is kept once (update/one-copy.ts). Temp folders and stand-in files only.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { appFolderOf, oneCopy, runOneCopy } from "../../src/update/one-copy";
@@ -38,6 +38,21 @@ describe("one copy of what both apps carry", () => {
     expect(existsSync(join(mine, "resources", "plugins"))).toBe(true);
   });
 
+  test("a file the home was already linked from keeps its place, and the other app's becomes its name", async () => {
+    const mine = join(root, "new"), other = join(root, "old");
+    put(mine, "resources/plugins/tool", "tool");
+    put(other, "resources/plugins/tool", "tool");
+    mkdirSync(join(root, "home"));
+    linkSync(join(mine, "resources/plugins/tool"), join(root, "home", "tool"));
+    // What an ended step left beside a file is removed, in both apps.
+    writeFileSync(join(mine, "resources/plugins/tool.moss-one"), "left");
+    writeFileSync(join(other, "resources/plugins/tool.moss-one"), "left");
+    expect((await oneCopy(mine, other)).linked).toBe(1);
+    const ino = (path: string) => statSync(path).ino;
+    expect([ino(join(other, "resources/plugins/tool")), ino(join(mine, "resources/plugins/tool"))]).toEqual([ino(join(root, "home", "tool")), ino(join(root, "home", "tool"))]);
+    expect([mine, other].flatMap((app) => readdirSync(join(app, "resources/plugins")))).toEqual(["tool", "tool"]);
+  });
+
   test("the command takes the other app's own engine, and nothing that isn't one", async () => {
     const said: string[] = [], errors: string[] = [];
     const env = (execPath: string) => ({ execPath, out: (l: string) => void said.push(l), err: (l: string) => void errors.push(l) });
@@ -50,5 +65,12 @@ describe("one copy of what both apps carry", () => {
     // The running program itself stays a copy.
     expect(JSON.parse(said.at(-1)!)).toEqual({ linked: 1, bytes: 20_000, kept: 0, ms: expect.any(Number) });
     expect(errors.length).toBe(2);
+    // The setup is gone by the time the step ends: it adds its own line to the log, where the log's home exists.
+    mkdirSync(join(root, "dot-moss"));
+    const log = join(root, "dot-moss", "logs", "installer-hooks.log");
+    expect(await runOneCopy(["--other", engine("b"), "--log", log], env(engine("a")))).toBe(0);
+    expect(readFileSync(log, "utf8")).toContain('moss-core engine one-copy: {"linked":0');
+    expect(await runOneCopy(["--other", engine("b"), "--log", join(root, "nowhere", "logs", "x.log")], env(engine("a")))).toBe(0);
+    expect(existsSync(join(root, "nowhere"))).toBe(false);
   });
 });

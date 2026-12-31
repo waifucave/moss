@@ -191,6 +191,21 @@ describe("the installers' hooks", () => {
     expect(code.join("\n")).not.toMatch(/\$R\d\b/);
   });
 
+  test("each Windows installer ends a running one-copy step before it touches a file, and starts its own without waiting", () => {
+    for (const nsh of ["installer.nsh", "installer-moss.nsh"]) {
+      const code = codeLines(read(`packaging/windows/${nsh}`), ";");
+      const at = (line: string) => code.indexOf(line);
+      expect(at('!include "${MOSS_NSH_DIR}\\one-copy.nsh"'), nsh).toBeGreaterThan(-1);
+      expect(at("!insertmacro mossOneCopyEnd"), nsh).toBeGreaterThan(at("!macro customCheckAppRunning"));
+      expect(at("!insertmacro mossOneCopyEnd"), nsh).toBeLessThan(at('!include "${MOSS_NSH_DIR}\\unpack-and-move.nsh"'));
+      expect(code.join("\n"), nsh).toContain("!insertmacro mossOneCopyStart");
+      expect(code.join("\n"), nsh).not.toContain("engine one-copy");
+    }
+    const step = codeLines(read("packaging/windows/one-copy.nsh"), ";").join("\n");
+    expect(step).toContain("kernel32::CreateProcessW");
+    expect(step).toContain("i 0x08004000");
+  });
+
   test("none reaches launchctl, systemctl or Task Scheduler itself, and none turns it on", () => {
     for (const [rel, comment] of [["packaging/moss-code.rb.tmpl", "#"], ["packaging/windows/installer.nsh", ";"], ["packaging/linux/after-install.sh", "#"], ["packaging/linux/before-install.sh", "#"], ["packaging/linux/after-remove.sh", "#"]] as const) {
       const code = codeLines(read(rel), comment).join("\n");
