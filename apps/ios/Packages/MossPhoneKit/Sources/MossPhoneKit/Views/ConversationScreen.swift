@@ -145,13 +145,14 @@ public struct ConversationScreen: View {
         return cards.privateEntries.prompts.filter { $0.bot == topBot.id }
     }
 
-    /// The permission card in the message box: one at a time, the oldest first. One that is over (answered on another device, or out of time)
-    /// leaves by itself and the next one comes, but not under a finger.
     /// What the session's agent left as its turn ended; a card that asks, a recording and an open thread come before it.
     private var closing: ClosingCard? {
         guard model.kind != .bot, asking == nil, !hold.speaking, model.openThread == nil, let row = sessionControls?.row, row.id == model.sessionID else { return nil }
         return row.closing
     }
+
+    /// The permission card in the message box: one at a time, the oldest first. One that is over (answered on another device, or out of time)
+    /// leaves by itself and the next one comes, but not under a finger.
     private var asking: Card? { hold.card ?? (hold.speaking ? nil : oldest) }
     private var oldest: Card? {
         waitingCards.filter { ![.expired, .answeredElsewhere].contains(cards.note(for: $0)) }.min { $0.issuedAt < $1.issuedAt }
