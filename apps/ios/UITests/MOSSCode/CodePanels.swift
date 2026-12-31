@@ -1,6 +1,6 @@
 import XCTest
 
-/// The way to MOSS Code's panels in the sample app, for the tests of what they do.
+/// The way to MOSS Code's panels in the sample app, for the tests of what they do and for their audits.
 @MainActor
 struct CodePanels {
     let app: XCUIApplication
@@ -75,5 +75,59 @@ struct CodePanels {
         let new = app.buttons["New routine"].firstMatch
         XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
         XCTAssertTrue(app.textFields["code-routine-name"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+}
+
+/// The accessibility audit of those panels at the largest text, each opened by hand.
+@MainActor
+final class CodePanelsAudits: XCTestCase {
+    private func audit(_ name: String, _ arguments: [String], _ opens: @escaping (CodePanels) -> Void) throws {
+        try AuditRunner.run(bundleID: "com.waifucave.moss.code.ios", scene: (name, arguments), size: AuditRunner.largest, in: self, opens: { opens(CodePanels(app: $0)) })
+    }
+
+    func testLargestAccessibilitySize_fileEditor() throws {
+        try audit("fileEditor", CodePanels.session) { panels in
+            panels.editFile()
+            let words = panels.app.textViews["file-editor"].firstMatch
+            words.tap(); words.typeText("// ")
+        }
+    }
+
+    func testLargestAccessibilitySize_pagePointing() throws {
+        try audit("pagePointing", CodePanels.session) { panels in
+            panels.watchPage()
+            panels.app.buttons["tab-point"].firstMatch.tap()
+            let page = panels.app.descendants(matching: .any)["page-pointer"].firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 10))
+            page.coordinate(withNormalizedOffset: CGVector(dx: 120.0 / 640, dy: 262.0 / 400)).tap()
+            XCTAssertTrue(panels.app.staticTexts["page-chosen-name"].firstMatch.waitForExistence(timeout: 10))
+        }
+    }
+
+    func testLargestAccessibilitySize_pageAsAPhones() throws {
+        try audit("pageAsAPhones", CodePanels.session) { $0.pageAsAPhones(); $0.toTheTop() }
+    }
+
+    func testLargestAccessibilitySize_pageSize() throws {
+        try audit("pageSize", CodePanels.session) { panels in
+            panels.pageAsAPhones()
+            panels.app.buttons["page-device"].firstMatch.tap()
+            let size = panels.app.buttons["Size"].firstMatch
+            // At the largest letters the menu's last entry is scrolled to.
+            XCTAssertTrue(size.waitForExistence(timeout: 10)); size.tap()
+            XCTAssertTrue(panels.app.textFields["Width"].firstMatch.waitForExistence(timeout: 10))
+            // A pull on the page puts the keys away.
+            let keys = panels.app.keyboards.firstMatch, corner = panels.app.coordinate(withNormalizedOffset: .zero)
+            XCTAssertTrue(keys.waitForExistence(timeout: 10))
+            for _ in 0..<3 where keys.exists {
+                corner.withOffset(CGVector(dx: 30, dy: 480)).press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: 30, dy: 360)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                _ = keys.waitForNonExistence(timeout: 3)
+            }
+            XCTAssertFalse(keys.exists, "the keys are put away")
+        }
+    }
+
+    func testLargestAccessibilitySize_codeRoutine() throws {
+        try audit("codeRoutine", CodePanels.list) { $0.newRoutine() }
     }
 }

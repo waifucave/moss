@@ -14,6 +14,7 @@ struct FileEditor: View {
     @Environment(\.codeAppearance) private var appearance
     @Environment(\.scenePhase) private var scene
     @State private var leaving = false
+    @Environment(\.dynamicTypeSize) private var letters
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -41,7 +42,7 @@ struct FileEditor: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 // What is on its way can't be called back: nothing is asked then.
-                Button(edit.dirty && !edit.saving ? phoneText("Cancel") : phoneText("Close")) { if edit.saving { away() } else if edit.dirty { leaving = true } else { done() } }
+                BarButton(words: edit.dirty && !edit.saving ? phoneText("Cancel") : phoneText("Close"), sign: .close, large: letters.isAccessibilitySize) { if edit.saving { away() } else if edit.dirty { leaving = true } else { done() } }
                     .accessibilityIdentifier("edit-close")
                     // In the middle of the page: hung from this button an iPad gives it a narrow strip, which cuts the largest letters.
                     .alert(phoneText("Save your changes to {0}?", Sealed.visible(edit.name)), isPresented: $leaving) {
@@ -51,7 +52,7 @@ struct FileEditor: View {
                     }
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { Task { await edit.save() } }.disabled(!edit.maySave)
+                BarButton(words: phoneText("Save"), sign: .check, large: letters.isAccessibilitySize) { Task { await edit.save() } }.disabled(!edit.maySave)
                     .keyboardShortcut("s").accessibilityIdentifier("edit-save")
             }
         }

@@ -240,10 +240,11 @@ struct TakeOverButton: View {
 private struct SheetBar: ViewModifier {
     let shown: Bool
     let done: () -> Void
+    @Environment(\.dynamicTypeSize) private var letters
     func body(content: Content) -> some View {
         if shown {
             content.navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { done() } } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { done() } } }
         } else { content }
     }
 }

@@ -592,6 +592,7 @@ private struct WorkPanel: View {
     /// A column beside the chat, and no sheet over it.
     var beside = false
     @Environment(\.windowTop) private var windowTop
+    @Environment(\.dynamicTypeSize) private var letters
     @Environment(\.scenePhase) private var scene
     /// The last one, while the sheet goes.
     @State private var last: WorkBoard.Place?
@@ -680,7 +681,7 @@ private struct WorkPanel: View {
                             Button(phoneText("Panels"), moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
                         }
                     }
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { board.leave() } }
+                    ToolbarItem(placement: .confirmationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { board.leave() } }
                 }
             }
             // (The overview has a button of its own there.)
