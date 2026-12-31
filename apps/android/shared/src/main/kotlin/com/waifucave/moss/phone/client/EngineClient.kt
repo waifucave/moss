@@ -106,6 +106,8 @@ interface EngineClient {
     suspend fun labels(id: String, of: List<String>, make: Boolean): WorkLabels = throw UnsupportedOperationException()
     suspend fun stopTask(id: String, task: String?): Int = throw UnsupportedOperationException()
     suspend fun clearTasks(id: String): Unit = throw UnsupportedOperationException()
+    /** `session.putAway`: the card an agent left as its turn ended goes; nothing is sent. */
+    suspend fun putAway(id: String, card: String): Unit = throw UnsupportedOperationException()
     suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? = throw UnsupportedOperationException()
     suspend fun outputs(id: String): SessionOutputs = throw UnsupportedOperationException()
     suspend fun pins(id: String): List<AnswerPin> = throw UnsupportedOperationException()

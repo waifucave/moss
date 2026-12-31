@@ -430,6 +430,9 @@ data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = 
 /** Half-open UTF-16 range in the assistant message numbered [seq]. */
 data class InputQuestion(val seq: Long, val start: Long, val end: Long)
 
+/** The card an agent left as it ended its turn: where things stand, and at most one question with short answers, the recommended one first. */
+data class ClosingCard(val id: String, val recap: String, val ask: String? = null, val actions: List<String> = emptyList())
+
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
 }
@@ -485,6 +488,8 @@ data class SessionRow(
     /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
     val startedBy: String? = null,
     val inputQuestion: InputQuestion? = null,
+    /** Gone once the person writes or puts it away, or a new turn begins. With a question it is one of [needsYou]. */
+    val closing: ClosingCard? = null,
     val manyAgents: AgentProgress? = null,
     val pinsAt: Long? = null,
     /** A private chat this phone began: no list, bar or store of the phone's has it, and the environment deletes it when it is closed. */

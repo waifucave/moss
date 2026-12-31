@@ -1415,6 +1415,7 @@ class CoreEngineClient(
     override suspend fun labels(id: String, of: List<String>, make: Boolean) = io { calls.labels(id, of, make) }
     override suspend fun stopTask(id: String, task: String?) = io { calls.stopTask(id, task) }
     override suspend fun clearTasks(id: String) = io { calls.clearTasks(id) }
+    override suspend fun putAway(id: String, card: String) = io { calls.putAway(id, card) }
     override suspend fun answerProposal(id: String, proposal: String, start: Boolean) = io { calls.answerProposal(id, proposal, start) }
     override suspend fun outputs(id: String) = io { calls.outputs(id) }
     override suspend fun pins(id: String) = io { calls.pins(id) }
