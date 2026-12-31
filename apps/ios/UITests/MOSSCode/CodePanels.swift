@@ -108,12 +108,15 @@ final class CodePanelsAudits: XCTestCase {
         try audit("pageAsAPhones", CodePanels.session) { $0.pageAsAPhones(); $0.toTheTop() }
     }
 
-    func testIWomitH() throws { try audit("iwH", CodePanels.session + ["-iwOmit=H"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitS() throws { try audit("iwS", CodePanels.session + ["-iwOmit=S"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitG() throws { try audit("iwG", CodePanels.session + ["-iwOmit=G"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitK() throws { try audit("iwK", CodePanels.session + ["-iwOmit=K"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitT() throws { try audit("iwT", CodePanels.session + ["-iwOmit=T"]) { $0.pageAsAPhones(); $0.toTheTop() } }
-    func testIWomitHSGKT() throws { try audit("iwHSGKT", CodePanels.session + ["-iwOmit=HSGKT"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitV1() throws { try audit("iwV1", CodePanels.session + ["-iwOmit=V"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitV2() throws { try audit("iwV2", CodePanels.session + ["-iwOmit=V"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitV3() throws { try audit("iwV3", CodePanels.session + ["-iwOmit=V"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitP1() throws { try audit("iwP1", CodePanels.session + ["-iwOmit=P"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitP2() throws { try audit("iwP2", CodePanels.session + ["-iwOmit=P"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitP3() throws { try audit("iwP3", CodePanels.session + ["-iwOmit=P"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitR1() throws { try audit("iwR1", CodePanels.session + ["-iwOmit=R"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitR2() throws { try audit("iwR2", CodePanels.session + ["-iwOmit=R"]) { $0.pageAsAPhones(); $0.toTheTop() } }
+    func testIWomitR3() throws { try audit("iwR3", CodePanels.session + ["-iwOmit=R"]) { $0.pageAsAPhones(); $0.toTheTop() } }
 
     func testLargestAccessibilitySize_pageSize() throws {
         try audit("pageSize", CodePanels.session) { panels in

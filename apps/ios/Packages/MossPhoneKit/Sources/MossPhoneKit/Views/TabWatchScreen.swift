@@ -186,17 +186,26 @@ public struct TabWatchScreen: View {
     }
 
     private var buttons: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { point; hold; resize }
-            VStack(spacing: 8) {
-                hold
-                HStack(spacing: 12) { point; resize }
+        Group {
+            if Self.iwOmit("V"), letters.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    hold
+                    HStack(spacing: 12) { point; resize }
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { point; hold; resize }
+                    VStack(spacing: 8) {
+                        hold
+                        HStack(spacing: 12) { point; resize }
+                    }
+                }
             }
         }
     }
 
     @ViewBuilder private var point: some View {
-        if model.canPoint {
+        if model.canPoint, !Self.iwOmit("R") {
             Button { Task { await model.startPointing() } } label: { MossGlyph(.pointer, size: 20) }
                 .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44).disabled(model.pointBusy)
                 .accessibilityLabel(phoneText("Point at a part of the page")).accessibilityIdentifier("tab-point")
@@ -204,14 +213,14 @@ public struct TabWatchScreen: View {
     }
     @ViewBuilder private var hold: some View {
         if model.held {
-            Button { Task { await model.giveBack() } } label: { Text(Self.iwOmit("G") ? "" : "Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+            Button { Task { await model.giveBack() } } label: { if Self.iwOmit("P") { Text("Give back") } else { Text("Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) } }
                 .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                 .accessibilityIdentifier("tab-give-back")
         } else if model.canTakeOver, !barred {
             TakeOverButton { Task { await model.takeOver() } }.frame(maxWidth: 420).accessibilityIdentifier("tab-take-over")
         }
     }
-    @ViewBuilder private var resize: some View { if model.canResize, !within { PageSizeMenu(model: model) } }
+    @ViewBuilder private var resize: some View { if model.canResize, !within, !Self.iwOmit("R") { PageSizeMenu(model: model) } }
 
     @ViewBuilder private var status: some View {
         switch model.state {
