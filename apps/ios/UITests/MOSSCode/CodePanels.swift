@@ -138,7 +138,10 @@ final class CodePanelsAudits: XCTestCase {
             let size = panels.app.buttons["Size"].firstMatch
             // At the largest letters the menu's last entry is scrolled to: the menu opens over a button at the screen's foot.
             let entry = panels.app.buttons["Rotate"].firstMatch
-            if !size.waitForExistence(timeout: 5) { entry.swipeUp() }
+            XCTAssertTrue(entry.waitForExistence(timeout: 10))
+            // Once the menu stands: a swipe while it is still opening does nothing.
+            Thread.sleep(forTimeInterval: 1)
+            for _ in 0..<3 where !size.waitForExistence(timeout: 3) { entry.swipeUp() }
             XCTAssertTrue(size.waitForExistence(timeout: 10)); size.tap()
             XCTAssertTrue(panels.app.textFields["Width"].firstMatch.waitForExistence(timeout: 10))
             // A pull on the page puts the keys away.
