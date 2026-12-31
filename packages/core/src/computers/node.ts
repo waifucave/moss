@@ -182,6 +182,8 @@ export interface ComputerNode {
   /** This computer's ticks: the plugin install flow's (`installed`, lane B's install path after the OK card's yes),
    *  and one server's tick or untick (`set`: the user's, here). Each change goes to the other computers at once. */
   mcpTicks: Pick<McpTicks, "installed" | "set">;
+  /** What this environment lists to the others of its servers changed (the person's choice of where one is used): they ask for it again. */
+  mcpListedAnew(): void;
   /** The local servers other computers run and this one doesn't, as a session of `kind` lists them (lane A's
    *  `PluginMcp` `remoteServers`): each from a computer that runs it, on the computers that do. A server this
    *  computer's host places is never here. */
@@ -625,7 +627,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       if (registry.self().kind !== "desktop") registry.updateSelf({ kind: "desktop" });
     },
     mcpComputers,
-    mcpTicks,
+    mcpTicks, mcpListedAnew: () => peers.announce(),
     mcpRemoteServers,
     mcpUiTools: (computer, server) => {
       const device = registry.get(computer)?.device;

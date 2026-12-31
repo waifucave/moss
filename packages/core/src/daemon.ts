@@ -6068,6 +6068,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const stopConnects = opened.registry.watch((change) => {
       if (change.type !== "entries") connectThrough.state(change.id, change.type === "removed" ? "removed" : change.state);
     });
+    // A plugin that stays at home from now on goes off the others' lists, and one that follows a session comes back onto them.
+    const placesNow = () => JSON.stringify(opened.registry.list().flatMap((r) => (r.placeChoice === undefined ? [] : [[r.id, r.placeChoice]])));
+    let places = placesNow();
+    const stopPlaces = opened.registry.watch((change) => {
+      if (change.type !== "plugin") return;
+      const now = placesNow();
+      if (now !== places) { places = now; daemonParts?.node?.mcpListedAnew(); }
+    });
     const stopGrantDrops = opened.registry.watch((change) => {
       talks.look();
       // A plugin stopped, switched off or removed: its unfinished pieced writes end, their temps removed.
@@ -6115,7 +6123,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
       },
     });
-    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); partConnects?.close(); };
+    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); stopPlaces(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); partConnects?.close(); };
     glossary = new GlossaryIndex({ registry: opened.registry });
     const notifyRouter = pluginHost.gate;
     // What a plugin runs outside its module, ended before a removal moves its data folder (`plugin.remove`, and the start's
