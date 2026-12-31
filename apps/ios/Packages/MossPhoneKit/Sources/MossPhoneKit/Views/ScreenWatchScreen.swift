@@ -37,11 +37,13 @@ public struct ScreenDisplaysScreen: View {
     @State private var watching: ScreenWatchModel?
     @Environment(\.dismiss) private var dismiss
     let computerName: String
+    /// What the page is called; the computer's name, where nothing else is said.
+    let title: String
     /// What leaving it says; nil: a cross.
     let leave: String?
 
-    public init(model: ScreenDisplaysModel, computerName: String, leave: String? = nil) {
-        _model = State(initialValue: model); self.computerName = computerName; self.leave = leave
+    public init(model: ScreenDisplaysModel, computerName: String, title: String? = nil, leave: String? = nil) {
+        _model = State(initialValue: model); self.computerName = computerName; self.title = title ?? computerName; self.leave = leave
     }
 
     public var body: some View {
@@ -49,7 +51,7 @@ public struct ScreenDisplaysScreen: View {
         else if let watching {
             ScreenWatchScreen(model: watching, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) },
                               // The displays may be others by now: it begins again from the start.
-                              again: { self.watching = nil }, leave: leave)
+                              again: { self.watching = nil }, title: title, leave: leave)
         } else {
             Group {
                 switch model.state {
@@ -58,7 +60,7 @@ public struct ScreenDisplaysScreen: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(computerName)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ScreenClose(words: leave) { dismiss() } }
             .task { await open() }
@@ -87,6 +89,7 @@ public struct ScreenWatchScreen: View {
     /// Begins again from the computer's displays, when no picture ever came.
     let again: () -> Void
     let computerName: String
+    let title: String
     /// What leaving it says; nil: a cross.
     let leave: String?
     /// A picture came: until then the page is only opening.
@@ -107,8 +110,8 @@ public struct ScreenWatchScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var still
 
-    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, leave: String? = nil, typing: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; self.leave = leave; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, again: @escaping () -> Void = {}, title: String? = nil, leave: String? = nil, typing: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; self.title = title ?? computerName; self.leave = leave; self.displays = displays; self.away = away; self.watch = watch; self.again = again; _typing = State(initialValue: typing)
     }
 
     public var body: some View {
@@ -137,7 +140,7 @@ public struct ScreenWatchScreen: View {
             // (Opened in the app's first moment, iOS hadn't heard yet that this page may turn.)
             if came, !shown { shown = true; PhoneOrientation.tell() }
         }
-        .navigationTitle(computerName)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ScreenClose(words: leave) { dismiss() } }
         .task(id: ObjectIdentifier(model)) { model.start() }

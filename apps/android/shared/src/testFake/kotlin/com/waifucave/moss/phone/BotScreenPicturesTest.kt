@@ -48,10 +48,10 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
     @Test fun picture() {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         // The page stands in the whole app, with its heading and the tabs; the screen that was taken over fills the window.
-        val tab = kind.startsWith("tab")
+        val tab = kind.startsWith("tab"); val taken = kind.startsWith("taken")
         val launch = FakeLaunch.of(Screen.conversation, scenario = if (kind == "nothing") Scenario.quiet else if (tab) Scenario.browserTab else Scenario.screenShare).still()
         val client = launch.client()
-        val bot = runBlocking { client.bots()[0] }
+        val bot = runBlocking { client.bots()[0] }; val whose = if (kind == "takencode") "MOSS Code" else bot.name
         val still = (FakeScreenSamples.pieces()[1] as TabPiece.Frame).data
         val doing = if (kind == "long") "Choosing two seats beside each other on the train to the coast" else "Writing in Notes"
         if (kind != "nothing" && !tab) client.setBotScreen(bot.id, BotScreenNow(whole = true, app = "Notes", doing = doing, number = 1, picture = still, pointer = Pt(0.42, 0.55)))
@@ -60,13 +60,13 @@ abstract class BotScreenPictures(private val kind: String, private val dark: Boo
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, if (largest) 2f else 1f) {
-                    if (kind == "taken") MossTheme(dark) { ScreenFlow(remember { ScreenDisplaysModel(client, null, ScreenWorker.OfBot(bot.id)) }, bot.name, leave = "Give back") {} }
+                    if (taken) MossTheme(dark) { ScreenFlow(remember { ScreenDisplaysModel(client, null, ScreenWorker.OfBot(bot.id)) }, whose, title = phoneText("{0}’s screen", whose), leave = phoneText("Give back")) {} }
                     else MossApp(client, launch.launch, dark)
                 }
             }
         }
         fun thereIs(tag: String) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-        if (kind == "taken") compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithContentDescription("Keyboard").fetchSemanticsNodes().isNotEmpty() }
+        if (taken) compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithContentDescription("Keyboard").fetchSemanticsNodes().isNotEmpty() }
         else {
             for (tag in listOf("tab-More", "place-Screen")) { thereIs(tag); compose.onNodeWithTag(tag).performClick() }
             if (kind == "nothing") compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodesWithText("uses a tool that shows its work", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -97,7 +97,7 @@ private fun all(kinds: List<String>): List<Array<Any>> = kinds.flatMap { k -> li
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class BotScreenPicturesUprightTest(kind: String, dark: Boolean, largest: Boolean) : BotScreenPictures(kind, dark, largest, "upright") {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long", "noscreen", "nothing", "taken", "tab", "tabtaken")) }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long", "noscreen", "nothing", "taken", "takencode", "tab", "tabtaken")) }
 }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -111,5 +111,5 @@ class BotScreenPicturesSideTest(kind: String, dark: Boolean, largest: Boolean) :
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w320dp-h568dp-xhdpi")
 class BotScreenPicturesSmallTest(kind: String, dark: Boolean, largest: Boolean) : BotScreenPictures(kind, dark, largest, "small") {
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long")) }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{index}") fun pictures() = all(listOf("page", "long", "taken")) }
 }

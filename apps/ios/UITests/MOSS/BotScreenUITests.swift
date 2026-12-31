@@ -43,7 +43,7 @@ final class BotScreenUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(take.frame.height, 45)
         takeOver()
         // (On its side the page is the picture alone, with the buttons.)
-        if !wide { XCTAssertTrue(app.navigationBars["Juniper"].exists, "it is titled with the bot") }
+        if !wide { XCTAssertTrue(app.navigationBars["Juniper’s screen"].exists, "it is titled with the bot's screen") }
         let back = app.buttons["screen-done"].firstMatch
         XCTAssertEqual(back.label, "Give back")
         guard !pad else { back.tap(); XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 20)); return }
