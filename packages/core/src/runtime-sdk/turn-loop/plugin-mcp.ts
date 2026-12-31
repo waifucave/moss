@@ -1772,7 +1772,7 @@ export class PluginMcp {
     const l = this.#listed.get(key);
     if (l === undefined) return undefined;
     const home = this.#atHome(l.plugin, l.entry);
-    if (!isLocal(l.entry)) return home ? { name, kind: "local", computers: [this.#o.self()], home } : { name, kind: "remote", computers: [] };
+    if (!isLocal(l.entry)) return { name, kind: "remote", computers: [] };
     // Exactly the computers that tick it: none ticked (no OK card answered on any computer), or no list, runs it nowhere.
     const computers = this.#o.computers?.(key) ?? [];
     // (Used at home only: this one, whatever others have a copy.)
@@ -1781,7 +1781,7 @@ export class PluginMcp {
 
   /** Whether a server is used only from the environment its sessions live on (`computers/plugin-place.ts`), now. */
   #atHome(plugin: string, entry: HostServerEntry): true | undefined {
-    return placeOf(this.#o.registry, plugin, entry) === "home" ? true : undefined;
+    return isLocal(entry) && placeOf(this.#o.registry, plugin, entry) === "home" ? true : undefined;
   }
 
   /** The `perComputer` servers the plugins declare, with their plugin, whether this computer ticks them or not: what
