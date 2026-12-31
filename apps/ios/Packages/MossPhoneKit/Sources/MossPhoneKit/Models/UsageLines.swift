@@ -21,8 +21,14 @@ enum UsagePeriod {
 enum UsageMeasure: String, CaseIterable, Sendable {
     case cost, tokens
     var title: String { phoneText(rawValue.capitalized) }
-    /// Over the bars.
-    var perDay: String { self == .cost ? phoneText("Cost per day") : phoneText("Tokens per day") }
+    /// Over the bars. `basis`: whose figure their costs are.
+    func perDay(_ basis: CostBasis?) -> String { self == .tokens ? phoneText("Tokens per day") : basis == .estimated ? phoneText("Estimated cost per day") : phoneText("Cost per day") }
+}
+
+/// Whose figure a cost is: MOSS's own, reckoned from a price list, the provider's, or some of each. None where nothing was paid, or nobody knows.
+enum CostBasis: Sendable {
+    case estimated, partly, reported
+    var title: String { self == .estimated ? phoneText("Estimated cost") : self == .partly ? phoneText("Partly estimated") : phoneText("Cost") }
 }
 
 /// A day of the person's own, for its bar.
@@ -74,7 +80,20 @@ extension UsageTotals.Total {
     var tokenWords: String { phoneText("{0} in · {1} out", UsageWords.compact(inputTokens), UsageWords.compact(outputTokens)) }
     /// A sum, that it was free, or that nobody knows its price.
     var costWords: String { costUsd == 0 && tokens > 0 ? phoneText("Free of charge") : costUsd.map(UsageWords.money) ?? phoneText("Not priced") }
-    var words: String { tokenWords + " · " + costWords }
+    var basis: CostBasis? {
+        guard let costUsd, costUsd > 0 else { return nil }
+        let told = reportedUsd ?? 0
+        return told >= costUsd - 1e-9 ? .reported : told > 0 ? .partly : .estimated
+    }
+    /// The cost with its name, where it stands without one: "Estimated cost $3.10", "$3.10, partly estimated"; a reported one is the sum.
+    var namedCost: String {
+        switch basis {
+        case .estimated: phoneText("Estimated cost {0}", costWords)
+        case .partly: phoneText("{0}, partly estimated", costWords)
+        default: costWords
+        }
+    }
+    var words: String { tokenWords + " · " + namedCost }
     fileprivate func value(_ by: UsageMeasure) -> Double { by == .cost ? costUsd ?? 0 : Double(tokens) }
     fileprivate func amount(_ by: UsageMeasure) -> String { by == .tokens ? phoneText("{0} tokens", UsageWords.compact(tokens)) : costWords }
 }
@@ -97,7 +116,7 @@ extension UsageTotals {
         let (amount, partly) = (missing ? self : (models ?? self)).sum
         let total = missing && amount.costUsd == 0 ? Total(key: amount.key, inputTokens: amount.inputTokens, outputTokens: amount.outputTokens, costUsd: nil) : amount
         let note = missing ? phoneText("Cost is incomplete. Usage by model couldn’t be loaded.") : partly ? phoneText("Some of it is not priced: the cost is at least this") : nil
-        guard by == .tokens else { return (total.costWords, total.tokenWords, note) }
+        guard by == .tokens else { return (total.costWords, total.basis.map { $0.title + " · " + total.tokenWords } ?? total.tokenWords, note) }
         return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, note)
     }
 
@@ -109,11 +128,13 @@ extension UsageTotals {
         let words = Date.FormatStyle(locale: PhoneWords.current.locale, timeZone: zone).month(.abbreviated).day()
         let first = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(from) / 1000))
         var day = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(to) / 1000)), found: [UsageDay] = []
+        // One name over the bars says it for all of them, or each says its own.
+        let mixed = sum.total.basis == .partly
         while day >= first, found.count < most {
             let part = calendar.dateComponents([.year, .month, .day], from: day)
             let key = String(format: "%04d-%02d-%02d", part.year ?? 0, part.month ?? 0, part.day ?? 0)
             let total = used[key] ?? Total(key: key, inputTokens: 0, outputTokens: 0, costUsd: 0)
-            found.append(UsageDay(key: key, date: day.formatted(words), value: total.value(measure), amount: total.amount(measure)))
+            found.append(UsageDay(key: key, date: day.formatted(words), value: total.value(measure), amount: measure == .cost && mixed ? total.namedCost : total.amount(measure)))
             guard let before = calendar.date(byAdding: .day, value: -1, to: day) else { break }
             day = calendar.startOfDay(for: before)
         }
@@ -125,7 +146,8 @@ extension UsageTotals {
         var cost: Double? = priced.isEmpty ? nil : priced.reduce(0, +)
         // Free use beside use without a price: 0 would say it was all free.
         if cost == 0, unpriced { cost = nil }
-        return (Total(key: key, inputTokens: groups.reduce(0) { $0 + $1.inputTokens }, outputTokens: groups.reduce(0) { $0 + $1.outputTokens }, costUsd: cost), cost != nil && unpriced)
+        return (Total(key: key, inputTokens: groups.reduce(0) { $0 + $1.inputTokens }, outputTokens: groups.reduce(0) { $0 + $1.outputTokens }, costUsd: cost,
+                      reportedUsd: cost == nil || !groups.contains { $0.reportedUsd != nil } ? nil : groups.reduce(0) { $0 + ($1.reportedUsd ?? 0) }), cost != nil && unpriced)
     }
 
     /// The largest first by `drawn`, a day's latest first; the rest past the limit as one line. `names`: the bots' or the
@@ -149,7 +171,7 @@ extension UsageTotals {
                 let charges = Dictionary(grouping: parts) { String($0.key.drop(while: { $0 != ":" })) }
                 for key in charges.keys.sorted() {
                     let part = Self.together(charges[key] ?? [], key: key)
-                    rows.append(UsageLine(id: total.key + "\u{0}" + key, title: Self.title("service" + key, .model, names), words: part.total.costWords + (part.partly ? " + ?" : ""), share: share(part.total.value(drawn)), service: true))
+                    rows.append(UsageLine(id: total.key + "\u{0}" + key, title: Self.title("service" + key, .model, names), words: part.total.namedCost + (part.partly ? " + ?" : ""), share: share(part.total.value(drawn)), service: true))
                 }
             }
             return rows

@@ -3,12 +3,13 @@
 // build-packages.ts's pure parts. The packages themselves are built and opened by CI's packages job.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, symlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, symlinkSync, rmSync, statSync, writeFileSync, renameSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { giveBackCommand, UNINSTALL_EXIT } from "../packages/core/src/fence/win-uninstall";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
+import { oneTime, packageTime } from "../packaging/linux/one-time.mjs";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
 import { AFTER_INSTALL_MARK, checkPackage, checkRecommended, COMPUTER_USE_PACKAGES, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import * as buildPackages from "./build-packages";
@@ -328,6 +329,71 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
       const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { fpm?: string[] }; rpm: { fpm?: string[] } };
       expect(cfg.deb.fpm, file).toContain("--deb-compression=zst");
       expect(cfg.rpm.fpm, file).toContain(`--rpm-tag=%define _binary_payload w${level}T0.zstdio`);
+    }
+  });
+
+  test("every file of a Linux app is packed with one time, the commit's, so both packages' equal files are equal in that too", () => {
+    const dir = mkdtempSync(join(tmpdir(), "one-time-"));
+    try {
+      mkdirSync(join(dir, "resources", "plugins"), { recursive: true });
+      writeFileSync(join(dir, "moss"), "a");
+      writeFileSync(join(dir, "resources", "plugins", "b"), "b");
+      expect(oneTime(dir, 1_700_000_000)).toBe(2);
+      expect([statSync(join(dir, "moss")).mtimeMs, statSync(join(dir, "resources", "plugins", "b")).mtimeMs]).toEqual([1_700_000_000_000, 1_700_000_000_000]);
+      expect(packageTime({ SOURCE_DATE_EPOCH: "1700000001" })).toBe(1_700_000_001);
+      expect(packageTime({})).toBeGreaterThan(1_700_000_000);
+      for (const app of ["apps/desktop", "apps/moss"]) expect(readFileSync(join(ROOT, app, "scripts", "host-helper.mjs"), "utf8"), app).toContain("oneTime(context.appOutDir)");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("both apps installed: each large file that is the same in both is kept once, and anything that differs stays a copy", () => {
+    if (process.platform === "win32") return;
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const block = install.slice(install.indexOf("# --- one_copy begin"), install.indexOf("# --- one_copy end"));
+    const dir = mkdtempSync(join(tmpdir(), "one-copy-"));
+    try {
+      const mine = join(dir, "moss"), other = join(dir, "moss-code"), bin = join(dir, "bin");
+      mkdirSync(bin, { recursive: true });
+      // macOS has no GNU `stat -c` and may have no `sha256sum`: the same answers from its own.
+      if (process.platform === "darwin") {
+        writeFileSync(join(bin, "stat"), "#!/bin/sh\nexec /usr/bin/stat -f '%z %Lp %u %g %m' \"$3\"\n");
+        chmodSync(join(bin, "stat"), 0o755);
+        writeFileSync(join(bin, "sha256sum"), "#!/bin/sh\nexec /usr/bin/shasum -a 256\n");
+        chmodSync(join(bin, "sha256sum"), 0o755);
+      }
+      const then = new Date("2026-01-02T03:04:05Z");
+      const put = (root: string, rel: string, text: string, size = 20_000, at = then) => {
+        mkdirSync(dirname(join(root, rel)), { recursive: true });
+        writeFileSync(join(root, rel), text.padEnd(size, "."));
+        utimesSync(join(root, rel), at, at);
+      };
+      const cases: [string, () => void, boolean][] = [
+        ["resources/plugins/a b/same", () => { put(mine, "resources/plugins/a b/same", "same"); put(other, "resources/plugins/a b/same", "same"); }, true],
+        ["resources/differs", () => { put(mine, "resources/differs", "mine"); put(other, "resources/differs", "theirs"); }, false],
+        ["resources/later", () => { put(mine, "resources/later", "x"); put(other, "resources/later", "x", 20_000, new Date("2026-01-03T00:00:00Z")); }, false],
+        ["resources/small", () => { put(mine, "resources/small", "s", 100); put(other, "resources/small", "s", 100); }, false],
+        ["chrome-sandbox", () => { put(mine, "chrome-sandbox", "c"); put(other, "chrome-sandbox", "c"); }, false],
+      ];
+      for (const [, make] of cases) make();
+      // MOSS's background host carries MOSS Code's app: its files are MOSS Code's top ones.
+      put(mine, "resources/host/resources.pak", "pak");
+      put(other, "resources.pak", "pak");
+      const run = (a: string, b: string) => spawnSync("bash", ["-c", `${block}\none_copy '${a}' '${b}'`], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin` } });
+      const one = (rel: string, theirs = rel) => statSync(join(mine, rel)).ino === statSync(join(other, theirs)).ino;
+      expect(run(mine, join(dir, "not-installed")).status).toBe(0);
+      expect(run(mine, other).status).toBe(0);
+      for (const [rel, , linked] of cases) expect([rel, one(rel)]).toEqual([rel, linked]);
+      expect(one("resources/host/resources.pak", "resources.pak")).toBe(true);
+      expect(readFileSync(join(mine, "resources/differs"), "utf8").startsWith("mine")).toBe(true);
+      // A package manager replaces a file by name: the other app keeps what it had.
+      writeFileSync(join(dir, "new"), "newer");
+      renameSync(join(dir, "new"), join(other, "resources/plugins/a b/same"));
+      expect(readFileSync(join(mine, "resources/plugins/a b/same"), "utf8").startsWith("same")).toBe(true);
+      expect(readdirSync(join(mine, "resources")).filter((f) => f.endsWith(".moss-one"))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

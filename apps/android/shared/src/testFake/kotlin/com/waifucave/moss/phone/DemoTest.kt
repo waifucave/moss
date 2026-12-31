@@ -359,7 +359,8 @@ class DemoTest {
     /** What needs a computer says so quietly, and the way out of the demo stays. */
     private fun needsAComputer(place: String) {
         first(code = false)
-        compose.waitForIdle()
+        // (The bots are read first: their tabs come with them.)
+        compose.waitUntil(20_000) { compose.onAllNodes(hasContentDescription("More") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasContentDescription("More") and hasClickAction()).onLast().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("place-$place", useUnmergedTree = true).performClick()

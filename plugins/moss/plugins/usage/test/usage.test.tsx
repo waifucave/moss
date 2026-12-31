@@ -272,7 +272,7 @@ describe("the Usage section of Settings", () => {
       return said;
     };
     expect(await drawn([CLOUD])).toEqual(["Tokens per day", "Nov 5: 1.5k tokens", "100%"]);
-    expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Cost per day", "Nov 5: $0.50", "100%", "0%"]);
+    expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Estimated cost per day", "Nov 5: $0.50", "100%", "0%"]);
   });
 
   test("a day nobody has a price for says so, one without use is $0; a bot's own part has its share also where all was free", async () => {
@@ -300,6 +300,22 @@ describe("the Usage section of Settings", () => {
     const { container } = render(<UsageView api={memoryUsage([voice, { ...voice, id: "voice2", costUsd: 0.12 }])} now={() => NOW} by="session" />);
     await settle();
     expect([...container.querySelectorAll("tr[data-own]")].map((r) => r.children[3]?.textContent)).toEqual(["$0.12 + ?"]);
+  });
+
+  test("an amount MOSS reckoned is an estimated cost, one the provider reported a cost, and of both each says which", async () => {
+    const reported = { ...use("r:1", "openrouter/a", 0.4), reportedUsd: 0.4 }, reckoned = use("p:1", "openai/b", 0.3), both = { ...use("m:1", "openrouter/c", 0.2), reportedUsd: 0.1 };
+    const drawn = async (rows: ReturnType<typeof use>[], metric?: "tokens") => {
+      const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by="model" timeZone="UTC" metric={metric} />);
+      await settle();
+      const texts = (at: string) => [...container.querySelectorAll(at)].map((e) => e.textContent);
+      const said = [texts(".cl-usage__totals .cl-usage__muted")[0], texts(".cl-usage__chart h4")[0], [...container.querySelectorAll(".cl-usage__day")].at(-1)?.getAttribute("aria-label"), texts("thead th:nth-child(4)")[0], ...texts("tbody td:nth-child(4)")];
+      unmount();
+      return said;
+    };
+    expect(await drawn([reckoned])).toEqual(["Estimated cost · 1.2k in · 300 out", "Estimated cost per day", "Nov 5: $0.30", "Estimated cost", "$0.30"]);
+    expect(await drawn([reported])).toEqual(["Cost · 1.2k in · 300 out", "Cost per day", "Nov 5: $0.40", "Cost", "$0.40"]);
+    expect(await drawn([reported, reckoned, both, CLOUD])).toEqual(["Partly estimated · 4.8k in · 1.2k out", "Cost per day", "Nov 5: $0.90 · Partly estimated", "Cost", "$0.40", "$0.30Estimated", "$0.20Partly estimated", "Free"]);
+    expect((await drawn([reported, reckoned], "tokens"))[0]).toBe("2.4k in · 600 out · $0.70, partly estimated");
   });
 
   test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
