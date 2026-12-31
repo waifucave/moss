@@ -78,23 +78,41 @@ struct CodePanels {
     }
 }
 
-/// The accessibility audit of those panels at the largest text, each opened by hand.
+/// The accessibility audit of those panels, each opened by hand: at the usual text size, in the dark, and at the largest.
 @MainActor
 final class CodePanelsAudits: XCTestCase {
-    private func audit(_ name: String, _ arguments: [String], _ opens: @escaping (CodePanels) -> Void) throws {
-        try AuditRunner.run(bundleID: "com.waifucave.moss.code.ios", scene: (name, arguments), size: AuditRunner.largest, in: self, opens: { opens(CodePanels(app: $0)) })
+    private func audit(_ name: String, _ arguments: [String], _ look: String, _ opens: @escaping (CodePanels) -> Void) throws {
+        try AuditRunner.run(bundleID: "com.waifucave.moss.code.ios", scene: (look == "dark" ? name + "-dark" : name, arguments + (look == "dark" ? ["-dark"] : [])),
+                            size: look == "largest" ? AuditRunner.largest : nil, in: self, opens: { opens(CodePanels(app: $0)) })
     }
 
-    func testLargestAccessibilitySize_fileEditor() throws {
-        try audit("fileEditor", CodePanels.session) { panels in
+    func testDefaultSize_terminal() throws { try terminal("light") }
+    func testDark_terminal() throws { try terminal("dark") }
+    func testLargestAccessibilitySize_terminal() throws { try terminal("largest") }
+    private func terminal(_ look: String) throws {
+        try audit("terminal", CodePanels.session, look) { panels in
+            panels.open("Terminal"); panels.newTerminal()
+            XCTAssertTrue(panels.app.keyboards.firstMatch.waitForExistence(timeout: 20))
+            panels.app.typeText("ls\n")
+        }
+    }
+
+    func testDefaultSize_fileEditor() throws { try fileEditor("light") }
+    func testDark_fileEditor() throws { try fileEditor("dark") }
+    func testLargestAccessibilitySize_fileEditor() throws { try fileEditor("largest") }
+    private func fileEditor(_ look: String) throws {
+        try audit("fileEditor", CodePanels.session, look) { panels in
             panels.editFile()
             let words = panels.app.textViews["file-editor"].firstMatch
             words.tap(); words.typeText("// ")
         }
     }
 
-    func testLargestAccessibilitySize_pagePointing() throws {
-        try audit("pagePointing", CodePanels.session) { panels in
+    func testDefaultSize_pagePointing() throws { try pagePointing("light") }
+    func testDark_pagePointing() throws { try pagePointing("dark") }
+    func testLargestAccessibilitySize_pagePointing() throws { try pagePointing("largest") }
+    private func pagePointing(_ look: String) throws {
+        try audit("pagePointing", CodePanels.session, look) { panels in
             panels.watchPage()
             panels.app.buttons["tab-point"].firstMatch.tap()
             let page = panels.app.descendants(matching: .any)["page-pointer"].firstMatch
@@ -104,12 +122,18 @@ final class CodePanelsAudits: XCTestCase {
         }
     }
 
-    func testLargestAccessibilitySize_pageAsAPhones() throws {
-        try audit("pageAsAPhones", CodePanels.session) { $0.pageAsAPhones(); $0.toTheTop() }
+    func testDefaultSize_pageAsAPhones() throws { try pageAsAPhones("light") }
+    func testDark_pageAsAPhones() throws { try pageAsAPhones("dark") }
+    func testLargestAccessibilitySize_pageAsAPhones() throws { try pageAsAPhones("largest") }
+    private func pageAsAPhones(_ look: String) throws {
+        try audit("pageAsAPhones", CodePanels.session, look) { $0.pageAsAPhones(); $0.toTheTop() }
     }
 
-    func testLargestAccessibilitySize_pageSize() throws {
-        try audit("pageSize", CodePanels.session) { panels in
+    func testDefaultSize_pageSize() throws { try pageSize("light") }
+    func testDark_pageSize() throws { try pageSize("dark") }
+    func testLargestAccessibilitySize_pageSize() throws { try pageSize("largest") }
+    private func pageSize(_ look: String) throws {
+        try audit("pageSize", CodePanels.session, look) { panels in
             panels.pageAsAPhones()
             panels.app.buttons["page-device"].firstMatch.tap()
             let size = panels.app.buttons["Size"].firstMatch
@@ -129,7 +153,10 @@ final class CodePanelsAudits: XCTestCase {
         }
     }
 
-    func testLargestAccessibilitySize_codeRoutine() throws {
-        try audit("codeRoutine", CodePanels.list) { $0.newRoutine() }
+    func testDefaultSize_codeRoutine() throws { try codeRoutine("light") }
+    func testDark_codeRoutine() throws { try codeRoutine("dark") }
+    func testLargestAccessibilitySize_codeRoutine() throws { try codeRoutine("largest") }
+    private func codeRoutine(_ look: String) throws {
+        try audit("codeRoutine", CodePanels.list, look) { $0.newRoutine() }
     }
 }
