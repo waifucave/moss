@@ -2612,6 +2612,7 @@
 "Running · %@" = "Running · %1$@";
 "Running · %lld" = "Running · %1$lld";
 "Runs" = "Runs";
+"Runs on" = "Runs on";
 "Same as your environment" = "Same as your environment";
 "Same as {0}" = "Same as {0}";
 "Same as %@" = "Same as %1$@";
@@ -3103,6 +3104,7 @@
 "The bot is made on %@ and its conversation opens here." = "The bot is made on %1$@ and its conversation opens here.";
 "The bot is made on %lld and its conversation opens here." = "The bot is made on %1$lld and its conversation opens here.";
 "The bot wasn't made. Check that your environment is on and try again." = "The bot wasn't made. Check that your environment is on and try again.";
+"The bot’s or session’s own device" = "The bot’s or session’s own device";
 "The branch of a new worktree, like moss/quiet-river. Empty: only the name." = "The branch of a new worktree, like moss/quiet-river. Empty: only the name.";
 "The camera can't be opened. Paste the code below." = "The camera can't be opened. Paste the code below.";
 "The camera is only used to read the code. Nothing is recorded." = "The camera is only used to read the code. Nothing is recorded.";
@@ -3119,6 +3121,7 @@
 "The command you allowed was stopped when the bots were paused." = "The command you allowed was stopped when the bots were paused.";
 "The connection is slow" = "The connection is slow";
 "The connection to your environment was lost." = "The connection to your environment was lost.";
+"The device in use" = "The device in use";
 "The environment couldn’t retry this turn. Check the conversation before sending again." = "The environment couldn’t retry this turn. Check the conversation before sending again.";
 "The environment declined pairing. This phone wasn’t added." = "The environment declined pairing. This phone wasn’t added.";
 "The environment didn’t confirm closing this chat." = "The environment didn’t confirm closing this chat.";

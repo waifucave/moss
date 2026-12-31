@@ -631,10 +631,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "plugin_message": {
-        const from = e.from as { pluginId?: string } | undefined;
-        const id = from?.pluginId ?? "plugin";
+        const from = e.from as { pluginId?: string; sender?: string } | undefined;
+        const id = from?.pluginId ?? "plugin", sender = str(from?.sender);
         const app = e.app as { callId?: string } | undefined;
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: name("plugin", id) }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: `${name("plugin", id)}${sender ? ` · ${sender}` : ""}` }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) }), seq, e);
         break;
       }
       case "agent_finished": {

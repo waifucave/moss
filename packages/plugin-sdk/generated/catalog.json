@@ -10,8 +10,8 @@
     },
     {
       "name": "conversation.post",
-      "lets": "Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's",
-      "ok": "leaves notes and sends messages to any of your bots",
+      "lets": "Leave any bot or session a note, which only it reads, or send it a message, one from outside too, with who wrote it (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's",
+      "ok": "leaves notes and sends messages to any of your bots and sessions",
       "warns": false
     },
     {
@@ -663,6 +663,38 @@
           "id",
           "handler",
           "provides"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "session.contacts",
+      "shape": "list",
+      "declaredBy": "core",
+      "kind": "code",
+      "doc": "Others a session may write to through the plugin, beside MOSS's own bots and sessions: rows in `ListAgents` and `ListSessions`, each marked with the plugin's name, and the addresses `SendMessage` hands to it (`ContactsHandler`). The core asks the handler on the environment the session lives on, only for sessions that have the plugin's tools from there (`scope`, `onlyBackends`, `place`).",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[a-z0-9]([a-z0-9._-]{0,126}[a-z0-9])?$"
+          },
+          "handler": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+            "format": "handler",
+            "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+          }
+        },
+        "required": [
+          "id",
+          "handler"
         ],
         "additionalProperties": false
       }

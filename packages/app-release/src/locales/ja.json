@@ -575,6 +575,7 @@
     "moss.card.s.start": "{a}を開始しますか？",
     "moss.card.s.start2": "{a}を開始する",
     "moss.card.s.sendThisMessageToAnotherSession": "別のセッションにこのメッセージを送信する",
+    "moss.card.s.sendThisMessageThroughAPlugin": "プラグインを通じてこのメッセージを送信する",
     "moss.card.s.startAnotherSession": "別のセッションを開始する",
     "moss.card.s.startAnotherSessionOn": "{a}で別のセッションを開始する",
     "moss.card.s.startAnotherSessionWhichWorksBy": "自分で作業を進める別のセッションを開始する",

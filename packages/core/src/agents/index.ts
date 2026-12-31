@@ -181,6 +181,8 @@ export interface AgentsOptions {
   pageContext?: AgentManagerOptions["pageContext"];
   /** An agent's own notice to the person (the manager's `tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
+  /** Whom a session may write to through its plugins (the manager's `contacts`). */
+  contacts?: AgentManagerOptions["contacts"];
   /** The terminal tabs beside a session (the manager's `terminals`). */
   terminals?: AgentManagerOptions["terminals"];
   /** What `Panel` reaches the window by (the manager's `panel`). */
@@ -302,7 +304,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.pageContext ? { pageContext: o.pageContext } : {}),
-    ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+    ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}), ...(o.contacts ? { contacts: o.contacts } : {}),
     ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}), ...(o.sessionCopy ? { sessionCopy: o.sessionCopy } : {}),
     ...(o.sessionStart ? { sessionStart: o.sessionStart } : {}),
     ...(o.proposals ? { proposals: o.proposals } : {}),

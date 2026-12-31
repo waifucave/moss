@@ -68,6 +68,7 @@ const LAYER_TARGETS: Record<string, string> = {
   // The user's changes: from a layer, each ends in the user's sealed card (layer-change-methods.test.ts).
   "plugin.setEnabled": "card",
   "plugin.setScope": "card",
+  "plugin.setPlace": "card",
   "plugin.setComputers": "card",
   "plugin.setOptedOut": "card",
   "plugin.settings.set": "card",

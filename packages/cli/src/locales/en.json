@@ -952,6 +952,16 @@
     "cli.doctor.none": "no findings",
     "cli.doctor.binding": "sandbox allow binding:",
     "cli.doctor.status": "MOSS status unavailable: {reason}",
-    "cli.doctor.startMoss": "start MOSS and try again"
+    "cli.doctor.startMoss": "start MOSS and try again",
+    "cli.help.ping": "tells a bot or a session, on any of your environments, and wakes it",
+    "cli.help.pingAfter": "runs a command, then tells how it ended",
+    "cli.ping.upHelp": "says whether MOSS is running",
+    "cli.ping.target": "{name} ({id}) on {computer}",
+    "cli.ping.started": "Sent to {to}: it is working on it.",
+    "cli.ping.joined": "Sent to {to}: it joined the running turn.",
+    "cli.ping.queued": "Sent to {to}: it is read when the running turn ends.",
+    "cli.ping.waiting": "{computer} can't be reached now. The ping to {to} waits and arrives when it is back.",
+    "cli.ping.several": "“{name}” fits more than one. Nothing was sent; use the whole name or the id:",
+    "cli.core.pingNobody": "No bot or session is called \"{name}\", here or on your other environments."
   }
 }

@@ -287,7 +287,7 @@ operation. The phone releases the watch when it leaves the picture.
   person to approve its HTTPS address before the environment saves it or contacts it. Removal asks when installed plugins rely on it.
   `plugin.install` takes an index, package,
   built-in part or connector URL. The existing installation card still decides. `plugin.update` lists or asks on a card. Removing an index
-  and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setComputers` and `plugin.setOptedOut`
+  and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setPlace`, `plugin.setComputers` and `plugin.setOptedOut`
   are named changes. `session.connectorSignIn` starts the environment's own connector flow.
 
 ## What a phone still cannot do

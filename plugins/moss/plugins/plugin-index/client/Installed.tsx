@@ -519,8 +519,18 @@ export function Detail(props: DetailProps) {
       )}
 
       {!p.notYet && <Section title={S.settings}>
-        {p.settings.length === 0 ? <p className="cl-plugin-index__note">{S.settingsNone}</p> : (
+        {p.settings.length === 0 && p.place === undefined ? <p className="cl-plugin-index__note">{S.settingsNone}</p> : (
           <ul className="cl-plugin-index__indexes">
+            {p.place !== undefined && props.onPlace && (
+              <li className="cl-plugin-index__index cl-plugin-index__setting" data-place={p.place}>
+                <span className="cl-plugin-index__name">{S.runsOn}</span>
+                <SettingEditor
+                  s={{ key: "place", title: S.runsOn, secret: false, control: { kind: "select", value: p.place, options: [{ value: "attached", title: S.runsAttached }, { value: "home", title: S.runsHome }] } }}
+                  onSetting={(_key, value) => props.onPlace!(value as "attached" | "home")}
+                />
+                <span className="cl-plugin-index__setting-note">{S.runsOnDetail}</span>
+              </li>
+            )}
             {p.settings.map((s) => (
               <li key={s.key} className="cl-plugin-index__index cl-plugin-index__setting" data-setting={s.key}>
                 <span className="cl-plugin-index__name">{s.title}</span>

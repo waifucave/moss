@@ -1,3 +1,4 @@
+import type { KeptTimes } from "../tree/kept-commands";
 import { actorField, type SessionActor } from "../tree/session-level";
 // One computer's part of the folder tree, put together (plan §4 J, M1): the computer registry, the hello over the link,
 // this computer's holder and the service that serves it to the others, the tree that routes every call to the
@@ -47,6 +48,8 @@ import { CoreComputerRegistry, type SelfStateStore } from "./registry";
 import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedCardsPath } from "./store";
 
 export interface ComputerNodeOptions {
+  /** Tests only: how long a background command and its caller wait for each other over a lost link (`tree/kept-commands.ts`). */
+  keptTimes?: KeptTimes & { followAwayMs?: number };
   /** Tests only: how long this computer waits before answering each tree call, read per call (`slowFileDelay`). */
   treeAnswerDelay?: () => number;
   /** The read rules the person wrote on this computer (`fence/person-reads.ts`): they protect its files through the tree
@@ -182,6 +185,8 @@ export interface ComputerNode {
   /** This computer's ticks: the plugin install flow's (`installed`, lane B's install path after the OK card's yes),
    *  and one server's tick or untick (`set`: the user's, here). Each change goes to the other computers at once. */
   mcpTicks: Pick<McpTicks, "installed" | "set">;
+  /** What this environment lists to the others of its servers changed (the person's choice of where one is used): they ask for it again. */
+  mcpListedAnew(): void;
   /** The local servers other computers run and this one doesn't, as a session of `kind` lists them (lane A's
    *  `PluginMcp` `remoteServers`): each from a computer that runs it, on the computers that do. A server this
    *  computer's host places is never here. */
@@ -343,7 +348,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     const l = remoteMcp.listing(server, devices);
     if (l === undefined) return undefined;
     const here = known(l.plugin, l.name);
-    if (here?.server !== server) return undefined;
+    if (here?.server !== server || here.home === true) return undefined;
     if (localServers().some((s) => s.server === server && s.plugin !== l.plugin)) return undefined;
     return { ...l, here };
   };
@@ -417,6 +422,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   // One set of per-computer bulk slots for the tree service and the direct path (check 2's N3).
   const bulk = new BulkSlots();
   const service = new TreeService({
+    ...(o.keptTimes ? { keptTimes: o.keptTimes } : {}),
     ...(fence ? { fence } : {}),
     bulk,
     transport: o.transport, holder, clock: o.clock, level: levelForPeer, mayCall,
@@ -531,6 +537,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     },
   });
   const tools = new TreeTools({
+    ...(o.keptTimes?.followAwayMs === undefined ? {} : { followAwayMs: o.keptTimes.followAwayMs }),
     ...(fence ? { fence } : {}),
     tree, directory, transport: o.transport,
     deviceOf: (name) => registry.get(name)?.device,
@@ -549,7 +556,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       placement: (server, tool) => {
         const p = o.mcp!.placement(server, tool);
         if (p === undefined) return remoteListing(server, tool) === undefined && !foreignListed(server) ? undefined : remotePlacement(server);
-        return p.kind === "local" && o.mcp!.localServers !== undefined ? { ...p, computers: mcpComputers(server) } : p;
+        // (One used at home only is on this computer alone, as the host says.)
+        return p.kind === "local" && p.home !== true && o.mcp!.localServers !== undefined ? { ...p, computers: mcpComputers(server) } : p;
       },
       fields: (server, session, tool) => {
         const l = remoteListing(server, tool);
@@ -624,7 +632,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       if (registry.self().kind !== "desktop") registry.updateSelf({ kind: "desktop" });
     },
     mcpComputers,
-    mcpTicks,
+    mcpTicks, mcpListedAnew: () => peers.announce(),
     mcpRemoteServers,
     mcpUiTools: (computer, server) => {
       const device = registry.get(computer)?.device;

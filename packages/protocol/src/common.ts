@@ -171,6 +171,10 @@ export const Platform = z.enum(["darwin-arm64", "windows-x64", "linux-x64", "lin
 export type Platform = z.infer<typeof Platform>;
 /** What a plugin's MCP servers, skills, agent definitions and hooks reach (§5.1). */
 export const Scope = z.enum(["bots", "agents", "both"]);
+/** From where a plugin's servers are used while a session is attached to another environment: `attached`, the copy on the environment in use;
+ *  `home`, always the copy on the environment the session or bot lives on. */
+export const PluginPlace = z.enum(["attached", "home"]);
+export type PluginPlace = z.infer<typeof PluginPlace>;
 export type Scope = z.infer<typeof Scope>;
 /** Where a host half or an entry runs (§5.2): every computer, the main, or the computers the user ticks. */
 export const RunsOn = z.enum(["each", "main", "chosen"]);

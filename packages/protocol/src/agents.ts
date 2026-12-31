@@ -13,7 +13,7 @@ import { utf16 } from "./strings";
 import { AnyPluginId, ComputerName, Empty, Ok, SessionId, Text, Timestamp, TreePath } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { LIST_SESSIONS_MAX, ReachableSession, SESSION_MESSAGE_MAX_CHARS } from "./reach";
+import { LIST_SESSIONS_MAX, PLUGIN_CONTACTS_MAX, PluginContact, ReachableSession, SESSION_MESSAGE_MAX_CHARS } from "./reach";
 import { SEND_SUMMARY_MAX } from "./session-graph";
 import { SessionBranch, SessionIcon } from "./sessions";
 import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectToldAll, ProjectView } from "./projects";
@@ -497,7 +497,8 @@ export const AGENTS_METHODS = {
   bridgeListSessions: defineMethod({
     name: "bridge.listSessions", owner: "CM", roles: ["bridge"],
     params: Empty,
-    result: z.object({ sessions: z.array(ReachableSession).max(LIST_SESSIONS_MAX) }),
+    /** `contacts`: whom it may write to through its plugins; `silent`: the names of those that didn't answer. */
+    result: z.object({ sessions: z.array(ReachableSession).max(LIST_SESSIONS_MAX), contacts: z.array(PluginContact).max(PLUGIN_CONTACTS_MAX).optional(), silent: z.array(utf16(60, 1)).max(1_000).optional() }),
     doc: "The sessions this agent's session may message now (`ListSessions`): exactly those `SendMessage` would deliver to (§9.5).",
   }),
 } as const;

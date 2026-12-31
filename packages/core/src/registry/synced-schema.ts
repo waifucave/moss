@@ -1,7 +1,7 @@
 // The synced plugin list's record and file shapes (`synced-list.ts`), apart so the registry's records (`state.ts`) read
 // them without the install code.
 import { z } from "zod";
-import { AnyPluginId, BotId, ComputerName, DeviceId, PluginProvenance, Scope, SemverVersion, TopPluginId, TreeHash, WrapKind } from "@waifucave/moss-protocol";
+import { AnyPluginId, BotId, ComputerName, DeviceId, PluginPlace, PluginProvenance, Scope, SemverVersion, TopPluginId, TreeHash, WrapKind } from "@waifucave/moss-protocol";
 
 /** The most computers one target names, and the most targets, switches or scopes one record holds. */
 const MAX_COMPUTERS = 256;
@@ -32,6 +32,8 @@ export const SyncedPluginSchema = z.looseObject({
   switches: bounded(z.boolean()).optional(),
   /** The user's scope overrides (`plugin.setScope`), by plugin id (the top's or a child's). */
   scopes: bounded(Scope).optional(),
+  /** The user's choices of where a plugin's servers are used from (`plugin.setPlace`), by plugin id (the top's or a child's). */
+  places: bounded(PluginPlace).optional(),
   /** The computers each local server (by its name) or `*` (the host half's `chosen` computers) runs on, by plugin id. */
   computers: bounded(bounded(z.array(ComputerName).max(MAX_COMPUTERS))).optional(),
   /** The person's yes for this exact tree, given on one of their computers: "OK'd for `treeHash` on `device`". The only

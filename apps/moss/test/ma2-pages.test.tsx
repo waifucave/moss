@@ -70,10 +70,10 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
 const clip: string[] = [];
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { connector?: ToolsAnswer; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string; savedKey?: string; routineTriggers?: Parameters<typeof startFakeEngine>[0]["routineTriggers"]; routineHooks?: Record<string, { url?: string }> } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { connector?: ToolsAnswer; place?: "attached" | "home"; longTalk?: { bot: string; messages: number; calls?: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string; savedKey?: string; routineTriggers?: Parameters<typeof startFakeEngine>[0]["routineTriggers"]; routineHooks?: Record<string, { url?: string }> } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.savedKey !== undefined ? { savedKey: opts.savedKey } : {}), ...(opts.routineTriggers !== undefined ? { routineTriggers: opts.routineTriggers } : {}), ...(opts.routineHooks !== undefined ? { routineHooks: opts.routineHooks } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.place === undefined ? {} : { place: opts.place }), ...(opts.connector !== undefined ? { connector: opts.connector } : {}), ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.savedKey !== undefined ? { savedKey: opts.savedKey } : {}), ...(opts.routineTriggers !== undefined ? { routineTriggers: opts.routineTriggers } : {}), ...(opts.routineHooks !== undefined ? { routineHooks: opts.routineHooks } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -228,6 +228,17 @@ describe("the Plugins page", () => {
     for (const t of ["WhiteboardRead", "WhiteboardEdit", "WhiteboardExport", "DataPageRead", "DataPageEdit"]) {
       expect(plugin.querySelector(`[data-tool="${t}"] [data-setting=availability] [aria-checked=true]`)?.getAttribute("data-value")).toBe("on-demand");
     }
+  });
+
+  test("where a plugin's tools run is one choice above its tools, kept as the engine holds it; a plugin with none on a device has no such choice", async () => {
+    const { e } = await setup({ place: "attached" });
+    const r = render(h(PluginsPage, {})), at = () => r.container.querySelector("[data-plugin=weather-notes] [data-setting=place] [aria-checked=true]")?.textContent;
+    await until(() => at() !== undefined);
+    expect(at()).toBe("The device in use");
+    await click(r.container.querySelector("[data-plugin=weather-notes] [data-setting=place] [data-value=home]")!);
+    await until(() => at() === "The bot’s or session’s own device");
+    expect(callsOf(e, "plugin.setPlace")).toEqual([{ id: "weather-notes", place: "home" }]);
+    expect(r.container.querySelector("[data-plugin='moss/web'] [data-setting=place]")).toBeNull();
   });
 
   test("a newer plugin is listed without applying it, then updated on a click", async () => {

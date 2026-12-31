@@ -15,6 +15,7 @@ export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "plugin.remove": "press",
   "plugin.update": "press",
   "plugin.pin": "press",
+  "plugin.setPlace": "press",
   "notify.mutes": "read",
   "notify.setMuted": "press",
   "point.active.list": "read",

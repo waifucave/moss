@@ -222,10 +222,11 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "session_message") return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.engine.fromSession"), tone: "quiet", markdown: true } };
   if (e.type === "plugin_message") {
-    const from = e.from as { pluginId?: unknown } | undefined;
+    const from = e.from as { pluginId?: unknown; sender?: unknown } | undefined;
+    const sender = typeof from?.sender === "string" && from.sender !== "" ? ` · ${from.sender.slice(0, 120)}` : "";
     const plugin = typeof from?.pluginId === "string" && from.pluginId !== "" ? from.pluginId.slice(0, 80) : windowText("moss.bots.report.unnamedPlugin");
     // A plugin wrote it: plain text, as a plugin's note is.
-    return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.report.from", { name: plugin }), tone: "quiet", markdown: false } };
+    return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.report.from", { name: `${plugin}${sender}` }), tone: "quiet", markdown: false } };
   }
   // A coding agent the bot started is up: its session's block, as the bot's own, where it stands in the chat. One that wasn't started
   // (`agent_start_refused`) is for the bot, which says itself what the person should know (the owner, 2026-12-24).
@@ -1830,7 +1831,7 @@ export class MossEngine {
   }
 
   async plugins(): Promise<PluginRow[] | { waiting: true }> {
-    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string; labels?: string[] }[] }>("plugins", "plugin.list");
+    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string; labels?: string[]; place?: "attached" | "home" }[] }>("plugins", "plugin.list");
     if (list === undefined) return { waiting: true };
     const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
     const toolsOf = new Map<string, ToolRow[]>();
@@ -1852,7 +1853,7 @@ export class MossEngine {
       });
       toolsOf.set(p.pluginId, [...(toolsOf.get(p.pluginId) ?? []), ...rows]);
     }
-    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, labels: p.labels, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
+    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, labels: p.labels, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id), ...(p.place === undefined ? {} : { place: p.place }) }));
   }
 
   async setAvailability(server: string, tool: string, availability: ToolRow["availability"]): Promise<boolean> {

@@ -25,8 +25,12 @@ export class FakeLinkNetwork {
   readonly #isolated = new Set<string>();
   #streamSeq = 0;
 
-  constructor(opts: { clock?: Clock } = {}) {
+  /** What each peer names in its hello (`LinkView.features`); none, as an older MOSS. */
+  readonly #features: readonly string[] | undefined;
+
+  constructor(opts: { clock?: Clock; features?: readonly string[] } = {}) {
     this.#clock = opts.clock;
+    this.#features = opts.features;
   }
 
   /** A device's transport; the same one each time for the same id. */
@@ -73,7 +77,7 @@ export class FakeLinkNetwork {
   pairView(a: string, b: string): Omit<LinkView, "peer"> {
     const p = this.#pair(a, b);
     const up = this.reachable(a, b);
-    return { up, ...(up ? { path: p.path, rttMs: p.rttMs } : {}), ...(p.since === undefined ? {} : { since: p.since }) };
+    return { up, ...(up ? { path: p.path, rttMs: p.rttMs } : {}), ...(up && this.#features !== undefined ? { features: [...this.#features] } : {}), ...(p.since === undefined ? {} : { since: p.since }) };
   }
 
   /** @internal */

@@ -1995,7 +1995,7 @@ export class DurableSessionHost implements SessionHost {
     this.tasks.started(id, task, info);
     const s = this.#sessions.get(id);
     if (s !== undefined && info?.kind === "agent") this.#keepSentOff(s, task, info.of ?? info.call?.slice(0, 128));
-    if (s?.meta.kind === "coding" && info?.kind === "command" && info.connector !== true) this.#keepCommand(s, task, info);
+    if (s?.meta.kind === "coding" && info?.kind === "command" && info.connector !== true && info.far !== true) this.#keepCommand(s, task, info);
     if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
@@ -3990,7 +3990,7 @@ export class DurableSessionHost implements SessionHost {
       if (!startsNow && input.from === "user") void this.#tryNow?.(this.#viewOf(s)).catch(() => {});
       return { disposition, seq: record.seq };
     }
-    if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined)) {
+    if (input.from !== "user" && s.driver?.canFold && !(input.from === "routine" && input.wakes !== undefined) && !(input.from === "notice" && input.ping === "wait")) {
       const record = this.#record(s, { type: "input", input, disposition: "folded" });
       this.#fold(s, s.running, { seq: record.seq, input });
       return { disposition: "folded", seq: record.seq };

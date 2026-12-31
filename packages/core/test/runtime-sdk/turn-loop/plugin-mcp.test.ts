@@ -108,6 +108,50 @@ test("a server that loads with one of a bot's own settings: from the start for t
   }
 });
 
+test("a server used at home only is placed on this environment alone and listed to no other; one that isn't on a device is placed as ever", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-home-"));
+  temps.push(folder);
+  const registry = fakeRegistry([
+    entry("acme", "memory", { type: "host", perComputer: true, place: "home" }), entry("acme", "files", { type: "host", perComputer: true }), entry("acme", "web", { type: "host", place: "home" }),
+  ], { acme: folder });
+  const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: () => ["Laptop", "Studio"] });
+  try {
+    await mcp.refresh();
+    expect(mcp.placement("acme-memory")).toEqual({ name: "acme-memory", kind: "local", computers: ["Studio"], home: true });
+    expect(mcp.placement("acme-files")).toEqual({ name: "acme-files", kind: "local", computers: ["Laptop", "Studio"] });
+    expect(mcp.placement("acme-web")).toEqual({ name: "acme-web", kind: "remote", computers: [] });
+    expect(mcp.listing().map((l) => l.server)).toEqual(["acme-files"]);
+    expect([mcp.known("acme", "memory")?.home, mcp.known("acme", "files")?.home]).toEqual([true, undefined]);
+    expect(mcp.servers("bot").filter((s) => s.atHome === true).map((s) => s.server)).toEqual(["acme-memory"]);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a server with a process for each session: one for each that calls it, the same one again, closed with its session; the list's own is closed", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-a3-own-"));
+  temps.push(folder);
+  const registry = fakeRegistry([entry("acme", "box", { type: "stdio", command: "x", process: "session" })], { acme: folder });
+  const { host, opened } = fakeHost(), sessions: (string | undefined)[] = [];
+  const stdio = { openMcp: async (plugin: string, server: string, session?: string) => { sessions.push(session); return host.openMcp(plugin, server); } };
+  const mcp = new PluginMcp({ registry, host, stdio, self: () => "Studio", computers: () => ["Studio"] });
+  try {
+    await mcp.refresh();
+    expect([sessions, opened.map((o) => o.channel.closed)]).toEqual([[undefined], [true]]);
+    const tool = mcp.servers("bot")[0]!.tools[0]!.name;
+    const call = (session: string) => mcp.call({ server: "acme-box", tool, input: {}, as: { kind: "session", sessionId: session } as unknown as Caller, session });
+    for (const s of ["s_one", "s_two", "s_one"]) await call(s);
+    expect(sessions).toEqual([undefined, "s_one", "s_two"]);
+    mcp.sessionEnded("s_one");
+    expect(opened.map((o) => o.channel.closed)).toEqual([true, true, false]);
+    await call("s_two");
+    await call("s_one");
+    expect(sessions).toEqual([undefined, "s_one", "s_two", "s_one"]);
+  } finally {
+    mcp.close();
+  }
+});
+
 test("a host server's tools are listed with their loading and instructions, placed remote (saveTo) or here, and scoped", async () => {
   const folder = mkdtempSync(join(tmpdir(), "moss-a3-pmcp-"));
   temps.push(folder);

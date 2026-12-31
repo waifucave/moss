@@ -38,7 +38,7 @@
 import type { ProjectStore } from "../projects/store";
 import type { SessionIcons } from "../sessions/session-icons";
 import {
-  SENT_AT_WINDOW_MS, type CommandApprovalNote, type MessageReplyOn, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
+  SENT_AT_WINDOW_MS, type CommandApprovalNote, type MessageReplyOn, type PingWhen, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
 } from "@waifucave/moss-protocol";
 import { fromBase64, type Unsubscribe } from "./common";
@@ -116,12 +116,15 @@ type DeliveredBody =
       unasked?: true;
       /** The person's words for a run that failed, drawn in place of `text`, which its bot reads. Over a link as a report's. */ said?: string }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
-  | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
+  /** `sender`: who the plugin says wrote it, one line of its words (a message from outside that it hands in). */
+  | { from: "plugin"; pluginId: string; text: string; sender?: string; app?: { callId: string } }
   | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" }; /** A host command whose ending carries this note. */ task?: string }
   /** MOSS's own message to a bot that starts a turn, where a note waits for one: a plugin the bot built stopped
    *  (crash-notice.ts). Shown as the core's note (`label`); its turn's origin is `plugin`, at the bot's own level. */
   /** `approval`: a bot's command that waited for the person (bots/deferred-commands.ts), shown on the note as it stands. */
-  | { from: "notice"; label: string; text: string; approval?: CommandApprovalNote }
+  /** `ping`: a script's or a command's own word (`moss ping`, sessions/ping.ts). `wait`: a turn of its own, after a running one; `now`: it folds in as any
+   *  other. Over a link only to an environment that takes it (`inputForPeer`). */
+  | { from: "notice"; label: string; text: string; approval?: CommandApprovalNote; ping?: PingWhen }
   /** A background task the session's own runtime ran (a Bash run in the background, a monitor) finished, failed or
    *  was stopped, or (`event`) a running monitor reported an event and goes on running. A driver never starts a turn by itself: it hands this to the host (`BotSessionContext.wake`), which
    *  records it and folds it into the running turn or starts one (through the pause, the lease and the update gate),

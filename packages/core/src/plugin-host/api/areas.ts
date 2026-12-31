@@ -34,6 +34,7 @@ import { cameFrom } from "../../routines/not-run";
 import { listMemory, readMemory } from "../../bots/memory";
 import { botPaths } from "../../bots/paths";
 import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { ContractError, isContractError, type Unsubscribe } from "../../contracts/common";
 import type { BotSide } from "../../bots/wiring";
 import { browserApiHandlers } from "../../browser/api-handlers";
@@ -44,6 +45,7 @@ import { ownEngineCommand, withOwnCommand } from "../../computers/own-command";
 import { deviceView, mainForList } from "../../devices/rpc";
 import type { DeviceLinks } from "../../links/node";
 import type { TerminalOutput } from "../../tree/terminals";
+import { oneLine } from "../../runtime-sdk/turn-loop/input";
 import { conversationPage } from "../../sessions/conversation-page";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../../sessions/wire";
 import { listenerArg, stringArg, type ApiCallContext, type ApiHandler, type ApiHandlers } from "./router";
@@ -109,6 +111,11 @@ export function noteLabel(pluginId: string, raw: unknown): string {
   if (clean === "" || ["moss", "system", "waifucave"].some((w) => folded.includes(foldTitle(w)))) return pluginId;
   return clean.startsWith(`${pluginId}`) ? clean : `${pluginId}: ${clean}`;
 }
+
+/** A message's own id and who wrote it, as a plugin gives them to `conversation.send`. */
+const MESSAGE_ID_MAX = 128, SENDER_MAX = 120;
+/** One message id of one plugin as the delivery's (`DELIVERY_ID` in links/outbox.ts): two plugins' never meet, and it is never one of the engine's own. */
+const messageDelivery = (pluginId: string, id: string): string => `plugin-${createHash("sha256").update(`${pluginId}\0${id}`).digest("hex").slice(0, 48)}`;
 
 const opt = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
@@ -391,8 +398,19 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const text = args[1];
       if (typeof text !== "string" || text.trim() === "") throw new ContractError("invalid", "a message needs text");
       if (text.length > MESSAGE_MAX) throw new ContractError("invalid", `a message is at most ${MESSAGE_MAX} characters`);
-      reachable(id);
-      await side().host.deliver(id, { from: "plugin", pluginId: ctx.pluginId, text });
+      // (A bot by its own id is its conversation, which only the engine knows the session of.)
+      const target = side().bots.has(id) ? side().bots.mainSession(id) : id;
+      const view = reachable(target);
+      // (An environment takes no plugin's message from another one: links/bot-relay.ts.)
+      if (side().host.runsElsewhere?.(target) === true) throw new ContractError("refused", `${id} lives on ${view.computer}: a plugin's message reaches only the bots and sessions of its own environment`);
+      const about = opt(args[2]);
+      if (about.sender !== undefined && typeof about.sender !== "string") throw new ContractError("invalid", "a message's `sender` is a line of text");
+      if (about.id !== undefined && (typeof about.id !== "string" || about.id === "" || about.id.length > MESSAGE_ID_MAX)) throw new ContractError("invalid", `a message's \`id\` is 1 to ${MESSAGE_ID_MAX} characters`);
+      const sender = oneLine(about.sender as string | undefined, SENDER_MAX);
+      await side().host.deliver(target, {
+        from: "plugin", pluginId: ctx.pluginId, text, ...(sender === undefined ? {} : { sender }),
+        ...(about.id === undefined ? {} : { deliveryId: messageDelivery(ctx.pluginId, about.id as string) }),
+      });
     },
 
     // A plugin's own trigger fired (§7): the engine checks the plugin adds that trigger type and the routine uses it,

@@ -110,13 +110,14 @@ import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBack
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EngineSessionMessenger } from "./bridge/messenger";
+import { NO_NOTICE_OF_CONTACTS, type PluginContacts } from "../sessions/plugin-contacts";
 import { startRefusal, STARTS_IN_A_ROW, startsBehind } from "./start-chain";
 import { filesNamedLine, GET_FILE_TOOL, givenTo } from "../sessions/get-file-tool";
 import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send-message";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
 import type { ReadCopy } from "../sessions/kept-there";
-import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
+import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, PLUGIN_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, MAX_CHECKED_PATHS, namesUnlistedPaths } from "./paths";
 import { answeredWith, cardQuestions, formContent, type AgentForm, type AgentPage, type FormAnswer } from "./agent-questions";
 import { SilentConfig, type AcpAgentSession, type SavedOpening } from "./acp/session";
@@ -229,6 +230,8 @@ export interface AgentManagerOptions {
   /** `Workspace`: what this environment gives it of what stands around the code. Without it none is offered it. */
   workspace?(): WorkspaceHere;
   /** `Sessions`, watch: once those the engine keeps them with are up (`sessions/session-watches.ts`). */
+  /** Whom a session may write to through its plugins: rows of `ListSessions`, and `SendMessage` to their addresses (sessions/plugin-contacts.ts). */
+  contacts?: PluginContacts;
   sessionWatches?(): Pick<SessionWatches, "watch" | "unwatch"> & IdleNotices | undefined;
   /** `Settings`: the default bot's own tools for them, for this session and what started its turn. Without it none is offered it. */
   settings?(session: string, turn: SessionTurn): readonly CoreToolDef[];
@@ -4088,7 +4091,12 @@ export class AgentManager {
       // computer's bot has none of this computer's sessions to list (its sends go to that computer, which checks where they may go).
       listSessions: async (id) => {
         const e = this.#entries.get(id);
-        return { sessions: e === undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(id)) ? [] : this.#messenger.reachable(id) };
+        if (e === undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(id))) return { sessions: [] };
+        const others = await this.#o.contacts?.list(id);
+        return {
+          sessions: this.#messenger.reachable(id),
+          ...(others === undefined || others.rows.length === 0 ? {} : { contacts: others.rows }), ...(others === undefined || others.silent.length === 0 ? {} : { silent: others.silent }),
+        };
       },
       glossary: async (id, q) => {
         const e = this.#entries.get(id);
@@ -4169,7 +4177,7 @@ export class AgentManager {
     const plugin = await source.tools(id, facts).catch(() => []);
     e?.shows.listed(plugin);
     const own = await source.instructions?.(id, facts).catch(() => "");
-    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0, own: e !== undefined && this.#personQuestionsOf(e) !== undefined });
+    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0, own: e !== undefined && this.#personQuestionsOf(e) !== undefined, ...(e === undefined ? {} : { session: id }) });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
     let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin].filter((t) => mayHave(e?.daemon.held, t.full ?? t.name, true));
@@ -4481,23 +4489,28 @@ export class AgentManager {
    *  nothing for it. A bot's agent with no judge wired (no approvals here) is refused, as the late-bound source refuses: never sent
    *  without the ask. */
   #messageApproval(sessionId: string, text: string): ((target: SessionView) => Promise<string | undefined>) | undefined {
-    const judge = this.#o.pluginTools?.judge;
-    const e = this.#entries.get(sessionId);
-    const r = this.#remote.get(sessionId);
-    const facts: AgentSessionFacts | undefined = e !== undefined && e.peer === undefined ? this.#facts(e)
+    return this.#senderFacts(sessionId)?.bot === undefined ? undefined : (target) => this.#judgeMessage(sessionId, target.id, text);
+  }
+
+  /** The session that sends, as the approvals read it. */
+  #senderFacts(sessionId: string): AgentSessionFacts | undefined {
+    const e = this.#entries.get(sessionId), r = this.#remote.get(sessionId);
+    return e !== undefined && e.peer === undefined ? this.#facts(e)
       : r !== undefined ? { id: r.id, kind: r.bot === undefined ? "coding" : "agent", backend: r.backend, ...(r.bot === undefined ? {} : { bot: r.bot }), computer: r.computer, root: r.root }
       : undefined;
-    if (facts === undefined || facts.bot === undefined) return undefined;
-    if (judge === undefined) return async () => "SendMessage was refused: this environment's approvals aren't running for agents here, so a bot's agent's message isn't sent.";
+  }
+
+  /** One message judged as the bots' approval check judges a `SendMessage` to `to`: why it isn't sent, or undefined. */
+  async #judgeMessage(sessionId: string, to: string, text: string): Promise<string | undefined> {
+    const judge = this.#o.pluginTools?.judge, facts = this.#senderFacts(sessionId), e = this.#entries.get(sessionId), r = this.#remote.get(sessionId);
+    if (judge === undefined || facts === undefined) return "SendMessage was refused: this environment's approvals aren't running for agents here, so the message isn't sent.";
     const level = e === undefined ? r?.level : this.#routineLevelOf(e);
     const signal = e?.driver.currentSignal();
     const ctx: BridgeCallContext = {
-      computer: facts.computer, origin: e?.driver.currentOrigin() ?? "agent", bot: facts.bot, ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: facts,
+      computer: facts.computer, origin: e?.driver.currentOrigin() ?? "agent", ...(facts.bot === undefined ? {} : { bot: facts.bot }), ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: facts,
     };
-    return async (target) => {
-      const v = await judge(facts, ctx, { served: "SendMessage", input: { to: target.id, message: text }, callId: randomUUID() });
-      return v.allowed ? undefined : v.message;
-    };
+    const v = await judge(facts, ctx, { served: "SendMessage", input: { to, message: text }, callId: randomUUID() });
+    return v.allowed ? undefined : v.message;
   }
 
   /** An agent's `SendMessage` (§9.3, §9.5): a message to another session it may reach, under the protocol's one rule. */
@@ -4515,6 +4528,16 @@ export class AgentManager {
   }
 
   async #send(sessionId: string, text: string | undefined, to?: string, more: MessageMore = {}, approved?: true): Promise<{ said: string }> {
+    const contact = to === undefined ? undefined : this.#o.contacts?.named(sessionId, to);
+    if (contact !== undefined) {
+      if (text === undefined || more.notifyWhenIdle === true) throw new ContractError("refused", NO_NOTICE_OF_CONTACTS);
+      // It leaves through the plugin: judged as that plugin's tool is, in every kind of session.
+      const refusal = approved === true ? undefined : await this.#judgeMessage(sessionId, contact.to, text);
+      if (refusal !== undefined) throw new ContractError("refused", refusal);
+      const r = await this.#o.contacts!.send(sessionId, contact.to, text, more.summary);
+      if ("refused" in r) throw new ContractError("refused", r.refused);
+      return r;
+    }
     const r = await this.#messenger.send(sessionId, {
       ...(text === undefined ? {} : { message: text }), ...(to === undefined ? {} : { to }), ...(more.summary === undefined ? {} : { summary: more.summary }), ...(more.notifyWhenIdle === true ? { notifyWhenIdle: true } : {}),
     }, approved === true || text === undefined ? undefined : this.#messageApproval(sessionId, text));
@@ -4704,7 +4727,7 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
     case "routine":
       return { text: `From the routine "${input.name}":\n\n${input.text}` };
     case "plugin":
-      return { text: input.app === undefined ? `Message from the plugin ${input.pluginId}:\n\n${input.text}` : `Message from a page the plugin ${input.pluginId} drew:\n\n${PAGE_MESSAGE_FRAME}\n${input.text}` };
+      return { text: input.app === undefined ? `Message from the plugin ${input.pluginId}${input.sender === undefined ? "" : `, sent by ${input.sender}`}:\n\n${input.sender === undefined ? "" : `${PLUGIN_MESSAGE_FRAME}\n`}${input.text}` : `Message from a page the plugin ${input.pluginId} drew:\n\n${PAGE_MESSAGE_FRAME}\n${input.text}` };
     case "reaction":
       // (A bot's conversation alone has reactions.)
       return { text: `The user reacted ${input.emoji ?? "with nothing"} to: ${input.quoted}` };

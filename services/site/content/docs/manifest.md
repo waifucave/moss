@@ -25,6 +25,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `adult` | `true` keeps the whole plugin off until you confirm you are 18 or older. |
 | `enabledByDefault` | For a plugin inside another one: `false` leaves it off until you turn it on. |
 | `scope` | Which sessions get its MCP servers, skills, agents and hooks: `bots`, `agents` (coding agents) or `both`, the default. |
+| `place` | On which device its local tools run when a bot or session works on another one: `attached`, the default, there; `home`, on the bot's or session's own device, for a plugin that keeps an identity, a memory or an account. |
 | `onlyBackends` | Only these coding agents get it, such as `["claude-code"]`. |
 | `host` | The plugin's code that runs in the background (below). |
 | `client` | The plugin's parts of the window: `entry`, one JavaScript module of React components, or TypeScript that MOSS builds; `css`, its stylesheets; `isolated`, for a part that needs threaded WebAssembly. |
@@ -50,7 +51,7 @@ Two more fields, `availability` and `built`, belong to MOSS's own plugins only. 
 | `runtime` | `bun`, the default and the only one: it runs as a worker in MOSS's plugin host, `node:` modules and npm packages included. `node` is refused. |
 | `process` | `"own"` runs it in a process of its own, for one that keeps a secret from other plugins. |
 | `programs` | `true`, with `process: "own"`: it may start programs, inside its own sandbox. The OK card says so. |
-| `outside` | With `process: "own"`: programs (`programs`) it runs outside its sandbox, with your own access, folders of yours (`read`) it reads, and programs it keeps running, as servers its panel shows (`servers`) or to talk to through their input and output (`spawns`), at most 4 servers and 4 spawns. The OK card names each one, and a change to any list asks again. |
+| `outside` | With `process: "own"`: programs (`programs`) it runs outside its sandbox, with your own access, folders of yours it reads (`read`) or also changes (`write`), and programs it keeps running, as servers its panel shows (`servers`) or to talk to through their input and output (`spawns`), at most 4 servers and 4 spawns. The OK card names each one, and a change to any list asks again. |
 | `start` | Where it starts at once: `each` environment, the `main` one or the `chosen` ones. Otherwise only when it is needed. |
 | `declares` | Points it offers other plugins. |
 
@@ -97,14 +98,14 @@ Each setting is a key, with:
 | `page` | Only for the plugins that come with MOSS: the page of Settings it stands on (`appearance`, `models` or `notifications`). Yours are on your plugin's own page. |
 | `userOnly` | `true` on a `boolean` of one environment: only you can switch it on, in MOSS or in the plugin's own page. No bot, no tool and no other device can. |
 
-`about`, `dependsOn`, `userOnly` and `bot-device` need `"engines": { "moss": "^1.1.0" }`; an older MOSS refuses a plugin that uses them.
+`about`, `dependsOn`, `userOnly`, `bot-device`, `place`, an MCP server's `process` and `outside`, and `write` under `outside` need `"engines": { "moss": "^1.1.0" }`; an older MOSS refuses a plugin that uses them.
 
 ## contributes
 
 | Field | What it adds |
 | :- | :- |
 | `models` | Model providers and their models ([A model provider as a plugin](/docs/model-plugin/)). |
-| `mcpServers` | MCP servers, by name: their tools join the sessions in its `scope`. |
+| `mcpServers` | MCP servers, by name: their tools join the sessions in its `scope`. One may have its own `place`; a local one also `process` (`"session"`: a process for each session) and `outside` (`write`: folders of yours it changes). |
 | `skills` | Folders holding a `SKILL.md`; patterns such as `skills/*` are allowed. |
 | `agents` | Agents a session can hand work to: a file, or an entry with its `backend`, `model`, `effort`, `instructions` and the `computer` and `root` folder it works in. |
 | `agentBackends` | Coding agents for MOSS Code ([An agent MOSS doesn't ship](/docs/agent-plugin/)). |
@@ -119,6 +120,8 @@ Each setting is a key, with:
 | `themes` | Themes, each an `id` and a theme `file` ([Themes and window parts](/docs/window-parts/)). |
 | `locales` | Translations, each a language (`lang`) and a `file`. |
 | `ui` | Parts of the window ([Themes and window parts](/docs/window-parts/)). |
+
+`"session.contacts"` adds others a session can write to: rows in its list of agents and sessions, and the messages sent to them. [Where a plugin runs, and for whom](https://github.com/waifucave/moss/blob/main/packages/plugin-sdk/docs/where-it-runs.md) has these with examples.
 
 Every entry but a skill or a turn may also carry `declares`, the points it offers other plugins. And a key with a dot in it, such as `"webhook.ingress"`, fills a point another plugin offers.
 

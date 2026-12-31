@@ -34,7 +34,7 @@ import { readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { z } from "zod";
 import { PluginProvenance as PluginProvenanceSchema, PluginSource as PluginSourceSchema, type PluginProvenance, type PluginSource } from "@waifucave/moss-protocol";
-import { Scope as ScopeSchema, type Scope } from "@waifucave/moss-protocol";
+import { PluginPlace as PluginPlaceSchema, Scope as ScopeSchema, type PluginPlace, type Scope } from "@waifucave/moss-protocol";
 import type { OkSnapshot } from "./changes";
 import { SyncedListSchema, type SyncedListFile } from "./synced-schema";
 import { fileLanded, fileWritesSettled, queuedFiles, queuedText, queueFileWrite, type FileWriteIo } from "../file-writes";
@@ -56,6 +56,8 @@ export interface PluginState {
   appParts?: false;
   /** The user's override of its scope (`plugin.setScope`, §5.1); absent, the manifest's. */
   scope?: Scope;
+  /** The user's choice of where its servers are used from (`plugin.setPlace`); absent, the plugin's own. */
+  place?: PluginPlace;
 }
 
 export interface DevFolderState {
@@ -186,6 +188,7 @@ const StoredPlugin = z.object({
   cardHeld: z.boolean().optional(),
   appParts: z.literal(false).optional(),
   scope: ScopeSchema.optional(),
+  place: PluginPlaceSchema.optional(),
 });
 const StateSchema = z.object({
   v: z.literal(1),

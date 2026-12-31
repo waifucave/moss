@@ -31,6 +31,7 @@ class FakeCodeTools : CodeTools {
     override suspend fun updatePlugin(id: String) = PluginResult.Card
     override suspend fun pinPlugin(id: String, pinned: Boolean) = PluginResult.Applied
     override suspend fun pluginScope(id: String, scope: String?) = PluginResult.Applied
+    override suspend fun pluginPlace(id: String, place: String) = PluginResult.Applied
     override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = PluginResult.Applied
     override suspend fun optOut(id: String, computer: String, out: Boolean) = PluginResult.Applied
     override suspend fun signOut(id: String, index: Int) = PluginResult.Card

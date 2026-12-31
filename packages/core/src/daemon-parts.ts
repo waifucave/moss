@@ -39,6 +39,7 @@ import { currentUserSid } from "./platform/win-pipe";
 import { hostShellHeldFolders } from "./agents/bot-child";
 import { personReadDeniedForGrant } from "./fence/person-reads";
 import { sweepPeerFolders } from "./computers/fenced-executor";
+import type { FarCommands } from "./tree/far-commands";
 import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
 import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read-rules";
 import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
@@ -235,6 +236,8 @@ export interface DaemonBotsInput {
   drops?: { pending(bot: string): readonly string[] };
   /** The bots' `AppScreenshot`: this computer's app draws a place for them. */
   appScreenshot?: BotSideOptions["appScreenshot"];
+  /** Whom a session may write to through its plugins: the bots' tools and the agents' bridge read the same. */
+  contacts?: BotSideOptions["contacts"];
   // Lane D's bot-side inputs: what the daemon holds that the bot side's options are built from (`botSideOptions`).
   /** The URL the app loads a plugin's file from (a bot's portrait). */
   assetUrl?: BotSideOptions["assetUrl"];
@@ -258,6 +261,8 @@ export interface DaemonBotsInput {
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
   connectorTasks?: BotSideOptions["connectorTasks"];
+  /** Background commands of a session on another environment (`tree/far-commands.ts`). */
+  farCommands?: FarCommands;
   /** The light model that writes titles, for a coding session's suggested next messages; absent, there are none. */
   lightWriter?: LightWriter;
   /** The same on a session's own provider alone, for the labels of its work; absent, there are none. */
@@ -1008,7 +1013,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                   deviceOf: (name: string) => n.registry.get(name)?.device, nameOfDevice: (device: string) => n.registry.byDevice(device)?.name,
                   toTreePath: (computer: string, real: string) => n.tree.toTreePath(computer, real),
                   toDiskPath: (computer: string, real: string) => n.tree.toDiskPath(computer, real),
-                  attachments, phones,
+                  attachments, phones, ...(b.farCommands === undefined ? {} : { far: () => b.farCommands }),
                 },
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
                 ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
@@ -1085,7 +1090,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               ended: { catalog: activeCatalog, history: (id: string) => d.host.history(id) },
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))), kept: (id: string) => keptConversation(d.host.history(id)) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
-              ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
+              ...(process.platform !== "win32" && b.farCommands === undefined ? {} : {
+                windowsTask: async (session: string, tool: string, input: unknown) => {
+                  const id = (input as { task_id?: unknown } | null)?.task_id;
+                  const far = tool === "TaskStop" && typeof id === "string" ? b.farCommands?.stopFor(session, id) : undefined;
+                  return far ?? (process.platform === "win32" ? answerWindowsTask(session, tool, input) : null);
+                },
+              }),
               tasks: {
                 started: (s, t, info) => d.host.taskStarted(s, t, info),
                 ended: (s, t, failed, killed) => d.host.taskEnded(s, t, failed, killed),
@@ -1118,7 +1129,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.pageContext ? { pageContext: a.pageContext } : {}),
-            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
+            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}), ...(b.contacts ? { contacts: b.contacts } : {}),
             ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}), sessionCopy: (id) => there?.copy(id),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
@@ -1180,7 +1191,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),
-        ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}),
+        ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}), ...(b.contacts ? { contacts: b.contacts } : {}),
         ...(b.pillTargets ? { pillTargets: b.pillTargets } : {}),
         ...(b.pluginSettings ? { pluginSettings: b.pluginSettings } : {}),
         ...(b.settingsList ? { settingsList: b.settingsList } : {}),
