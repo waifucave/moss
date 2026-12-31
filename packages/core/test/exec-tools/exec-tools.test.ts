@@ -208,6 +208,26 @@ describe.skipIf(process.platform === "win32")("a session with no sandbox at its 
     } finally { await t.close("s1"); }
   });
 
+  test("its command's TMPDIR leaves room for a Unix socket: a program listens on one with a 40-character name, under a temp folder as long as macOS's own", async () => {
+    const folder = dir(), home = dir(), was = process.env.TMPDIR;
+    // 49 characters, like `/var/folders/<2>/<30>/T/`. A folder of this row alone.
+    const short = mkdtempSync("/tmp/mx-row-"); dirs.push(short);
+    const long = join(short, "t".repeat(49 - short.length - 2)); mkdirSync(long);
+    process.env.TMPDIR = long;
+    const t = mossExecToolsFor({ mossHome: home, userHome: home, sandboxOf: () => openSandbox(), rootsOf: () => [folder] });
+    try {
+      // perl hands the path to the system as it is (Bun finds a way round a long one).
+      const script = 'use Socket; my $p = "$ENV{TMPDIR}/$ARGV[0]"; socket(my $s, PF_UNIX, SOCK_STREAM, 0) or die; bind($s, sockaddr_un($p)) or die "bind: $!"; listen($s, 1) or die; -S $p or die "no socket at $p"; print "listening\\n";';
+      const name = `${"s".repeat(35)}.sock`;
+      const r = await t.exec_command(here(folder), { cmd: `perl -e '${script}' ${name}`, yield_time_ms: 5000 }, signal());
+      expect(name).toHaveLength(40);
+      expect(r.text).toContain("listening");
+    } finally {
+      if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was;
+      await t.close("s1");
+    }
+  });
+
   test("its command runs in any folder and takes input, and its patch lands there too", async () => {
     const folder = dir(), elsewhere = dir(), home = dir();
     const t = mossExecToolsFor({ mossHome: home, userHome: home, sandboxOf: () => openSandbox(), rootsOf: () => [folder] });

@@ -11,13 +11,14 @@
 // | `sessions-runtime/<id>.json`                | a bot's (read by `session-files.ts`)                                         |
 import { SAVED_ID } from "./saved-id";
 import { lstat, readdir, readFile, rmdir } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { join, sep } from "node:path";
 import { BOT_ARCHIVE_DIR } from "@waifucave/moss-protocol";
 import { sessionScratchDir } from "../bots/paths";
 import { chatFolderOf } from "../bots/staged-files";
 import { beganSessions, readAgentRecord, removeBegan } from "../agents/records";
 import { storeHomeFor } from "../agent/paths";
 import { buildCoreBrand } from "../runtime-sdk/brand";
+import { tempPlacesOf } from "../runtime-sdk/session-temp";
 import { runtimeSessionTemp } from "../fence/runtime-sockets";
 import { removeOwnFolder } from "../fence/live-folder";
 import { heldSteps, runHeldAsync, type HeldSteps } from "../platform/rename-retry";
@@ -149,9 +150,11 @@ export async function removeSavedSession(home: string, id: string, held: HeldSte
   const left: string[] = [];
   // Every folder is asked: which one it is isn't known for sure (the session's folder may have been changed, which an environment its agent ran on doesn't
   // hear). In the temp folder, which can hold thousands, each is asked for the session's own name alone.
-  const folders = [...(await names(projects)).map((key) => join(projects, key)), ...(temp === undefined ? [] : await holding(dirname(dirname(temp)), id))];
-  for (const dir of folders) {
-    const its = (await names(dir)).filter((n) => n === id || n.startsWith(`${id}.`)).map((n) => join(dir, n));
+  // (There it has a name of its own, and one an older MOSS left has another: `tempPlacesOf`.)
+  const folders = (await names(projects)).map((key) => ({ dir: join(projects, key), name: id }));
+  for (const { top, name } of temp === undefined ? [] : tempPlacesOf(temp, id)) folders.push(...(await holding(top, name)).map((dir) => ({ dir, name })));
+  for (const { dir, name } of folders) {
+    const its = (await names(dir)).filter((n) => n === name || n.startsWith(`${name}.`)).map((n) => join(dir, n));
     if (its.length === 0) continue;
     for (const p of its) await runHeldAsync(held(p, () => { const code = removeOwnFolder(p); if (code !== undefined) throw Object.assign(new Error("still there"), { code }); })).catch(() => { /* seen below */ });
     for (const p of its) if (await there(p)) left.push(p);
