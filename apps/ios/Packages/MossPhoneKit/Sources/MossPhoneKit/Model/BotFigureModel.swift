@@ -76,6 +76,7 @@ final class BotFigureModel: NSObject {
     /// What the chat asks for, and whether a page lies over her place.
     @ObservationIgnored private var asked = Rest()
     @ObservationIgnored private var covered = false
+    @ObservationIgnored private var places = 0
     @ObservationIgnored private var mood = "idle"
     @ObservationIgnored private var dark = false
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -196,8 +197,9 @@ final class BotFigureModel: NSObject {
         state = .begins
         warned = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             // Her picture stands until the chat is opened again.
-            MainActor.assumeIsolated { self?.end(.rests) }
+            MainActor.assumeIsolated { steps.notice("the phone is short of memory: her picture stands"); self?.end(.rests) }
         }
+        steps.notice("her page is asked for")
         web.load(URLRequest(url: server.start))
         late = Task { [weak self] in
             // (While nobody sees her the page gets no frames: that time doesn't count against her.)
@@ -228,7 +230,14 @@ final class BotFigureModel: NSObject {
     func rests(_ rest: Rest) { asked = rest; settles() }
     /// A page lies over her place, or doesn't any more. Her place says it here itself: a page over the whole screen takes the chat out of its window, and what is in none
     /// isn't brought up to date, so that a state of the chat's views would tell her too late or not at all.
-    func covers(_ covered: Bool) { self.covered = covered; settles() }
+    /// (The place she stands in now, `placed`: as the chat's top is made anew the older place leaves its window after the newer one has her, and says it is covered.)
+    func covers(_ covered: Bool, at place: Int) {
+        guard place == places else { return }
+        self.covered = covered
+        settles()
+    }
+    /// She stands in another place from now on, and nothing lies over it that is known.
+    func placed() -> Int { places += 1; covered = false; settles(); return places }
     private func settles() {
         var rest = asked
         rest.hidden = rest.hidden || covered
@@ -272,7 +281,7 @@ final class BotFigureModel: NSObject {
         case "stands":
             guard ready else { return }
             late?.cancel()
-            if m["stands"] as? Bool == true { state = .stands; steps.notice("she stands") } else { end(.failed) }
+            if m["stands"] as? Bool == true { state = .stands; steps.notice("she stands") } else { steps.notice("the page can't draw her"); end(.failed) }
         case "small":
             guard state == .stands, rows > 0, !rest.still, !rest.calm, let text = m["picture"] as? String, let picture = BotPortraits.read(text) else { return }
             small = picture
@@ -309,7 +318,7 @@ extension BotFigureModel: WKNavigationDelegate, WKUIDelegate {
     }
     /// The system ended the page (memory, mostly): the face stays until the chat is opened again.
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { steps.notice("the web view's program ended"); end(.failed) }
-    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError error: any Error) { end(.failed) }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError error: any Error) { steps.notice("her page didn't load"); end(.failed) }
     func webView(_ w: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision { .deny }
 }
 

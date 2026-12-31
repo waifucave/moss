@@ -133,8 +133,8 @@ private struct FigureWeb: UIViewRepresentable {
     let web: WKWebView
     let figure: BotFigureModel
     func makeUIView(context: Context) -> FigurePlace {
-        figure.covers(false)
-        return FigurePlace(web) { [weak figure] in figure?.covers($0) }
+        let place = figure.placed()
+        return FigurePlace(web) { [weak figure] in figure?.covers($0, at: place) }
     }
     func updateUIView(_ view: FigurePlace, context: Context) {}
     static func dismantleUIView(_ view: FigurePlace, coordinator: ()) { view.ends() }
