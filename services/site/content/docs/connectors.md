@@ -41,4 +41,6 @@ A connector's tools stand in two groups, and you set each group or each tool on 
 
 Find them on MOSS's **Plugins** page or in **Settings**, **Tools**, in both apps. To disconnect one, turn it off under **Settings**, **Plugins**, or remove it on MOSS Code's **Plugins** page.
 
+A connector or plugin whose tools run on your devices also has **Runs on**, on the **Plugins** pages and on your phone: **The device in use** follows a bot or session to the device it works on, **The bot’s or session’s own device** keeps it at home, with its memory and accounts.
+
 What a bot looks up or writes goes to that service, under your account there. What it reads goes to [your model provider](/docs/privacy/#your-model-provider) too, like everything else a bot reads.

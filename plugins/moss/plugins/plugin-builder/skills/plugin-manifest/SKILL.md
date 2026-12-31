@@ -139,7 +139,7 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `dependsOn: "<key>"` (a bot's value): shown, and counted, only while that other setting of the bot differs from its default.
 - `userOnly: true` (a `boolean` of scope `device` or `bot-device`, off by default): only the person can switch it on, in MOSS on that environment, or in the plugin's own page right after their press there. With `dependsOn`, their first pick of that setting there switches it on, and that setting back at its default switches it off.
 - `page`: only for the plugins that come with MOSS, the page of Settings a setting stands on (`appearance`, `models` or `notifications`). Leave it out: yours are on your plugin's own page.
-- `about`, `dependsOn`, `userOnly`, `bot-device` and `when.anySetting` came with version 1.1.0 of the plugin API: a plugin that uses one says `"engines": { "moss": "^1.1.0" }`. An older MOSS refuses it.
+- `about`, `dependsOn`, `userOnly`, `bot-device`, `when.anySetting`, `place`, a server's `process` and `outside`, `host.outside.write` and `session.contacts` came with version 1.1.0 of the plugin API: a plugin that uses one says `"engines": { "moss": "^1.1.0" }`. An older MOSS refuses it.
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
 - `required: true`: the plugin waits until the user sets it. Avoid it unless the plugin can't work at all without it.

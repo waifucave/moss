@@ -207,10 +207,6 @@ export function inputForPeer(whole: DeliveredInput, peerFeatures: readonly strin
     const { said: _s, ...rest } = input;
     return rest;
   }
-  // A plugin's message goes over a link as the engine's notice that names the plugin and who it says wrote it: a receiver runs its turn as a plugin's.
-  if (input.from === "plugin" && input.app === undefined) {
-    return { from: "notice", label: `${input.pluginId}${input.sender === undefined ? "" : `, from ${input.sender}`}`.slice(0, 120), text: input.text };
-  }
   // (Its text says by itself what it is. Routines run where the bots do, so only an environment that hasn't taken them over yet sends one.)
   if (input.from === "routine" && input.wakes !== undefined) {
     const { wakes: _w, ...rest } = input;

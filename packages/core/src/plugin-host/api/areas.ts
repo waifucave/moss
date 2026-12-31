@@ -400,7 +400,9 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       if (text.length > MESSAGE_MAX) throw new ContractError("invalid", `a message is at most ${MESSAGE_MAX} characters`);
       // (A bot by its own id is its conversation, which only the engine knows the session of.)
       const target = side().bots.has(id) ? side().bots.mainSession(id) : id;
-      reachable(target);
+      const view = reachable(target);
+      // (An environment takes no plugin's message from another one: links/bot-relay.ts.)
+      if (side().host.runsElsewhere?.(target) === true) throw new ContractError("refused", `${id} lives on ${view.computer}: a plugin's message reaches only the bots and sessions of its own environment`);
       const about = opt(args[2]);
       if (about.sender !== undefined && typeof about.sender !== "string") throw new ContractError("invalid", "a message's `sender` is a line of text");
       if (about.id !== undefined && (typeof about.id !== "string" || about.id === "" || about.id.length > MESSAGE_ID_MAX)) throw new ContractError("invalid", `a message's \`id\` is 1 to ${MESSAGE_ID_MAX} characters`);

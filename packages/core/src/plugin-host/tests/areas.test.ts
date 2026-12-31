@@ -21,12 +21,12 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
   const opened: unknown[] = [];
   const grepped: unknown[] = [];
   // s_1 is a side thread (a bot's, so `conversation.*` reads it), s_2 the bot's main conversation, s_code a code session.
-  const sessions = [{ id: "s_1", kind: "side-thread" }, { id: "s_2", kind: "bot", bot: "luna" }, { id: "s_code", kind: "coding" }];
+  const sessions = [{ id: "s_1", kind: "side-thread" }, { id: "s_2", kind: "bot", bot: "luna" }, { id: "s_code", kind: "coding" }], far = { id: "s_far", kind: "coding", computer: "Laptop" };
   const services: AreaServices = {
     ...(o.whole === undefined ? {} : { whole: o.whole }),
     bots: () => o.running === false ? undefined : ({
       host: {
-        list: () => sessions, get: (id: string) => sessions.find((s) => s.id === id),
+        list: () => sessions, get: (id: string) => sessions.find((s) => s.id === id) ?? (id === far.id ? far : undefined), runsElsewhere: (id: string) => id === far.id,
         deliver: async (id: string, input: unknown) => (delivered.push({ id, input }), { seq: 1 }),
         history: (_id: string, q: { afterSeq: number; limit: number }) => o.historyThrows ? (() => { throw new Error("the log is unreadable"); })() : (o.records ?? []).filter((r) => (r as { seq: number }).seq > q.afterSeq).slice(0, q.limit),
         length: () => o.length ?? (o.records?.length ?? 0),
@@ -130,6 +130,8 @@ describe("the API's areas", () => {
     expect([third!.input.sender!.length, third!.input.deliveryId]).toEqual([120, undefined]);
     for (const about of [{ id: "" }, { id: "x".repeat(129) }, { id: 5 }, { sender: 5 }]) expect((await failure(w.call("conversation.send", ["s_1", "hi", about])))?.code).toBe("invalid");
     expect((await failure(w.call("conversation.send", ["nobody", "hi"])))?.code).toBe("not_found");
+    // One that lives on another environment is refused, with where it is.
+    expect(await failure(w.call("conversation.send", ["s_far", "hi"]))).toMatchObject({ code: "refused", message: expect.stringContaining("lives on Laptop") });
   });
 
   test("reads by kind: `conversation.*` reads bots' sessions only, `sessions.*` code sessions only, each a session of the other kind not_found", async () => {

@@ -4,6 +4,8 @@ A bot or a session lives on one of the person's devices, its home, and can attac
 answers from the device in use, where one copy serves every session. That suits a tool that works on files or on a program. It is wrong for a tool
 that keeps an identity, a memory or an account, because the session would find another copy, or none.
 
+A plugin that uses anything on this page says `"engines": { "moss": "^1.1.0" }`: an older MOSS refuses it.
+
 This page is for those: a plugin that stays at home, has a process for each session, keeps its files in a folder of its own outside MOSS, brings
 messages in and takes messages out. Each part stands alone. Declare only what you need.
 
@@ -80,7 +82,7 @@ export const start = (api) => {
 };
 ```
 
-It needs the capability `conversation.post`. The first argument is a session's id, or a bot's id for its conversation. The message joins a turn that runs, or
+It needs the capability `conversation.post`. The first argument is a session's id, or a bot's id for its conversation, of the device your plugin runs on. The message joins a turn that runs, or
 starts one. The session is told that your plugin brought it and who `sender` is. It is never the person's word, and it answers no approval. With an `id` it
 arrives once, however often you send it, also after a restart.
 
