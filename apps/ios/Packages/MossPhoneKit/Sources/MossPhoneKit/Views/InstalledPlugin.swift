@@ -53,6 +53,12 @@ struct InstalledPlugin: View {
                         }
                         Button("Use the plugin’s default") { change(.pluginScope(plugin.id, nil)) }
                     }
+                    if let place = plugin.place {
+                        Picker("Runs on", selection: Binding(get: { place }, set: { change(.pluginPlace(plugin.id, $0)) })) {
+                            Text("The device in use").tag("attached")
+                            Text("The bot’s or session’s own device").tag("home")
+                        }.accessibilityIdentifier("plugin-place")
+                    }
                     if !fromSettings {
                         NavigationLink("Settings and tools") {
                             PluginSettingsLink(client: client, id: plugin.id)

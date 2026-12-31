@@ -917,6 +917,20 @@ describe("the Plugins page: updates and indexes", () => {
     expect(core.calls.find((c) => c.method === "plugin.pin")?.params).toEqual({ id: "tarot-panel", pinned: true });
   });
 
+  test("where a plugin's tools run is a choice in its settings, kept as the core holds it; a plugin with none on a device has no such row", async () => {
+    let place = "attached";
+    const { core } = await mount({ id: "tarot-panel" }, "found", { "plugin.get": (({ id }: { id: string }) => ({ plugin: { ...installedDetail(id), place } })) as never, "plugin.setPlace": ((p: { place: string }) => { place = p.place; return { applied: true }; }) as never });
+    const picked = () => within(screen.getByRole("radiogroup", { name: "Runs on" })).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
+    expect(picked()).toEqual(["The device in use"]);
+    fireEvent.click(screen.getByRole("radio", { name: "The bot’s or session’s own device" }));
+    await act(() => settle());
+    expect(core.calls.find((c) => c.method === "plugin.setPlace")?.params).toEqual({ id: "tarot-panel", place: "home" });
+    expect(picked()).toEqual(["The bot’s or session’s own device"]);
+    cleanup();
+    await mount({ id: "tarot-panel" });
+    expect(screen.queryByRole("radiogroup", { name: "Runs on" })).toBeNull();
+  });
+
   test("the view the user is on outlives a reload of the window's document (installing a plugin with its own layer), per route", async () => {
     sessionStorage.clear();
     await mount({}, "found");
