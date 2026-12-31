@@ -18,6 +18,7 @@ import { launcherProblem } from "../../packages/core/src/fence/windows-launcher"
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { oneCopyPipe } from "../../packages/core/src/update/one-copy";
 import { installersOf, type AppKey } from "./artifacts";
+import { hostedRunnerRefusal, parseStatus } from "./installer-smoke-win";
 import { HOST_HELPER, HOST_TREE_DIR, hostExecutableName } from "./two-apps";
 import { mountDmg, unmountDmg, type Runner } from "./disk-image";
 
@@ -67,6 +68,18 @@ function engineSays(core: string, version: string): void {
     rmSync(home, { recursive: true, force: true });
   }
 }
+
+/** Whether an engine of this release answers `status` for `home` within `seconds`. An engine started here has the environment of
+ *  a person's own: a release build refuses to start under a test's keychain variables, which is why only a disposable runner may. */
+async function engineUp(core: string, home: string, version: string, seconds: number): Promise<boolean> {
+  for (const until = Date.now() + seconds * 1000; ; await Bun.sleep(3_000)) {
+    const r = run([core, "status"], { MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" });
+    if (r.status === 0 && parseStatus(r.out)?.version === version) return true;
+    if (Date.now() >= until) return false;
+  }
+}
+
+const tailOf = (file: string, lines = 40): string => `${file}:\n${existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).slice(-lines).join("\n") : "(none)"}`;
 
 /** Use the installed executable as the bot's script worker, with the same launcher and bridge as a packaged session. */
 function checkWindowsScriptWorker(engine: string, product: string): void {
@@ -236,29 +249,32 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     console.log(`install-check: one copy, ${what}: ${second} files of ${APPS[key].product} have a second name (${mb(bytes)} of its ${mb(whole)})`);
     must(`${what}: what both apps carry is kept once`, second > ONE_COPY_MOST, `${second} files with a second name`);
   };
-  /** Runs `step` while `key`'s engine runs from its app folder; the engine is still there after it. */
-  const beside = (key: AppKey, step: () => void) => {
+  /** Runs `step` while `key`'s engine runs from its app folder; the engine still answers after it. */
+  const beside = async (key: AppKey, step: () => void) => {
     const home = mkdtempSync(join(tmpdir(), "moss-one-copy-"));
-    const running = Bun.spawn([engine(key), "daemon", "run"], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
+    const said = join(home, "run.out"), out = openSync(said, "a");
+    const running = Bun.spawn([engine(key), "daemon", "run"], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home }, stdout: out, stderr: out });
     try {
-      Bun.sleepSync(20_000);
-      must(`${APPS[key].product}'s engine runs`, running.exitCode === null, `exit ${running.exitCode}`);
+      must(`${APPS[key].product}'s engine runs and answers`, await engineUp(engine(key), home, version, 90), tailOf(said));
       step();
-      must(`${APPS[key].product}'s engine still runs after the other's install`, running.exitCode === null, `exit ${running.exitCode}`);
+      const up = await engineUp(engine(key), home, version, 30);
+      must(`${APPS[key].product}'s engine still runs and answers after the other's install`, running.exitCode === null && up, tailOf(said));
     } finally {
       running.kill();
-      Bun.sleepSync(3_000);
+      await running.exited;
+      closeSync(out);
+      await Bun.sleep(3_000);
       rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
   };
 
   once("MOSS installed after MOSS Code", "moss");
   const code = holds(dirs.code).digest;
-  beside("code", () => install("moss"));
+  await beside("code", () => install("moss"));
   once("MOSS installed again over itself", "moss");
   must("MOSS Code's files are as they were", holds(dirs.code).digest === code);
   const moss = holds(dirs.moss).digest;
-  beside("moss", () => install("code"));
+  await beside("moss", () => install("code"));
   once("MOSS Code installed again over itself", "code");
   must("MOSS's files are as they were", holds(dirs.moss).digest === moss);
   // A setup run over the same version writes the same bytes, so a write INTO a second name would not show above. Other bytes
@@ -336,41 +352,51 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   const waiting = startStep();
   await Bun.sleep(30_000);
   must("while another step holds the name, this one waits", !gone(waiting.pid) && secondNames(dirs.moss) === 0, `${secondNames(dirs.moss)} second names`);
-  held.close();
-  stepEnds(waiting.before);
-  once("MOSS set up while another step ran", "moss");
+  // Held here, a file is opened by another program that lets nobody rename over it: the step leaves it a copy.
+  const inUse = join(dirs.moss, "icudtl.dat");
+  const holder = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `$f = [IO.File]::Open('${inUse}', 'Open', 'Read', 'Read'); 'held'; Start-Sleep -Seconds 900`], { stdout: "pipe" });
+  try {
+    must("another program holds a shared file open", new TextDecoder().decode((await holder.stdout.getReader().read()).value).includes("held"));
+    held.close();
+    stepEnds(waiting.before);
+    const line = stepLines().at(-1)!;
+    must("a file in use stays a copy, and that is no error", /"kept":[1-9]\d*,/.test(line) && lstatSync(inUse).nlink === 1, line);
+  } finally {
+    holder.kill();
+    await holder.exited;
+  }
+  once("MOSS set up while another step ran and held a file", "moss");
 
-  // The app started while the step runs, as the setup's own "run now" does.
+  // The app started while the step runs, as the setup's own "run now" does. On this runner's own home: only there does an app
+  // start its engine.
   const used = startStep();
-  const home = mkdtempSync(join(tmpdir(), "moss-one-copy-app-"));
-  const appOut = openSync(join(home, "app.out"), "a");
-  const app = Bun.spawn([join(dirs.moss, `${APPS.moss.product}.exe`)], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: appOut, stderr: appOut });
+  const home = join(homedir(), ".moss");
+  must("the home has no engine yet", !existsSync(join(home, "bin")));
+  const said = join(tmpdir(), "moss-one-copy-app.out"), appOut = openSync(said, "w"), exe = join(dirs.moss, `${APPS.moss.product}.exe`);
+  const app = Bun.spawn([exe], { env: { ...process.env, ...USAGE_INERT_ENV }, stdout: appOut, stderr: appOut });
+  const core = join(home, "bin", "daemon", engineFile("win"));
   try {
     stepEnds(used.before);
-    // A first start copies the engine and its tree under the home (gigabytes, each file read by Defender as it is written):
-    // minutes here. The install's marker is written last.
-    const placed = join(home, "bin", "engine.json"), from = performance.now();
-    while (!existsSync(placed) && app.exitCode === null && performance.now() - from < 10 * 60_000) await Bun.sleep(5_000);
-    console.log(`install-check: one copy: MOSS's engine was under its home ${((performance.now() - from) / 1000).toFixed(0)} s after the step ended: ${existsSync(placed)}`);
-    if (!existsSync(placed)) {
-      for (const file of [join(home, "app.out"), join(home, "logs", "moss-app.log")]) console.log(`${file}:\n${existsSync(file) ? readFileSync(file, "utf8").split(/\r?\n/).slice(-60).join("\n") : "(none)"}`);
-      console.log((readdirSync(home, { recursive: true }) as string[]).filter((p) => p.split(/[\\/]/).length <= 3).join("\n"));
-      const again = run([engine("moss"), "engine", "prepare", "--app", dirs.moss], { ...USAGE_INERT_ENV, MOSS_HOME: home });
-      console.log(`install-check: one copy: engine prepare asked by hand on that home: exit ${again.status}: ${again.out.slice(-2000)}`);
-    }
-    await Bun.sleep(10_000);
+    // A first start copies the engine and its tree under the home before it starts it: minutes on a slow disk.
+    const from = performance.now(), up = await engineUp(core, home, version, 600);
+    console.log(`install-check: one copy: the engine MOSS put under the home answered ${((performance.now() - from) / 1000).toFixed(0)} s after the step ended: ${up}`);
+    if (!up) for (const file of [said, join(home, "logs", "moss-app.log"), join(home, "logs", "daemon.log")]) console.log(tailOf(file, 80));
     must("MOSS started while the step ran is up", app.exitCode === null, `exit ${app.exitCode}`);
-    must("and put its engine under its home", existsSync(placed));
+    must("and the engine it put under the home answers", up);
     const line = stepLines().at(-1)!;
-    must("a file in use is not an error: the step ended and said what it kept", /"linked":\d+,"bytes":\d+,"kept":\d+/.test(line), line);
+    must("the step beside it ended without an error", /"linked":\d+,"bytes":\d+,"kept":\d+/.test(line), line);
     console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}`);
     once("MOSS started while its step ran", "moss");
   } finally {
+    spawnSync(exe, ["--quit"], { timeout: 60_000 });
+    if (existsSync(core)) run([core, "autostart", "remove"]);
     run(["taskkill", "/T", "/F", "/PID", String(app.pid)]);
+    powershell(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${join(home, "bin")}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
+    await app.exited;
     closeSync(appOut);
-    powershell(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${home}', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`);
     await Bun.sleep(3_000);
-    rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    // The logs stay: the rows below read the steps' lines.
+    for (const name of ["bin", "apps"]) rmSync(join(home, name), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
   install("moss");
   for (const line of stepLines()) console.log(`install-check: one copy, a setup's step: ${line.slice(line.indexOf("{"))}`);
@@ -408,6 +434,9 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
 }
 
 export async function checkWin(dist: string, version: string): Promise<void> {
+  // Engines and apps are started here as a person's own, on the machine's own home and credential store.
+  const refusal = hostedRunnerRefusal(process.env);
+  if (refusal !== undefined) throw new Error(refusal);
   const local = process.env.LOCALAPPDATA;
   if (local === undefined || local === "") throw new Error("no LOCALAPPDATA: a per-user install needs a user profile");
   const dirs = { code: windowsInstallDir(local, "code"), moss: windowsInstallDir(local, "moss") };
