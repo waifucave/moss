@@ -380,10 +380,21 @@ test("an update or a bot's edit that changes what it names outside its sandbox w
   const snap = (p: ReturnType<typeof fp>) => ({ okHash: "a", files: [], plugins: { "": p }, cards: "", codePaths: [] });
   expect(updateAddsTrigger(snap(fp()), snap(fp()))).toBeUndefined();
   expect(updateAddsTrigger(snap(fp({ programs: ["codex"] })), snap(fp({ programs: ["codex"] })))).toBeUndefined();
-  for (const [before, after] of [[undefined, { programs: ["codex"] }], [{ programs: ["codex"] }, { programs: ["codex", "claude"] }], [{ read: ["~/.codex"] }, { read: ["~/.codex", "~/.ssh"] }], [{ read: ["~/.codex"] }, undefined]] as const) {
-    expect(updateAddsTrigger(snap(fp(before)), snap(fp(after)))).toContain("changes the programs it runs or the folders it reads outside its sandbox");
+  for (const [before, after] of [[undefined, { programs: ["codex"] }], [{ programs: ["codex"] }, { programs: ["codex", "claude"] }], [{ read: ["~/.codex"] }, { read: ["~/.codex", "~/.ssh"] }], [{ read: ["~/.codex"] }, undefined], [{ write: ["~/.letters"] }, { write: ["~/.letters", "~/.codex"] }]] as const) {
+    expect(updateAddsTrigger(snap(fp(before)), snap(fp(after)))).toContain("changes the programs it runs or the folders it reads or writes outside its sandbox");
     expect(workshopAdds(snap(fp(before)), snap(fp(after)))).toContain("outside its sandbox");
   }
+});
+
+test("a server's own folders of the person's count the same: a change to them waits for a new OK, a server that names none reads as before", async () => {
+  const { updateAddsTrigger } = await import("../../registry/changes");
+  const fp = (outside?: unknown) => ({
+    class: "code" as const, capabilities: [], networkHosts: [], helperPermissions: [], hookEvents: [], fetchesCode: [], addons: false, adult: false,
+    runs: JSON.stringify({ mcp: [{ name: "box", command: "bun", args: [], env: {}, ...(outside === undefined ? {} : { outside }) }] }), defaults: "{}", reaches: "{}", dynamicHosts: false, label: "{}", agentBackends: "[]",
+  });
+  const snap = (p: ReturnType<typeof fp>) => ({ okHash: "a", files: [], plugins: { "": p }, cards: "", codePaths: [] });
+  expect(updateAddsTrigger(snap(fp({ write: ["~/.letters"] })), snap(fp({ write: ["~/.letters"] })))).toBeUndefined();
+  for (const [before, after] of [[undefined, { write: ["~/.letters"] }], [{ write: ["~/.letters"] }, { write: ["~/.mail"] }]] as const) expect(updateAddsTrigger(snap(fp(before)), snap(fp(after)))).toContain("reads or writes outside its sandbox");
 });
 
 test("with no user home named, a program runs in an empty stand-in folder, never the real home", async () => {

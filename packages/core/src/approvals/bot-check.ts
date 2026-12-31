@@ -1431,7 +1431,7 @@ function messageKnown(
   if (target.plugin !== undefined) {
     return {
       ruleKey: `${OTHER_TOOL_KEY}SendMessage@${target.plugin.id}`,
-      what: "SendMessage through a plugin", act: "send a message through a plugin", does: "send this message through a plugin",
+      what: `SendMessage through ${target.plugin.id}`, act: "send a message through a plugin", does: "send this message through a plugin",
       source: [{ label: "To", value: target.label, name: true }, { label: "The plugin", value: target.plugin.name, name: true }],
     };
   }

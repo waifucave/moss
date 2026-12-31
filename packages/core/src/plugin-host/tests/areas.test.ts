@@ -35,7 +35,7 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
         writtenSoFar: () => o.written ?? "",
         onTransient: (_id: string, fn: (e: { type: string }) => void) => { if (o.transientThrows) throw new Error("no transients"); for (const e of o.transients ?? []) fn(e); return () => {}; },
       },
-      bots: { has: (id: string) => id === "luna", list: () => [{ id: "luna" }], get: (id: string) => (id === "luna" ? { id: "luna" } : undefined), onEvent: () => () => {} },
+      bots: { has: (id: string) => id === "luna", mainSession: () => "s_2", list: () => [{ id: "luna" }], get: (id: string) => (id === "luna" ? { id: "luna" } : undefined), onEvent: () => () => {} },
     }) as never,
     node: () => ({
       registry: { self: () => ({ name: "Studio" }), list: () => [{ name: "Studio" }], get: (n: string) => (n === "Studio" ? { name: "Studio" } : undefined), watch: () => () => {} },
@@ -117,6 +117,19 @@ describe("the API's areas", () => {
     expect((await failure(w.call("conversation.answer", ["s_1", "c_1", {}])))?.message).toBe("conversation.answer exists only in components");
     const ungranted = world({ granted: ["conversation.read"] });
     expect((await failure(ungranted.call("conversation.send", ["s_1", "x"])))?.message).toContain("conversation.post");
+  });
+
+  test("a message from outside: to a session by its id or to a bot by its own, with who wrote it in one line and its id, so that it arrives once", async () => {
+    const w = world();
+    await w.call("conversation.send", ["s_code", "The tests are green", { sender: "Pen\npal\u202e", id: "letter 1" }]);
+    await w.call("conversation.send", ["luna", "hello", { id: "letter 1" }]);
+    await w.call("conversation.send", ["s_1", "hello", { sender: "x".repeat(300) }]);
+    const [first, second, third] = w.delivered as { id: string; input: { sender?: string; deliveryId?: string } }[];
+    expect(first).toEqual({ id: "s_code", input: { from: "plugin", pluginId: "tarot", text: "The tests are green", sender: "Pen pal", deliveryId: expect.stringMatching(/^plugin-[0-9a-f]{48}$/) } } as never);
+    expect(second).toEqual({ id: "s_2", input: { from: "plugin", pluginId: "tarot", text: "hello", deliveryId: first!.input.deliveryId } } as never);
+    expect([third!.input.sender!.length, third!.input.deliveryId]).toEqual([120, undefined]);
+    for (const about of [{ id: "" }, { id: "x".repeat(129) }, { id: 5 }, { sender: 5 }]) expect((await failure(w.call("conversation.send", ["s_1", "hi", about])))?.code).toBe("invalid");
+    expect((await failure(w.call("conversation.send", ["nobody", "hi"])))?.code).toBe("not_found");
   });
 
   test("reads by kind: `conversation.*` reads bots' sessions only, `sessions.*` code sessions only, each a session of the other kind not_found", async () => {
