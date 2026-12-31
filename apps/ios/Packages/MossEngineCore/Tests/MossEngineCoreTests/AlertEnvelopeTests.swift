@@ -31,5 +31,8 @@ final class AlertEnvelopeTests: XCTestCase {
         ]
         XCTAssertEqual(AlertEnvelope.over(shown, host: said.0, waits: try XCTUnwrap(said.1.waits)), ["b", "c"])
         XCTAssertEqual(AlertEnvelope.over(shown, host: "one", waits: []), ["a", "b", "c"])
+        // A new one takes the place of its own thing's alone.
+        XCTAssertEqual(AlertEnvelope.earlier(shown, host: "one", than: AlertText(title: "Harbour", body: "Is done", bot: nil, session: "s_1")), ["c"])
+        XCTAssertEqual(AlertEnvelope.earlier(shown, host: "one", than: AlertText(title: "MOSS", body: "Ready", bot: nil, session: nil)), [])
     }
 }

@@ -97,10 +97,7 @@ private actor PushStore: PhonePushBridge {
     /// The notifications about what doesn't wait any more go: it was answered or read, here or on another device, or it was deleted.
     nonisolated static func takeAway(host: String, waits: [String], done: @escaping @Sendable () -> Void = {}) {
         UNUserNotificationCenter.current().getDeliveredNotifications { all in
-            let shown = all.compactMap { one in
-                AlertEnvelope.decode(one.request.content.userInfo).map { (id: one.request.identifier, host: $0.0, text: $0.1) }
-            }
-            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: AlertEnvelope.over(shown, host: host, waits: waits))
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: AlertEnvelope.over(AlertEnvelope.shown(all), host: host, waits: waits))
             done()
         }
     }

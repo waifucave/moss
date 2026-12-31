@@ -2,5 +2,15 @@
   "manifest": 1,
   "id": "moss",
   "name": "MOSS",
-  "description": "Everything that comes with MOSS."
+  "description": "Everything that comes with MOSS.",
+  "contributes": {
+    "figures": [
+      {
+        "id": "phone",
+        "page": "phone/page.tsx",
+        "plugin": "character",
+        "handler": "phoneFigure"
+      }
+    ]
+  }
 }

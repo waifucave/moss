@@ -67,7 +67,7 @@ describe("the bundled model plugins", () => {
         continue;
       }
       // One that adds a host half of its own (a listener or a talk of MOSS Voice's) has it for that alone: its models stay on the core's generic adapter.
-      expect(c.report.class).toBe(["openai", "openrouter", "stepfun-intl", "xai", "zhipu"].includes(id) ? "code" : "data");
+      expect(c.report.class).toBe(["alibaba", "openai", "openrouter", "stepfun-intl", "xai", "zhipu"].includes(id) ? "code" : "data");
       expect(entry.endpoint).toBeDefined();
       if (provider.defaultEndpoints["api"] !== undefined) expect(entry.endpoint!.baseUrl).toBe(provider.defaultEndpoints["api"]);
       else expect(entry.endpoint!.baseUrl).toContain("${setting:");

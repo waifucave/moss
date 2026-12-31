@@ -18,7 +18,8 @@
 // * How long: until the user removes it (the plugin's page in Settings lists them, `plugin.grant.list`) or the plugin
 //   is removed. Records live in `<moss home>/plugins-state/grants.json`, inside the MOSS home's default-deny: no
 //   bot, plugin or session writes it; the core is its only writer.
-import { closeSync, constants as FS, fchmodSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync, type Stats } from "node:fs";
+import { closeSync, constants as FS, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, writeSync, type Stats } from "node:fs";
+import { lstat, open, rename, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { isAnyPluginId, PLUGINS_METHODS, type FileStat, type Os } from "@waifucave/moss-protocol";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
@@ -29,7 +30,6 @@ import { foldPath, pathWithin } from "./fold";
 import { opaqueWindowsPath } from "../agents/memory";
 import { replaceUnchanged, revision, writing } from "../files-pieced/revision";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
-import { blocking } from "../loop-watch";
 import { FolderSaves, saveIO, verifyMember } from "./folder-saves";
 
 /** A token as main mints it: `grant:` and a UUID. */
@@ -57,6 +57,8 @@ export interface PluginGrantsOptions {
   os?: Os;
   /** The fenced items now (the fence's `fencedSet`): a grant may neither be in one nor hold one. */
   fenced?: () => readonly FencedPath[];
+  /** This environment's name, for what is said about a file that couldn't be written. */
+  name?: () => string;
   /** Whether a plugin id is installed here (the registry's): a grant for an unknown plugin is refused. */
   installed?: (pluginId: string) => boolean;
   now?: () => number;
@@ -131,6 +133,8 @@ export class PluginGrants {
     this.#grants = (stored?.grants ?? []).filter((g) => GRANT_TOKEN.test(g.token) && isAnyPluginId(g.pluginId) && typeof g.path === "string"
       && (g.kind === "file" || g.kind === "folder") && (g.access === "read" || g.access === "write"));
   }
+
+  environment(): string { return this.#o.name?.() ?? "this environment"; }
 
   #save(pluginId: string): void {
     void writeJsonFile(this.#file, { version: 1, grants: this.#grants } satisfies GrantsFile);
@@ -274,8 +278,24 @@ function openChecked(real: string, flags: number, mode?: number): number {
   }
 }
 
+/** What the system answers where it won't let a file or a folder be written. */
+const BARRED: ReadonlySet<string> = new Set(["EACCES", "EPERM", "EROFS"]);
+
 /** `files.*` for a `grant:` path, for one plugin's host half: the picked file's own, nothing else. */
 export function grantFiles(grants: PluginGrants) {
+  /** A file marked read-only is the person's to unmark: it is never written over, by a rename either. */
+  const keepMarked = (path: string, st: Stats | undefined): void => {
+    if (!st?.isFile() || (st.mode & 0o222) !== 0) return;
+    const computer = grants.environment();
+    throw new ContractError("refused", `${basename(path)} is read-only on ${computer}, so it wasn't written over. Save it under another name.`, { reason: "read-only", computer });
+  };
+  /** `err` of writing `path`, in words a person can act on when the system bars it. */
+  const barred = (path: string, err: unknown): unknown => {
+    if (!BARRED.has((err as NodeJS.ErrnoException)?.code ?? "")) return err;
+    const computer = grants.environment();
+    return new ContractError("refused", `${basename(path)} can't be written on ${computer}: the system doesn't allow it there. Save it under another name or in another folder.`, { reason: "unwritable", computer });
+  };
+  const seen = (path: string): Stats | undefined => { try { return lstatSync(path); } catch { return undefined; } };
   return {
     saves: new FolderSaves(grants),
     stat(pluginId: string, ref: string): FileStat | null {
@@ -302,14 +322,17 @@ export function grantFiles(grants: PluginGrants) {
     },
     write(pluginId: string, ref: string, data: Buffer, o: { createDirs?: boolean } = {}): void {
       const { path, grant } = grants.resolve(pluginId, ref, "write");
-      if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
+      keepMarked(path, seen(path));
       const end = writing(path);
       try {
+        if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
         const fd = openChecked(path, FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC, 0o644);
         try {
           let done = 0;
           while (done < data.length) done += writeSync(fd, data, done, data.length - done);
         } finally { closeSync(fd); }
+      } catch (e) {
+        throw barred(path, e);
       } finally { end(); }
     },
     /** A pieced write (`files-pieced/pieced.ts`) to a file the plugin may write: its temp beside the file, in the file's
@@ -317,12 +340,12 @@ export function grantFiles(grants: PluginGrants) {
      *  the grant is resolved again and must still lead to the same file. */
     async pieced(pluginId: string, ref: string, o: { createDirs?: boolean; executable?: boolean; expectedHash?: string | null } = {}): Promise<PiecedBackend> {
       const { path, grant } = grants.resolve(pluginId, ref, "write");
-      if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
-      let old: Stats | undefined;
-      try { old = lstatSync(path); } catch { /* a new file */ }
+      try { if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true }); } catch (e) { throw barred(path, e); }
+      const old = seen(path);
       if (old?.isDirectory()) throw new ContractError("invalid", "that is a folder");
       // Replacing a file with other names (a hard link) would change what the other names show: refused before any bytes.
       if (old?.isFile() && old.nlink > 1) throw new ContractError("refused", "that file has other names (hard links)");
+      keepMarked(path, old);
       // The old file's mode is kept (a rename would drop it), or the call's executable bit on a plain file's: set at the
       // commit, so a mode the owner can't write (0444) never keeps the pieces out.
       const base = old?.isFile() ? old.mode & 0o777 : 0o644;
@@ -331,45 +354,54 @@ export function grantFiles(grants: PluginGrants) {
       if (o.expectedHash !== undefined) await verifyMember(path, o.expectedHash);
       if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
       const temp = join(dirname(path), piecedTempName(basename(path)));
-      const fd = openSync(temp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | (FS.O_NOFOLLOW ?? 0), 0o600);
+      // The temp is written and flushed off the engine's main thread: nothing else of the engine waits for a large save.
+      const first = await open(temp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | (FS.O_NOFOLLOW ?? 0), 0o600).catch((e: unknown) => { throw barred(path, e); });
       let made: Stats;
-      try { made = fstatSync(fd); } finally { closeSync(fd); }
+      try { made = await first.stat(); } finally { await first.close(); }
       /** The temp, opened only when it is still the file made here. */
-      const openTemp = (): number => {
-        const t = openChecked(temp, FS.O_WRONLY);
-        const st = fstatSync(t);
-        if (st.dev !== made.dev || st.ino !== made.ino) { closeSync(t); throw new ContractError("refused", "the write's temp file changed"); }
-        return t;
+      const openTemp = async () => {
+        const t = await open(temp, FS.O_WRONLY | (FS.O_NOFOLLOW ?? 0));
+        try {
+          const st = await t.stat(), named = await lstat(temp);
+          if (st.dev !== made.dev || st.ino !== made.ino || named.dev !== made.dev || named.ino !== made.ino) throw new ContractError("refused", "the write's temp file changed");
+          return t;
+        } catch (err) {
+          await t.close();
+          throw err;
+        }
       };
       return {
         local: temp,
+        // Not flushed here: until the commit the temp is nobody's file, and the commit flushes it whole.
         async piece(offset, bytes) {
-          const t = openTemp();
+          const t = await openTemp();
           try {
             let done = 0;
-            while (done < bytes.length) done += writeSync(t, bytes, done, bytes.length - done, offset + done);
-            blocking("picked file piece flush", () => fsyncSync(t));
-          } finally { closeSync(t); }
+            while (done < bytes.length) done += (await t.write(bytes, done, bytes.length - done, offset + done)).bytesWritten;
+          } finally { await t.close(); }
         },
         async commit(length) {
           const again = grants.resolve(pluginId, ref, "write");
           if (again.path !== path) throw new ContractError("refused", "the picked file moved while it was written");
-          const t = openTemp();
+          // Marked since the write began: the mark holds.
+          keepMarked(path, seen(path));
+          const t = await openTemp();
           try {
             // Cut to the length written: a piece that failed part way may have left bytes past it.
-            ftruncateSync(t, length);
-            blocking("picked file flush", () => fsyncSync(t));
-            if (process.platform !== "win32") fchmodSync(t, mode);
-          } finally { closeSync(t); }
+            await t.truncate(length);
+            // On the disk before it takes the file's name.
+            await t.sync();
+            if (process.platform !== "win32") await t.chmod(mode);
+          } finally { await t.close(); }
           if (o.expectedHash !== undefined) await verifyMember(path, o.expectedHash);
           await replaceUnchanged(path, was, async () => {
             if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
-            renameSync(temp, path);
+            await rename(temp, path).catch((e: unknown) => { throw barred(path, e); });
             if (o.expectedHash !== undefined) await saveIO.flushMember(grant.path, path);
           });
         },
         async abort() {
-          try { unlinkSync(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+          try { await unlink(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
         },
       };
     },

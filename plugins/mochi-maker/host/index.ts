@@ -116,7 +116,7 @@ export const ui = {
     const data = bytes ?? (typeof r.data === "string" ? fromBase64(r.data) : undefined);
     if (data === undefined) throw new Error("writeFile takes the file's bytes.");
     // One call to the engine carries about 17 MB, and a project's pictures may be far larger: it goes in pieces.
-    await writeLarge(files, path, data, { createDirs: true });
+    await writeLarge(files, path, data, { createDirs: true, pieceSize: PIECE });
   },
   recentList: async () => (await store().recent()),
   recentAdd: async (a: unknown) => (await store().addRecent(str(rec(a).label), str(rec(a).token, 512))),
@@ -158,7 +158,11 @@ export function servePanel(channel: ChannelHandlerLike): void {
     const expected = (a: unknown) => rec(a).expectedHash === null ? null : str(rec(a).expectedHash, 64);
     const published = async (result: Promise<unknown>) => {
       try { await result; return { ok: true }; }
-      catch (e) { return { ok: false, code: (e as { code?: string })?.code ?? "failed" }; }
+      catch (e) {
+        // A file the system or its owner keeps from being written has its own words for the person.
+        const reason = (e as { detail?: { reason?: unknown } })?.detail?.reason;
+        return { ok: false, code: (e as { code?: string })?.code ?? "failed", ...(reason === "read-only" || reason === "unwritable" ? { words: (e as Error).message } : {}) };
+      }
     };
     handlers.projectPart = (a, bytes) => published(project.part(str(rec(a).path, 4096), Number(rec(a).offset), rec(a).last === true, expected(a), bytes));
     handlers.preserveJournal = (a) => published(project.preserve(str(rec(a).path, 4096), str(rec(a).journalHash, 64)));

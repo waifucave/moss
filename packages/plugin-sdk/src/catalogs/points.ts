@@ -58,6 +58,8 @@ export const CORE_POINTS: readonly CorePointInfo[] = [
     doc: "Told when a bot needs the user or has answered (which bot and session, and whether a message, a card or a question waits; never the words), so it can notify the user or wake a companion (§10). The OK card says so.", shipsWith: "waifucave push; desktop notifications" },
   { name: "companions", side: "daemon", shape: "list", kind: "code", runsOn: "the main, unless `runsOn` says otherwise",
     doc: "Serves a remote client within the fixed list of remote calls (§10).", shipsWith: "the iOS app; clover.waifucave.com" },
+  { name: "figures", side: "daemon", shape: "list", kind: "code", runsOn: "every computer a phone is linked to",
+    doc: "A bot's character on the person's phones: the engine asks its `handler` which character a bot has, and gives a paired phone the entry's one `page` and that character's own files by their hashes, nothing else. Only a plugin that comes with MOSS is drawn there today.", shipsWith: "the avatar plugin" },
   { name: "themes", side: "app", shape: "list", kind: "data", runsOn: "every app instance",
     doc: "Applies the base theme, the user's global theme and each bot's theme in its tab (§5.5).", shipsWith: "the base theme" },
   { name: "app.root", side: "app", shape: "single", kind: "code", runsOn: "every app instance",

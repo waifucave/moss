@@ -228,6 +228,8 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
 - **`computerProviders`**, **`computer`**, **`agentBackends`**, **`relays`**, **`notifiers`**, **`companions`**:
   MOSS's own services use these; a bot building a plugin for a user rarely needs them. Their fields are in the SDK's
   schema (`ServiceSchema`: `{ id, name, handler, runsOn }`).
+- **`figures`**: MOSS's own avatar plugin uses it to show a bot's character on the person's phones; one of another plugin is
+  taken but not drawn yet. To bring a character, make an avatar pack instead (`moss.character.packs`).
 - **`themes`** (list): `{ id, file }`, a theme file (plugin-examples has one; tokens in plugin-catalog).
 - **`locales`** (list): `{ lang, file }`: a JSON file of the plugin's strings in that language, read with `t`. In a
   plugin with a bot, `"app": true` lets a table translate other plugins' keys too (it is then beside the bot).

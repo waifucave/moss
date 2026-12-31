@@ -91,7 +91,7 @@ describeWithEmbeddedRuntime("how fast a bot's model answers", (spawn) => {
     }
   }, 60_000);
 
-  test("a Gemini model: with an effort the runtime asks for its thoughts, and their time counts with their tokens; without one there is only the wait", async () => {
+  test("a Gemini model: with an effort the runtime asks for its thoughts, and their time counts with their tokens; without one only the answer's own tokens count", async () => {
     for (const effort of ["medium", undefined]) {
       const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-speed-google-")));
       temps.push(home);
@@ -136,8 +136,11 @@ describeWithEmbeddedRuntime("how fast a bot's model answers", (spawn) => {
       }
       expect(asked).toEqual([effort !== undefined]);
       expect(answers.map((a) => a.model)).toEqual([model]);
-      if (effort === undefined) expect(answers[0]).not.toHaveProperty("tokensPerSecond");
-      else {
+      if (effort === undefined) {
+        // The thoughts weren't seen, and Google says how many they were: the 50 tokens of the answer in three quarters of a second.
+        expect(answers[0]!.tokensPerSecond!).toBeGreaterThan(30);
+        expect(answers[0]!.tokensPerSecond!).toBeLessThan(80);
+      } else {
         // 125 tokens in a second and a quarter, thoughts included.
         expect(answers[0]!.tokensPerSecond!).toBeGreaterThan(45);
         expect(answers[0]!.tokensPerSecond!).toBeLessThan(125);

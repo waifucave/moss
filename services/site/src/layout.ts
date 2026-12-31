@@ -23,6 +23,8 @@ export interface PageFrame {
   /** A page with no script at all (the pairing pages: a page that can't run code can't read the address's fragment) that
    *  search engines leave out. */
   plain?: boolean;
+  /** The language of what the page says, where it isn't English. The bar and the foot stay English. */
+  lang?: "ja";
 }
 
 export function page(f: PageFrame): string {
@@ -66,7 +68,7 @@ ${f.docs === true
     : html`<a class="button button--small" href="/#download">Download</a>`}
 </div>
 </header>
-<main id="main" tabindex="-1">
+<main id="main" tabindex="-1"${f.lang === undefined ? "" : raw(` lang="${f.lang}"`)}>
 ${f.body}
 </main>
 <footer class="foot">
@@ -79,6 +81,7 @@ ${f.body}
 <a href="${repo}/blob/main/SECURITY.md">Report a security problem</a>
 <a href="${repo}/blob/main/LICENSE">License</a>
 <a href="/privacy/">Privacy</a>
+<a href="/support/">Support</a>
 <a href="/terms/">Terms</a>
 </nav>
 <p class="foot__note">This site loads nothing from any other site: no fonts, no analytics, no cookies. Claude Code, Codex and the other coding agents, model providers and services named here are trademarks of their owners, named only to say what MOSS works with; none of them made or endorses MOSS.</p>

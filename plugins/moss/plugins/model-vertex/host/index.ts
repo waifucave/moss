@@ -18,3 +18,6 @@ export const modelAdapter = familyModelAdapter({ pluginId: PLUGIN_ID, entry: ENT
 
 /** The handler the core calls. */
 export const adapter = modelAdapterHandlers(modelAdapter);
+
+/** Gemini Live as a voice the person talks with. */
+export { ready, talk } from "./talk";
