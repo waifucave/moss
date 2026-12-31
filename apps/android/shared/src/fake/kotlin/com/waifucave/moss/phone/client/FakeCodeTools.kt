@@ -142,7 +142,7 @@ class FakeCodeTools : CodeTools {
     }
     override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords { if (pageAway) error("away"); if (pageChanged) throw PageChanged(); pointedAt += of; return PartWords("Download\nas a table", "main > section") }
     override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) { if (pageAway) error("away"); shownAs += device; onShowAs(device) }
-    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession", "saveFile", "browserPoint", "browserDevice")))
+    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession", "deleteSideChats", "saveFile", "browserPoint", "browserDevice")))
     var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }
     var privateClose: (String) -> Unit = {}
     override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {

@@ -190,12 +190,12 @@ export async function letGoOfCopies(deps: SessionDeletionMethodsDeps, ids: reado
   }
 }
 
-/** Only sessions the person's Code list offers. An archived row is still on that list.
+/** Only sessions the person's Code list offers, and the side chats of one of them. An archived row is still on that list.
  * The host owns the complete set of versions, side chats and children removed by a deletion. */
 function listedCodingSession(deps: SessionDeletionMethodsDeps, id: string): SessionView {
-  const row = deps.host.list?.().find((s) => s.id === id);
-  if (!row || row.kind !== "coding" || row.bot !== undefined || row.private || row.sideOf !== undefined ||
-      (row.parent !== undefined && row.under === undefined)) {
+  const rows = deps.host.list?.() ?? [], row = rows.find((s) => s.id === id);
+  const listed = (s: SessionView | undefined) => s?.kind === "coding" && s.bot === undefined && !s.private && s.sideOf === undefined && (s.parent === undefined || s.under !== undefined);
+  if (!row || !(row.sideOf === undefined ? listed(row) : row.kind === "coding" && row.bot === undefined && !row.private && listed(rows.find((s) => s.id === row.sideOf)))) {
     throw new ContractError("refused", "Only a coding session in your session list can be deleted here.");
   }
   return row;

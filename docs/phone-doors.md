@@ -96,8 +96,8 @@ These are open to a paired phone today and were not changed by the later doors:
   of none; a card one raises reaches it as any card does, a question does not. A side chat only reads, so it has no level and no mode to
   choose. Beginning one is a phone's too, from the
   session's menu, about an answer that is held (its words quoted over the question) or with `/btw`: the chat is made as the first question is sent
-  (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call); renaming and deleting one, and
-  sending an answer on to the session, stay on the person's computers.
+  (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call). Renaming one and, after "Delete?", deleting it are a phone's too;
+  sending an answer on to the session stays on the person's computers.
 - Go on from an answer in a new session, as the desktop does with "Branch off" (`session.branch {id, place, seq?}`): in the session's own folder or in a
   worktree of its own, held to what `agent.start` holds a phone to, and made on the environment that keeps the session. What an agent can do is read from
   `agent.backends` (`branches`: any finished answer, or the last one only; absent: it can't copy its conversation). The new session names the one it goes on
@@ -227,7 +227,7 @@ gets no new controls. This describes the engine, independently of which phone bu
 
 With `deleteSession`, the phone asks “Delete?” and names the session, what goes with it and what stays. Only a yes sends
 `session.delete` with that ID and `confirm: true`. The current pairing is checked again. Only a listed coding session of the
-person is eligible. A private chat, a bot’s conversation, an unlisted child or a side chat cannot be selected. If another
+person is eligible and, with `deleteSideChats`, a side chat of one, after the same question. A private chat, a bot’s conversation or an unlisted child cannot be selected. If another
 environment keeps the session it must confirm deletion first. The desktop’s stop and cleanup run there and the usual
 `session_removed` events drop the affected rows. Nothing runs later simply because an offline environment came back.
 

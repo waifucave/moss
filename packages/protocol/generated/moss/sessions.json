@@ -14597,7 +14597,7 @@
       }
     },
     "session.delete": {
-      "doc": "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
+      "doc": "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session or a side chat of one. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
