@@ -295,9 +295,14 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             fun pictures(k: Kind) = drawn.getValue(k).sorted()[1]
             for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: steps ${drawn.getValue(k).joinToString()}, judged by ${pictures(k)}; the middle step ${took.getValue(k).joinToString()} ms, judged by ${middle(k)}" +
                 " | over the whole time ${drawnAll.getValue(k).joinToString()} frames, ${tookAll.getValue(k).joinToString()} ms")
-            // OPEN, to be measured on a real slow phone: whether holding her brings the chat anything. The runs until 2026-12-31 couldn't show it: they counted all of the app's
-            // frames, those of the pauses between the swipes too, where she herself or the bot's own face moves. (Without her, with the 2D one, with the 3D one: 204, 203, 188
-            // in one run, 172, 145, 120 in the next, 153, 67, 71 where she stayed held through the pauses.) Since then only the steps the list went are judged.
+            // OPEN, to be measured on a real slow phone: what holding her brings. The one run that counted the list's steps (2026-12-31), three reads back of each kind:
+            //   without her 83, 127, 113; the 2D one held 107, 136, 135, moving on 123, 134, 108; the 3D one held 87, 88, 91, moving on 60, 68, 63.
+            // So the chat went further with the 3D one held, and for the 2D one no gain is shown; the app has one rule for both. What these numbers can't carry:
+            //   They are one run on one runner, an emulator without a graphics chip.
+            //   They are steps the app moved the list, not pictures seen on the glass.
+            //   The first swipe tested no hold there (one late step of five): that she holds within a scroll whose frames fall behind is shown by the unit row alone (BotFigureTest).
+            //   The limit on the middle step can hardly be missed: it was 16 ms in all fifteen, the least this display has.
+            // The runs before counted all of the app's frames, those of the pauses between the swipes too, where she herself or the bot's own face moves: they show nothing of this.
             // Judged is what the app itself does, holding or moving on. That she moves on against the app's choice is only measured, to compare with.
             for (k in kinds.filter { it.says != null && !it.on }) {
                 judged += "${called(k)}: the chat goes fewer steps: $drawn" to (pictures(k) * 4 >= pictures(kinds[0]) * 3)
