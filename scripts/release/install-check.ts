@@ -245,6 +245,43 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
   } else console.log("install-check: one copy: this computer has no drive D:, so the other-drive row did not run");
   install("moss");
   once("MOSS installed after MOSS Code once more", "moss");
+
+  // The engine an app puts under the home. On the app's disk its files are second names of the app's: they take no room, the
+  // app is updated or removed while that engine runs, and the home's copy stays whole.
+  const place = (home: string) => {
+    const r = run([engine("moss"), "engine", "install", "--app", dirs.moss], { ...USAGE_INERT_ENV, MOSS_HOME: home });
+    must("the app puts its engine under the home", r.status === 0 && r.out.includes('"installed":true'), r.out);
+    const { second, bytes, whole } = holds(join(home, "bin"));
+    console.log(`install-check: one copy, the home's engine: ${second} files have a second name (${(bytes / 1e6).toFixed(0)} MB of ${(whole / 1e6).toFixed(0)} MB)`);
+    return second;
+  };
+  const home = mkdtempSync(join(tmpdir(), "moss-home-"));
+  must("on the app's disk the home's engine is kept as second names of the app's files", place(home) > ONE_COPY_MOST);
+  const placed = join(home, "bin", "daemon", engineFile("win"));
+  const running = Bun.spawn([placed, "daemon", "run"], { env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: home, MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.install-check" }, stdout: "ignore", stderr: "ignore" });
+  try {
+    Bun.sleepSync(20_000);
+    must("the home's engine runs", running.exitCode === null, `exit ${running.exitCode}`);
+    const before = holds(join(home, "bin", "plugins")).digest;
+    install("moss");
+    must("the app is installed over while the home's engine runs, and that engine stays", running.exitCode === null, `exit ${running.exitCode}`);
+    must("and its plugins are as they were", holds(join(home, "bin", "plugins")).digest === before);
+    remove("moss");
+    must("the app is removed while the home's engine runs, and that engine stays", running.exitCode === null, `exit ${running.exitCode}`);
+    must("and its plugins are still whole", holds(join(home, "bin", "plugins")).digest === before);
+    engineSays(placed, version);
+  } finally {
+    running.kill();
+    Bun.sleepSync(3_000);
+    rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  }
+  install("moss");
+  if (existsSync("D:\\")) {
+    const elsewhere = "D:\\moss-home-one-copy";
+    must("a home on another drive gets its own copy of every file", place(elsewhere) === 0);
+    engineSays(join(elsewhere, "bin", "daemon", engineFile("win")), version);
+    rmSync(elsewhere, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } else console.log("install-check: one copy: this computer has no drive D:, so the home-on-another-drive row did not run");
 }
 
 export function checkWin(dist: string, version: string): void {

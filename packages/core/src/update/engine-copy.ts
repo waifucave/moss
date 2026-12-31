@@ -53,7 +53,7 @@ import type { MossProfile } from "../profile";
 import type { EngineCopy } from "../contracts/release-home";
 import { programAnswer } from "../platform/program-answer";
 import { heldSteps, isHeldError, runHeld, runHeldAsync, type Waits } from "../platform/rename-retry";
-import { Staging, type StagingFs } from "./staging";
+import { canLink, linkOrCopy, Staging, type StagingFs } from "./staging";
 import { bytesText, freeBytesOn } from "../computers/copy-room";
 
 export const ENGINE_MARKER = join("bin", "engine.json");
@@ -237,10 +237,12 @@ function sizeOf(path: string): number {
   return st.isDirectory() ? readdirSync(path).reduce((n, name) => n + sizeOf(join(path, name)), 0) : st.size;
 }
 
-/** Whether a copy from `from` into `dir` is a clone, which takes no room (`staging.ts` asks for one): APFS on one volume, and btrfs. */
+/** Whether a copy from `from` into `dir` takes no room: a clone on APFS (one volume) and btrfs (`staging.ts` asks for one), a
+ *  second name on Windows. */
 function clonesTo(from: string, dir: string, platform: NodeJS.Platform): boolean {
   try {
     if (platform === "darwin") return statSync(from).dev === statSync(dir).dev;
+    if (platform === "win32") return canLink(from, dir);
     if (platform === "linux") return [from, dir].every((p) => statfsSync(p).type === 0x9123683e);
   } catch { /* the disk can't say: the room is asked for */ }
   return false;
@@ -322,7 +324,7 @@ function* stageSet(home: string, src: EngineSource, copy: EngineCopy, platform: 
   const stale = !binDirPlain ? [] : specs.filter((x) => x.optional === true && !carried.has(x.file)).map((x) => ({ dest: join(dirname(bin), x.file), folder: x.folder === true }));
   const steps = (): Steps => patient(fs, platform);
   const { remove, check } = steps();
-  const staging = new Staging(home, copy, remove, fs);
+  const staging = new Staging(home, copy, remove, platform === "win32" && fs.copy === undefined ? { ...fs, copy: linkOrCopy } : fs);
   const drop = function* (): Waits<void> {
     const { remove } = steps();
     // First its notes: what stays because it is held is never taken over.

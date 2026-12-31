@@ -1587,6 +1587,17 @@ jobs:
 
       # Both apps installed from what was built, checked and removed (scripts/release/install-check.ts): the dmgs mounted read-only
       # and their apps copied out on macOS, the NSIS installers run silently on Windows, removing MOSS first and then MOSS Code.
+      # The image ships with Defender's real-time protection off: the one copy (files with two names, replaced while a
+      # program runs) is tried with it on, as a person has it.
+      - name: Defender's real-time protection on (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($p in (Get-MpPreference).ExclusionPath) { Remove-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Start-Sleep 10
+          if (-not (Get-MpComputerStatus).RealTimeProtectionEnabled) { throw 'Defender real-time protection did not come on' }
+
       - name: Install both apps, check them, and remove them
         shell: bash
         run: bun scripts/release/install-check.ts ${{ matrix.os }}
@@ -1596,7 +1607,7 @@ jobs:
     needs: changes
     if: github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
