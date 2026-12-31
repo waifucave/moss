@@ -41,13 +41,18 @@ public final class SessionsListModel {
     private(set) var deleting = Set<String>()
 
     func offersDeletion(_ row: SessionRow) -> Bool {
-        row.canDeleteFromCode && connection == .connected && deleteControls?.features.contains("deleteSession") == true &&
-            deleteControls?.privateChats.contains(row.id) == false && !removedIDs.contains(row.id)
+        (row.sideOf == nil ? row.canDeleteFromCode && deleteControls?.features.contains("deleteSession") == true : besideOne(row)) &&
+            connection == .connected && deleteControls?.privateChats.contains(row.id) == false && !removedIDs.contains(row.id)
+    }
+
+    /// A side chat of a session that could be deleted itself, where the environment takes that from a phone.
+    private func besideOne(_ row: SessionRow) -> Bool {
+        row.kind == "coding" && deleteControls?.features.contains("deleteSideChats") == true && sessions.contains { $0.id == row.sideOf && $0.canDeleteFromCode }
     }
 
     func delete(_ row: SessionRow, confirmed: Bool) async throws -> [String] {
-        guard confirmed, offersDeletion(row), let current = rows.first(where: { $0.id == row.id }),
-              current.computer == row.computer, current.title == row.title, current.canDeleteFromCode,
+        guard confirmed, offersDeletion(row), let current = (row.sideOf == nil ? rows : listed).first(where: { $0.id == row.id }),
+              current.computer == row.computer, current.title == row.title, offersDeletion(current),
               deleting.insert(row.id).inserted else { throw EnvironmentRefused(words: "Check the session in your list and try again.") }
         defer { deleting.remove(row.id) }
         let later = try await client.deleteCodingSession(row.id, confirmed: confirmed)

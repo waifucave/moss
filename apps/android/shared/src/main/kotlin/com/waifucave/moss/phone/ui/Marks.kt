@@ -33,6 +33,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -90,8 +95,9 @@ internal fun Modifier.trackVisibility(change: (Boolean) -> Unit) = onGloballyPos
 }
 
 /** Schedule on display frames and retain the deadline across refresh-rate changes and missed frames. */
-internal fun faceFrameIntervalNanos(mood: FaceMood): Long = 1_000_000_000L / when (mood) {
-    FaceMood.idle -> 30
+internal fun faceFrameIntervalNanos(mood: FaceMood, saving: Boolean = false): Long = 1_000_000_000L / when (mood) {
+    // While the phone saves its battery a bot with nothing to do moves as calmly as in the panel.
+    FaceMood.idle -> if (saving) 15 else 30
     FaceMood.asleep -> 15
     else -> 60
 }
@@ -142,6 +148,9 @@ internal class LivingFace(val bot: LivingBots.Bot, mood: FaceMood) {
         steps++
         frame = now
     }
+
+    /** From `now` until the next picture is due. */
+    fun rest(now: Long): Long = clock.until(now)
 }
 
 /** The mood shown when two places know a different one: what the bot does comes before what it is. */
@@ -165,10 +174,12 @@ internal object LivingFaces {
 internal class FaceClock(start: Long) {
     private var due = start
     fun advance(now: Long, interval: Long): Boolean {
-        if (now < due) return false
+        // (A display's times are rounded: one that comes a hair before the picture is due is the one it is due at, or a whole frame would go by.)
+        if (now + 500_000L < due) return false
         due = now + interval - (now - due) % interval
         return true
     }
+    fun until(now: Long): Long = due - now
 }
 
 /** No frames are asked for while animations are off (or in a picture), or while the app is not in front. A face scrolled off a
@@ -211,8 +222,12 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     }
     var visible by remember { mutableStateOf(false) }
     var reaction by remember(life) { mutableLongStateOf(0L) }
-    if (visible && !faceFramesPaused(still, front)) {
-        LaunchedEffect(life, mood, reaction) {
+    val window = LocalView.current
+    var place by remember { mutableStateOf(Rect.Zero) }
+    val covered by remember(window) { derivedStateOf { FaceCover.covers(window.rootView, place) } }
+    val saving = !still && !onRail && savesBattery()
+    if (visible && !covered && !faceFramesPaused(still, front)) {
+        LaunchedEffect(life, mood, reaction, saving) {
             val seat = Any()
             living.sit(seat, mood)
             try {
@@ -220,13 +235,15 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                     val now = withFrameNanos { it }
                     val reacting = reaction != 0L && android.os.SystemClock.uptimeMillis() - reaction < 1400
                     val shown = if (reacting) FaceMood.working else mood
-                    living.advance(seat, now, if (onRail) panelFrameIntervalNanos(shown) else faceFrameIntervalNanos(shown))
+                    living.advance(seat, now, if (onRail) panelFrameIntervalNanos(shown) else faceFrameIntervalNanos(shown, saving))
+                    val sleep = faceSleepMillis(living.rest(now))
+                    if (sleep > 0) delay(sleep)
                 }
             } finally { living.leave(seat) }
         }
     }
 
-    Box(modifier.size(size).trackVisibility { visible = it }.pointerInput(life, still, front) {
+    Box(modifier.size(size).trackVisibility { visible = it }.onGloballyPositioned { place = it.onScreen(window) }.pointerInput(life, still, front) {
         if (!still && front) awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
             if (waitForUpOrCancellation() != null) {
@@ -235,7 +252,8 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
             }
         }
     }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
+        // In a layer of its own: a new picture of the face is all that is drawn again.
+        Canvas(Modifier.requiredSize(size * CANVAS_SCALE).graphicsLayer().clearAndSetSemantics {}) {
             if (living.frame < 0L || stood < 0L) return@Canvas
             drawing.draw(this, life, px, dark, onRail)
         }

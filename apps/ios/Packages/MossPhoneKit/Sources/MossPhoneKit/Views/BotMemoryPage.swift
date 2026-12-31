@@ -122,7 +122,7 @@ struct BotScreenPage: View {
         .onChange(of: looks, initial: true) { onLooks?(looks) }
         // The bot goes on however the page is left; the environment gives it back by itself if this phone is gone.
         .fullScreenCover(item: $taken) { t in
-            NavigationStack { ScreenDisplaysScreen(model: t.displays, computerName: bot.name, leave: phoneText("Give back")) }
+            NavigationStack { ScreenDisplaysScreen(model: t.displays, computerName: bot.name, title: Self.title(bot), leave: phoneText("Give back")) }
                 .onDisappear { Task { await t.displays.giveBack(); await screen.look() } }
         }
     }

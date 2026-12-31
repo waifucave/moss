@@ -49,6 +49,7 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
         g.outputTokens += r.outputTokens;
         if (r.costUsd !== undefined) g.costUsd = (g.costUsd ?? 0) + r.costUsd;
         else unpriced.add(key);
+        if (r.reportedUsd !== undefined) g.reportedUsd = (g.reportedUsd ?? 0) + r.reportedUsd;
         groups.set(key, g);
       }
       // As the ledger says it: free use beside use nobody has a price for is no cost of 0.

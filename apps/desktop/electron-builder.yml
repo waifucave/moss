@@ -301,6 +301,9 @@ dmg:
 # The Windows installer, once E-M1's app is there to package: per user, so its uninstall hook
 # (packaging/windows/installer.nsh) runs as the user.
 nsis:
+  # Media files go into the archive like the rest: electron-builder would extract them on their own, writing over a file that is
+  # there, which may be a second name of the other app's (engine one-copy).
+  preCompressedFileExtensions: []
   artifactName: MOSS-Code-Setup-${version}.${ext}
   oneClick: true
   perMachine: false

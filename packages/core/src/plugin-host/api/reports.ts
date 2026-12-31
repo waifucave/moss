@@ -11,7 +11,7 @@ import type { ApiHandlers } from "./router";
 
 const charge = z.strictObject({
   id: z.string().min(1).max(200), label: z.string().trim().min(1).max(60).regex(/^[\p{L}\p{N} ._-]+$/u),
-  session: SessionId.optional(), bot: BotId.optional(), costUsd: z.number().finite().nonnegative().optional(),
+  session: SessionId.optional(), bot: BotId.optional(), costUsd: z.number().finite().nonnegative().optional(), reported: z.boolean().optional(),
 });
 const matter = z.strictObject({ key: z.string().trim().min(1).max(200), text: z.string().trim().min(1).max(400).optional() });
 const tag = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 24);
@@ -26,7 +26,7 @@ export function reports(s: {
     recordCost: ({ pluginId }, [input]) => {
       const row = charge.safeParse(input);
       if (!row.success) throw new ContractError("invalid", "Give this charge an id, a short label and, when known, its cost in dollars.");
-      const { id, label, session, bot, costUsd } = row.data;
+      const { id, label, session, bot, costUsd, reported } = row.data;
       const owner = session ?? (bot === undefined ? undefined : mainSessionIdFor(bot));
       const view = owner === undefined ? undefined : s.sessionOf(owner);
       if (bot !== undefined && view?.bot !== bot) throw new ContractError("invalid", "That session belongs to another bot.");
@@ -39,7 +39,7 @@ export function reports(s: {
         at: priv ? new Date(at).setHours(0, 0, 0, 0) : at,
         ...(owner === undefined ? {} : { session: priv ? PRIVATE_CHATS_USAGE : owner }),
         ...(view?.bot === undefined || priv ? {} : { bot: view.bot }),
-        inputTokens: 0, outputTokens: 0, ...(costUsd === undefined ? {} : { costUsd }),
+        inputTokens: 0, outputTokens: 0, ...(costUsd === undefined ? {} : { costUsd, ...(reported === true ? { reportedUsd: costUsd } : {}) }),
       }]);
     },
     bell: ({ pluginId }, [input]) => {

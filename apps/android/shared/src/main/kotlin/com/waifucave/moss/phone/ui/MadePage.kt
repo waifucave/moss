@@ -35,7 +35,7 @@ internal fun renderablePage(name: String) = name.substringAfterLast('.', "").low
 internal fun MadePage(file: File, close: () -> Unit) {
     val c = MossTheme.colors
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(color = c.background, modifier = Modifier.fillMaxSize()) {
+        Surface(color = c.background, modifier = Modifier.fillMaxSize().coversFaces()) {
             Column(Modifier.systemBarsPadding().padding(horizontal = 16.dp)) {
                 var source by remember(file) { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {

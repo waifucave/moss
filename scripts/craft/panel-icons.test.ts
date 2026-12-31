@@ -10,7 +10,7 @@ import { drawnPath } from "./ui-icons";
 import { checkBundledRegistry, exportPanels, panelControls, panelNames, type Panel } from "./panel-icons";
 
 const counts = {
-  wordcraft: 375, deckcraft: 245, vectorcraft: 405, pdfcraft: 91,
+  wordcraft: 376, deckcraft: 245, vectorcraft: 405, pdfcraft: 91,
   lightcraft: 86, filmcraft: 102, effectcraft: 106, photocraft: 48,
 } satisfies Record<Panel, number>;
 

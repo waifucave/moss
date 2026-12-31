@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.waifucave.moss.phone.vm.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -56,7 +57,9 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         return
     }
     if (page == CodePage.Simulator) {
-        Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val column = LocalPanelColumn.current
+        if (column != null) Beside(column) { SimulatorPanel(model.engine, row, ::close) }
+        else Dialog(::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             SimulatorPanel(model.engine, row, ::close)
         }
         return
@@ -78,7 +81,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
         return
     }
     val panel = page in setOf(CodePage.Terminal, CodePage.Browser, CodePage.Connectors)
-    BottomSheet(phoneText(page.title), "tools-" + page.name, ::close, under = { if (panel) PanelTabs(PanelTab.Own(page), Modifier.padding(horizontal = 16.dp)) }) {
+    val drawn: @Composable ColumnScope.() -> Unit = {
         action.Status()
         when (page) {
             CodePage.Usage, CodePage.Projects, CodePage.MoveProject, CodePage.Memory, CodePage.Routines ->
@@ -196,6 +199,13 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
             else -> Unit
         }
     }
+    val column = LocalPanelColumn.current?.takeIf { panel }
+    if (column != null) Beside(column) {
+        Column(Modifier.fillMaxSize().testTag("tools-" + page.name)) {
+            PanelHead(PanelTab.Own(page), ::close)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp), content = drawn)
+        }
+    } else BottomSheet(phoneText(page.title), "tools-" + page.name, ::close, under = { if (panel) PanelTabs(PanelTab.Own(page), Modifier.padding(horizontal = 16.dp)) }, content = drawn)
 }
 
 /** The labels in use, each once, in their order. */

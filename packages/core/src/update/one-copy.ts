@@ -81,7 +81,9 @@ export async function runOneCopy(argv: readonly string[], env: { execPath?: stri
   const exec = env.execPath ?? process.execPath, mine = appFolderOf(exec), other = engine === undefined || !isAbsolute(engine) ? undefined : appFolderOf(engine);
   if (mine === undefined || other === undefined || resolve(other) === resolve(mine)) { env.err(ONE_COPY_USAGE); return 2; }
   try {
-    env.out(JSON.stringify(await oneCopy(mine, other, { skip: [exec] })));
+    const from = performance.now();
+    const done = await oneCopy(mine, other, { skip: [exec] });
+    env.out(JSON.stringify({ ...done, ms: Math.round(performance.now() - from) }));
     return 0;
   } catch (err) {
     env.err(`engine one-copy: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`);

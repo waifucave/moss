@@ -8,7 +8,7 @@ import type { FileStat, FilesApi, FilePickResult } from "@waifucave/moss-plugin-
 import type { Ask, PressFor } from "./ask";
 import type { PanelChannel } from "./channel";
 import { ProjectIssue, finished, hashOf, isOwnFile, JOURNAL, journalOf, MANIFEST } from "./save-journal";
-import { kitText } from "@waifucave/moss-plugin-sdk/ui";
+import { kitText, saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { fromBase64, PIECE, type Files } from "../shared/blobs";
 import { CAPS, isProjectFile, isRelativeInside, KEEP, isSaveFile, memberName, objectFolders, type Observation, type FolderCaps } from "../shared/project-files";
 
@@ -370,8 +370,9 @@ export class MossDesktop implements DesktopApi {
    *  one or the whole new one, while the files API's own `write` empties a file before it fills it. */
   private async sendMember(method: string, path: string, args: Record<string, unknown>, bytes?: Uint8Array) {
     const name = path.slice(path.indexOf("/") + 1);
-    const result = await this.o.channel.request<{ ok: boolean; code?: string }>(method, { ...args, path },
+    const result = await this.o.channel.request<{ ok: boolean; code?: string; words?: string }>(method, { ...args, path },
       { ...(bytes ? { bytes } : {}), timeoutMs: WRITE_MS }).catch(() => { throw cannotWrite(name); });
+    if (result?.words) throw new ProjectIssue(saidWords(result.words));
     if (result?.code === "conflict") throw changed(name);
     if (!result?.ok) throw cannotWrite(name);
   }

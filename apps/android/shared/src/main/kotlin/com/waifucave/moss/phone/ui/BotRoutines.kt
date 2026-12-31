@@ -205,6 +205,7 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
     val waits = model.connect != null
     LaunchedEffect(model, waits) { while (waits) { kotlinx.coroutines.delay(4_000); model.look() } }
     ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+        SheetOverFaces()
         Column(Modifier.fillMaxWidth().imePadding().testTag("routine-editor")) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDone) { Text(if (model.checking) phoneText("Close") else phoneText("Cancel"), color = c.text) }

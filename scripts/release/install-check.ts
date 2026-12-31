@@ -5,9 +5,9 @@
 // or registered: a disposable runner is its only target, and a Mac or a Windows PC of a person is never one.
 //
 //   bun scripts/release/install-check.ts mac|win [--dir <the build's folder>]
-import { existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -208,6 +208,8 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
     }
   };
 
+  // The installers write what they ran into the home's hook log, where the home is: made here so the lines are kept.
+  mkdirSync(join(homedir(), ".moss"), { recursive: true });
   once("MOSS installed after MOSS Code", "moss");
   const code = holds(dirs.code).digest;
   beside("code", () => install("moss"));
@@ -217,6 +219,36 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
   beside("moss", () => install("code"));
   once("MOSS Code installed again over itself", "code");
   must("MOSS's files are as they were", holds(dirs.moss).digest === moss);
+  // A setup run over the same version writes the same bytes, so a write INTO a second name would not show above. Other bytes
+  // are put into shared files first (every name of such a file holds them), and the setup over one app must leave them in the
+  // other: one Electron file and one plugin program the archive brings, one of the background host's (MOSS Code's own file of
+  // that name), and one the setup extracts on its own where the build has any.
+  const sha = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+  const own = (key: AppKey) => {
+    const plain = (readdirSync(dirs[key], { recursive: true }) as string[]).find((rel) => /\.(avi|mov|m4v|mp4|m4p|qt|mkv|webm|vmdk)$/i.test(rel) && lstatSync(join(dirs[key], rel)).nlink > 1);
+    console.log(`install-check: one copy: ${APPS[key].product}'s file the setup extracts on its own: ${plain ?? "none in this build"}`);
+    return ["icudtl.dat", "resources/plugins/moss/bin/deno/deno.exe", key === "moss" ? "resources/host/resources.pak" : "resources.pak", ...(plain === undefined ? [] : [plain])];
+  };
+  for (const [key, other] of [["moss", "code"], ["code", "moss"]] as const) {
+    const files = own(key).map((rel) => ({ rel, path: join(dirs[key], rel), was: sha(join(dirs[key], rel)) }));
+    for (const f of files) {
+      must(`${f.rel} of ${APPS[key].product} is a second name`, lstatSync(f.path).nlink > 1);
+      const fd = openSync(f.path, "r+");
+      writeSync(fd, "changed by the one-copy row", 0);
+      closeSync(fd);
+    }
+    const changed = holds(dirs[other]).digest;
+    install(key);
+    for (const f of files) must(`set up over, ${APPS[key].product} has the installer's own ${f.rel} again`, sha(f.path) === f.was);
+    must(`and ${APPS[other].product} keeps what it had, the changed bytes included`, holds(dirs[other]).digest === changed);
+    install(other);
+    once(`${APPS[other].product} set up again after that`, other);
+  }
+  install("moss");
+  once("MOSS set up again after that", "moss");
+  const took = readFileSync(join(homedir(), ".moss", "logs", "installer-hooks.log"), "utf8").split(/\r?\n/).filter((l) => l.includes("moss-core engine one-copy"));
+  must("the installers say what the one copy did and how long it took", took.length > 0);
+  for (const line of took) console.log(`install-check: one copy, the setup's own step: ${/exit \S+: .*$/.exec(line)?.[0] ?? line}`);
   const kept = holds(dirs.code).digest;
   remove("moss");
   must("MOSS removed: MOSS Code's files are as they were", holds(dirs.code).digest === kept);
@@ -262,10 +294,19 @@ function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string
   try {
     Bun.sleepSync(20_000);
     must("the home's engine runs", running.exitCode === null, `exit ${running.exitCode}`);
+    // Other bytes into a shared file through the home's name (the app's file holds them too): a setup that wrote into it would
+    // change the home's, one that replaces it leaves them.
+    const inApp = join(dirs.moss, "resources", "plugins", "moss", "bin", "deno", "deno.exe"), inHome = join(home, "bin", "plugins", "moss", "bin", "deno", "deno.exe");
+    const was = sha(inApp);
+    must("the app's and the home's deno are one file", lstatSync(inApp).ino === lstatSync(inHome).ino && sha(inHome) === was);
+    const fd = openSync(inHome, "r+");
+    writeSync(fd, "changed by the one-copy row", 0);
+    closeSync(fd);
     const before = holds(join(home, "bin", "plugins")).digest;
     install("moss");
+    must("set up over, the app has the installer's own file again", sha(inApp) === was);
     must("the app is installed over while the home's engine runs, and that engine stays", running.exitCode === null, `exit ${running.exitCode}`);
-    must("and its plugins are as they were", holds(join(home, "bin", "plugins")).digest === before);
+    must("and the home keeps what it had, the changed bytes included", holds(join(home, "bin", "plugins")).digest === before);
     remove("moss");
     must("the app is removed while the home's engine runs, and that engine stays", running.exitCode === null, `exit ${running.exitCode}`);
     must("and its plugins are still whole", holds(join(home, "bin", "plugins")).digest === before);

@@ -1,0 +1,77 @@
+diff --git a/apps/vectorcraft-web/src/fonts.rs b/apps/vectorcraft-web/src/fonts.rs
+index c752a09..d97b39e 100644
+--- a/apps/vectorcraft-web/src/fonts.rs
++++ b/apps/vectorcraft-web/src/fonts.rs
+@@ -1,6 +1,6 @@
+ //! Craft-fonts faces served beside the wasm (`fonts/<sha16>/…`, copied by
+ //! `cargo xtask web-fonts`) instead of embedded: [`load_startup_fonts`] fetches the `startup`
+-//! ones before the app starts and [`spawn_background_fonts`] the `background` ones once it runs,
++//! ones before the app starts and [`spawn_background_fonts`] the others once it runs,
+ //! both into the document font database. The interface's own faces are fetched by the font stack
+ //! through [`BrowserFetcher`]. The browser checks each file against its SHA-256 (Subresource
+ //! Integrity). A face that fails is logged and skipped: the app runs without it. With `WEB_FONTS`
+@@ -59,14 +59,15 @@ pub async fn load_startup_fonts() -> usize {
+     loaded
+ }
+ 
+-/// Fetch and register the `background` faces, [`BACKGROUND_PARALLEL`] at a time, asking `ctx` for
++/// Fetch and register the `background` faces, and (MOSS) the `demand` ones, which the interface fetches for its own text only
++/// and a drawing in Korean or Hindi needs as well, [`BACKGROUND_PARALLEL`] at a time, asking `ctx` for
+ /// a frame after each so the font menus and the canvas pick it up. Only the first call fetches
+ /// anything.
+ pub fn spawn_background_fonts(ctx: egui::Context) {
+     if BACKGROUND_STARTED.with(|s| s.replace(true)) {
+         return;
+     }
+-    let queue: Rc<Vec<&'static WebFont>> = Rc::new(WEB_FONTS.iter().filter(|f| !f.startup && !f.demand).collect());
++    let queue: Rc<Vec<&'static WebFont>> = Rc::new(WEB_FONTS.iter().filter(|f| !f.startup).collect());
+     let next = Rc::new(Cell::new(0usize));
+     for _ in 0..BACKGROUND_PARALLEL.min(queue.len()) {
+         let (queue, next, ctx) = (queue.clone(), next.clone(), ctx.clone());
+diff --git a/crates/engine/src/moss_text_ink_tests.rs b/crates/engine/src/moss_text_ink_tests.rs
+index f6f268f..3983e71 100644
+--- a/crates/engine/src/moss_text_ink_tests.rs
++++ b/crates/engine/src/moss_text_ink_tests.rs
+@@ -19,13 +19,26 @@ fn a_persons_text_draws_ink_without_system_fonts() {
+     let _held = crate::adding_fonts();
+     let face = vectorcraft_text::CRAFT_FONTS.first().expect("a built-in face");
+     let _ = vectorcraft_text::FontDb::global().add_font(face.bytes.to_vec());
++    let ink = ink_of("Hello", face.family);
++    assert!(ink > 20, "the text drew {ink} pixels of ink");
++}
++
++#[test]
++fn a_character_no_face_has_leaves_its_room_empty() {
++    let _held = crate::adding_fonts();
++    // Of the private use planes: no font here has them, whatever this computer has.
++    assert_eq!(ink_of("\u{F1234}\u{F1235}", "Inter"), 0);
++    assert!(ink_of("a\u{F1234}", "Inter") > 20);
++}
++
++/// The pixels of ink `text` leaves on a white page.
++fn ink_of(text: &str, family: &str) -> usize {
+     let mut s = Session::new();
+     s.execute("file.new", &json!({"width": 200, "height": 100})).expect("file.new");
+-    s.execute("text.create", &json!({"x": 10, "y": 40, "text": "Hello", "font": face.family})).expect("text.create");
++    s.execute("text.create", &json!({"x": 10, "y": 40, "text": text, "font": family})).expect("text.create");
+     let doc = s.doc().expect("a document");
+     let mut renderer = vectorcraft_render::Renderer::new();
+     let region = vectorcraft_geom::Rect::new(0.0, 0.0, 200.0, 100.0);
+     let rendered = renderer.render_region(&doc.doc, region, 4.0, true);
+-    let ink = rendered.pixels.chunks_exact(4).filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250).count();
+-    assert!(ink > 20, "the text drew {ink} pixels of ink");
++    rendered.pixels.chunks_exact(4).filter(|p| p[0] < 250 || p[1] < 250 || p[2] < 250).count()
+ }
+diff --git a/crates/text/src/shape.rs b/crates/text/src/shape.rs
+index 004f5a5..49cafbc 100644
+--- a/crates/text/src/shape.rs
++++ b/crates/text/src/shape.rs
+@@ -1962,6 +1962,8 @@ fn shape_segment(text: &str, context: &Range<usize>, seg: &Segment, feats: &OtFe
+             }
+             None => gid,
+         };
++        // MOSS: a character no face here has leaves its room empty in the drawing, never a box.
++        let gid = if gid == 0 { face.glyph_for(' ') } else { gid };
+         let mut kern_shift = 0.0;
+         let mut tracked = 0.0;
+         let (mut aki_shift, mut aki_in_adv) = (0.0, 0.0);

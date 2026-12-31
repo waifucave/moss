@@ -342,6 +342,11 @@ class CodeToolsTest {
         assertEquals(listOf(AnswerSpeed(62.3, 1430, 120), AnswerSpeed(null, 900, 1), null), calls.usage(null, 0, 9, "model").map { it.speed })
     }
 
+    @Test fun theReportedPartOfACostIsRead() = runBlocking {
+        val calls = EngineCalls({ _, _ -> Decode.parse("""{"groups":[{"key":"a","inputTokens":5,"outputTokens":2,"costUsd":0.5,"reportedUsd":0.2},{"key":"b","inputTokens":1,"outputTokens":1,"costUsd":0.1}]}""") }) { it }
+        assertEquals(listOf(0.2, null), calls.usage(null, 0, 9, "source").map { it.reported })
+    }
+
     @Test fun usageIsAskedForOneBotOnlyWhereOneIsNamed() = runBlocking {
         val asked = mutableListOf<String>()
         val calls = EngineCalls({ method, params ->

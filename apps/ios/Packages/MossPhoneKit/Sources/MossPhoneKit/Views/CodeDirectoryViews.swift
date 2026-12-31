@@ -284,7 +284,7 @@ struct UsageList: View {
             }
             if let perDay, !perDay.groups.isEmpty {
                 let drawn = perDay.drawn(measure)
-                Section(drawn.perDay) { UsageChart(days: perDay.days(from: since, to: until, by: drawn)) }
+                Section(drawn.perDay(perDay.sum.total.basis)) { UsageChart(days: perDay.days(from: since, to: until, by: drawn)) }
             }
             if let amounts {
                 Section("Totals") {
@@ -304,7 +304,7 @@ struct UsageList: View {
                 ForEach(rows) { row in
                     VStack(alignment: .leading) {
                         Text(Date(timeIntervalSince1970: Double(row.at) / 1000), format: .dateTime.month().day().hour().minute()).font(.caption)
-                        line(row.model ?? PlanWords.source(row.source), UsageTotals.Total(key: "", inputTokens: row.inputTokens, outputTokens: row.outputTokens, costUsd: row.costUsd).words)
+                        line(row.model ?? PlanWords.source(row.source), UsageTotals.Total(key: "", inputTokens: row.inputTokens, outputTokens: row.outputTokens, costUsd: row.costUsd, reportedUsd: row.reportedUsd).words)
                     }
                 }
                 if loading { ProgressView() }

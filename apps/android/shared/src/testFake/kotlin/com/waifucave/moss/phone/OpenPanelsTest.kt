@@ -107,3 +107,60 @@ class OpenPanelsTest(private val look: String) {
         if (look == "ja") compose.runOnIdle { PhoneWords.choose("system") }
     }
 }
+
+/** A tablet on its side: a panel stands beside the chat, which stays in use. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-hdpi")
+class PanelsBesideTheChatTest(private val look: String) {
+    companion object {
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun cases() = listOf("light", "dark", "ja", "largest").map { arrayOf<Any>(it) }
+    }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun theyStandInAColumnWithOneRowOverThem() {
+        val scale = if (look == "largest") 2f else 1f
+        compose.runOnUiThread {
+            compose.activity.actionBar?.hide()
+            if (scale != 1f) compose.activity.resources.let { r ->
+                @Suppress("DEPRECATION")
+                r.updateConfiguration(android.content.res.Configuration(r.configuration).apply { fontScale = scale }, r.displayMetrics)
+            }
+        }
+        val launch = FakeLaunch.of(Screen.session, scenario = Scenario.work, openID = "c3").still()
+        val fake = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(look == "dark", scale) { MossCodeApp(fake, launch.launch, look == "dark") } }
+        }
+        fun waitTag(tag: String) = compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        fun menu(row: String) {
+            compose.onNodeWithContentDescription("Session actions").performClick()
+            compose.onNode(hasText(row) and hasAnyAncestor(isPopup())).performScrollTo().performClick()
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Session actions").fetchSemanticsNodes().isNotEmpty() }
+        menu("Files")
+        waitTag("panel-column")
+        waitTag("panel-Files")
+        compose.onNodeWithTag("panel-tab-Files").assertIsSelected()
+        compose.onNodeWithText("Done").assertDoesNotExist()
+        compose.onNodeWithTag("composer-input", useUnmergedTree = true).assertIsDisplayed()
+        menu("Session tools")
+        waitTag("tool-plugin-mcp-board#board")
+        compose.onNodeWithTag("tool-plugin-mcp-board#board").performScrollTo().performClick()
+        waitTag("plugin-panel")
+        waitTag("tab-take-over")
+        compose.waitForIdle()
+        if (look == "ja") { compose.runOnIdle { PhoneWords.choose("ja") }; compose.waitForIdle() }
+        captureScreenRoboImage("build/outputs/roborazzi/code-tablet-panels-$look.png")
+        compose.onNodeWithTag("panel-tab-Files").performClick()
+        waitTag("panel-Files")
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/code-tablet-panels-files-$look.png")
+        if (look == "ja") { compose.runOnIdle { PhoneWords.choose("system") }; compose.waitForIdle() }
+        compose.onNodeWithContentDescription("Hide the panel").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("panel-column").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("composer-input", useUnmergedTree = true).assertIsDisplayed()
+    }
+}

@@ -1587,8 +1587,8 @@ jobs:
 
       # Both apps installed from what was built, checked and removed (scripts/release/install-check.ts): the dmgs mounted read-only
       # and their apps copied out on macOS, the NSIS installers run silently on Windows, removing MOSS first and then MOSS Code.
-      # The image ships with Defender's real-time protection off: the one copy (files with two names, replaced while a
-      # program runs) is tried with it on, as a person has it.
+      # The image ships with Defender's real-time protection off: the one copy (files with two names) is tried, and timed,
+      # with it on, as a person has it.
       - name: Defender's real-time protection on (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
