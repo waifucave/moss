@@ -48,6 +48,14 @@ test("a service reports once, with its bot and session, and a missing charge nev
   expect(ledger.rows({ since: 0, session: PRIVATE_CHATS_USAGE }).rows[0]).toMatchObject({ at: new Date(at).setHours(0, 0, 0, 0) });
 });
 
+test("a plugin says when an amount is the provider's own word; else it is an estimate", () => {
+  const { invoke, ledger } = world();
+  invoke("recordCost", { id: "one", label: "Audio", session: "b_alpha", costUsd: 0.12, reported: true });
+  invoke("recordCost", { id: "two", label: "Audio", session: "b_alpha", costUsd: 0.03 });
+  invoke("recordCost", { id: "three", label: "Audio", session: "b_alpha", reported: true });
+  expect(ledger.rows({ since: 0 }).rows.map((r) => [r.costUsd, r.reportedUsd])).toEqual([[0.12, 0.12], [0.03, undefined], [undefined, undefined]]);
+});
+
 test("bell conditions are bounded per plugin, updated in place and settled after a restart", () => {
   const w = world();
   const first = { key: "busy", text: "Try later." };

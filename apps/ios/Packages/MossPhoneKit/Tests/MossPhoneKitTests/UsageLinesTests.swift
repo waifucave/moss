@@ -3,14 +3,14 @@ import XCTest
 
 /// What was used, on the Usage page (the desktop's rules, Android's `UsageLinesTest`).
 final class UsageLinesTests: XCTestCase {
-    private func of(_ key: String, _ input: Int64, _ output: Int64, _ cost: Double?) -> UsageTotals.Total { .init(key: key, inputTokens: input, outputTokens: output, costUsd: cost) }
+    private func of(_ key: String, _ input: Int64, _ output: Int64, _ cost: Double?, reported: Double? = nil) -> UsageTotals.Total { .init(key: key, inputTokens: input, outputTokens: output, costUsd: cost, reportedUsd: reported) }
 
     func testVoiceUnderASessionAndBot() {
         let totals = UsageTotals(groups: [of("alpha", 1, 0, 0.12)])
         for split in [UsageSplit.bot, .session] {
             let lines = totals.lines(by: split, services: ["alpha": [of("service:Voice", 0, 0, 0.12), of("unpriced:Voice", 0, 0, nil)]])
             XCTAssertEqual(lines.dropFirst().map(\.title), ["Voice"])
-            XCTAssertEqual(lines.dropFirst().map(\.words), ["$0.12 + ?"])
+            XCTAssertEqual(lines.dropFirst().map(\.words), ["Estimated cost $0.12 + ?"])
         }
     }
 
@@ -25,7 +25,7 @@ final class UsageLinesTests: XCTestCase {
         let bots = UsageTotals(groups: [of("-", 1000, 0, nil), of("alpha", 1_200_000, 34_000, 3.1), of("luna", 950, 0, 0)])
         let lines = bots.lines(by: .bot, names: ["alpha": "Alpha"], own: ["alpha": of("own", 1500, 20, 0.004)])
         XCTAssertEqual(lines.map(\.title), ["Alpha", "On its own", "No bot", "luna"])
-        XCTAssertEqual(lines.map(\.words), ["1.2M in · 34k out · $3.10", "1.5k in · 20 out · <$0.01", "1k in · 0 out · Not priced", "950 in · 0 out · Free of charge"])
+        XCTAssertEqual(lines.map(\.words), ["1.2M in · 34k out · Estimated cost $3.10", "1.5k in · 20 out · Estimated cost <$0.01", "1k in · 0 out · Not priced", "950 in · 0 out · Free of charge"])
         XCTAssertEqual(lines.map(\.own), [false, true, false, false])
         XCTAssertEqual(lines.map(\.share), [100, 0, 0, 0])
         XCTAssertEqual(UsageTotals(groups: [of("moss-cloud", 1, 0, 0), of("private-chats", 2, 0, 0)]).lines(by: .source).map(\.title), ["Private chats", "MOSS Cloud"])
@@ -39,7 +39,7 @@ final class UsageLinesTests: XCTestCase {
         let lines = many.lines(by: .model)
         XCTAssertEqual(lines.count, 8)
         XCTAssertEqual(lines.last?.title, "3 others")
-        XCTAssertEqual(lines.last?.words, "6 in · 0 out · $6.00")
+        XCTAssertEqual(lines.last?.words, "6 in · 0 out · Estimated cost $6.00")
         XCTAssertEqual(lines.last?.share, 11)
     }
 
@@ -79,8 +79,8 @@ final class UsageLinesTests: XCTestCase {
         let free = UsageTotals(groups: [of("a", 100, 0, 0), of("b", 300, 0, 0)])
         XCTAssertEqual(free.drawn(.cost), .tokens)
         XCTAssertEqual(free.lines(by: .model, drawn: free.drawn(.cost)).map(\.share), [75, 25])
-        XCTAssertEqual([paid.headline(.cost).large, paid.headline(.cost).beside], ["$4.00", "400 in · 0 out"])
-        XCTAssertEqual([paid.headline(.tokens).large, paid.headline(.tokens).beside], ["400 tokens", "400 in · 0 out · $4.00"])
+        XCTAssertEqual([paid.headline(.cost).large, paid.headline(.cost).beside], ["$4.00", "Estimated cost · 400 in · 0 out"])
+        XCTAssertEqual([paid.headline(.tokens).large, paid.headline(.tokens).beside], ["400 tokens", "400 in · 0 out · Estimated cost $4.00"])
     }
 
     /// One source's own sum holds only what has a price: the models say that some of it has none.
@@ -88,7 +88,7 @@ final class UsageLinesTests: XCTestCase {
         let sources = UsageTotals(groups: [of("moss", 1000, 100, 3)]), models = UsageTotals(groups: [of("a", 600, 60, 3), of("b", 400, 40, nil)])
         XCTAssertNil(sources.headline(.cost).note)
         XCTAssertEqual(sources.headline(.cost, models: models).large, "$3.00")
-        XCTAssertEqual(sources.headline(.cost, models: models).beside, "1k in · 100 out")
+        XCTAssertEqual(sources.headline(.cost, models: models).beside, "Estimated cost · 1k in · 100 out")
         XCTAssertEqual(sources.headline(.cost, models: models).note, "Some of it is not priced: the cost is at least this")
         XCTAssertEqual(sources.headline(.tokens, models: models).note, "Some of it is not priced: the cost is at least this")
         // A day of free use and use without a price is not told as free.
@@ -115,6 +115,25 @@ final class UsageLinesTests: XCTestCase {
         // The person's own days, over the change of the clocks too.
         let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
         XCTAssertEqual(used.days(from: try at("2026-10-23T22:30:00Z"), to: try at("2026-10-25T23:30:00Z"), by: .cost, zone: berlin).map(\.key), ["2026-10-24", "2026-10-25", "2026-10-26"])
+    }
+
+    /// What MOSS reckoned is estimated, what the provider reported is a cost; of both the sum says so, and each part which.
+    func testACostIsCalledWhatItIs() throws {
+        let reported = of("a", 100, 0, 0.4, reported: 0.4), reckoned = of("b", 100, 0, 0.3), free = of("c", 100, 0, 0)
+        XCTAssertEqual([reported, reckoned, free, of("d", 1, 0, nil)].map(\.basis), [.reported, .estimated, nil, nil])
+        XCTAssertEqual(UsageTotals(groups: [reported]).headline(.cost).beside, "Cost · 100 in · 0 out")
+        let both = UsageTotals(groups: [reported, reckoned, free])
+        XCTAssertEqual([both.headline(.cost).large, both.headline(.cost).beside], ["$0.70", "Partly estimated · 300 in · 0 out"])
+        XCTAssertEqual(both.headline(.tokens).beside, "300 in · 0 out · $0.70, partly estimated")
+        XCTAssertEqual(both.lines(by: .model).map(\.words), ["100 in · 0 out · $0.40", "100 in · 0 out · Estimated cost $0.30", "100 in · 0 out · Free of charge"])
+        XCTAssertEqual([CostBasis.estimated, .partly, .reported, nil].map(UsageMeasure.cost.perDay), ["Estimated cost per day", "Cost per day", "Cost per day", "Cost per day"])
+        XCTAssertEqual(UsageMeasure.tokens.perDay(.estimated), "Tokens per day")
+        let to: Int64 = 1_793_880_000_000, utc = try XCTUnwrap(TimeZone(identifier: "UTC")) // 2026-11-05T12:00:00Z
+        func days(_ used: UsageTotals.Total...) -> [String] { UsageTotals(groups: used).days(from: to - 86_400_000, to: to, by: .cost, zone: utc).map(\.amount) }
+        XCTAssertEqual(days(of("2026-11-04", 1, 0, 0.4, reported: 0.4), of("2026-11-05", 1, 0, 0.3)), ["$0.40", "Estimated cost $0.30"])
+        XCTAssertEqual(days(of("2026-11-05", 1, 0, 0.3)), ["$0", "$0.30"])
+        let read = try JSONDecoder().decode(UsageTotals.self, from: Data(#"{"groups":[{"key":"a","inputTokens":5,"outputTokens":2,"costUsd":0.5,"reportedUsd":0.2},{"key":"b","inputTokens":1,"outputTokens":1,"costUsd":0.1}]}"#.utf8))
+        XCTAssertEqual(read.groups.map(\.basis), [.partly, .estimated])
     }
 
     func testCompactInBothLanguages() {

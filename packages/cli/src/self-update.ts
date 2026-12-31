@@ -31,6 +31,8 @@
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { engineSidecars } from "../../core/src/bundled-identities";
+import { readInstallMarker, updatesItself } from "../../core/src/update/install-marker";
 import { realOps, syncDir, syncFile, type DurableOps } from "./durable";
 import { PluginsLock, swapPluginsIn, treeManifestSha256 } from "./plugins-install";
 import {
@@ -275,7 +277,8 @@ export function pluginsDirOf(bin: string): string | undefined {
 }
 
 /** LANE C: a start that ran GOOD_BOOT_MS, or stopped cleanly: the new version stays, and the old binary goes (on
- *  Windows, once nothing runs from it any more), with the old and rolled-back plugins. Never throws. */
+ *  Windows, once nothing runs from it any more), with the old and rolled-back plugins, and in an app's install the old
+ *  copies of the files beside the engine. Never throws. */
 export function bootWasGood(home: string, bin: string): void {
   rmSync(bootFile(home), { force: true });
   const plugins = pluginsDirOf(bin);
@@ -285,6 +288,17 @@ export function bootWasGood(home: string, bin: string): void {
         rmSync(dir, { recursive: true, force: true });
       } catch {
         // a file in use (Windows): a later good boot
+      }
+    }
+  }
+  // The files beside the engine that an app's install set aside (a helper app's is a folder). A server's own update keeps
+  // and takes its plugin Bun's (plugin-bun-install.ts).
+  if (!updatesItself(readInstallMarker(home, bin)) && !existsSync(join(home, "server-install.json"))) {
+    for (const s of engineSidecars(process.platform)) {
+      try {
+        rmSync(join(dirname(bin), `${s.file}.old`), { recursive: true, force: true });
+      } catch {
+        // in use (Windows): a later good boot
       }
     }
   }

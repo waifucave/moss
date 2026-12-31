@@ -4,7 +4,7 @@
 // Where the numbers come from, in order:
 // 1. A `turn_usage` event the runtime records in the turn (lane A's embedded runtime, one per model per turn):
 //    `{ type: "turn_usage", model, provider?, inputTokens, outputTokens, cacheReadTokens?, cacheWriteTokens?,
-//    costUsd? }`. `inputTokens` leaves out cache reads and writes, which have their own counts, as the inherited usage
+//    costUsd?, reportedUsd? }`. `inputTokens` leaves out cache reads and writes, which have their own counts, as the inherited usage
 //    database counts them. It never reaches clients (sessions/wire.ts).
 // 2. Otherwise the turn's own `TurnEnd.usage` (what ACP agents report, spike S5 §8), under the session's model.
 //
@@ -32,6 +32,8 @@ export interface TurnUsageEvent {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   costUsd?: number;
+  /** The part of it the provider itself reported. */
+  reportedUsd?: number;
 }
 
 /** A list price for tokens the runtime didn't price (the inherited `UsagePricer`, over the model catalogs). */
@@ -50,6 +52,7 @@ export function isTurnUsage(event: { type: string; [key: string]: unknown }): ev
     && (event.cacheReadTokens === undefined || isCount(event.cacheReadTokens))
     && (event.cacheWriteTokens === undefined || isCount(event.cacheWriteTokens))
     && (event.costUsd === undefined || (typeof event.costUsd === "number" && Number.isFinite(event.costUsd) && event.costUsd >= 0))
+    && (event.reportedUsd === undefined || (typeof event.reportedUsd === "number" && event.reportedUsd >= 0 && typeof event.costUsd === "number" && event.reportedUsd <= event.costUsd))
     && (event.model === undefined || typeof event.model === "string")
     && (event.provider === undefined || typeof event.provider === "string");
 }
@@ -293,6 +296,7 @@ export class MossUsageCounter {
         ...(e.cacheReadTokens === undefined ? {} : { cacheReadTokens: e.cacheReadTokens }),
         ...(e.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: e.cacheWriteTokens }),
         ...(e.costUsd === undefined ? {} : { costUsd: e.costUsd }),
+        ...(e.reportedUsd === undefined ? {} : { reportedUsd: e.reportedUsd }),
       })];
     }
     if (record.type === "turn_ended") {

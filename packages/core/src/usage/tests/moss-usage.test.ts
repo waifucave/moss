@@ -68,6 +68,26 @@ describe("MOSS's usage", () => {
     } finally { counter.stop(); ledger.close(); setAccountProvidersSource(undefined); }
   });
 
+  test("what the provider reported of a cost is kept apart in every sum; a row from before says nothing of it", () => {
+    const path = mossUsageDbPath(tempDir()), at = Date.UTC(2026, 11, 30, 9);
+    const old = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });
+    old.close();
+    const file = new Database(path);
+    file.exec("ALTER TABLE rows DROP COLUMN reported_usd");
+    file.close();
+    const ledger = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });
+    try {
+      const row = (dedupe: string, model: string, over: object) => ({ dedupe, source: "moss" as const, at, model, session: "b_alpha", inputTokens: 10, outputTokens: 1, ...over });
+      ledger.add([row("a", "openrouter/x", { costUsd: 0.5, reportedUsd: 0.5 }), row("b", "openai/y", { costUsd: 0.25 })]);
+      const sums = (groupBy: "model" | "day" | "session") => ledger.summary({ from: 0, to: at + 1, groupBy }).map((g) => [g.key, g.costUsd, g.reportedUsd]);
+      expect(sums("model")).toEqual([["openai/y", 0.25, undefined], ["openrouter/x", 0.5, 0.5]]);
+      expect(sums("day")).toEqual([["2026-12-30", 0.75, 0.5]]);
+      expect(sums("session")).toEqual([["b_alpha", 0.75, 0.5]]);
+      expect(ledger.rows({ since: 0 }).rows.map((r) => r.reportedUsd)).toEqual([0.5, undefined]);
+      expect(() => ledger.add([row("c", "openai/y", { costUsd: 0.1, reportedUsd: 0.2 })])).toThrow();
+    } finally { ledger.close(); }
+  });
+
   test("each turn counts per model, per bot and per session, side threads under their bot", async () => {
     const home = tempDir();
     const clock = new FakeClock();

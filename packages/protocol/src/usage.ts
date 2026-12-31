@@ -32,10 +32,12 @@ export const UsageRow = z.object({
   outputTokens: z.number().int().nonnegative(),
   cacheReadTokens: z.number().int().nonnegative().optional(),
   cacheWriteTokens: z.number().int().nonnegative().optional(),
-  /** What the catalog prices it at; absent for a subscription or an unpriced model. */
+  /** Absent for a subscription or an unpriced model. */
   costUsd: z.number().nonnegative().optional(),
   /** The sum is what a service was expected to cost before it was asked, and its answer hasn't come (or never will). */
   estimate: z.literal(true).optional(),
+  /** The part of `costUsd` that the provider or the program itself reported. The rest, all of it without this, MOSS reckoned from a price list. */
+  reportedUsd: z.number().nonnegative().optional(),
 });
 export type UsageRow = z.infer<typeof UsageRow>;
 
@@ -98,6 +100,8 @@ export const USAGE_METHODS = {
         inputTokens: z.number().int().nonnegative(),
         outputTokens: z.number().int().nonnegative(),
         costUsd: z.number().nonnegative().optional(),
+        /** The part of `costUsd` that was reported, not reckoned, as a row's is. */
+        reportedUsd: z.number().nonnegative().optional(),
         /** By model, over all bots: how fast it usually answers them here. The medians of the last four weeks, whatever the period asked for, and how many answers they rest on. */
         speed: z.object({
           tokensPerSecond: z.number().positive().optional(),
