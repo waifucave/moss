@@ -184,13 +184,22 @@ public struct TabWatchScreen: View {
         }
     }
 
+    /// At the accessibility sizes they stand under each other by the size itself: chosen by what fits, the words of Give back were made anew at another size,
+    /// and the system's check then counted a text that may be cut and could name none.
     private var buttons: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { point; hold; resize }
-            VStack(spacing: 8) {
-                hold
-                HStack(spacing: 12) { point; resize }
+        Group {
+            if letters.isAccessibilitySize { stacked } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { point; hold; resize }
+                    stacked
+                }
             }
+        }
+    }
+    private var stacked: some View {
+        VStack(spacing: 8) {
+            hold
+            HStack(spacing: 12) { point; resize }
         }
     }
 
