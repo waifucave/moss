@@ -40,6 +40,9 @@ public struct TabWatchScreen: View {
             if within { parts } else {
                 ScrollView { parts }.scrollBounceBehavior(.basedOnSize)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if atFoot { buttons.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar) }
+                    }
             }
         }
         .modifier(SheetBar(shown: !within && bar) { dismiss() })
@@ -47,6 +50,9 @@ public struct TabWatchScreen: View {
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } else if phase == .background { model.rest() } }
         .onDisappear { model.stop() }
     }
+
+    /// While the person holds the tab the keyboard is up: what gives it back stands over the keys at every size of the letters, and isn't scrolled to.
+    private var atFoot: Bool { !within && model.held && model.pointing == nil }
 
     private var parts: some View {
         VStack(spacing: 12) {
@@ -162,13 +168,7 @@ public struct TabWatchScreen: View {
                 Text(phoneText(TabWatchModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-holding-note")
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { point; hold; resize }
-                VStack(spacing: 8) {
-                    hold
-                    HStack(spacing: 12) { point; resize }
-                }
-            }
+            if !atFoot { buttons }
             if let note = model.pointNote { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center) }
             if let said = model.inputNote {
                 Text(phoneText(said)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
@@ -176,6 +176,16 @@ public struct TabWatchScreen: View {
             }
             if let note = model.controlNote {
                 Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+            }
+        }
+    }
+
+    private var buttons: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { point; hold; resize }
+            VStack(spacing: 8) {
+                hold
+                HStack(spacing: 12) { point; resize }
             }
         }
     }
