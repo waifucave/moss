@@ -3,7 +3,7 @@
 //
 // * **Only for a session that has the plugin from here:** its scope and `onlyBackends` serve the session, the person hasn't turned it off
 //   there, and it is used from the session's own environment (`placeOf`: at home only, or the session is attached nowhere else).
-// * **An address is the plugin's id, a colon, and what the plugin calls it** (`telepathy:orca`), so it never stands for a bot, a session or
+// * **An address is the plugin's id, a colon, and what the plugin calls it** (`letters:pen-pal`), so it never stands for a bot, a session or
 //   another plugin's, and where a message goes is known without asking anybody.
 // * **What a plugin answers is its own words:** read field by field, one line each, quoted in the rows. A plugin that fails or is slow is
 //   said so, and holds nobody up for long.
