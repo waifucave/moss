@@ -46,13 +46,15 @@
 //   the tree hash changes, and the view's `clientEntry` names that module; a build that fails leaves the plugin
 //   `invalid` with the bundler's message.
 // * An always-on-top surface is any plugin's with the `overlay` capability (F4).
-import type { PluginProvenance, PluginState, PluginSummary, ValidationIssue } from "@waifucave/moss-protocol";
+import type { PluginPlace, PluginProvenance, PluginState, PluginSummary, ValidationIssue } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "./common";
 import type { CoreEntries, Manifest, PointDecl } from "./sdk-types";
 
 export interface PluginRecord extends PluginSummary {
   /** The folder on this computer. */
   folder: string;
+  /** The person's choice of where its servers are used from (`plugin.setPlace`); absent, the plugin's own (`computers/plugin-place.ts`). */
+  placeChoice?: PluginPlace;
   /** The tree hash the user last OK'd (an OK card's approve); `treeHash` is the folder now. */
   okHash?: string;
   /** The catalog revision its OK was given at (`GRANT_REVISION`); absent for an OK from before revisions were kept. A grant

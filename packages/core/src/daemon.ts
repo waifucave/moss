@@ -6632,7 +6632,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // The notices of what the person read, archived or deleted go with it.
           if (letGo || e.type === "bot_deleted") { notifyService?.answered(e.id); phoneAlerts.settle(); }
           if (e.type === "bot_summary_changed") { coreNotices?.summary(e.summary.id, e.summary.unread); if (!e.summary.unread) desktopPort.read(); }
-          if (e.type === "session_removed") { coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          if (e.type === "session_removed") { pluginMcp?.sessionEnded(e.id); coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -6644,6 +6644,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           if (view.status === "idle") { appAccess.turnEnded(view.id); browserChoice.turnEnded(view.id); accessLink?.turnEnded(view.id); }
           if (takesItsCards(view)) connectorCards.sessionEnded(view.id);
           if (view.status !== "stopped" && view.status !== "failed") return;
+          pluginMcp?.sessionEnded(view.id);
           shellGrants?.forgetSession(view.id);
           appAccess.sessionEnded(view.id);
           screenLock.sessionEnded(view.id);

@@ -2,7 +2,7 @@
 // spots, unique entry ids and namespaces, private points, the catalog's declarations, and the order changes come in.
 // The fake and the real registry (`packages/core/src/registry/`) both compute their snapshots here, so the rules the
 // conformance suite pins are written once; what differs is where plugins come from (folders, OKs, the synced list).
-import { BUNDLED_ROOT_PLUGIN, NOT_AVAILABLE_YET, grantReadsBots, grantReadsSessions, type PluginClass, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
+import { BUNDLED_ROOT_PLUGIN, NOT_AVAILABLE_YET, grantReadsBots, grantReadsSessions, type PluginClass, type PluginPlace, type PluginProvenance, type PluginSource, type PluginState, type ValidationIssue } from "@waifucave/moss-protocol";
 import { CORE_SPOTS, UNIQUE_ENTRY_FIELD, type Contribution, type PluginRecord, type RegisteredPoint, type RegistryChange } from "./plugin-registry";
 import type { CoreEntries, Manifest, PointDecl } from "./sdk-types";
 
@@ -38,6 +38,8 @@ export interface RegistryPlugin {
   dev?: boolean;
   /** Its parts beside its bot are switched on (§5.5); default true. */
   appParts?: boolean;
+  /** The person's choice of where its servers are used from (`plugin.setPlace`). */
+  place?: PluginPlace;
   /** For a plugin with a bot: its parts beside the bot (§5.5), as the plugin SDK's `pluginParts` reads its manifest (the
    *  caller's: the contracts read no SDK), by their entries' `ref` and what they are; absent or empty, none. */
   beside?: { refs: readonly string[]; kinds: readonly string[] };
@@ -327,6 +329,7 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
       ...(top.cardHeld ? { cardStylingHeld: true } : {}),
       namespace: top.manifest.namespace ?? (parentOf(id) ?? id),
       scope: m.scope ?? "both",
+      ...(held.place === undefined ? {} : { placeChoice: held.place }),
       adult: top.manifest.adult === true,
       children: ids.filter((c) => parentOf(c) === id),
       // What it brings, for the Plugins page's small labels: a top plugin's include its children's.

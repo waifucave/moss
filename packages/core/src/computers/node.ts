@@ -343,7 +343,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     const l = remoteMcp.listing(server, devices);
     if (l === undefined) return undefined;
     const here = known(l.plugin, l.name);
-    if (here?.server !== server) return undefined;
+    if (here?.server !== server || here.home === true) return undefined;
     if (localServers().some((s) => s.server === server && s.plugin !== l.plugin)) return undefined;
     return { ...l, here };
   };
@@ -549,7 +549,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       placement: (server, tool) => {
         const p = o.mcp!.placement(server, tool);
         if (p === undefined) return remoteListing(server, tool) === undefined && !foreignListed(server) ? undefined : remotePlacement(server);
-        return p.kind === "local" && o.mcp!.localServers !== undefined ? { ...p, computers: mcpComputers(server) } : p;
+        // (One used at home only is on this computer alone, as the host says.)
+        return p.kind === "local" && p.home !== true && o.mcp!.localServers !== undefined ? { ...p, computers: mcpComputers(server) } : p;
       },
       fields: (server, session, tool) => {
         const l = remoteListing(server, tool);

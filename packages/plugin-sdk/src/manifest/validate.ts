@@ -109,7 +109,7 @@ export interface ManifestReport {
   /** Programs of the user's its host half runs outside the sandbox, and folders of the user's it reads
    *  (`host.outside`, P5), as its manifest names them, the servers it keeps running (`host.outside.servers`) and the
    *  programs it talks to (`host.outside.spawns`): the OK names each with a warning. */
-  outside: { programs: string[]; read: string[]; servers: OutsideServer[]; spawns: OutsideSpawn[] };
+  outside: { programs: string[]; read: string[]; /** Folders its host half or a `stdio` server reads and writes. */ write?: string[]; servers: OutsideServer[]; spawns: OutsideSpawn[] };
   addons: boolean;
   adult: boolean;
   bot: boolean;
@@ -662,10 +662,27 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     (Array.isArray(outsideField.read) ? outsideField.read as unknown[] : []).forEach((p, i) => {
       if (typeof p !== "string" || !outsideFolderOk(p)) f.error("plugin", "outside_folder_invalid", ["host", "outside", "read", i], `"${shown(p)}" isn't a folder it may read: "~/" and a folder, or an absolute path below the disk's top folders (not "/Users" or "/Volumes" themselves, nothing under "/System"), with no ".."; never the whole home or the whole disk`);
     });
+    (Array.isArray(outsideField.write) ? outsideField.write as unknown[] : []).forEach((p, i) => {
+      const why = outsideWriteProblem(p);
+      if (why !== undefined) f.error("plugin", "outside_write_invalid", ["host", "outside", "write", i], why);
+    });
     // Its download programs (`download:<name>/<path>`, in `programs` and `servers`) and its servers (`servers`).
     const downloadNames = isObject(top.downloads) ? Object.keys(top.downloads) : [];
     for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[]; spawns?: unknown[] }, downloadNames, (p) => outsideProgramOk(p), { bundled: opts.bundled === true })) {
       f.error("plugin", problem.code, ["host", "outside", ...problem.path], problem.message);
+    }
+  }
+
+  // The same for a `stdio` server's own folders: the top plugin's card is the only one that names them.
+  if (isObject(rawContributes) && isObject(rawContributes.mcpServers)) {
+    for (const [name, sv] of Object.entries(rawContributes.mcpServers)) {
+      const list = isObject(sv) && isObject(sv.outside) && Array.isArray(sv.outside.write) ? sv.outside.write as unknown[] : undefined;
+      if (list === undefined) continue;
+      if (isChild && opts.bundled !== true) f.error("plugin", "outside_top_only", ["contributes", "mcpServers", name, "outside"], "only a top-level plugin names folders outside its sandbox; move the server to the top plugin");
+      list.forEach((p, i) => {
+        const why = outsideWriteProblem(p);
+        if (why !== undefined) f.error("plugin", "outside_write_invalid", ["contributes", "mcpServers", name, "outside", "write", i], why);
+      });
     }
   }
 
@@ -924,9 +941,16 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     || (isObject(contributes.mcpServers) && Object.values(contributes.mcpServers).some((s) => s.type === "stdio"));
   const hostPrograms = mayRunPrograms && isObject(top.host) && hostProgramsDeclared(top.host.programs) && top.host.process === "own";
   const hostProgramsPicksViaFiles = hostPrograms && isObject(top.host) && hostProgramsPicksViaFilesOf(top.host.programs);
+  const writes = [...new Set([
+    ...(outsideField !== undefined && Array.isArray(outsideField.write) ? (outsideField.write as unknown[]) : []),
+    ...(isObject(contributes.mcpServers) ? Object.values(contributes.mcpServers).flatMap((s) => (isObject(s) && isObject(s.outside) && Array.isArray(s.outside.write) ? s.outside.write as unknown[] : [])) : []),
+  ].filter((p): p is string => typeof p === "string"))];
+  // A display-only tool runs without a card because it reaches nothing of the person's: with a folder of theirs to change it doesn't.
+  if (writes.length > 0 && containedTools.length > 0) f.error("plugin", "contained_writes_outside", ["contributes", "mcpServers"], "a plugin that writes folders outside its own has no display-only tools (`contained`): leave the list out, and its tools ask as any other's do");
   const outside = {
     programs: [...new Set(outsideField !== undefined && Array.isArray(outsideField.programs) ? (outsideField.programs as unknown[]).filter((p): p is string => typeof p === "string") : [])],
     read: [...new Set(outsideField !== undefined && Array.isArray(outsideField.read) ? (outsideField.read as unknown[]).filter((p): p is string => typeof p === "string") : [])],
+    ...(writes.length > 0 ? { write: writes } : {}),
     servers: outsideServersOf(outsideField),
     spawns: outsideSpawnsOf(outsideField),
   };
@@ -1163,8 +1187,8 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
       const type = e.type as string;
       const forbidden: Record<string, string[]> = {
         stdio: ["url", "headers", "oauth", "perComputer"],
-        http: ["command", "args", "env", "perComputer"],
-        host: ["command", "args", "env", "url", "headers", "oauth"],
+        http: ["command", "args", "env", "perComputer", "process", "outside"],
+        host: ["command", "args", "env", "url", "headers", "oauth", "process", "outside"],
       };
       for (const field of forbidden[type] ?? []) {
         if (e[field] !== undefined) {
@@ -1988,13 +2012,29 @@ export function outsideFolderOk(p: string): boolean {
   return true;
 }
 
+/** Why a manifest may not name a folder to write (`host.outside.write`, a `stdio` server's `outside.write`): one it may not read either
+ *  (`outsideFolderOk`), or one that holds what the person's other programs keep or start from. Undefined: it may. The fence has the
+ *  last word on this computer (`plugin-fence.ts`): the places where a write runs later and the keys' files stay closed in it. */
+export function outsideWriteProblem(p: unknown): string | undefined {
+  if (typeof p !== "string" || !outsideFolderOk(p)) return `"${shown(p)}" isn't a folder it may write: "~/" and a folder, or an absolute path below the disk's top folders, with no ".."; never the whole home or the whole disk`;
+  const parts = p.replace(/^~?\//, "").split("/").filter((s) => s !== "");
+  if (p.startsWith("~/") && parts.length === 1 && WRITE_SHARED.has(parts[0]!.toLowerCase())) return `"${shown(p)}" holds what other programs keep: name the folder in it that is this plugin's own`;
+  return undefined;
+}
+/** Folders of the home many programs share: a plugin names its own folder in one, never the whole of it. */
+const WRITE_SHARED: ReadonlySet<string> = new Set([
+  "library", "documents", "desktop", "downloads", "pictures", "movies", "music", "public", "applications", ".config", ".local", ".cache", ".ssh", ".gnupg", ".aws", ".kube", ".docker", "appdata", "bin",
+]);
+
 /** The OK card's lines for what a plugin names outside its sandbox (P5), each a warning: every program it runs with the
  *  user's own access, and every folder of the user's it reads. */
-export function outsideOkLines(o: { programs: readonly string[]; read: readonly string[] }): string[] {
+export function outsideOkLines(o: { programs: readonly string[]; read: readonly string[]; write?: readonly string[] }): string[] {
   const lines: string[] = [];
   // One line a program: what it is (any arguments the plugin chooses, the user's own access) is the whole of the risk.
   for (const program of o.programs) lines.push(`${OUTSIDE_PROGRAM_LINE}: ${outsideProgramLabel(program)}.`);
   if (o.read.length > 0) lines.push(`It reads ${o.read.length === 1 ? "this folder" : "these folders"} of yours outside its sandbox: ${o.read.join(", ")}.`);
+  const write = o.write ?? [];
+  if (write.length > 0) lines.push(`Careful: it reads, changes and deletes what is in ${write.length === 1 ? "this folder" : "these folders"} of yours, outside its own: ${write.join(", ")}.`);
   return lines;
 }
 

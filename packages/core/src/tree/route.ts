@@ -111,8 +111,13 @@ export function followPlace(o: { self: string; phone?: string; attached: string;
   return { at: name };
 }
 
-/** Local plugin tools run only on a host that has them. The screen helper also brokers phone tabs. */
-export function pluginPlace(o: Parameters<typeof followPlace>[0], screen: boolean): ReturnType<typeof followPlace> {
+/** Where a plugin's call runs, or the one line instead of it. `ran`: said after its answer, where that isn't the environment in use. */
+export type PluginRunsAt = { at: string; ran?: string } | { line: string };
+
+/** Local plugin tools run only on a host that has them. The screen helper also brokers phone tabs. `atHome`: a tool used only from the
+ *  session's own environment runs there, whatever the session is attached to. */
+export function pluginPlace(o: Parameters<typeof followPlace>[0], screen: boolean, atHome = false): PluginRunsAt {
+  if (atHome) { const ran = ranElsewhereLine(o.self, o.attached); return { at: o.self, ...(ran === undefined ? {} : { ran }) }; }
   if (!o.computers.includes(o.attached) && !(screen && o.phone !== undefined)) {
     const host = o.computers.includes(o.self) ? o.self : o.computers[0];
     if (host) return { line: attachFirst(host) };
@@ -120,6 +125,12 @@ export function pluginPlace(o: Parameters<typeof followPlace>[0], screen: boolea
   if (screen) return followPlace(o);
   if (!o.computers.includes(o.attached)) return { line: `This tool isn't installed on ${o.attached}.` };
   return { at: o.attached };
+}
+
+/** The line after the answer of a plugin's call that ran on another environment than the one the session is attached to, so that nobody takes a file
+ *  or a place it names for one of the environment in use. Undefined: it ran there. */
+export function ranElsewhereLine(at: string, attached: string): string | undefined {
+  return at === attached ? undefined : `(This ran on ${at}, where this conversation lives, not on ${attached}, which it is attached to.)`;
 }
 
 export type TreeRoute =

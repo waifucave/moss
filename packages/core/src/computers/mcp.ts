@@ -83,7 +83,12 @@ export interface McpServerPlacement {
   kind: "local" | "remote";
   /** Local servers: the computers that have it, the first first. */
   computers: readonly string[];
+  /** Used only from this computer, by the sessions that live on it (`plugin-place.ts`): `computers` is this one alone, wherever a session is attached. */
+  home?: true;
 }
+
+/** What another computer's call of a server that is used at home only is answered: that computer's session has its own. */
+export const usedAtHomeOnly = (server: string, self: string): string => `${server} on ${self} is used only by the bots and sessions that live there`;
 
 /** The fields a server's tools carry, as the prompt's list gave them. */
 export interface McpFields {
@@ -517,7 +522,11 @@ export class McpRouter {
     const self = this.#o.directory.self();
     if (placement.kind === "local") {
       if (placement.computers.length === 0) throw new ContractError("not_installed", `${server} isn't installed on any environment`);
-      if (ctx.at !== undefined) {
+      if (placement.home === true) {
+        // Used at home only: the session's own computer's copy, wherever it is attached and whatever an old call still names.
+        if (fields.computer) delete input[fields.computer];
+        target = placement.computers[0]!;
+      } else if (ctx.at !== undefined) {
         if (fields.computer) {
           const old = input[fields.computer];
           if (typeof old === "string" && old !== "") {
@@ -610,6 +619,7 @@ export class McpRouter {
     const placement = this.#o.placement(name.server, name.tool);
     const self = this.#o.directory.self();
     if (!placement || (placement.kind === "local" && !placement.computers.includes(self))) throw new ContractError("not_installed", `${name.server} isn't on ${self}`);
+    if (placement.home === true) throw new ContractError("not_installed", usedAtHomeOnly(name.server, self));
     const input = { ...((p.input ?? {}) as Record<string, unknown>) };
     // The folder, under the tool's own field name (its fields here, as the caller's router read them there).
     const field = placement.kind === "remote" ? this.#o.fields(name.server, p.session, name.tool).saveTo : undefined;

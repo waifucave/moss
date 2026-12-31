@@ -588,7 +588,7 @@ export function toolCacheEnv(tmp: string): Record<string, string> {
 /** The fence for a plugin's hook command or stdio MCP server: its plugin's tree, MOSS's run files and shared
  *  packages and its Bun to read; its data and temp folders to write; the package managers' installs to read (`tools`);
  *  any program, fenced the same; its proxy's port (2g). Returns its temp folder and the env it runs with (`toolCacheEnv`). */
-export function toolFence(o: { files: Pick<PluginRunFiles, "guard" | "bin" | "mossHome">; shared?: readonly string[]; pluginRoot: string; pluginId?: string; userHome?: string; name: string; project?: ProjectAccess; proxyPort?: number; openNetwork?: boolean; reads?: readonly string[]; picked?: { read: readonly string[]; write: readonly string[] }; helper?: HelperReach }): { fence: PluginFenceInput; tmp: string; env: Record<string, string> } {
+export function toolFence(o: { files: Pick<PluginRunFiles, "guard" | "bin" | "mossHome">; shared?: readonly string[]; pluginRoot: string; pluginId?: string; userHome?: string; name: string; project?: ProjectAccess; proxyPort?: number; openNetwork?: boolean; reads?: readonly string[]; picked?: { read: readonly string[]; write: readonly string[] }; /** The user's folders its server names to write (`outside.write`), as the OK card listed them. */ writes?: readonly string[]; helper?: HelperReach }): { fence: PluginFenceInput; tmp: string; env: Record<string, string> } {
   const { data, tmp } = fenceFolders(o.files.mossHome, o.pluginId, o.name);
   const userHome = o.userHome ?? homedir();
   const projects = o.project !== undefined ? projectFolders(o.project.dirs, { userHome, mossHome: o.files.mossHome }) : [];
@@ -605,7 +605,7 @@ export function toolFence(o: { files: Pick<PluginRunFiles, "guard" | "bin" | "mo
       // or an export folder read and written. Every deny that comes last (the persistence places, the Keychain, the
       // credential files, the privacy folders) still wins; a pick is never one of them anyway.
       ...((o.picked?.read ?? []).length > 0 ? { picked: o.picked!.read } : {}),
-      write: [...(data !== undefined ? [data] : []), tmp, ...(o.picked?.write ?? [])], exec: "any", tools: true,
+      write: [...(data !== undefined ? [data] : []), tmp, ...(o.picked?.write ?? []), ...(o.writes ?? [])], exec: "any", tools: true,
       network: o.openNetwork === true ? "open" : o.proxyPort !== undefined ? { proxyPort: o.proxyPort } : "none",
       // Its own plugin's helper (§5.2): its socket to connect to (its data folder is read, above).
       ...(o.helper !== undefined ? { sockets: [o.helper.socket] } : {}),

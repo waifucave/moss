@@ -260,6 +260,7 @@ export type PluginSummary = {
   treeHash?: string;
   namespace: string;
   scope: ("bots" | "agents" | "both") | "own-bot";
+  place?: "attached" | "home";
   adult: boolean;
   children: string[];
   labels?: string[];
@@ -308,6 +309,7 @@ export type PluginDetail = {
   treeHash?: string;
   namespace: string;
   scope: ("bots" | "agents" | "both") | "own-bot";
+  place?: "attached" | "home";
   adult: boolean;
   children: string[];
   labels?: string[];

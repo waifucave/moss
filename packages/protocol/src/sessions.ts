@@ -2100,7 +2100,8 @@ export const NoteEvent = sessionEvent("note", {
  *  `ui/message`, which is never the user's, whatever key press or click came with it (§5.5). The turn it starts is the
  *  plugin's; shown with the plugin's name (`from.kind: "plugin"`). */
 export const PluginMessageEvent = sessionEvent("plugin_message", {
-  from: z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId }),
+  /** `sender`: who wrote it, where the plugin hands over a message from outside. The plugin's own word. */
+  from: z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId, sender: utf16(120, 1).optional() }),
   text: utf16(1_000_000),
   /** An MCP Apps page's message: the tool call whose page sent it. */
   app: z.object({ callId: utf16(128, 1) }).optional(),

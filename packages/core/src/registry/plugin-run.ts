@@ -825,6 +825,16 @@ export function pluginBunLaunch(args: readonly string[], base: Readonly<Record<s
   return { cmd: [o.bun ?? pluginBun(o.files.mossHome), ...args], env: guardedPluginEnv(base, o) };
 }
 
+/** What one start of a `stdio` server has beside its manifest's command. */
+export interface ServerStart {
+  /** The user's folders it names to write (`outside.write`), as real paths (`foldersHere`). */
+  writes?: readonly string[];
+  /** The session it runs for, where each session has a process of its own (`process: "session"`). */
+  session?: string;
+}
+/** The environment variable that says so: the id every call carries as `_meta["moss/session"]`. */
+export const SESSION_ENV = "MOSS_SESSION";
+
 /** A plugin's stdio MCP server, as the runtime starts it (#234's checks 4 and 5). Every one, whatever its command, gets
  *  the guarded environment, as a hook does: MOSS's flags in `BUN_OPTIONS`, the plugin's folder, the plugin Bun's
  *  folder first on the PATH (so `sh -c "bun server.ts"` runs guarded on it), and empties for what changes loading, so
@@ -832,7 +842,7 @@ export function pluginBunLaunch(args: readonly string[], base: Readonly<Record<s
  *  `BUN_OPTIONS` back; `BUN_BE_BUN` it never carries, and the guard deletes it. A Bun command runs on the plugin Bun (`pluginBun`); any other program
  *  is the plugin's own, which the OK covers and MOSS doesn't confine. Every plugin-sourced stdio entry goes through
  *  this. */
-export function guardedMcpServer<E extends { command: string; args?: string[]; env?: Record<string, string> }>(entry: E, pluginRoot: string, guard: PluginRunGuard, pluginId?: string, project?: ProjectAccess): E {
+export function guardedMcpServer<E extends { command: string; args?: string[]; env?: Record<string, string> }>(entry: E, pluginRoot: string, guard: PluginRunGuard, pluginId?: string, project?: ProjectAccess, o: ServerStart = {}): E {
   const own = entry.env ?? {};
   refuseReservedPluginEnv(own, `the plugin MCP server at ${pluginRoot} (${basename(entry.command)})`);
   // The runtime starts the server later; this is the last moment MOSS holds it: the bunfig and guard it will preload
@@ -841,12 +851,13 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   const env = guardedPluginEnv({ ...own, PATH: [guard.files.bin, own.PATH ?? process.env.PATH].filter((p) => p !== undefined && p !== "").join(delimiter) }, { pluginRoot, ...guard });
   // Never `BUN_BE_BUN`, not even empty: Bun may take it as set. The runtime's merge copies six baseline names only.
   for (const k of ["NODE_OPTIONS", "NODE_PATH", ...Object.keys(process.env).filter((k) => DROPPED_ENV.test(k) && k !== "BUN_OPTIONS" && k !== "BUN_BE_BUN")]) env[k] = "";
+  if (o.session !== undefined && !o.session.includes("\0")) env[SESSION_ENV] = o.session;
   const command = isBunCommand(entry.command) ? pluginBun(guard.files.mossHome) : entry.command;
   // Under the fence (2f): the command runs through sandbox-exec with a profile for this plugin.
   if (guard.fence !== false && pluginFenceAvailable()) {
     const open = pluginId !== undefined && guard.openNetwork?.(pluginId) === true;
     const proxy = pluginId !== undefined && !open ? guard.proxyFor?.(pluginId) : undefined;
-    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...helperReach(guard, pluginId) });
+    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...((o.writes?.length ?? 0) > 0 ? { writes: o.writes! } : {}), ...helperReach(guard, pluginId) });
     Object.assign(env, toolEnv, proxy?.env ?? {});
     // Started by the runtime, in the folder it chooses; the trampoline makes it its own TCC-responsible process.
     const spawned = fencedSpawn({ cmd: [command, ...(entry.args ?? [])], env, fence, files: guard.files });

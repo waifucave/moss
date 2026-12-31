@@ -679,6 +679,14 @@ export interface SettingsApi {
 
 /** `conversation.read` gives the reads; `conversation.post` gives `note` and `send`, whose turn is the plugin's,
  *  never the user's. Sealed card fields never reach a plugin. */
+/** What `conversation.send` says of a message that came from outside. */
+export interface MessageFrom {
+  /** Who wrote it, in the plugin's own words (another agent's name, a chat's member), one line of at most 120 characters. */
+  sender?: string;
+  /** The message's own id, where it has one, at most 128 characters: sent twice under one id (after a crash, from two watchers), it arrives once. */
+  id?: string;
+}
+
 export interface ConversationApi {
   list(filter?: { bot?: string; kinds?: SessionView["kind"][] }): Promise<SessionView[]>;
   get(session: string): Promise<SessionView>;
@@ -691,7 +699,9 @@ export interface ConversationApi {
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
   /** Starts no turn. A bot reads it with its next one, and its chat doesn't show it: the bot tells the person what matters. */
   note(session: string, note: { label?: string; text: string }): Promise<void>;
-  send(session: string, text: string): Promise<void>;
+  /** Hands a message to a session (a bot's or a coding one) by its id, or to a bot's conversation by the bot's id: it joins the running turn, or starts one that is
+   *  the plugin's, never the person's, and approvals stay as they are. The session is told the plugin's id and `sender`. */
+  send(session: string, text: string, about?: MessageFrom): Promise<void>;
   answer(session: string, callId: string, answers: Record<string, string>): Promise<void>;
 }
 

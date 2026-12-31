@@ -2,7 +2,7 @@
 // (`generated/moss.schema.json`) and its validation (`validate.ts`). Every shape below follows §5.9's reference; the
 // details §5.9 leaves open are noted where they are chosen.
 import { z } from "zod";
-import { LookColor, Os, Platform, RunsOn, Scope, SemverVersion, SessionKind, TopPluginId, COMPUTER_NAME_RE, utf16 } from "@waifucave/moss-protocol";
+import { LookColor, Os, Platform, PluginPlace, RunsOn, Scope, SemverVersion, SessionKind, TopPluginId, COMPUTER_NAME_RE, utf16 } from "@waifucave/moss-protocol";
 import { AUTH_SCHEME_RE } from "../api/keyed-fetch";
 import { DATA_FILE_CAPS, DATA_FILE_TYPES } from "../catalogs/data-files";
 import { TURN_LOCAL_NAME } from "../catalogs/turns";
@@ -177,6 +177,10 @@ export const ModelSchema = z.strictObject({
  *  conversation, side threads and the agents it starts; the owner's rule of November 14, §5.5). */
 export const PartScope = z.union([Scope, z.literal("own-bot")]);
 
+/** Folders of the person's outside the plugin's own data folder that a `stdio` server (or, in `host.outside`, the host half) reads and
+ *  writes: `~/…` or an absolute path. The OK card names each; a change asks again. */
+export const OutsideWrite = z.array(utf16(1024, 1)).min(1).max(8);
+
 export const McpServerSchema = z.strictObject({
   /** `host` is the plugin's own code, served as an MCP server. */
   type: z.enum(["host", "stdio", "http"]),
@@ -234,6 +238,15 @@ export const McpServerSchema = z.strictObject({
   instructions: Path.optional(),
   /** `host` only: bound to its computer, so a local server (§9.1). */
   perComputer: z.boolean().optional(),
+  /** From where it is used while a session is attached to another environment. `attached` (the default): the copy on the environment in use. `home`: always the copy
+   *  on the environment the session or bot lives on, for a tool that holds an identity or a memory; no session of another environment reaches it, and a session whose
+   *  home doesn't have the plugin doesn't have its tools. Left out, the plugin's own `place`. The person's choice in its settings wins over both. */
+  place: PluginPlace.optional(),
+  /** `stdio` only: a process of its own for each session that calls it, for a server that holds one session's state. It gets the session's id in
+   *  `MOSS_SESSION`; every call carries it too, whatever this says (`_meta["moss/session"]`). Left out, one process serves all sessions. */
+  process: z.literal("session").optional(),
+  /** `stdio` only: the folders outside the plugin's data folder it reads and writes (`OutsideWrite`). */
+  outside: z.strictObject({ write: OutsideWrite }).optional(),
   /** `own-bot`: the bot this plugin holds only (inside the bot); else beside it, every bot and coding agent the scope says. */
   scope: PartScope.optional(),
   when: z.strictObject({ os: z.array(Os).min(1).max(3).optional() }).optional(),
@@ -613,6 +626,8 @@ export const ManifestSchema = z.strictObject({
   /** Default "both"; covers mcpServers, skills, agents, hooks. `own-bot`: a bot plugin's own parts, only the sessions of
    *  the bots its tree contributes and the agents they delegate to (a server or hook may still say otherwise). */
   scope: z.union([Scope, z.literal("own-bot")]).optional(),
+  /** From where all its MCP servers are used while a session is attached to another environment (a server's `place`, which wins). */
+  place: PluginPlace.optional(),
   /** Only these Agent backends receive it, e.g. ["claude-code"]. */
   onlyBackends: z.array(EntryId).min(1).max(64).optional(),
   host: z.strictObject({
@@ -633,7 +648,7 @@ export const ManifestSchema = z.strictObject({
      *  card"). `programs`: what its host half runs OUTSIDE the sandbox through `api.outside.run`, with the user's own
      *  access (their sign-ins, their Keychain, their files, their network), each a bare name found on the user's PATH or
      *  an absolute path; only these leave the sandbox. `read`: folders of the user's (`~/…` or an absolute path) its
-     *  host process reads, read only. The OK card names every one with a warning; a change to either list asks for the
+     *  host process reads, read only; `write`: folders it reads and writes. The OK card names every one with a warning; a change to a list asks for the
      *  OK again. A top-level plugin's only, or a child of the app's own trees (which has no card of its own; the build's
      *  copy judges that child alone as running outside). A program may also be a file of one of the plugin's own
      *  downloads, `download:<name>/<path>`: it runs only while the download's hash matched and the file is still the one
@@ -654,6 +669,7 @@ export const ManifestSchema = z.strictObject({
     outside: z.strictObject({
       programs: z.array(utf16(1024, 1)).max(16).optional(),
       read: z.array(utf16(1024, 1)).max(16).optional(),
+      write: OutsideWrite.optional(),
       servers: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SERVERS_MAX).optional(),
       spawns: z.array(z.strictObject({ name: utf16(40, 1).regex(OUTSIDE_SERVER_NAME_RE), program: utf16(1024, 1) })).max(OUTSIDE_SPAWNS_MAX).optional(),
     }).optional(),

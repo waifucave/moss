@@ -48,7 +48,7 @@ import { bridgeToolOf } from "./tool-shows";
 import { waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type BridgeToolDef, type BridgeToolSource, type GlossaryAnswer, type PendingApp } from "./bridge/tools";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { heldIn, heldLines, mayHave } from "./held-tools";
-import { pluginPlace, type PhoneEnvironment } from "../tree/route";
+import { pluginPlace, type PhoneEnvironment, type PluginRunsAt } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
   RUN_TOOL_DESCRIPTION, RUN_TOOL_NAME, RUN_TOOL_SCHEMA, environmentNameIn, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, prepareRunTool, runToolConcurrent,
@@ -451,13 +451,13 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
   type CallArgs = Parameters<BridgeToolSource["call"]>;
   const { gate, execute } = pipeline(d);
   /** Use the live attachment, as in the bot driver. */
-  const placeOf = (s: AgentSessionFacts, found: FoundTool): { at: string } | { line: string } | undefined => {
+  const placeOf = (s: AgentSessionFacts, found: FoundTool): PluginRunsAt | undefined => {
     const env = d.environments;
     const where = env?.of(s.id);
     if (env === undefined || where === undefined) return undefined;
     if (found.server.computers === undefined) return { at: where.attached };
     const self = env.tree.directory.self();
-    return pluginPlace({ self, ...(where.phone === undefined ? {} : { phone: where.phone }), attached: where.attached, computers: found.server.computers, directory: env.tree.directory }, found.tool.followsAttach === true);
+    return pluginPlace({ self, ...(where.phone === undefined ? {} : { phone: where.phone }), attached: where.attached, computers: found.server.computers, directory: env.tree.directory }, found.tool.followsAttach === true, found.server.atHome === true);
   };
   /** The deps a `run_tool` call is checked with, and its per-call concurrency answer is asked with: the same ones,
    *  read live at each call (in memory: this session's servers, the other environments' tools, the tree). */
@@ -554,6 +554,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         // MCP Apps: a successful call of a tool that names a page: the page waits for the agent's own record of this call, whose
         // id is the agent's (`PendingApp.bind`), and its doors are this call's own: the server's, and this session's gate.
         const texts = s.told === undefined || r.final.isError ? [] : textsWithLoad([found.server], (_server, tool) => tool === found.tool.name, s.told);
+        if (place?.ran !== undefined) texts.push(place.ran);
         if (texts.length > 0) r.final.content = [...r.final.content, ...texts.map((t) => ({ type: "text", text: t }))];
         const app = r.out.isError ? undefined : pendingApp(d, s, ctx, found.server, found.tool, { input: g.input, result: pageResult(r.out.content, false, r.result), ...(r.at === undefined ? {} : { at: r.at }) });
         return (display === undefined && app === undefined) || r.final.isError ? r.final : { ...r.final, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };

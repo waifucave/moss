@@ -18,7 +18,7 @@ export interface CapabilityInfo {
 
 export const CAPABILITIES: readonly CapabilityInfo[] = [
   { name: "conversation.read", lets: "Read every bot's conversations and follow them live (there is no per-bot grant yet); sealed card fields never reach it", ok: "reads your conversations with all your bots", warns: false },
-  { name: "conversation.post", lets: "Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's", ok: "leaves notes and sends messages to any of your bots", warns: false },
+  { name: "conversation.post", lets: "Leave any bot or session a note, which only it reads, or send it a message, one from outside too, with who wrote it (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's", ok: "leaves notes and sends messages to any of your bots and sessions", warns: false },
   { name: "memory.read", lets: "Read bots' memories", ok: "reads your bots' memories", warns: false },
   { name: "bots.read", lets: "Read the list of every bot and their settings (there is no per-bot grant yet)", ok: "sees all your bots and their settings", warns: false },
   { name: "routines.read", lets: "Read the list of routines and their runs", ok: "sees your routines and their runs", warns: false },
