@@ -550,11 +550,18 @@ pub fn on_paper() {
     PAPER.set(true);
 }
 
+/// How far a shadow is blurred under a part of this size: one as wide as the part is high has no inside left, and its corners
+/// are painted twice along a thin line.
+fn blur_under(size: egui::Vec2, blur: u8) -> u8 {
+    blur.min((size.min_elem() * 0.8) as u8)
+}
+
 /// The soft surface every part rests on: two shadows, the fill, and a rim that only shows on a like ground.
 pub fn surface(p: &Painter, rect: Rect, radius: u8, look: &Look) {
     let r = CornerRadius::same(radius);
     let (far, near) = if look.dark && DARK_PAGE.get() && !PAPER.get() { (136, 102) } else { (30, 20) };
     for (y, blur, a) in [(10, 30, far), (2, 8, near)] {
+        let blur = blur_under(rect.size(), blur);
         p.add(Shadow { offset: [0, y], blur, spread: 0, color: Color32::from_rgba_unmultiplied(0x0E, 0x0E, 0x11, a) }.as_shape(rect, r));
     }
     p.rect_filled(rect, r, look.card);
@@ -754,6 +761,13 @@ pub fn asked_for<'a>(what: &'a str, word: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shadow_is_never_as_wide_as_its_part_is_high() {
+        // The page's count over a page (30 high) has a little less of it; the bar and every card keep theirs.
+        assert_eq!((blur_under(vec2(190.0, 30.0), 30), blur_under(vec2(190.0, 30.0), 8)), (24, 8));
+        assert_eq!((blur_under(vec2(456.0, BAR), 30), blur_under(vec2(250.0, 372.0), 30)), (30, 30));
+    }
 
     #[test]
     fn japanese_panel_labels_follow_the_host_without_changing_commands() {

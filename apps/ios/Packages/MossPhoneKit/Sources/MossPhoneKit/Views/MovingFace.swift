@@ -32,7 +32,7 @@ struct MovingFace: UIViewRepresentable {
     private var asked: MovingFace?
     private var playing: Task<Void, Never>?
     private var watching: Task<Void, Never>?
-    private var paint: (glow: FaceGlow, gradient: CGGradient?)?
+    private var paint: (glow: FaceGlow, gradient: CGGradient?, bands: CGImage?)?
     /// How long a covered face waits before it looks again.
     static let looksAgain = Duration.milliseconds(250)
 
@@ -115,8 +115,8 @@ struct MovingFace: UIViewRepresentable {
         if let glow = pose.glow {
             context.addPath(body)
             context.clip()
-            if paint?.glow.colors != glow.colors || paint?.glow.finish != glow.finish { paint = (glow, glow.cgGradient) }
-            glow.fill(body, gradient: paint?.gradient, in: context)
+            if paint?.glow.colors != glow.colors || paint?.glow.finish != glow.finish { paint = (glow, glow.cgGradient, glow.cgBands) }
+            glow.fill(body, gradient: paint?.gradient, bands: paint?.bands, in: context)
         } else {
             context.addPath(body)
             context.setFillColor(UIColor(pose.fill).cgColor)

@@ -151,6 +151,8 @@
     "office.said.nameLong": "that name is too long",
     "office.said.noEditor": "{name}: no {app} editor opens it",
     "office.said.notOpens": "{name}: {app} doesn't open {format} files",
+    "office.said.readOnlyFile": "{name} is read-only on {environment}, so it wasn't written over. Save it under another name.",
+    "office.said.unwritableFile": "{name} can't be written on {environment}: the system doesn't allow it there. Save it under another name or in another folder.",
     "office.part.Strict-Open-XML": "Strict Open XML",
     "office.part.equations": "equations",
     "office.part.ink": "ink",

@@ -1,0 +1,228 @@
+diff --git a/crates/text/src/fonts.rs b/crates/text/src/fonts.rs
+index 428956e..89e6f60 100644
+--- a/crates/text/src/fonts.rs
++++ b/crates/text/src/fonts.rs
+@@ -606,6 +606,17 @@ pub fn instance_variations(r: &Resolved) -> Vec<(String, f32)> {
+     face(r.face).info.instances.get(i as usize).map(|n| n.coords.clone()).unwrap_or_default()
+ }
+ 
++/// MOSS: the weight text in `r` is drawn at: its face's own or its named instance's, and a bold's where the family has none
++/// and the bold is made up.
++pub fn weight_of(r: &Resolved) -> f32 {
++    if r.synth_bold {
++        return 700.0;
++    }
++    let f = face(r.face);
++    let own = f.info.weight;
++    f32::from(r.instance.and_then(|i| f.info.instances.get(usize::from(i))).map_or(own, |n| n.weight(own)))
++}
++
+ /// `explicit` axis values over the instance's `base` ones: a tag set explicitly wins, the others
+ /// keep the instance's value. Sorted by tag, as `TextDoc` keeps them.
+ pub fn merge_variations(base: &[(String, f32)], explicit: &[(String, f32)]) -> Vec<(String, f32)> {
+diff --git a/crates/text/src/layout.rs b/crates/text/src/layout.rs
+index 9eb19d9..55b5003 100644
+--- a/crates/text/src/layout.rs
++++ b/crates/text/src/layout.rs
+@@ -372,6 +372,8 @@ struct ShapedGlyph {
+     run: usize,
+     /// Upward baseline offset (baseline shift, plus a synthesized superscript / subscript's).
+     rise: f32,
++    /// MOSS: where a variable fallback face is drawn ([`style_on`]), as [`crate::variable::intern`] has it.
++    variations: u32,
+ }
+ 
+ struct Item {
+@@ -472,6 +474,19 @@ fn ink_x(face: FaceId, gid: u32) -> Option<(f32, f32)> {
+     Some((r.x0 as f32, r.x1 as f32))
+ }
+ 
++/// MOSS: the style text has on `face`: a variable face that fills in for the text's own is drawn at that one's weight, not at
++/// its default, which is the thinnest there is in Noto Sans JP. An axis the text sets itself stays as it is.
++fn style_on<'a>(face: FaceId, primary: &Resolved, style: &'a TextStyle) -> std::borrow::Cow<'a, TextStyle> {
++    use std::borrow::Cow;
++    if face == primary.face || !fonts::face(face).info.variable || style.variations.iter().any(|(t, _)| t == "wght") {
++        return Cow::Borrowed(style);
++    }
++    let mut s = style.clone();
++    s.variations.push(("wght".into(), fonts::weight_of(primary)));
++    // A location that cannot be interned would outline at the default; shape there too.
++    if crate::variable::intern(&s.variations) == 0 { Cow::Borrowed(style) } else { Cow::Owned(s) }
++}
++
+ fn shape_item(chars: &[(usize, char, char)], rtl: bool, face: FaceId, size: f32, style: &TextStyle, run: usize, form: Form) -> Vec<ShapedGlyph> {
+     let f = fonts::face(face);
+     let (Some(font), Some(data)) = (f.font(), f.shaper_data()) else { return Vec::new() };
+@@ -525,6 +540,7 @@ fn shape_item(chars: &[(usize, char, char)], rtl: bool, face: FaceId, size: f32,
+         _ => {}
+     }
+     let out = shaper.shape(buf, harfrust::ShapeOptions::new().features(&feats));
++    let variations = crate::variable::intern(&style.variations);
+     let k = size / f.units_per_em();
+     let hs = style.h_scale;
+     out.glyph_infos()
+@@ -541,6 +557,7 @@ fn shape_item(chars: &[(usize, char, char)], rtl: bool, face: FaceId, size: f32,
+             size,
+             run,
+             rise,
++            variations,
+         })
+         .collect()
+ }
+@@ -766,7 +783,7 @@ impl<'a> Para<'a> {
+         let bidi = BidiInfo::new(text, default_level);
+         let base_rtl = bidi.paragraphs[0].level.is_rtl();
+         let chars = char_forms(text, base, runs, primaries, &bidi);
+-        let items = build_items(text, &chars, runs.list);
++        let items = build_items(text, &chars, runs.list, primaries);
+         // Prefix widths and the preceding non-whitespace boundary make candidate line widths O(1).
+         // Every-line composition evaluates O(n²) candidate breaks; summing each candidate's bytes
+         // or rescanning its trailing whitespace would otherwise add another factor of text length.
+@@ -959,6 +976,8 @@ impl<'a> Para<'a> {
+             for k in idx {
+                 for g in self.items[k].glyphs_in(&run) {
+                     let st = &self.runs[g.run].1;
++                    // MOSS: a face that fills in at the text's own weight needs no bold made up.
++                    let weighted = g.face != self.primaries[g.run].face && g.variations != 0;
+                     let x0 = pen;
+                     pen += g.pre;
+                     glyphs.push(Glyph {
+@@ -968,12 +987,12 @@ impl<'a> Para<'a> {
+                         y: -g.dy - g.rise,
+                         size: g.size,
+                         cluster: self.base + g.cluster,
+-                        synth_bold: self.primaries[g.run].synth_bold || st.faux_bold,
++                        synth_bold: (self.primaries[g.run].synth_bold && !weighted) || st.faux_bold,
+                         synth_italic: self.primaries[g.run].synth_italic || st.faux_italic,
+                         h_scale: st.h_scale,
+                         v_scale: st.v_scale,
+                         run: g.run,
+-                        variations: self.variation_ids[g.run],
++                        variations: if g.face == self.primaries[g.run].face { self.variation_ids[g.run] } else { g.variations },
+                     });
+                     pen += g.adv;
+                     if space_extra > 0.0 && self.text[g.cluster..].starts_with(' ') && g.cluster < ce {
+@@ -1103,7 +1122,7 @@ fn char_forms(text: &str, base: usize, runs: Runs, primaries: &[Resolved], bidi:
+ }
+ 
+ /// Runs of chars with the same face, direction, form, run and CJK vertical flag, shaped as one.
+-fn build_items(text: &str, chars: &[CharInfo], runs: &[(Range<usize>, TextStyle)]) -> Vec<Item> {
++fn build_items(text: &str, chars: &[CharInfo], runs: &[(Range<usize>, TextStyle)], primaries: &[Resolved]) -> Vec<Item> {
+     let key = |c: &CharInfo| (c.3, c.4, c.5, c.6, runs.get(c.6).is_some_and(|run| run.1.vertical) && crate::is_cjk(c.1));
+     let mut items: Vec<Item> = Vec::new();
+     let mut i = 0;
+@@ -1121,7 +1140,7 @@ fn build_items(text: &str, chars: &[CharInfo], runs: &[(Range<usize>, TextStyle)
+             Form::TrueScript => style.size,
+             _ => style.glyph_size(),
+         };
+-        let mut glyphs = shape_item(&sub, rtl, face, size, style, si, form);
++        let mut glyphs = shape_item(&sub, rtl, face, size, &style_on(face, &primaries[si], style), si, form);
+         space_item(&mut glyphs, style, text, true);
+         let end = if j < chars.len() { chars[j].0 } else { text.len() };
+         items.push(Item::new(chars[i].0..end, rtl, glyphs));
+@@ -1345,3 +1364,65 @@ pub fn measure(text: &str, style: &TextStyle) -> f32 {
+ 
+ #[cfg(test)]
+ mod tests;
++
++#[cfg(test)]
++mod moss_weight_tests {
++    use super::*;
++
++    /// The face the page fills Japanese in with; the program doesn't carry it, so the test hands it over.
++    fn japanese() -> FaceId {
++        static FACE: std::sync::OnceLock<FaceId> = std::sync::OnceLock::new();
++        *FACE.get_or_init(|| fonts::add_font_data(include_bytes!("../../../assets/moss-fonts/NotoSansJP.ttf").to_vec())[0])
++    }
++
++    fn shaped(face: FaceId, style: &TextStyle, text: &str) -> Vec<ShapedGlyph> {
++        let chars: Vec<_> = text.char_indices().map(|(b, c)| (b, c, c)).collect();
++        shape_item(&chars, false, face, 40.0, style, 0, Form::Normal)
++    }
++
++    #[test]
++    fn japanese_has_the_weight_of_the_text_it_stands_in() {
++        let (jp, plain) = (japanese(), TextStyle::default());
++        for (style, weight) in [("Regular", 400.0), ("Medium", 500.0), ("Bold", 700.0)] {
++            let inter = fonts::resolve("Inter", style);
++            assert_eq!(style_on(jp, &inter, &plain).variations, [("wght".to_string(), weight)], "{style}");
++            assert!(style_on(inter.face, &inter, &plain).variations.is_empty(), "the text's own face is as it was");
++        }
++        let set = TextStyle { variations: vec![("wght".into(), 250.0)], ..TextStyle::default() };
++        assert_eq!(style_on(jp, &fonts::resolve("Inter", "Bold"), &set).variations, set.variations, "a weight set in the text stays");
++        let glyph = shaped(jp, &plain, "春")[0].id;
++        let ink = |w: f32| crate::variable::outline_units_at(jp, glyph, &[("wght".into(), w)]).map(|p| kurbo::Shape::area(&*p).abs());
++        assert!(ink(100.0) < ink(400.0) && ink(400.0) < ink(700.0));
++    }
++
++    #[test]
++    fn a_made_up_bold_is_the_faces_own_in_japanese() {
++        let jp = japanese();
++        let bold = TextStyle { family: "Noto Serif".into(), style: "Bold".into(), size: 40.0, ..TextStyle::default() };
++        let lay = layout_uncached("a春", &bold, &ParagraphStyle::default());
++        let [a, spring] = &lay.glyphs[..] else { panic!("{} glyphs", lay.glyphs.len()) };
++        assert!(a.synth_bold && spring.face == jp && !spring.synth_bold);
++        assert_eq!(*crate::variable::coords(spring.variations), [("wght".to_string(), 700.0)]);
++    }
++
++    /// An existing document keeps its layout: every character of the face is as wide in the text's weight as in the thinnest.
++    #[test]
++    fn japanese_takes_the_same_room_in_every_weight() {
++        let (jp, plain) = (japanese(), TextStyle::default());
++        let at = |weight: f32| TextStyle { variations: vec![("wght".into(), weight)], ..TextStyle::default() };
++        let styles = [at(400.0), at(500.0), at(700.0)];
++        let japanese = |c: char| matches!(u32::from(c), 0x3000..=0x30FF | 0x31F0..=0x31FF | 0x3400..=0x9FFF | 0xF900..=0xFAFF | 0xFF01..=0xFFEF);
++        let (mut seen, mut others) = (0, Vec::new());
++        for c in (0x20..0x2_FFFF).filter_map(char::from_u32).filter(|c| fonts::face(jp).has_char(*c)) {
++            let width = |s: &TextStyle| shaped(jp, s, c.encode_utf8(&mut [0; 4])).iter().map(|g| g.adv).sum::<f32>();
++            let was = width(&plain);
++            seen += 1;
++            if styles.iter().any(|s| (width(s) - was).abs() > 0.001) {
++                assert!(!japanese(c), "{c} changes its width");
++                others.push(c);
++            }
++        }
++        println!("{seen} characters, {} of them change their width: {}", others.len(), others.iter().collect::<String>());
++        assert!(seen > 10_000);
++    }
++}
+diff --git a/crates/text/src/layout/tests.rs b/crates/text/src/layout/tests.rs
+index bf275ca..02a06b0 100644
+--- a/crates/text/src/layout/tests.rs
++++ b/crates/text/src/layout/tests.rs
+@@ -510,7 +510,7 @@ fn a_later_vertical_run_keeps_the_first_line_baseline() {
+ /// with a full scan for ascending, descending and unordered clusters.
+ #[test]
+ fn item_glyphs_in_matches_a_full_scan() {
+-    let glyph = |cluster| ShapedGlyph { face: 0, id: cluster as u32, cluster, adv: 1.0, pre: 0.0, dx: 0.0, dy: 0.0, size: 10.0, run: 0, rise: 0.0 };
++    let glyph = |cluster| ShapedGlyph { face: 0, id: cluster as u32, cluster, adv: 1.0, pre: 0.0, dx: 0.0, dy: 0.0, size: 10.0, run: 0, rise: 0.0, variations: 0 };
+     let asc: Vec<usize> = vec![0, 0, 1, 3, 3, 3, 5, 8];
+     let desc: Vec<usize> = asc.iter().rev().copied().collect();
+     let mixed: Vec<usize> = vec![3, 0, 5, 1, 8, 3, 0, 3];
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index a915804..07260ee 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -448,9 +448,19 @@ pub fn install(ctx: &egui::Context, t: &Tokens, language: &str) {
+     install_script_fallbacks(&mut fonts, language);
+     #[cfg(target_arch = "wasm32")]
+     {
+-        fonts.font_data.insert("moss-jp".into(), Arc::new(FontData::from_static(effectcraft_text::fonts::JAPANESE_FACE)));
+-        for stack in fonts.families.values_mut() {
+-            stack.push("moss-jp".into());
++        // One file with every weight in it, whose default is the thinnest: each family takes it at the weight of its own face.
++        for (name, weight) in [("moss-jp", 400.0), ("moss-jp-medium", 500.0), ("moss-jp-semibold", 600.0)] {
++            let coords = egui::epaint::text::VariationCoords::new([(b"wght", weight)]);
++            let face = FontData::from_static(effectcraft_text::fonts::JAPANESE_FACE).tweak(egui::FontTweak { coords, ..Default::default() });
++            fonts.font_data.insert(name.into(), Arc::new(face));
++        }
++        for (family, stack) in &mut fonts.families {
++            let face = match family {
++                FontFamily::Name(name) if &**name == "medium" => "moss-jp-medium",
++                FontFamily::Name(name) if &**name == "semibold" => "moss-jp-semibold",
++                _ => "moss-jp",
++            };
++            stack.push(face.into());
+         }
+     }
+     craft_ui::fonts::load(ctx, fonts);

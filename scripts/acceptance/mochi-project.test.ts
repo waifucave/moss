@@ -2,7 +2,7 @@
 // The existing plugin-app unit also opens and saves through the editor frame.
 import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../packages/core/src/computers/api";
@@ -86,6 +86,11 @@ test("Mochi Maker opens and saves a changed project through the engine's picked-
     await desktop.saveProject("絵", "絵", [["mochi-project.json", new TextEncoder().encode('{"v":4}')]], "k");
     expect(await readFile(join(folder, backups[0]!), "utf8")).toBe(andNewPicture);
     expect(await readFile(join(folder, "notes.txt"), "utf8")).toBe("mine");
+    // A file the person marked read-only is left as it is, and they hear which and where, in words.
+    await chmod(join(folder, "mochi-project.json"), 0o444);
+    await expect(desktop.saveProject("絵", "絵", [["mochi-project.json", new TextEncoder().encode('{"v":5}')]], "k")).rejects.toThrow("mochi-project.json is read-only on this environment");
+    expect(await readFile(join(folder, "mochi-project.json"), "utf8")).toBe('{"v":4}');
+    await chmod(join(folder, "mochi-project.json"), 0o644);
     link.close();
   } finally { await stop(); await rm(home, { recursive: true, force: true }); }
 });
