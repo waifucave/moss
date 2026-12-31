@@ -739,6 +739,7 @@ public struct MossRoot: View {
                                places: (bots.pinned + bots.others).map { FilePlace(id: $0.id, name: $0.bot.name, bot: $0.bot) },
                                open: open, choose: { id in if let paired { select(id, on: paired) } }))
         .environment(\.nowMs, real ? nil : Fake.now)
+        .restWatched()
         .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
@@ -1485,6 +1486,7 @@ public struct MossCodeRoot: View {
                                    open: open, choose: chose))
         }
         .environment(\.nowMs, real ? nil : Fake.now)
+        .restWatched()
         .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)

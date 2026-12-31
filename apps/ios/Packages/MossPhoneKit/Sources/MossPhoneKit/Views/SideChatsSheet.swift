@@ -12,6 +12,7 @@ struct SideChatsSheet: View {
     @State private var open: ConversationModel?
     @State private var renaming = false
     @State private var title = ""
+    @State private var deleting: SessionRow?
     @State private var failed = false
     private var chats: [SessionRow] { sessions.beside.of(session) }
     private var shown: SessionRow? { chats.first { $0.id == chat } }
@@ -27,8 +28,13 @@ struct SideChatsSheet: View {
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier("side-chats-title")
                 Spacer(minLength: 8)
                 if let shown {
-                    Button { title = shown.title ?? ""; renaming = true } label: { MossGlyph(.pencil, size: 20).frame(width: 44, height: 44).contentShape(.rect) }
-                        .buttonStyle(.plain).accessibilityLabel("Rename").accessibilityIdentifier("side-chat-rename")
+                    Menu {
+                        Button(phoneText("Rename"), menu: .pencil) { title = shown.title ?? ""; renaming = true }.accessibilityIdentifier("side-chat-rename")
+                        if sessions.offersDeletion(shown) {
+                            Button(phoneText("Delete"), menu: .trash, role: .destructive) { deleting = shown }.accessibilityIdentifier("side-chat-delete")
+                        }
+                    } label: { MossGlyph(.more, size: 22).frame(width: 44, height: 44).contentShape(.rect) }
+                        .buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("side-chat-more")
                 }
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             }
@@ -56,6 +62,7 @@ struct SideChatsSheet: View {
             }
             .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
         }
+        .modifier(ConfirmSessionDeletion(model: sessions, target: $deleting))
         .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
         .tint(.primary)
         // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).

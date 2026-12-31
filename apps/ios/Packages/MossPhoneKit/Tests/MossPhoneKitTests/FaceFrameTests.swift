@@ -17,6 +17,80 @@ final class FaceFrameTests: XCTestCase {
         XCTAssertEqual(BotState.idle.mood(waiting: false, working: true), .working)
     }
 
+    func testABotWithNothingToDoMovesCalmlyWhileThePhoneSavesItsBattery() {
+        XCTAssertEqual(BotFaceView.interval(mood: .idle, inPanel: false, saving: true), 1.0 / 15, accuracy: 1e-9)
+        XCTAssertEqual(BotFaceView.interval(mood: .idle, inPanel: false, saving: false), 1.0 / 30, accuracy: 1e-9)
+        for panel in [false, true] {
+            for mood in [BotFaceView.Mood.working, .asking, .thinking, .asleep] {
+                XCTAssertEqual(BotFaceView.interval(mood: mood, inPanel: panel, saving: true), BotFaceView.interval(mood: mood, inPanel: panel, saving: false))
+            }
+        }
+    }
+
+    func testAFaceIsCoveredByAPageOverAllOfItOnly() {
+        let face = CGRect(x: 160, y: 60, width: 72, height: 72)
+        XCTAssertTrue(FaceCover.covers(face, with: CGRect(x: 0, y: 0, width: 402, height: 874)))
+        XCTAssertFalse(FaceCover.covers(face, with: CGRect(x: 0, y: 437, width: 402, height: 437)), "a sheet at half height leaves it in sight")
+        XCTAssertFalse(FaceCover.covers(face, with: CGRect(x: 0, y: 90, width: 402, height: 784)), "a part of it still shows")
+    }
+
+    /// The view that draws a moving face and the page's own drawing of a still one show the same picture, in every material, light and dark. Both are printed,
+    /// one beside the other.
+    func testAMovingFaceLooksAsItDoesStandingStill() async throws {
+        let side = 64 * BotFaceView.canvasScale, scale: CGFloat = 3
+        let cells: [(String?, String, Bool)] = [nil, "glow", "clay", "glass", "fold"].flatMap { m in [(m, "tile", false), (m, "drop", true)] }
+        let format = UIGraphicsImageRendererFormat(); format.scale = scale; format.opaque = false
+        var pairs: [(UIImage, UIImage, Bool)] = []
+        for (material, shape, dark) in cells {
+            let key = UUID().uuidString, face = BotFaceSpec(shape: shape, color: "coral", material: material), look = BotFaceView.look(name: "Alpha", face: face)
+            var last: FaceAnimator.Frame?
+            for _ in 0..<40 { last = await FaceAnimator.shared.frame(key: key, look: look, name: "Alpha", face: face, mood: "thinking", size: 64, dark: dark, dt: 1.0 / 30) }
+            await FaceAnimator.shared.drop(key)
+            let pose = try XCTUnwrap(last)
+            let page = ImageRenderer(content: Canvas { context, bounds in pose.draw(in: &context, bounds: bounds) }.frame(width: side, height: side))
+            page.scale = scale
+            let still = try XCTUnwrap(page.uiImage)
+            let standing = StandingFace(); standing.pose = pose
+            let view = FaceCanvas(standing)
+            view.frame = CGRect(x: 0, y: 0, width: side, height: side)
+            view.shows(MovingFace(look: look, name: "Alpha", face: face, mood: .thinking, dark: dark, size: 64, inPanel: false, contour: false, stands: "", standing: standing))
+            let moving = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in view.draw(view.bounds) }
+            view.ends()
+            pairs.append((still, moving, dark))
+            let a = try pixels(still), b = try pixels(moving)
+            XCTAssertEqual(a.count, b.count)
+            let apart = zip(a, b).map { abs(Int($0) - Int($1)) }
+            // The two renderers round an edge differently; the surfaces are the same.
+            let off = apart.filter { $0 > 12 }.count
+            print("MASCOT same \(material ?? "flat") \(dark ? "dark" : "light"): mean \(String(format: "%.3f", Double(apart.reduce(0, +)) / Double(apart.count))) of 255, off \(off) of \(apart.count), most \(apart.max() ?? 0)")
+            XCTAssertLessThan(Double(off) / Double(apart.count), 0.01, "\(material ?? "flat")")
+        }
+        let sheet = UIGraphicsImageRenderer(size: CGSize(width: side * 5, height: side * 4), format: format).image { c in
+            for (i, pair) in pairs.enumerated() {
+                let x = CGFloat(i / 2) * side, y = CGFloat(i % 2) * 2 * side
+                (pair.2 ? UIColor.black : UIColor.white).setFill()
+                c.fill(CGRect(x: x, y: y, width: side, height: side * 2))
+                pair.0.draw(at: CGPoint(x: x, y: y)); pair.1.draw(at: CGPoint(x: x, y: y + side))
+            }
+        }
+        let text = Array(try XCTUnwrap(sheet.pngData()).base64EncodedString())
+        print("IW @@BEGIN test moss-faces-still-over-moving.png \(text.count)")
+        for i in stride(from: 0, to: text.count, by: 300) { print("IW @@D \(String(text[i..<min(i + 300, text.count)]))") }
+        print("IW @@END moss-faces-still-over-moving.png")
+    }
+
+    private func pixels(_ image: UIImage) throws -> [UInt8] {
+        let cg = try XCTUnwrap(image.cgImage), w = Int((64 * BotFaceView.canvasScale * 3).rounded(.down))
+        var data = [UInt8](repeating: 0, count: w * w * 4)
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        try data.withUnsafeMutableBytes { raw in
+            let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: w, height: w, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: w))
+        }
+        return data
+    }
+
     func testFeedMoodsAndLocalAttention() {
         for name in ["listening", "thinking", "working", "asking", "stuck", "done", "asleep"] {
             XCTAssertEqual(BotState.idle.mood(waiting: false, working: false, activity: name).rawValue, name)

@@ -112,22 +112,24 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
             else -> close()
         }
     }
-    ModalBottomSheet(onDismissRequest = { shut() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-        // Pulled down with something unsaved, it stays and asks.
-        confirmValueChange = { to -> if (to == SheetValue.Hidden && unsaved) { shut(); false } else true }),
-        containerColor = c.background) {
+    val column = LocalPanelColumn.current
+    val tab = PanelTab.Own(when (action) { CodeAction.Changes -> CodePage.Changes; CodeAction.Options -> CodePage.Options; else -> CodePage.Files })
+    val within = search || path.isNotEmpty() || patch != null
+    val page: @Composable () -> Unit = {
         BackHandler(search || path.isNotEmpty() || patch != null || unsaved) { back() }
         leaving?.let { then -> if (edit != null) UnsavedFile(edit, here, { leaving = null }) { sessions.endEdit(id, edit.path); leaving = null; then() } }
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp).testTag("panel-" + action.name)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (search || path.isNotEmpty() || patch != null) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
-                NameText(hit?.path ?: (if (search) phoneText("Search all files") else null) ?: preview ?: patch?.path ?: path.ifEmpty { phoneText(action.name) }, MossType.title, c.text, Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if (column == null) .9f else 1f).testTag("panel-" + action.name)) {
+            if (column != null) PanelHead(tab, { shut() }, within = within, before = ::leave)
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            if (column == null || within || canSearch && action == CodeAction.Files) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (within) IconButton(onClick = { back() }) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
+                NameText(hit?.path ?: (if (search) phoneText("Search all files") else null) ?: preview ?: patch?.path ?: path.ifEmpty { if (column == null) phoneText(action.name) else "" }, MossType.title, c.text, Modifier.weight(1f))
                 if (action == CodeAction.Files && !search && canSearch) {
                     TextButton({ search = true }, Modifier.testTag("find-files")) { Text(phoneText("Search all")) }
                 }
-                TextButton(onClick = { shut() }) { Text(phoneText("Done")) }
+                if (column == null) TextButton(onClick = { shut() }) { Text(phoneText("Done")) }
             }
-            PanelTabs(PanelTab.Own(when (action) { CodeAction.Changes -> CodePage.Changes; CodeAction.Options -> CodePage.Options; else -> CodePage.Files }), before = ::leave)
+            if (column == null) PanelTabs(tab, before = ::leave)
             val shown = patch
             when {
                 search && hit == null -> if (canSearch) FolderResults(id, code, searchState) { picked ->
@@ -192,7 +194,12 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                 }
             }
         }
+        }
     }
+    if (column != null) Beside(column, page) else ModalBottomSheet(onDismissRequest = { shut() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        // Pulled down with something unsaved, it stays and asks.
+        confirmValueChange = { to -> if (to == SheetValue.Hidden && unsaved) { shut(); false } else true }),
+        containerColor = c.background) { page() }
 }
 
 /** The session's own switches. What the environment says after a press is what shows. */
