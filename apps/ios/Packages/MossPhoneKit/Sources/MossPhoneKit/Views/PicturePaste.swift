@@ -1,4 +1,5 @@
 import ObjectiveC
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -32,6 +33,21 @@ import UniformTypeIdentifiers
         objc_setAssociatedObject(field, &Self.taker, self, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         guard let was = object_getClass(field), !NSStringFromClass(was).hasPrefix(Self.mark) else { return }
         object_setClass(field, Self.taught(was))
+    }
+
+    /// Where the message box's own field stands.
+    weak var place: UIView?
+    /// Whether `field` is that one: just after a tap out of another field (a search) the keyboard still belongs to that other one.
+    func isOwn(_ field: UIResponder) -> Bool {
+        guard let place, let field = field as? UIView, let window = place.window, field.window === window else { return false }
+        let at = field.convert(field.bounds, to: window)
+        return place.convert(place.bounds, to: window).insetBy(dx: -1, dy: -1).contains(CGPoint(x: at.midX, y: at.midY))
+    }
+    /// Lies behind the field, at its size.
+    struct Place: UIViewRepresentable {
+        let pastes: PicturePaste
+        func makeUIView(context: Context) -> UIView { let view = UIView(); view.isUserInteractionEnabled = false; return view }
+        func updateUIView(_ view: UIView, context: Context) { pastes.place = view }
     }
 
     private static let mark = "MossPastes_"

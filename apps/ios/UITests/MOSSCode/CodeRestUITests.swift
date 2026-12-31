@@ -26,29 +26,23 @@ final class CodeRestUITests: XCTestCase {
         print("IW @@END \(file)")
     }
 
+    private var panels: CodePanels { CodePanels(app: app) }
     /// A panel of the sample session `c3`, by its line in the session's menu.
     private func open(_ panel: String, _ more: [String] = []) {
-        app.launchArguments = ["-screen", "session", "-open", "c3", "-scenario", "work", "-stillMotion", "-moss.phone.language", "en"] + more
+        app.launchArguments = CodePanels.session + more
         app.launch()
-        let menu = app.buttons["session-more"].firstMatch
-        XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
-        menu.tap()
-        let rows = app.descendants(matching: .any)["session-menu"].firstMatch
-        // The files stand in the menu itself, the other panels behind its last row.
-        for name in panel == "Files" ? [panel] : ["More", panel] {
-            let line = rows.buttons[name].firstMatch
-            XCTAssertTrue(line.waitForExistence(timeout: 10), name)
-            Thread.sleep(forTimeInterval: 0.8)
-            line.tap()
-        }
+        panels.open(panel)
     }
-    private func newTerminal() {
-        let new = app.buttons["New terminal"].firstMatch
-        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        // The sheet is still on its way up.
-        Thread.sleep(forTimeInterval: 0.8)
-        new.tap()
-        XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10), "the terminal is open")
+    private func newTerminal() { panels.newTerminal() }
+    /// Whether the keys come to stand on the screen, or leave it. An iPad's stay in the test tool's tree under the screen's edge, on their way up too.
+    private func keysStand(_ there: Bool, within time: TimeInterval) -> Bool {
+        let screen = app.windows.firstMatch.frame, end = Date().addingTimeInterval(time)
+        repeat {
+            let key = app.keys["p"].firstMatch
+            if (key.exists && key.isHittable && screen.contains(key.frame)) == there { Thread.sleep(forTimeInterval: 0.4); return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < end
+        return false
     }
     private func shows(_ words: String, _ why: String) {
         let screen = app.staticTexts["terminal-screen"].firstMatch
@@ -63,7 +57,7 @@ final class CodeRestUITests: XCTestCase {
     private func terminalKeyByKey(_ look: String, _ more: [String]) throws {
         open("Terminal", more)
         newTerminal()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "a new terminal takes the keys at once")
+        XCTAssertTrue(keysStand(true, within: 20), "a new terminal takes the keys at once")
         for letter in ["p", "i", "c", "k"] { app.keys[letter].firstMatch.tap() }
         shows("$ pick", "each letter comes as it is typed")
         try shot("terminal-shell-\(look)")
@@ -83,8 +77,8 @@ final class CodeRestUITests: XCTestCase {
         app.keys["c"].firstMatch.tap()
         shows("$ x^C", "Control goes with the next letter")
         XCTAssertFalse(control.isSelected)
-        app.buttons["Hide keyboard"].firstMatch.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        app.buttons["terminal-keyboard"].firstMatch.tap()
+        XCTAssertTrue(keysStand(false, within: 10), "the keys go")
         XCTAssertTrue(app.buttons["Send"].firstMatch.waitForExistence(timeout: 10), "a whole line can be written too")
         try shot("terminal-line-\(look)")
     }
@@ -133,6 +127,8 @@ final class CodeRestUITests: XCTestCase {
         XCTAssertTrue((words.value as? String)?.contains("// it's \"slow\" -- wait") == true, "typed as it is, no curly quotes: \(words.value ?? "")")
         XCTAssertTrue(save.isEnabled)
         try shot("file-edit-\(look)")
+        let bar = app.navigationBars.allElementsBoundByIndex.last?.staticTexts.allElementsBoundByIndex.map(\.label) ?? []
+        XCTAssertEqual(bar, ["File Retry.swift"], "the open file is said as a file, once")
         // Another version is there by now.
         save.tap()
         let replace = app.buttons["Replace with mine"].firstMatch
@@ -177,12 +173,9 @@ final class CodeRestUITests: XCTestCase {
 
     /// A sample page the session opened, watched.
     private func watchPage(_ more: [String]) {
-        open("Browser", more)
-        let address = app.textFields["browser-address"].firstMatch
-        XCTAssertTrue(address.waitForExistence(timeout: 10))
-        address.tap(); address.typeText("https://example.com/reports/q3")
-        app.buttons["Open in session"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["tab-point"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        app.launchArguments = CodePanels.session + more
+        app.launch()
+        panels.watchPage()
     }
 
     /// A part of the page, or an area of it, goes into the message.
@@ -224,8 +217,7 @@ final class CodeRestUITests: XCTestCase {
         let device = app.buttons["page-device"].firstMatch
         XCTAssertTrue(device.waitForExistence(timeout: 20))
         func says(_ size: String) {
-            let there = expectation(for: NSPredicate(format: "value == %@", size), evaluatedWith: device)
-            XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(device.value ?? "")")
+            XCTAssertTrue(device.wait(for: \.spokenValue, toEqual: size, timeout: 10), "\(size): \(device.spokenValue), the size still asked: \(app.textFields["Width"].firstMatch.exists)")
         }
         func press(_ row: String) {
             device.tap()
@@ -242,9 +234,40 @@ final class CodeRestUITests: XCTestCase {
         let width = app.textFields["Width"].firstMatch
         XCTAssertTrue(width.waitForExistence(timeout: 10))
         try shot("page-size-\(look)")
-        width.tap(); width.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "412")
-        app.buttons["Apply"].firstMatch.tap(); says("412 × 390")
+        // It has the cursor already, behind its last digit, and the keys for numbers.
+        XCTAssertTrue(app.keys["4"].firstMatch.wait(for: \.isHittable, toEqual: true, timeout: 10), "the field has the keys")
+        for left in ["84", "8", ""] {
+            app.keys.matching(NSPredicate(format: "label ==[c] 'delete'")).firstMatch.tap()
+            if !left.isEmpty { XCTAssertTrue(width.wait(for: \.spokenValue, toEqual: left, timeout: 5), "\(left): \(width.spokenValue)") }
+        }
+        XCTAssertFalse(app.buttons["Apply"].firstMatch.isEnabled, "nothing is no size")
+        for digit in ["4", "1", "2"] { app.keys[digit].firstMatch.tap() }
+        XCTAssertTrue(width.wait(for: \.spokenValue, toEqual: "412", timeout: 5), width.spokenValue)
+        try shot("page-typed-\(look)")
+        app.buttons["Apply"].firstMatch.tap()
+        try shot("page-pressed-\(look)")
+        says("412 × 390")
+        try shot("page-sized-\(look)")
         press("Fit"); says("Fit")
+    }
+
+    /// A new name is taken at the first press on Save.
+    func testASessionIsRenamed() throws {
+        app.launchArguments = ["-screen", "session", "-scenario", "codeLayout", "-open", "c1", "-stillMotion", "-moss.phone.language", "en"]
+        app.launch()
+        let more = app.buttons["session-more"].firstMatch, rename = app.buttons["Rename"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 40)); more.tap()
+        XCTAssertTrue(rename.waitForExistence(timeout: 10)); rename.tap()
+        let ask = app.alerts["Rename session"], field = ask.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 0.8)
+        field.typeText(" today")
+        let name = field.spokenValue
+        XCTAssertTrue(name.hasSuffix("today"), name)
+        ask.buttons["Save"].firstMatch.tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 5), "the question closes")
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'session-title' AND label == %@", name)).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "the session has the new name")
     }
 
     /// A routine is set up with pickers: when it runs, its folder, and the agent with its model.
@@ -252,18 +275,10 @@ final class CodeRestUITests: XCTestCase {
     func testARoutineIsSetUpDark() throws { try routine("dark", ["-dark"]) }
     func testARoutineIsSetUpLargestText() throws { try routine("largest", largest) }
     private func routine(_ look: String, _ more: [String]) throws {
-        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-stillMotion", "-searchOpen", "-moss.phone.language", "en"] + more
+        app.launchArguments = CodePanels.list + more
         app.launch()
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 40))
-        if !app.keyboards.firstMatch.waitForExistence(timeout: 5) { search.tap() }
-        search.typeText(">Routines")
-        let place = app.buttons["Routines"].firstMatch
-        XCTAssertTrue(place.wait(for: \.isHittable, toEqual: true, timeout: 10)); place.tap()
-        let new = app.buttons["New routine"].firstMatch
-        XCTAssertTrue(new.wait(for: \.isHittable, toEqual: true, timeout: 10)); new.tap()
+        panels.newRoutine()
         let name = app.textFields["code-routine-name"].firstMatch
-        XCTAssertTrue(name.wait(for: \.isHittable, toEqual: true, timeout: 10))
         name.tap(); name.typeText("Morning look")
         let told = app.descendants(matching: .any)["code-routine-instructions"].firstMatch
         told.tap(); told.typeText("Look over the open changes")
@@ -288,4 +303,8 @@ final class CodeRestUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "it is in the list")
         XCTAssertTrue(row.label.contains("Mon"), row.label)
     }
+}
+
+extension XCUIElement {
+    var spokenValue: String { value as? String ?? "" }
 }

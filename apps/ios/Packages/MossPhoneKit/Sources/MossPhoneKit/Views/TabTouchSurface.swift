@@ -78,11 +78,17 @@ struct TabKeyboard: UIViewRepresentable {
 
     func updateUIView(_ v: KeyInputView, context: Context) {
         v.onText = onText; v.onReturn = onReturn; v.onBackspace = onBackspace
-        if active, !v.isFirstResponder { DispatchQueue.main.async { _ = v.becomeFirstResponder() } }
-        if !active, v.isFirstResponder { _ = v.resignFirstResponder() }
+        v.wants(active)
     }
 
     final class KeyInputView: UIView, UIKeyInput {
+        private var wanted = false
+        /// Takes the keyboard, or lets it go. When its turn comes it looks again: by then a question may have opened, whose fields have the keyboard.
+        func wants(_ on: Bool) {
+            wanted = on
+            if on, !isFirstResponder { DispatchQueue.main.async { [weak self] in if let self, self.wanted { _ = self.becomeFirstResponder() } } }
+            if !on, isFirstResponder { _ = resignFirstResponder() }
+        }
         var onText: (String) -> Void = { _ in }
         var onReturn: () -> Void = {}
         var onBackspace: () -> Void = {}

@@ -19,7 +19,7 @@ enum AuditRunner {
             // complete in time"), whatever the conversation holds (visualReply below is one).
             ("startAgent", ["-screen", "conversation", "-scenario", "startAgent", "-draft", "A short note"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard", "-draft", "A short note"]),
             ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"]),
-            ("warnings", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note"]), ("warningsDark", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note", "-dark"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
+            ("warnings", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note"]), ("warningsDark", ["-screen", "conversation", "-scenario", "warnings", "-draft", "A short note", "-dark"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("settingsAppsDark", ["-screen", "settings", "-settingsTab", "opensky", "-dark"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
             ("routineEdit", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routine-edit"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
             ("choices", ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-choices-long"]),
@@ -441,7 +441,7 @@ enum AuditRunner {
     }
 
     @discardableResult
-    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil) throws -> [String] {
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Found?) throws -> Bool)? = nil, opens: ((XCUIApplication) throws -> Void)? = nil) throws -> [String] {
         var found = Found()
         var scrolled: [String] = []
         test.continueAfterFailure = true
@@ -465,6 +465,8 @@ enum AuditRunner {
                 print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
                 XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
+            // What no launch argument leads to is opened as a person does.
+            try opens?(app)
             try stand(app, name: name, size: size)
             var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
@@ -482,6 +484,9 @@ enum AuditRunner {
             // Where each one is, so a red names the control to label.
             for b in unlabelledButtons {
                 print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
+                for o in elements where o.frame.contains(CGPoint(x: b.frame.midX, y: b.frame.midY)) && o.frame.height < 100 {
+                    print("AUDIT UNLABELLED THERE type \(o.elementType.rawValue) '\(firstLine(o.label))' id '\(o.identifier)' frame \(o.frame)")
+                }
             }
             print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
@@ -563,7 +568,9 @@ enum AuditRunner {
                     }
                     if issue.auditType == .sufficientElementDescription, issue.element?.label.contains("/") == true { return true }
                     if issue.auditType == .dynamicType || issue.auditType == .textClipped {
-                        // Resolve and fail each finding in defer, after the audit releases the accessibility server.
+                        // Resolve and fail each finding in defer, after the audit releases the accessibility server. One that is made anew at another
+                        // text size is gone by then: its words are read here.
+                        print("IW AUDIT TEXT SAID \(name) \(size ?? "default"): \(firstLine(issue.element?.label))")
                         textIssues.append(issue)
                         return true
                     }

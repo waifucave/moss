@@ -348,7 +348,7 @@ jobs:
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui.log"
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
-        run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
+        run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log" iPhone
       - name: Tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui.log" "${{ matrix.app }} ${{ matrix.part }}"

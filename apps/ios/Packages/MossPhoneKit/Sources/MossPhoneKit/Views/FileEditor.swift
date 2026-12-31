@@ -43,7 +43,8 @@ struct FileEditor: View {
                 // What is on its way can't be called back: nothing is asked then.
                 Button(edit.dirty && !edit.saving ? phoneText("Cancel") : phoneText("Close")) { if edit.saving { away() } else if edit.dirty { leaving = true } else { done() } }
                     .accessibilityIdentifier("edit-close")
-                    .confirmationDialog(phoneText("Save your changes to {0}?", Sealed.visible(edit.name)), isPresented: $leaving, titleVisibility: .visible) {
+                    // In the middle of the page: hung from this button an iPad gives it a narrow strip, which cuts the largest letters.
+                    .alert(phoneText("Save your changes to {0}?", Sealed.visible(edit.name)), isPresented: $leaving) {
                         Button("Save") { Task { if await edit.save() { done() } } }.disabled(edit.tooLarge)
                         Button("Don’t save", role: .destructive) { done() }
                         Button("Keep editing", role: .cancel) {}

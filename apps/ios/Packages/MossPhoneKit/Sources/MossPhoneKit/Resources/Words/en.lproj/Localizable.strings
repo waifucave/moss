@@ -1104,6 +1104,9 @@
 "File name or text" = "File name or text";
 "File text" = "File text";
 "File type" = "File type";
+"File {0}" = "File {0}";
+"File %@" = "File %1$@";
+"File %lld" = "File %1$lld";
 "File: " = "File: ";
 "File: {0}, {1}" = "File: {0}, {1}";
 "File: %@, %@" = "File: %1$@, %2$@";
