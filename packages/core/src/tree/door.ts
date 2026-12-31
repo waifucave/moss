@@ -273,6 +273,21 @@ export class TreeDoor {
         return { kind: "copied", updatedInput, path: copied.path, original: copied.original };
       }
     }
+    // A command that goes on while the turn does: the engine keeps it, and tells its end (`far-commands.ts`).
+    const far = run === undefined && (name === "Monitor" || (name === "Bash" && (input as { run_in_background?: unknown } | null)?.run_in_background === true)) ? this.#tree.far?.() : undefined;
+    const device = far === undefined ? undefined : this.#tree.deviceOf?.(route.computer);
+    if (far !== undefined && device !== undefined && far.takes(this.#h.sessionId)) {
+      const said = await far.start({
+        session: this.#h.sessionId, callId, device, computer: route.computer, tool: name as "Bash" | "Monitor", input: input as Record<string, unknown>,
+        run: async (i, onOutput, own) => {
+          const ctx = this.#treeCtxFor({ callId, judged: command, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), ...(this.#router.shell === "attached" ? { attached: true as const } : {}), level, signal: own });
+          const r = await tools.run("Bash", i, { ...ctx, background: true, onOutput });
+          return { kind: "answered", text: treeResultText("Bash", r.output), isError: r.isError, raw: r.output };
+        },
+      }, signal);
+      return { kind: "answered", ...said };
+    }
+    if (name === "Monitor") return { kind: "denied", reason: `Monitor can't watch a command on ${route.computer} now` };
     let r: TreeToolResult;
     try {
       // A command that keeps its input open and has no default time limit (`startRoutedCall`).

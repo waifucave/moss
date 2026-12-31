@@ -457,7 +457,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
       forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string; engine?: boolean }) => {
         const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
         if (view.kind === "bot") {
-          const runner = main.runner();
+          // A ping waits in the outbox for the environment that ran it last, while none is known to run the bots now; `outboxHooks`' route follows them.
+          const runner = main.runner() ?? (input.from === "notice" && input.ping !== undefined ? view.computer : undefined);
           if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no environment runs ${view.bot ?? view.id}'s conversation now`);
           // The report of an agent this computer keeps but another runs goes as the engine's notice (`placedAgentReport`).
           return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? placedAgentMessage(host, o.computer, input, meta) ?? sent);

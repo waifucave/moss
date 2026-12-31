@@ -140,6 +140,12 @@ describe("attached: where each call goes", () => {
     for (const local of ["Monitor", "PowerShell", "AppScreenshot", "PluginInstall", "PluginStatus"]) {
       expect(r.route(local, {})).toMatchObject({ kind: "refused", reason: expect.stringContaining("attach_environment with Alpha") });
     }
+    // With the engine keeping such commands (`far-commands.ts`), a watch runs where the session is attached.
+    const watches = new TreeRouter({
+      directory: { self: () => "Alpha", get: (n) => (NAMES.includes(n) ? { name: n, aliases: [], online: true, level: "ask-risky" as never, home: homeOf(n), os: "macos" as never } : undefined) },
+      resolve: (path) => ({ computer: path.split("/")[1]!, path: `/${path}` }), names: () => NAMES, toTreePath, far: () => ({}) as never,
+    }, LUNA, { shell: "attached", attached: "Beta" });
+    expect(watches.route("Monitor", { command: "tail -f log" })).toMatchObject({ kind: "other", computer: "Beta", cwd: "home/Beta" });
     // A tool that isn't a tree tool is untouched.
     expect(r.route("TaskList", {})).toEqual({ kind: "local" });
     // Nothing a call does moves it: only `attach`.

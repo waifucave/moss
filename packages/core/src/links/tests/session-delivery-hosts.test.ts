@@ -18,9 +18,10 @@ import { LinkOutbox } from "../outbox";
 import { MainLease } from "../../lease/lease";
 import { relayUserMessage } from "../relay";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
-import { allowedMethods, LINK_FEATURE_SUMMARY, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { allowedMethods, LINK_FEATURE_PING, LINK_FEATURE_SUMMARY, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { readdirSync } from "node:fs";
 import { givenTo } from "../../sessions/get-file-tool";
+import { ping } from "../../sessions/ping";
 import { sendWithNotice } from "../../sessions/send-message";
 import { HELD_MS, SessionWatches, SETTLES_MS } from "../../sessions/session-watches";
 import { projectRecords } from "../../sessions/wire";
@@ -116,6 +117,79 @@ async function until(done: () => boolean, ms = 5_000): Promise<void> {
 const answerOf = (err: unknown) => (err instanceof ContractError ? { code: err.code, message: err.message } : { code: undefined, message: err instanceof Error ? err.stack : JSON.stringify(err) ?? "nothing" });
 
 const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text });
+
+describe("a ping from a script on one environment", () => {
+  const two = () => computers(["Studio", "Laptop"], { features: [LINK_FEATURE_PING] });
+  const inputs = (h: { history(id: string): readonly { type: string }[] }, id: string) => h.history(id).filter((r) => r.type === "input").map((r) => (r as unknown as { input: DeliveredInput; disposition: string }));
+
+  test("it reaches a session on another environment by its name, as a notice from there, and starts a turn that isn't the person's", async () => {
+    const w = await two();
+    expect(await ping(w.laptop.host, "Laptop", { to: "project", text: "The build is done", id: "p-00000001" })).toEqual({
+      state: "started", targets: [{ id: "c_project1", kind: "session", name: "Project", computer: "Studio" }],
+    });
+    await flush();
+    expect(w.driver.turns[0]!.input).toMatchObject({ from: "notice", label: "ping, on Laptop", text: "The build is done", ping: "wait" });
+    expect(w.driver.turns[0]!.origin).toBe("plugin");
+  });
+
+  test("it reaches a bot by its name, on whichever environment runs the bots", async () => {
+    const w = await two();
+    const r = await ping(w.studio.host, "Studio", { to: "alpha", text: "Backup finished", id: "p-00000002" });
+    expect(r).toMatchObject({ state: "started", targets: [{ id: "b_alpha", kind: "bot" }] });
+    expect(inputs(w.laptop.host, "b_alpha").map((i) => i.input)).toMatchObject([{ from: "notice", label: "ping, on Studio", text: "Backup finished" }]);
+  });
+
+  test("asked twice with one id, it arrives once", async () => {
+    const w = await two();
+    for (let i = 0; i < 2; i++) expect((await ping(w.laptop.host, "Laptop", { to: "c_project1", text: "Once", id: "p-00000003" })).state).toBe("started");
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(1);
+  });
+
+  test("it waits while the environment is off, longer than a message does, and arrives once when it is back", async () => {
+    const w = await two();
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    expect(await ping(w.laptop.host, "Laptop", { to: "Project", text: "Waited", id: "p-00000004" })).toMatchObject({ state: "waiting", targets: [{ computer: "Studio" }] });
+    await Bun.sleep(700);
+    expect(w.laptop.outbox.waiting).toBe(1);
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(0);
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    await until(() => w.laptop.outbox.waiting === 0);
+    await Bun.sleep(200);
+    expect(inputs(w.studio.host, "c_project1").map((i) => i.input)).toMatchObject([{ from: "notice", text: "Waited" }]);
+  });
+
+  test("during a turn it waits for its end, and joins it when it is asked to", async () => {
+    const w = await two();
+    await ping(w.laptop.host, "Laptop", { to: "Project", text: "First", id: "p-00000005" });
+    expect((await ping(w.laptop.host, "Laptop", { to: "Project", text: "Later", id: "p-00000006" })).state).toBe("queued");
+    expect((await ping(w.laptop.host, "Laptop", { to: "Project", text: "Now", now: true, id: "p-00000007" })).state).toBe("joined");
+  });
+
+  test("an older environment takes it as any notice", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await ping(w.laptop.host, "Laptop", { to: "Project", text: "Plain", id: "p-00000008" });
+    expect(inputs(w.studio.host, "c_project1")[0]!.input).not.toHaveProperty("ping");
+  });
+
+  test("a name that fits several sends nothing and names them; one that fits none is said so", async () => {
+    const w = await two();
+    w.studio.host.open({ id: "c_project2", kind: "coding", computer: "Studio", title: "Project two" }, new FakeSessionDriver());
+    expect(await ping(w.studio.host, "Studio", { to: "proj", text: "Which?", id: "p-00000009" })).toMatchObject({ state: "several", targets: [{ id: "c_project1" }, { id: "c_project2" }] });
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(0);
+    // The whole name is that one's alone.
+    expect(await ping(w.studio.host, "Studio", { to: "Project", text: "You", id: "p-00000010" })).toMatchObject({ state: "started", targets: [{ id: "c_project1" }] });
+    expect(answerOf(await ping(w.studio.host, "Studio", { to: "Nobody", text: "?", id: "p-00000011" }).catch((e: unknown) => e))).toEqual({ code: "not_found", message: 'No bot or session is called "Nobody", here or on your other environments.' });
+  });
+
+  test("an environment that isn't paired any more is refused", async () => {
+    const w = await two();
+    await w.studio.dev.registry.revoke(w.laptop.dev.id);
+    const link = await w.laptop.dev.transport.connect(w.studio.dev.id).catch((e: unknown) => e);
+    const sent = link instanceof Error ? link : await (link as { request(m: string, p: unknown): Promise<unknown> }).request("link.session.deliver", { id: "c_project1", computer: "Laptop", input: { from: "notice", label: "ping, on Laptop", text: "Hello", ping: "wait" } }).catch((e: unknown) => e);
+    expect(sent).toBeInstanceOf(Error);
+    expect(inputs(w.studio.host, "c_project1")).toHaveLength(0);
+  });
+});
 
 describe("a session's message to a session another environment runs", () => {
   test("a file's library id arrives with it, both ways between a bot and a session; its one line stays behind where the MOSS there names no place for it", async () => {

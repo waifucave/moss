@@ -258,13 +258,15 @@ export function worksAlone(who: string): string {
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. `window`: it has the
  *  bridge's own tools on demand; `own`: it is MOSS's own agent, which has agents of its own, and whose question to the person is there once they have
  *  written into the session a bot started. The words are the same before and after that, so what the agent has read of its conversation holds. */
-export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean; own?: boolean }): string {
+export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean; own?: boolean; /** Its own id, by which a script wakes it (`moss ping`). */ session?: string }): string {
+  const ping = a.session === undefined ? [] : [`Anything that happens on one of the user's environments can wake this session: put \`moss ping ${a.session} "<what happened>"\` (or \`moss ping ${a.session} --after -- <command>\`, for how a command ended) into a script, a cron entry, a git hook or a build there, and it reaches you as a notice.`];
   const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals) and to hear once when it is done";
   if (a.bot === undefined) {
     return [
       "You are working with the user in MOSS, in a coding session they drive.",
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
+      ...ping,
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
       ...(a.window === true ? ["More that you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; Sessions, to start a session of its own when they want something run separately or work stands apart from this one (a nested session, which they see in their list and can write in, as they can't with an agent you send off), to look into their other sessions or to keep their list in order; Workspace, to keep this environment awake, hear when a pull request's checks are over, show a file in their file manager or clean up finished worktrees; Settings, to find, read or change a setting of MOSS for them; and CreateRoutine, EditRoutine, ListRoutines and DeleteRoutine, for work that comes back at set times."] : []),
     ].join(" ");
@@ -274,6 +276,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
     `You are working on a task from ${who} in MOSS, as a background agent.`,
     worksAlone(who),
     "To show the person a file or a picture, call send_file.",
+    ...ping,
     `Your final reply is delivered to ${who} when you finish, together with this session's transcript.`,
     `The MCP server "${a.serverName}" gives you SendMessage, to write to ${who} while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
     "Glossary, to look up and load the skills and tools MOSS's plugins offer you.",

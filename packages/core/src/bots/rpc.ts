@@ -53,6 +53,7 @@ import { FileStager, refusedKind, sentRootOf, stageTargetOf, type StageLimits, t
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
+import { ping } from "../sessions/ping";
 import { CONNECTOR_CALL_PREFIX } from "../runtime-sdk/turn-loop/connector-tasks";
 import { composerModes, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { KeptThere } from "../sessions/kept-there";
@@ -619,6 +620,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       stream.follows.set(id, follow(v, since));
       return { lastSeq: Math.max(0, host.length(id) - 1) };
     }),
+
+    // A ping from this computer's command line: a name is looked up among every session listed here, the other environments' too.
+    [M.sessionPing.name]: handler(M.sessionPing, async (p) => ping(host, deps.computer, p, (v) => v.kind !== "bot" || (v.bot !== undefined && bots.has(v.bot)))),
 
     [M.sessionDetach.name]: handler(M.sessionDetach, async ({ id }, ctx) => {
       ctx.stream?.follows.get(id)?.();

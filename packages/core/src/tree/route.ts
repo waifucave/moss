@@ -30,6 +30,7 @@
 // else clears it. A plain `mv` or `cp` between tree paths takes the direct path when an end is on another computer, and
 // runs here on the real paths when both ends are here. Other paths inside a command are the shell's: the bot's prompt
 // gives it the real paths to use there (`bots/prompt.ts`).
+import type { FarCommands } from "./far-commands";
 import { attachFirst, environmentFieldRefusal } from "./attach-first";
 import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
@@ -66,6 +67,8 @@ export interface TreeRouteDeps {
   /** The person's phones, in memory: environments with one folder of files (MOSS, `phone-holder.ts`) and, on an iPhone, the built-in
    *  browser. A session attached to one has no shell there (`phoneNoShellLine`). */
   phones?(): readonly PhoneEnvironment[];
+  /** The engine keeps background commands and watches on other environments (`far-commands.ts`); without it `Monitor` runs on this one alone. */
+  far?(): FarCommands | undefined;
 }
 
 /** A paired phone as an environment: its place name (the browser's name for it), its device id, whether its app is open and
@@ -609,7 +612,7 @@ export class TreeRouter {
       // A script's patch is made where the session is attached (`door.ts`), and where that is here by the runtime's own tool.
       if (tool === "apply_patch") return this.#phone ? { kind: "refused", reason: `Nothing was patched: ${current} is a phone, which takes its files one by one. Use edit_file and write_file there.` } : this.#onAttached(current);
       // Runtime-only shells have no remote executor. A running task keeps its own handle.
-      if ((tool === "PowerShell" || tool === "Monitor") && current !== this.#d.directory.self()) {
+      if ((tool === "PowerShell" || (tool === "Monitor" && this.#d.far?.() === undefined)) && current !== this.#d.directory.self()) {
         return { kind: "refused", reason: attachFirst(this.#d.directory.self()) };
       }
       if ((tool === "Bash" || tool === "PowerShell" || tool === "Monitor") && typeof i.command === "string") {
@@ -624,7 +627,7 @@ export class TreeRouter {
         }
       }
       if (this.#phone && (tool === "Bash" || PATH_FIELD[tool] !== undefined)) return this.#phoneRoute(tool, i, current);
-      return this.#attachedRoute(tool, i, current);
+      return this.#attachedRoute(tool === "Monitor" && current !== this.#d.directory.self() ? "Bash" : tool, i, current);
     }
     if (o.computer !== undefined) return { kind: "refused", reason: "a call's own environment_id is for a session attached to an environment; here a command picks where it runs with `cd home/<Environment>/…`" };
     if (tool === "Bash") {

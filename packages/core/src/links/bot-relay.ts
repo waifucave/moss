@@ -35,7 +35,7 @@
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
 import { missing, type TellsMissing } from "../sessions/missing";
 import { windowWords } from "../mcp-apps/window-words";
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, LINK_FEATURE_UNASKED, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_PING, LINK_FEATURE_SAID, LINK_FEATURE_SUMMARY, LINK_FEATURE_UNASKED, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkTransport } from "../contracts/link-transport";
@@ -201,6 +201,10 @@ export function inputForPeer(whole: DeliveredInput, peerFeatures: readonly strin
   const input = whole.from === "routine" || peerFeatures?.includes(LINK_FEATURE_UNASKED) === true ? whole : asked(whole);
   if (input.from === "notice" && input.approval !== undefined && peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) !== true) {
     const { approval: _a, ...rest } = input;
+    return inputForPeer(rest, peerFeatures);
+  }
+  if (input.from === "notice" && input.ping !== undefined && peerFeatures?.includes(LINK_FEATURE_PING) !== true) {
+    const { ping: _p, ...rest } = input;
     return rest;
   }
   if ((input.from === "task-notification" || input.from === "routine") && input.said !== undefined && peerFeatures?.includes(LINK_FEATURE_SAID) !== true) {
