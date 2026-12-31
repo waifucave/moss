@@ -13,7 +13,7 @@ struct ClosingCardView: View {
     @Environment(\.verticalSizeClass) private var tall
 
     /// The message box below it stays in reach: what is longer scrolls.
-    private var most: CGFloat { tall == .compact ? 110 : typeSize.isAccessibilitySize ? 380 : 300 }
+    private var most: CGFloat { tall == .compact ? 110 : typeSize.isAccessibilitySize ? 380 : 350 }
 
     var body: some View {
         if !over {
@@ -35,9 +35,9 @@ struct ClosingCardView: View {
                     .padding(.leading, 16).padding(.vertical, 14)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
                 }
-                .frame(maxHeight: min(height ?? most, most)).scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: min(height ?? most, most)).scrollBounceBehavior(.basedOnSize).scrollIndicatorsFlash(onAppear: true)
                 .accessibilitySortPriority(1)
-                Button(action: putAway) { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect) }
+                Button(action: putAway) { MossGlyph(.close, size: 18).foregroundStyle(Theme.subtle).dynamicTypeSize(...DynamicTypeSize.xLarge).frame(width: 44, height: 44).contentShape(.rect) }
                     .buttonStyle(.plain).contentShape(.hoverEffect, .circle).hoverEffect(.highlight).disabled(going)
                     .accessibilityLabel("Dismiss").accessibilityIdentifier("closing-away").padding(2)
             }
