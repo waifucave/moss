@@ -102,7 +102,7 @@ private struct NativeFilePage: View {
             .fileTitle(url.lastPathComponent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { dismiss() } }
-                if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }
+                if let onEdit { ToolbarItem(placement: .primaryAction) { BarButton(words: phoneText("Edit"), sign: .pencil, large: letters.isAccessibilitySize, action: onEdit).accessibilityIdentifier("edit-file") } }
                 ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: offsets.last) {
@@ -165,7 +165,7 @@ private struct MadeFilePage: View {
             .fileTitle(url.lastPathComponent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { dismiss() } }
-                if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }
+                if let onEdit { ToolbarItem(placement: .primaryAction) { BarButton(words: phoneText("Edit"), sign: .pencil, large: letters.isAccessibilitySize, action: onEdit).accessibilityIdentifier("edit-file") } }
                 ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: url) {
