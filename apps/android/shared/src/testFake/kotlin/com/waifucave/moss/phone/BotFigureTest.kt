@@ -194,7 +194,8 @@ class BotFigureTest {
         assertFalse("one late now and then", phone(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3.0))
         assertTrue("every second one late", phone(1.0, 2.0))
         assertTrue("an emulator without a graphics chip", phone(4.0))
-        assertFalse("too few to say", phone(4.0, times = 6))
+        assertFalse("too few to say", phone(4.0, times = 4))
+        assertTrue("the fourth late one says it", phone(4.0, times = 5))
         // The time between two scrolls is no late frame.
         val f = ScrollFrames(); var at = 1L
         repeat(20) { f.begins(); repeat(4) { f.frame(at, every); at += every }; at += 60 * every }

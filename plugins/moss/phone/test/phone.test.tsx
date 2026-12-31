@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect } from "react";
+import { Calm } from "../calm";
 import { FigurePage, type Heard } from "../figure";
 import { RENDERERS } from "../engine";
 
@@ -91,6 +92,16 @@ describe("the phones' page", () => {
     expect(still()).toBe(false);
     await p.tell({ type: "calm", calm: true });
     expect(still()).toBe(true);
+  });
+  test("takes the app's word for less motion, whatever its web view answers", () => {
+    // (Android's went on answering "less" after the person had asked for motion again.)
+    const w = { matchMedia: (media: string) => ({ media, matches: true, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList };
+    const calm = new Calm(w), less = w.matchMedia("(prefers-reduced-motion: reduce)");
+    let heard = 0;
+    less.addEventListener("change", () => { heard++; });
+    const answers = [less.matches];
+    for (const told of [true, false]) { calm.tell(told); answers.push(less.matches); }
+    expect([answers, heard, w.matchMedia("(prefers-color-scheme: dark)").matches]).toEqual([[false, true, false], 2, true]);
   });
   test("holds her pose while it is told to, and goes on after, unless nobody sees her", async () => {
     const p = page(), stopped = () => document.documentElement.hasAttribute("data-moss-paused");

@@ -28,7 +28,9 @@ internal class ScrollFrames {
     fun frame(at: Long, every: Long): Boolean {
         if (last != 0L) { seen++; if (at - last > every * 3 / 2) late++ }
         last = at
-        if (seen >= STRETCH) { if (late * 4 > seen) slow = true; seen = 0; late = 0 }
+        // (Said as soon as the stretch can't end otherwise: a swipe on a slow phone has few frames.)
+        if (late * 4 > STRETCH) slow = true
+        if (seen >= STRETCH) { seen = 0; late = 0 }
         return slow
     }
     companion object {
@@ -60,7 +62,7 @@ internal fun HoldsWhileScrolled(figure: BotFigureModel, list: LazyListState, fra
             val every = maxOf(ScrollFrames.LEAST_NANOS, (1_000_000_000L / display).toLong())
             frames.begins()
             while (!frames.frame(next(), every)) { /* The next one. */ }
-            Log.i("MossCharacter", "the frames don't keep up: she holds her pose while the chat is scrolled")
+            Log.i("MossCharacter", "the frames don't keep up: she holds her pose while the chat is scrolled, at ${SystemClock.uptimeMillis()}")
         }
         figure.holds(true)
     }

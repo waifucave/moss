@@ -176,6 +176,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             }
             return out
         }
+        /** When the app found that the frames don't keep up, and had her hold her pose from there on. */
+        fun decided() = Regex("she holds her pose while the chat is scrolled, at (\\d+)").findAll(String(shell("logcat -d -s MossCharacter:I"))).map { it.groupValues[1].toLong() }.lastOrNull()
         /** How many pictures a second the chat has while it moves: a longer wait than this is the pause between two swipes. */
         fun aSecond(at: List<Double>, within: List<Pair<Long, Long>>? = null): Int {
             val steps = at.zipWithNext().filter { (a, b) -> b - a < 300 && (within == null || within.any { (from, to) -> a >= from && b <= to }) }
@@ -230,10 +232,10 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 stands("MOSS", "before the first swipe")
                 val from = SystemClock.uptimeMillis()
                 val at = times(app) { back(1); SystemClock.sleep(3_000) }
-                val steps = at.zipWithNext { a, b -> b - a }.filter { it < 300 }; val late = steps.count { it > 25 }; val holds = held(from)
-                Log.i("MossE2E", "long chat, the first swipe: $late of ${steps.size} frames late, her picture stands in after ${holds.firstOrNull()?.let { it.first - from } ?: "no"} ms")
+                val steps = at.zipWithNext { a, b -> b - a }.filter { it < 300 }; val late = steps.count { it > 25 }; val stood = held(from).firstOrNull()?.first; val holds = decided()
+                Log.i("MossE2E", "long chat, the first swipe: $late of ${steps.size} frames late, it is over after ${at.lastOrNull()?.let { it.toLong() - from }} ms; she holds from ${holds?.let { it - from }} ms on, her picture stands in after ${stood?.let { it - from }} ms")
                 judged += "the first swipe: the chat didn't move ($steps)" to (steps.size > 4)
-                judged += "the first swipe: $late of ${steps.size} frames came late, and she doesn't hold her pose" to (late * 4 <= steps.size || holds.isNotEmpty())
+                judged += "the first swipe: $late of ${steps.size} frames came late, and she doesn't hold her pose" to (late * 4 <= steps.size || holds != null && holds <= at.last())
             }
             opened(null) {
                 val short = used(pkg, false).second
