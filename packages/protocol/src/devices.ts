@@ -27,6 +27,7 @@ import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
 import { LIBRARY_LINK, LIBRARY_LINK_CALLS } from "./library";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { PingWhen } from "./ping";
 import { SEND_SUMMARY_MAX } from "./session-graph";
 import { CommandApprovalNote, RoutineRunView, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
 
@@ -274,6 +275,14 @@ export const LINK_FEATURE_SUMMARY = "session-deliver.summary";
 
 /** The same for a session's message's or report's `unasked`: the turn it comes from goes back to a bot alone. An older MOSS takes the message without it. */
 export const LINK_FEATURE_UNASKED = "session-deliver.unasked";
+
+/** The same for a notice's `ping`: a person's or a script's `moss ping`, which waits for the running turn's end or joins it (`now`). An older MOSS takes
+ *  the notice without it, and lets it join as any other. */
+export const LINK_FEATURE_PING = "session-deliver.ping";
+
+/** The hello's feature of an environment where a background command another one started outlives a lost link (`tool.run`'s `keep`, `tool.follow`). On one that
+ *  doesn't name it, the command ends with the link. */
+export const LINK_FEATURE_KEPT_COMMANDS = "tool-run.keep";
 
 /** The hello's feature of an environment that takes a bot's routine from another (`link.routines`). One that doesn't name it is sent none: the routine runs on where it is. */
 export const LINK_FEATURE_ROUTINES = "routines-1";
@@ -557,7 +566,7 @@ export const DEVICES_METHODS = {
         z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional(), summary: utf16(SEND_SUMMARY_MAX, 1).optional(), unasked: z.literal(true).optional() }),
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
-        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
+        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional(), ping: PingWhen.optional() }),
         /** The engine's own note, which starts no turn (the person took over the session's browser tab): never a plugin's or a
          *  hook's. An older receiver refuses it, and the session hears the notice that follows. */
         z.strictObject({ from: z.literal("note"), label: utf16(120, 1), text: utf16(1_000_000), by: z.strictObject({ kind: z.literal("core") }) }),
