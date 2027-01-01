@@ -907,6 +907,7 @@
     "moss.bots.pages.newFor": "{name}のルーチンを作成",
     "moss.bots.pages.next": "次回：{time}",
     "moss.bots.pages.editName": "{name}を編集",
+    "moss.bots.pages.usingComputer": "コンピュータを操作しています",
     "moss.bots.pages.hello": "{name}に挨拶してみましょう。",
     "moss.bots.pages.onEnvironment": "環境：{on}",
     "moss.bots.pages.example": "例：{example}",

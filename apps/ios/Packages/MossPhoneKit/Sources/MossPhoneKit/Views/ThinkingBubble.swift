@@ -34,22 +34,27 @@ struct ThinkingLine: Equatable {
 /// bubble goes with it (`WrittenStep`); then it stands, with a soft light running through it while the bot is still at it. The bubble is
 /// never narrower than it is high.
 struct ThinkingBubble: View {
-    let step: String
+    /// None: the bot is saying something while it uses the computer, and the words before stay.
+    let step: String?
     var room: ChatRoom?
+    /// While the computer is used: the screen this bubble closes round.
+    var screen: ScreenInBubble?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
     /// The words that stand; the first ones are there at once.
     @State private var words: String?
     @State private var seen = true
-    private var moves: Bool { seen && scene != .background && !reduceMotion && !Motion.stillForTests }
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous) }
+    private var moves: Bool { screen?.held == nil && seen && scene != .background && !reduceMotion && !Motion.stillForTests }
 
     var body: some View {
-        let there = words ?? step
+        let held = screen?.held, there = held ?? words ?? step ?? phoneText("Using the computer")
         ZStack(alignment: .leading) {
             // One line high whatever is there.
             Text(verbatim: " ").accessibilityHidden(true)
-            Text(verbatim: there).fadesWhenLong(alwaysFade: true)
+            Group {
+                // Who has control names a computer at its end: it goes on in the next line whatever the letters' size.
+                if held != nil { BotScreenLine(words: there, whole: true) } else { Text(verbatim: there).fadesWhenLong(alwaysFade: true) }
+            }
                 // The light is a cover over brighter words; without it they are simply grey.
                 .foregroundStyle(moves ? Theme.stepUnderLight : Theme.subtle)
                 .id(there).transition(BlurFade())
@@ -58,10 +63,11 @@ struct ThinkingBubble: View {
         .overlay { if moves { StepLight().padding(.trailing, -ChatRhythm.horizontal) } }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .frame(minWidth: 48, alignment: .leading)
-        .clipShape(shape).background(Theme.botBubble, in: shape)
+        .modifier(AroundScreen(screen: screen))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room?.thinkingSize = $0 }
         .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
         .onChange(of: step, initial: true) { _, step in
+            guard let step else { return }
             room?.thinkingWords = step
             if words != nil, moves { withAnimation(WrittenStep.animation) { words = step } } else { words = step }
         }

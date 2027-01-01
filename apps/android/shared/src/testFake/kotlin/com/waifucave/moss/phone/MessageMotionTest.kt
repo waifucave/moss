@@ -24,6 +24,7 @@ import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.ThinkingLine
 import com.waifucave.moss.phone.vm.Uptime
 import java.io.File
+import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -362,6 +363,84 @@ class MessageMotionFilm(private val dark: Boolean) {
         bubble.assertDoesNotExist()
     }
 
+    private val day = AskQuestion("ask_day", text = "Which day should I book the train for?", options = listOf("Friday", "Saturday").map { AskQuestion.Option(it) })
+    private val seats = AskQuestion("ask_seats", text = "Which seats do you want?", options = listOf("Window", "Aisle", "Table").map { AskQuestion.Option(it) }, multiSelect = true)
+    private val above = hasText("Perfect. Do you want something green in it?")
+    /** How far down something is drawn in each picture: it goes on its spring, and no picture to the next takes it most of its way at once. */
+    private var follows: SemanticsMatcher? = null
+    private val stood = ArrayList<Float>()
+    private fun glides(what: SemanticsMatcher, name: String, does: () -> Unit) {
+        follows = what; stood.clear()
+        play(PICTURE) { }
+        does()
+        follows = null
+        val steps = stood.zipWithNext { a, b -> kotlin.math.abs(b - a) }
+        val way = stood.max() - stood.min()
+        assertTrue("$name moves: $stood", way > 8)
+        assertTrue("$name never jumps: $stood", steps.max() < max(4f, way * .55f))
+    }
+
+    /** One thing asked, and the answer pressed: the card stays, the thinking bubble and the reply come under it, and what is over it goes up on the spring. */
+    @Test fun filmOfAPickedAnswer() = played("answer-picked") { c, s, _ ->
+        play(900) { c.askQuestion(s, day) }
+        compose.onNodeWithText("Saturday").performClick()
+        glides(above, "the message over the card") { play(900) { c.startTurn(s) } }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        val asked = compose.onAllNodesWithTag("bot-question", useUnmergedTree = true).onLast()
+        val gap = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot.top - asked.fetchSemanticsNode().boundsInRoot.bottom
+        val stood = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot
+        play(PICTURE) { c.finishTurn(s, "Saturday it is.") }
+        // The reply is the thinking bubble there was, on the same spot, while the line over it comes up from behind.
+        val drawn = compose.onRoot().captureToImage().asAndroidBitmap()
+        for (y in listOf(stood.top + 6, stood.bottom - 6)) assertNotEquals("the bubble isn't where it stood, at $y", drawn.getPixel((stood.left / 2).toInt(), y.toInt()), drawn.getPixel((stood.left + 12).toInt(), y.toInt()))
+        assertEquals("nothing hangs under it", drawn.getPixel((stood.left / 2).toInt(), (stood.bottom + 4).toInt()), drawn.getPixel((stood.left + 24).toInt(), (stood.bottom + 4).toInt()))
+        play(1_200) { }
+        val reply = compose.onNodeWithContentDescription("Reply to: ${day.questions[0].text}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - asked.fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals("the reply stands where the bubble stood", gap, reply, 1f)
+    }
+
+    /** Several picked, then Done: its button goes, and everything over it comes down on the spring. */
+    @Test fun filmOfSeveralPicked() = played("answer-several") { c, s, _ ->
+        play(900) { c.askQuestion(s, seats) }
+        compose.onNodeWithText("Window").performClick(); play(200) { }
+        compose.onNodeWithText("Table").performClick(); play(200) { }
+        glides(above, "the message over the card") { compose.onNodeWithText("Done").performClick(); play(900) { } }
+        play(700) { c.startTurn(s) }
+        play(1_200) { c.finishTurn(s, "A window seat with a table.") }
+    }
+
+    /** Own words written as the answer come out of the message box, as any message does. */
+    @Test fun filmOfOwnWords() = played("answer-own") { c, s, _ ->
+        play(900) { c.askQuestion(s, day) }
+        compose.onNode(hasSetTextAction()).performTextInput("Sunday, rather")
+        play(300) { }
+        compose.onNodeWithContentDescription("Send").performClick()
+        glides(hasText("Sunday, rather") and !hasSetTextAction(), "the answer") { play(900) { c.startTurn(s) } }
+        val stood = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot
+        play(PICTURE) { c.finishTurn(s, "Sunday it is.") }
+        // The reply is the thinking bubble there was: its ground never goes in between.
+        val drawn = compose.onRoot().captureToImage().asAndroidBitmap()
+        assertNotEquals("the bubble was gone before the reply came", drawn.getPixel((stood.left / 2).toInt(), stood.center.y.toInt()), drawn.getPixel((stood.left + 8).toInt(), stood.center.y.toInt()))
+        play(1_200) { }
+    }
+
+    /** The bot begins to use the computer: the bubble closes round the screen when the first picture comes, says who has control, and is the plain one again. */
+    @Test fun filmOfAComputerInUse() = played("computer-bubble") { c, s, now ->
+        val work = ScreenWork(ScreenWorker.OfBot("alpha"), SampleData.computerName, doing = "Looking for a train")
+        val picture = (com.waifucave.moss.phone.client.FakeScreenSamples.pieces(1440, 900)[1] as TabPiece.Frame).data
+        play(300) { c.hear(s, ChatMessage("mine", MessageRole.user, "Find us a train", now, sent = true)) }
+        play(900) { c.startTurn(s); c.step(s, "Looking for a train"); c.setWork(work) }
+        glides(above, "the message over it") { play(1_300) { c.setWork(work.copy(picture = 1), picture) } }
+        compose.onNodeWithTag("computer-card-picture", useUnmergedTree = true).assertIsDisplayed()
+        play(900) { c.reply(s, "There are two in the morning.") }
+        play(900) { c.step(s, "Choosing the seats") }
+        play(900) { c.setWork(work.copy(picture = 1, taken = ScreenWork.Taken(mine = true)), picture) }
+        play(900) { c.setWork(work.copy(picture = 1), picture) }
+        play(900) { c.endWork(ScreenWorker.OfBot("alpha")) }
+        compose.onNodeWithTag("computer-card").assertDoesNotExist()
+        play(1_000) { c.finishTurn(s, "Booked.") }
+    }
+
     private val frames = ArrayList<Bitmap>()
     private var lower = false
     private fun play(ms: Int, first: () -> Unit) {
@@ -369,6 +448,7 @@ class MessageMotionFilm(private val dark: Boolean) {
         // The clock goes in whole frames of 16 ms: a picture is two of them, or the film runs faster than the app.
         repeat(ms / PICTURE) {
             compose.mainClock.advanceTimeBy(PICTURE.toLong())
+            follows?.let { m -> compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes().lastOrNull()?.let { stood.add(it.boundsInRoot.top) } }
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
             frames.add(if (lower) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
             // What a capture leaves outside the heap goes only with a collection, which a film wouldn't live to see by itself.

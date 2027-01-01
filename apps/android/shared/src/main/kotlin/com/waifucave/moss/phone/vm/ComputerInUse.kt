@@ -13,19 +13,28 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The computer a bot or a coding session uses now, for the card in its conversation (`ComputerCard`): what the environments tell of it (`screen.works`,
- * `screen_work_changed`), and the newest picture it took there, asked for only while the card is looked at.
+ * The computer a bot or a coding session uses now, which its thinking bubble closes round (`AroundScreen`): what the environments tell of it (`screen.works`,
+ * `screen_work_changed`), and the newest picture it took there, asked for only while the bubble is looked at.
  */
-class ComputerInUse(val worker: ScreenWorker, private val client: EngineClient, private val decode: suspend (ByteArray) -> TabPicture? = { decodeTabJpeg(it) }) {
-    /** What the card shows; null: there is none. */
-    var now by mutableStateOf<ScreenWork?>(null)
-        private set
+class ComputerInUse(val worker: ScreenWorker, private val client: EngineClient, /** Said as the screen comes or goes, or somebody takes it: the bubbles make room for it. */ private val changes: () -> Unit = {}, private val decode: suspend (ByteArray) -> TabPicture? = { decodeTabJpeg(it) }) {
+    /** What it does there; null: it uses none. */
+    var now: ScreenWork?
+        get() = work
+        private set(value) { if ((value == null) != (work == null) || (value?.taken == null) != (work?.taken == null)) changes(); work = value }
+    private var work by mutableStateOf<ScreenWork?>(null)
     /** The newest picture, kept while no newer one came. */
-    var picture by mutableStateOf<TabPicture?>(null)
-        private set
+    var picture: TabPicture?
+        get() = newest
+        private set(value) { if (ratio(value) != ratio(newest)) changes(); newest = value }
+    private var newest by mutableStateOf<TabPicture?>(null)
+    private fun ratio(of: TabPicture?) = of?.image?.let { it.width / it.height.coerceAtLeast(1).toFloat() }
     /** Whether it uses one, and its picture's width by its height: what the conversation goes by, which isn't drawn anew for each picture. */
     val uses by derivedStateOf { now != null }
-    val shape by derivedStateOf { picture?.image?.let { it.width / it.height.coerceAtLeast(1).toFloat() } }
+    val shape by derivedStateOf { ratio(picture) }
+    /** Somebody has control of it: the bot waits. */
+    val held by derivedStateOf { now?.taken != null }
+    /** The bubble stands on while there is a screen in it, or somebody has control: what is said meanwhile comes in over it, and it doesn't become that. */
+    val stays by derivedStateOf { uses && (shape != null || held) }
 
     /** It may be at work on two environments at once: the one this phone has in hand, else the one that is shown until it ends there, then the next. */
     private var works = emptyList<ScreenWork>()
@@ -86,7 +95,7 @@ class ComputerInUse(val worker: ScreenWorker, private val client: EngineClient, 
         number = got.number
     }
 
-    /** Who uses what, or who has it, for the card's bar. */
+    /** Who uses what, or who has it: read out with the bubble, and on its line while somebody has control. */
     fun line(name: String): String = now?.let { words(name, it) }.orEmpty()
 
     companion object {

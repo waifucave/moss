@@ -60,7 +60,7 @@ export function useWork(port: WorkPort | undefined, who: Worker | undefined): Wo
 /** Whether this window is seen now (its app marks one that is away). */
 const seen = (): boolean => document.visibilityState !== "hidden" && !document.documentElement.hasAttribute("data-moss-paused");
 
-/** The newest picture of one use, for everything in this window that shows it: the card and the page have the same one, asked for once. */
+/** The newest picture of one use, for everything in this window that shows it: the bubble and the page have the same one, asked for once. */
 class Newest {
   readonly hears = new Set<() => void>();
   have: WorkPicture | undefined;
@@ -107,7 +107,7 @@ export function useWorkPicture(port: WorkPort | undefined, work: Work | undefine
   return newest?.have;
 }
 
-/** What the card's bar says. "Your computer" only on that computer itself. */
+/** Who uses which computer: read out with the bubble, and on its line while somebody has control. "Your computer" only on that computer itself. */
 export function workWords(name: string, work: Work): string {
   const { computer, here, on } = work;
   // (The one kind of device that isn't a name; "iPad" and the like, and a device's own name, stay as they are.)

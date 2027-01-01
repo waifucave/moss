@@ -61,8 +61,13 @@ enum MessageMotion {
 /// field are. A bubble's way is the height that came or went beneath it.
 @MainActor @Observable
 final class ChatRoom {
-    static let thinking = "thinking"
+    /// The thinking bubble alone, and with the screen in it.
+    static let thinking = "thinking", thinkingScreen = "thinking/screen"
     static func piece(_ row: String, _ i: Int) -> String { "\(row)/\(i)" }
+    /// The line over a reply that says what it answers.
+    static func quote(_ row: String) -> String { "quote/" + row }
+    /// A question's card: the same one in its own row and at the end, open and answered.
+    static func question(_ call: String) -> String { "question/" + call }
 
     /// The height of each measured bubble, with the gap over it.
     private(set) var heights: [String: CGFloat] = [:]
@@ -165,6 +170,18 @@ struct MakesRoom: ViewModifier {
     }
 }
 
+/// A question's card among the bubbles: its height counts, and it makes room as they do.
+struct QuestionSeat: ViewModifier {
+    let call: String
+    let place: BubblePlace
+    let room: ChatRoom?
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.question(call), $0) }
+            .modifier(MakesRoom(place: place, room: room))
+    }
+}
+
 /// A bubble that comes by itself, with the same light push.
 struct Arrives: ViewModifier {
     let anchor: UnitPoint
@@ -174,6 +191,18 @@ struct Arrives: ViewModifier {
         content
             .animation(MessageMotion.spring) { $0.scaleEffect(here ? 1 : MessageMotion.smaller, anchor: anchor).offset(y: here ? 0 : MessageMotion.lower) }
             .animation(.easeOut(duration: MessageMotion.shows)) { $0.opacity(here ? 1 : 0) }
+            .onAppear { here = true }
+    }
+}
+
+/// The line over a reply comes up from behind the bubble that the thinking bubble becomes: it shows on its way, or its end would stand beside the bubble at once.
+struct ShowsAsItRises: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var here: Bool
+    init(_ comes: Bool) { _here = State(initialValue: !comes) }
+    func body(content: Content) -> some View {
+        content
+            .animation(reduceMotion ? nil : .easeOut(duration: MessageMotion.shows)) { $0.opacity(here ? 1 : 0) }
             .onAppear { here = true }
     }
 }

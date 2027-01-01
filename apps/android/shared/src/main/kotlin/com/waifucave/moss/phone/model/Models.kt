@@ -325,6 +325,8 @@ data class ChatMessage(
 ) {
     /** Stands in a bot's chat as a card in an answer's place. */
     val isCard: Boolean get() = turnError || warning != null
+    /** Who had the last word with it, for what the bot says next: the person, where a question was answered (or skipped) in its card. */
+    val leftToBot: Boolean get() = role == MessageRole.user || question?.state.let { it == QuestionState.Answered || it == QuestionState.Skipped }
     val rowId: String get() = row ?: id
 
     fun answers(to: ReplyLink?): ChatMessage = copy(replyTo = to?.id, thread = to?.thread, replied = to?.said, repliedOn = to?.on)
@@ -415,7 +417,7 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
         val q = m.question
         if (q != null && q.closing) {
             val i = out.indexOfLast { o -> o.question?.let { it.callId == q.callId && !it.closing } == true }
-            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state, given = q.given)); continue }
+            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state, given = q.given ?: out[i].question!!.given)); continue }
         }
         out.add(m)
     }

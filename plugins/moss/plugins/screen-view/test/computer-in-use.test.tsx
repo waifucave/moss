@@ -1,4 +1,4 @@
-// The card of a computer in use and its page (client/work): every state a person sees, over a port of this file's own.
+// The screen the working line closes round while a computer is used, and its page (client/work): every state a person sees, over a port of this file's own.
 import "./setup";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -38,26 +38,41 @@ function world(first?: Work, o: { takes?: boolean; watches?: boolean } = {}) {
 }
 const shown = async (w: ReturnType<typeof world>, name = "MOSS Code") => { const r = render(<SessionAtComputer port={w.port} sources={w.sources} session="s_1" name={name} />); await settle(); return r; };
 const card = () => document.querySelector<HTMLElement>("[data-computer-card]");
+/** Who uses which computer, as it is read out: it isn't written. */
+const reads = () => card()!.getAttribute("aria-label")!.replace(/\. Open its screen$/, "");
+/** What stands on the line of its own: nothing but who has control. */
+const line = () => document.querySelector(".cl-use-end")!.textContent;
+const view = () => document.querySelector(".cl-use-bubble__view img");
+const closes = () => document.querySelector(".cl-use-end")!.getAttribute("data-closes-round");
 const page = () => document.querySelector<HTMLElement>("[data-computer-page]");
 const button = () => page()!.querySelector<HTMLButtonElement>(".cl-use-screen__take");
 const open = async () => { await act(async () => { fireEvent.click(card()!); }); await settle(); };
 const press = async () => { await act(async () => { fireEvent.click(button()!); }); await settle(); };
 
-describe("the card", () => {
-  test("no card until the agent uses a computer; then the bar alone, the picture over it once there is one, and no card when it is done", async () => {
+describe("the bubble", () => {
+  test("nothing until the agent uses a computer; then the line alone, without a rim, round the picture once there is one, and nothing when it is done", async () => {
     const w = world();
     await shown(w);
     expect(card()).toBeNull();
     await w.say(NOTES);
-    expect([card()!.textContent, card()!.querySelector(".cl-use-card__view")]).toEqual(["MOSS Code is using Studio", null]);
+    expect([reads(), line(), closes(), view()]).toEqual(["MOSS Code is using Studio", "", "plain", null]);
     await w.say({ ...NOTES, picture: 3 });
-    expect(card()!.querySelector<HTMLImageElement>(".cl-use-card__view img")!.getAttribute("src")).toBe("data:image/jpeg;base64,AA3=");
+    expect([reads(), line(), closes(), view()!.getAttribute("src")]).toEqual(["MOSS Code is using Studio", "", "rim", "data:image/jpeg;base64,AA3="]);
     await w.say(null);
     expect(card()).toBeNull();
   });
 
-  test("its words: the computer by its name, your computer on that one itself, a browser of its own, and who has it", async () => {
-    const w = world(NOTES), words = async (now: Partial<Work>) => { await w.say({ ...NOTES, ...now }); return card()!.textContent; };
+  test("the line names no environment; while somebody has control it says who", async () => {
+    const w = world({ ...NOTES, picture: 3 });
+    await shown(w);
+    for (const [now, words] of [[{}, ""], [{ taken: { mine: true, by: "Mac" } }, "You have control of Studio"], [{ taken: { by: "iPad" } }, "Your iPad has control of Studio"]] as [Partial<Work>, string][]) {
+      await w.say({ ...NOTES, picture: 3, ...now });
+      expect(line()).toBe(words);
+    }
+  });
+
+  test("how it is read: the computer by its name, your computer on that one itself, a browser of its own, and who has it", async () => {
+    const w = world(NOTES), words = async (now: Partial<Work>) => { await w.say({ ...NOTES, ...now }); return reads(); };
     await shown(w, "Ember");
     expect(await words({})).toBe("Ember is using Studio");
     expect(await words({ here: true })).toBe("Ember is using your computer");
@@ -78,16 +93,16 @@ describe("the card", () => {
     const w = world(NOTES);
     await shown(w);
     await w.say({ ...NOTES, computer: "Attic" }, "Attic");
-    expect(card()!.textContent).toBe("MOSS Code is using Studio");
+    expect(reads()).toBe("MOSS Code is using Studio");
     await w.say(null);
-    expect(card()!.textContent).toBe("MOSS Code is using Attic");
+    expect(reads()).toBe("MOSS Code is using Attic");
   });
 
-  test("a picture that can't be had leaves the bar alone", async () => {
+  test("a picture that can't be had leaves the line alone", async () => {
     const w = world({ ...NOTES, picture: 3 });
     w.port.picture = async () => { throw new Error("away"); };
     await shown(w);
-    expect([card()!.textContent, card()!.querySelector(".cl-use-card__view")]).toEqual(["MOSS Code is using Studio", null]);
+    expect([reads(), closes(), view()]).toEqual(["MOSS Code is using Studio", "plain", null]);
   });
 
   test("two places that show the same use share one picture, asked for once", async () => {
@@ -110,7 +125,7 @@ describe("the card", () => {
       await act(async () => { document.dispatchEvent(new Event("moss:visibilitychange")); });
       await settle();
       expect(w.calls).toEqual(["picture of Studio after 0", "picture of Studio after 3"]);
-      expect(card()!.querySelector("img")!.getAttribute("src")).toBe("data:image/jpeg;base64,AA6=");
+      expect(view()!.getAttribute("src")).toBe("data:image/jpeg;base64,AA6=");
     } finally { root.removeAttribute("data-moss-paused"); }
   });
 
@@ -178,7 +193,7 @@ describe("its page", () => {
     await press();
     expect(w.calls).toContain("give back s_1 Studio");
     await w.say({ ...S, computer: "Attic", on: "app", app: "Mail", taken: { mine: true, by: "Mac" } }, "Attic");
-    expect(card()!.textContent).toBe("You have control of Attic");
+    expect(reads()).toBe("You have control of Attic");
   });
 
   test("a take that is refused sends nothing there, says so under the picture and can be pressed again", async () => {

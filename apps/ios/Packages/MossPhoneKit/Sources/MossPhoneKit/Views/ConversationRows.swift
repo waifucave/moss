@@ -85,6 +85,7 @@ final class RowBlocks {
         if asked.isEmpty { return (all, [:], links, ups) }
         let cards = Dictionary(all.compactMap { m in m.question.map { ($0.callId, m.id) } }, uniquingKeysWith: { _, b in b })
         var out: [ChatMessage] = [], given: [String: [QuestionAnswer]] = [:], pick: String?
+        for (id, q) in asked where q.given != nil { given[id] = q.given }
         for m in all {
             if m.role == .user, let id = m.answersQuestion, let q = asked[id] {
                 let answers = m.answers ?? [.init(question: q.text, answer: m.text)]
@@ -329,14 +330,22 @@ struct ConversationRows: View, Equatable {
                         WarningCard(words: PhoneWords.current.told(m.told, m.text, warning.code), red: warning == .modelEnded)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: room))
-                    } else if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
-                        AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
-                    } else {
+                    } else if chat, let q = m.question {
+                        Group {
+                            if let open, q.callId == open.callId { answering(open) } else {
+                                AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
+                            }
+                        }
+                        .modifier(QuestionSeat(call: q.callId, place: places[m.rowID]?.end ?? BubblePlace(), room: room))
+                    } else if let open, m.question?.callId == open.callId { answering(open) } else {
                         if let words = block.quotes[m.id] {
                             ReplyLine(words: words) { model.open(threadOf: m.id) }
                                 .disabled(m.message == nil)
                                 .modifier(ReturnToReplyLine(id: m.id, model: model))
+                                .modifier(ShowsAsItRises(chat && room?.awake == true && m.role == .bot && MessageMotion.comes(m.cameAt)))
                                 .modifier(LeavesForThread(id: m.id, flight: model.flight, line: true))
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.quote(m.rowID), $0) } }
+                                .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))
                         }
                         if m.takenBack { TakenBack(who: m.role == .user ? phoneText("You") : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
@@ -358,7 +367,7 @@ struct ConversationRows: View, Equatable {
                         if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
                     }
                     #endif
-                    .padding(.top, divider ? 0 : ChatRhythm.extra(after: chat ? prev?.stands : prev?.role, before: chat ? m.stands : m.role, followsSeen: followsSeen))
+                    .padding(.top, divider ? 0 : chat ? ChatRhythm.extra(after: prev, before: m, seen: seenID) : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
                 if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
                 if !chat, board != nil, m.agent != nil || m.reportSession != nil { ReportSourceLink(message: m) }
                 if !chat, m.failedTurn, let board, board.canRetry(m) {

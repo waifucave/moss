@@ -11,7 +11,7 @@ import type { MossEngine } from "./engine";
 import { releaseBanner, updateLine } from "./release";
 import { windowText } from "../shared/window-words";
 import { SMALL_MIN, SMALL_SIZE } from "@waifucave/moss-app-release/small-window";
-import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, COMPUTER_FILE, type ComputerScene, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, COMPUTER_FILE, type ComputerScene, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, REPLIES_FILE, TALK_FILE, type TalkScene, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -302,6 +302,98 @@ const LONG_MODEL_CHECK = `(async () => {
 /** Waits for this element, and a beat for the picture in it. */
 const NEED = (selector: string): string => `(async () => { for (let i = 0; i < 100; i++) { if (document.querySelector(${JSON.stringify(selector)})) { await new Promise((r) => setTimeout(r, 300)); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + ${JSON.stringify(selector)}); })()`;
 
+/** Juniper's thinking bubble closes round the screen: one rim, and only with a picture; the line on top, the picture under it to the foot, and all of it is the button. */
+const IN_BUBBLE = (computer: ComputerScene): string => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), picture = ${computer !== "waiting"};
+  for (let i = 0; i < 100 && !document.querySelector(picture ? ".cl-use-bubble__view img" : "[data-computer-card]"); i++) await wait(100);
+  await wait(900);
+  const line = document.querySelector("[data-status-line]"), card = line && line.querySelector("[data-computer-card]");
+  if (!card) throw new Error("no computer in the thinking bubble");
+  const box = (e) => e.getBoundingClientRect(), words = line.querySelector(".bubble"), rim = getComputedStyle(line, "::after"), rimmed = rim.content !== "none" && parseFloat(rim.borderTopWidth) > 0;
+  if (!words || !words.textContent.trim()) throw new Error("no words on the line");
+  if (rimmed !== picture) throw new Error("the rim is " + rim.borderTopWidth + (picture ? " with a picture" : " without one"));
+  if (/Studio/.test(words.textContent) !== ${computer === "held" || computer === "other"}) throw new Error("the line says " + words.textContent);
+  const all = box(line), on = box(card);
+  if (Math.abs(all.width - on.width) > 1 || Math.abs(all.height - on.height) > 1) throw new Error("not all of it can be pressed");
+  for (let n = line.nextElementSibling; n; n = n.nextElementSibling) if (box(n).height > 0) throw new Error("it isn't the last thing in the chat");
+  if (!picture) return;
+  const view = box(line.querySelector(".cl-use-bubble__view")), logo = box(line.querySelector(".cl-use-bubble__logo")), said = box(words);
+  if (Math.abs(said.top - all.top) > 1 || Math.abs(view.top - said.bottom) > 1 || Math.abs(view.bottom - all.bottom) > 1 || Math.abs(view.width - all.width) > 1) throw new Error("the line and the screen aren't one: " + JSON.stringify({ all, said, view }));
+  if (logo.right > all.right || logo.left < all.right - 48 || logo.bottom > view.top) throw new Error("the logo isn't at the line's right");
+})()`;
+
+/** How far apart two things in the chat stand: the foot of the one to the top of the other (the line over a reply that says what it answers belongs to it). */
+const APART = `((a, b) => { const on = b.matches("[data-status-line]") ? b.querySelector(".bubble") ?? b : b; return Math.round((on.getBoundingClientRect().top - a.getBoundingClientRect().bottom) * 10) / 10; })`;
+
+/** Under the person's last message: the thinking bubble, or the question, 16 below it, in one block and at the edge of two. */
+const UNDER = (talk: TalkScene): string => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), next = () => document.querySelector(${JSON.stringify(talk === "asks-edge" ? ".messages .question" : "[data-status-line]")});
+  for (let i = 0; i < 100 && !next(); i++) await wait(100);
+  await wait(900);
+  const last = [...document.querySelectorAll(".messages .bubble-row--user")].at(-1), b = next(), apart = ${APART}(last, b);
+  const edge = last === last.parentElement.lastElementChild && !last.parentElement.contains(b);
+  if (${talk === "asks-edge"} && !edge) throw new Error("the question isn't at the edge of two blocks");
+  if (Math.abs(apart - 16) > 0.6) throw new Error("it stands " + apart + " under the message, not 16");
+})()`;
+
+/** Picks what the person picks before the press that ends it (or writes their own words), and keeps where everything in the chat is, picture by picture. */
+const ANSWER_READY = (talk: TalkScene, calm: boolean): string => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 100 && !document.querySelector(".question .ask__option"); i++) await wait(100);
+  await wait(600);
+  if (${talk === "several"}) for (const b of [...document.querySelectorAll(".question .ask__option")].slice(0, 2)) { b.click(); await wait(100); }
+  if (${talk === "own"}) {
+    const t = document.querySelector("[data-composer] textarea");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Somewhere quiet, with a balcony.");
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  await wait(600);
+  const was = new Map(), jumps = [], way = [], began = performance.now();
+  let at = performance.now(), fastest = 0, stood, away = 0;
+  window.__moves = { jumps, way, get fastest() { return fastest; }, get away() { return away; } };
+  const look = (now) => {
+    const ms = Math.max(1, now - at);
+    at = now;
+    // (What a bot says moves bubble by bubble, the rest row by row.)
+    for (const e of document.querySelectorAll(".messages .bubble-row--user, .messages .bubble-row--bot > *, .messages .question, .messages [data-status-line]")) {
+      const top = e.getBoundingClientRect().top, before = was.get(e);
+      was.set(e, top);
+      if (before === undefined) continue;
+      const by = Math.abs(top - before);
+      if (by > 1) fastest = Math.max(fastest, by / ms);
+      if (by > 1) way.push(Math.round(now - began) + " " + (e.textContent || e.className).slice(0, 14) + " " + Math.round(top));
+      // (With less motion everything is in its place at once, and is not asked how it got there.)
+      if (${!calm} && by > 12 && by / ms > 2.5) jumps.push((e.dataset.key ?? e.className) + ": " + Math.round(before) + " to " + Math.round(top) + " in " + Math.round(ms) + " ms");
+    }
+    // The reply takes the thinking bubble's place: its bubble stands on the same foot from its first picture on, where the chat is followed to its end.
+    const m = document.querySelector(".messages"), line = document.querySelector("[data-status-line] > .bubble"), reply = [...document.querySelectorAll(".messages .bubble-row--bot .bubble")].find((b) => b.textContent.includes("book it that way"));
+    const foot = (e) => e.getBoundingClientRect().bottom;
+    if (line) stood = foot(line);
+    if (${!calm} && reply && stood !== undefined && m.scrollHeight > m.clientHeight + 1) away = Math.max(away, Math.abs(foot(reply) - stood));
+    window.__look = requestAnimationFrame(look);
+  };
+  window.__look = requestAnimationFrame(look);
+})()`;
+
+/** After the answer: the thinking bubble 16 under the person's word, and then her message in the very same place; nothing jumped on the way. */
+const ANSWERED = (talk: TalkScene): string => `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), apart = ${APART};
+  const word = () => ${talk === "own" ? `[...document.querySelectorAll(".messages .bubble-row--user")].at(-1)` : `document.querySelector(".messages .question")`};
+  const line = () => document.querySelector("[data-status-line]"), reply = () => [...document.querySelectorAll(".messages .bubble-row--bot")].find((r) => r.textContent.includes("book it that way"));
+  const thinks = async () => { for (let i = 0; i < 100 && !(line() && !document.querySelector(".ask__option:enabled")); i++) await wait(50); await wait(700); return line() && apart(word(), line()); };
+  const bubble = await thinks();
+  for (let i = 0; i < 100 && !reply(); i++) await wait(100);
+  await wait(1200);
+  cancelAnimationFrame(window.__look);
+  const said = reply() && apart(word(), reply());
+  const { jumps, way, fastest, away } = window.__moves;
+  if (${talk === "own"} && !word().textContent.includes("balcony")) throw new Error("the person's own words aren't a message");
+  if (!(Math.abs(bubble - 16) <= 0.6) || !(Math.abs(said - 16) <= 0.6)) throw new Error("the bubble stands " + bubble + " under it and the message " + said + ", not 16");
+  if (jumps.length) throw new Error("it jumped: " + jumps.slice(0, 6).join("; ") + " | " + way.slice(0, 80).join("; "));
+  if (away > 6) throw new Error("the reply came " + away + " away from the thinking bubble it takes the place of");
+  return { bubble, said, fastest, away };
+})()`;
+
 export interface Scene {
   name: string;
   go: Record<string, unknown>;
@@ -326,6 +418,10 @@ export interface Scene {
   lease?: "running" | "paused";
   /** Juniper uses a computer in this scene (the marker file, as `lease`'s). */
   computer?: ComputerScene;
+  /** Juniper's conversation is this one while the scene is drawn (`TALK_FILE`). */
+  talk?: TalkScene;
+  /** Frames of what the press (or `run`'s own) starts are kept side by side beside the scene's picture, as its film. */
+  film?: true;
   /** Where the local model's files stand in this scene's Settings (the render script has the fake engine follow the marker). */
   localFiles?: LocalFiles;
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
@@ -903,12 +999,21 @@ export const SCENES: readonly Scene[] = [
   { name: "question-skipped", go: { bot: "brook", panel: false, strip: false } },
   { name: "question-open-later", go: { bot: "kite", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
   { name: "question-two-open", go: { bot: "juniper", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
-  // Juniper at a computer: the card at the end of her chat in each of its states, and her Screen page.
+  // What stands under the person's last word, 16 below it: the bubble, a question, the computer's screen; and what moves when a question is answered.
+  ...(["thinks", "asks-edge"] as const).flatMap((talk) => [undefined, 1.5].map((zoom): Scene => ({
+    name: `under-${talk}${zoom === undefined ? "" : "-large"}`, talk, cards: "none", go: { bot: "juniper", panel: false, strip: false }, run: UNDER(talk), ...(zoom !== undefined ? { zoom } : {}),
+  }))),
+  { name: "under-computer", talk: "thinks", computer: "looked", cards: "none", go: { bot: "juniper", panel: false, strip: false }, run: `${NEED(".cl-use-bubble__view img")}.then(() => ${UNDER("thinks")})` },
+  ...(["pick", "several", "own"] as const).flatMap((talk) => [false, true].map((calm): Scene => ({
+    name: `answer-${talk}${calm ? "-calm" : ""}`, talk, cards: "none", go: { bot: "juniper", panel: false, strip: false, calm }, ...(calm ? {} : { film: true as const }),
+    run: ANSWER_READY(talk, calm), press: talk === "pick" ? ".question .ask__option:nth-of-type(2)" : talk === "several" ? ".question .ask__send" : "[data-composer] .send", after: ANSWERED(talk),
+  }))),
+  // Juniper at a computer: her thinking bubble round its screen in each of its states, and her Screen page.
   ...(["waiting", "looked", "here", "browser", "held", "other"] as const).map((computer): Scene => ({
     name: `computer-card-${computer}`, computer, go: { bot: "juniper", panel: false, strip: false },
-    run: NEED(computer === "waiting" ? "[data-computer-card]" : ".cl-use-card__view img"),
+    run: IN_BUBBLE(computer),
   })),
-  { name: "computer-card-large", computer: "looked", go: { bot: "juniper", panel: false, strip: false }, zoom: 1.5, run: NEED(".cl-use-card__view img") },
+  { name: "computer-card-large", computer: "looked", go: { bot: "juniper", panel: false, strip: false }, zoom: 1.5, run: IN_BUBBLE("looked") },
   ...(["looked", "here", "other"] as const).map((computer): Scene => ({ name: `computer-page-${computer}`, computer, go: { bot: "juniper", panel: true }, run: NEED(".side .cl-use-screen__view img") })),
   // Lane MA2's pages (the side panel, Plugins, Settings), written as `ma2-<scene>-<theme>-<size>.png`.
   { name: "ma2-panel", go: { bot: "juniper", panel: true } },
@@ -1663,6 +1768,23 @@ const WORDS = `(() => {
 })()`;
 
 /** The file a scene's picture goes to. */
+/** What moved, side by side: sixteen frames from the press on, each the chat's lower part. */
+async function filmOf(film: readonly { at: number; image: NativeImage }[], width: number): Promise<NativeImage | undefined> {
+  const first = film[0];
+  if (first === undefined) return undefined;
+  const shots = [250, 330, 370, 410, 460, 520, 600, 720, 900, 1_300, 2_750, 2_830, 2_880, 2_940, 3_050, 3_600].map((ms) => film.findLast((f) => f.at - first.at <= ms)!.image);
+  const scale = first.image.getSize().width / width, wide = Math.min(800, width - 76), cut = shots.map((image) => {
+    const { width: w, height: h } = image.getSize(), x = Math.round(((width + 76 - wide) / 2) * scale), y = Math.round(h * 0.3);
+    return image.crop({ x, y, width: Math.min(w - x, Math.round(wide * scale)), height: h - y }).resize({ width: 480 });
+  });
+  const { width: w, height: h } = cut[0]!.getSize(), across = 4, down = Math.ceil(cut.length / across), all = Buffer.alloc(w * across * h * down * 4, 255);
+  cut.forEach((image, i) => {
+    const from = image.toBitmap(), left = (i % across) * w, top = Math.floor(i / across) * h, high = image.getSize().height;
+    for (let y = 0; y < Math.min(h, high); y++) from.copy(all, ((top + y) * w * across + left) * 4, y * w * 4, (y + 1) * w * 4);
+  });
+  return (await import("electron")).nativeImage.createFromBitmap(all, { width: w * across, height: h * down });
+}
+
 export function sceneFile(scene: string, theme: string, size: string): string {
   if (scene.startsWith("readme-")) return theme === "dark" ? `${scene}-dark.png` : `${scene}.png`;
   return `${scene.startsWith("ma2-") ? "" : "moss-"}${scene}-${theme}-${size}.png`;
@@ -1717,8 +1839,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
     if (scene.computer !== undefined) rmSync(join(o.dir, COMPUTER_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
+    if (scene.talk !== undefined) { rmSync(join(o.dir, TALK_FILE), { force: true }); await sleep(400); }
     if (scene.replies !== undefined) { rmSync(join(o.dir, REPLIES_FILE), { force: true }); await sleep(400); }
-    if (scene.replies === undefined && scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.computer === undefined && scene.models === undefined && scene.hover === undefined && scene.press === undefined) return;
+    if (scene.talk === undefined && scene.replies === undefined && scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.computer === undefined && scene.models === undefined && scene.hover === undefined && scene.press === undefined) return;
     if (scene.hover !== undefined || scene.press !== undefined) win.webContents.sendInputEvent({ type: "mouseMove", x: 400, y: 5 });
     // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
     await win.webContents.executeJavaScript(`(() => {
@@ -1878,6 +2001,14 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           if (scene.computer !== undefined) {
             writeFileSync(join(o.dir, COMPUTER_FILE), scene.computer);
+            win.webContents.reload();
+            loaded = true;
+            await sleep(500);
+            await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+          }
+          if (scene.talk !== undefined) {
+            writeFileSync(join(o.dir, TALK_FILE), `${scene.talk} ${scene.name} ${theme} ${size.name}`);
+            await sleep(400);
             win.webContents.reload();
             loaded = true;
             await sleep(500);
@@ -2048,9 +2179,16 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           const painted: NativeImage[] = [];
           const keep = (_event: unknown, _dirty: unknown, image: NativeImage): void => { if (painted.length < 200) painted.push(image); };
           if (scene.opens !== undefined) win.webContents.on("paint", keep);
+          const film: { at: number; image: NativeImage }[] = [], roll = (_event: unknown, _dirty: unknown, image: NativeImage): void => { if (film.length < 400) film.push({ at: Date.now(), image }); };
+          if (scene.film) win.webContents.on("paint", roll);
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
             else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
+          }
+          if (scene.film) {
+            win.webContents.off("paint", roll);
+            const strip = await filmOf(film, size.width);
+            if (strip !== undefined) { const file = join(o.dir, sceneFile(`${scene.name}-film`, theme, size.name)); writeFileSync(file, strip.toPNG()); written.push(file); }
           }
           if (only === "file-views" && scene.name === "file-views-iframe") {
             // The frame can be in the tree before the page is painted. Look for its heading against the paper.

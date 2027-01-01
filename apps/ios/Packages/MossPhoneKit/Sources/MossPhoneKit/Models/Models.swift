@@ -307,8 +307,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return m
     }
 
-    /// Whose room it takes: an error or a warning stands where the bot's answer would.
-    var stands: MessageRole { isCard ? .bot : role }
+    /// Whose room it takes: an error, a warning or a question stands where the bot's answer would.
+    var stands: MessageRole { isCard || question != nil ? .bot : role }
+    /// Who had the last word with it, for what the bot says next: the person, where a question was answered (or skipped) in its card.
+    var left: MessageRole { question.map { [.answered, .skipped].contains($0.state) } == true ? .user : stands }
     var isCard: Bool { error || warning != nil }
     /// The cards of a bot's chat, errors and warnings alike: any message after one, the bot's or the person's, takes it away, and of each kind only the newest stands.
     static func settled(_ all: [ChatMessage]) -> [ChatMessage] {

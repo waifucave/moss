@@ -519,10 +519,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .error-card { align-self: flex-start; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; box-sizing: border-box; width: 340px; max-width: 100%; margin-top: 10px; padding: 11px 16px; border: 1px solid var(--error-rim); border-radius: 24px; background: var(--error-bg); color: var(--error-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; overflow-wrap: anywhere; }
 .error-card--orange { border-color: var(--warning-rim); background: var(--warning-bg); color: var(--warning-text); }
 .error-card + .error-card { margin-top: 0; }
-/* The card of a computer in use and its page are both apps' (the screen-view plugin's sheet), in this window's own greys. */
-.cl-use-card, .cl-use-screen { --cl-use-rim: var(--card-rim); --cl-use-bar: var(--bot-bg); font-family: inherit; }
+/* The bubble round the screen of a computer in use, and its page, are both apps' (the screen-view plugin's sheet), in this window's own greys. */
+.cl-use-bubble, .cl-use-screen { --cl-use-rim: var(--card-rim); --cl-use-bar: var(--bot-bg); font-family: inherit; }
 /* A secret a bot asks for: a card in the chat with a field. */
-.secret-card { align-self: flex-start; flex: none; display: grid; gap: 12px; box-sizing: border-box; width: 420px; max-width: 100%; margin: 6px 0 2px; padding: 16px; border: 1px solid var(--card-rim); border-radius: 24px; background: var(--bot-bg); color: var(--text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.secret-card { align-self: flex-start; flex: none; display: grid; gap: 12px; box-sizing: border-box; width: 420px; max-width: 100%; margin: 0; padding: 16px; border: 1px solid var(--card-rim); border-radius: 24px; background: var(--bot-bg); color: var(--text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
 .secret-card h2, .secret-card p { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
 .secret-card > div:first-child { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; }
 .secret-card h2 { font-weight: 600; } .secret-card > div:first-child > p { grid-column: 1 / -1; }
@@ -736,6 +736,11 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 
 /* As tall as a thinking bubble of one line, whatever it holds (a bot that asks shows its face there): what stands above it, a question's
    choices, stays where it is when the one takes the other's place. */
+/* (While a computer is used it can be pressed; once it is round the screen its line has the room beside OpenSky's logo.) */
+.status-line[data-used] { pointer-events: auto; }
+.status-line.cl-use-bubble { max-width: 100%; }
+.status-line.cl-use-bubble > .bubble { background: none; border-shape: none; max-width: none; padding-right: 48px; }
+.status-line__held { color: var(--muted); overflow-wrap: anywhere; }
 .status-line { box-sizing: border-box; min-height: calc(var(--moss-font-size-body, 15px) * 1.4 + 18px); position: relative; align-self: flex-start; max-width: min(620px, 78%); margin: 6px 0 2px; user-select: none; pointer-events: none; cursor: default; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [data-pair-checking] { overflow-wrap: break-word; }
@@ -960,7 +965,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .bubble-row { --bubble-y: 10px; --bubble-x: 16px; max-width: min(571px, 78%); margin-top: 0; }
 .conversation[data-floating] { --moss-bubble-radius: 24px; }
 /* A message's corner, on its files, pictures and cards too: 24, in Apple's continuous shape (corners.ts says how far and how square). */
-.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .cl-use-card, .cl-use-card__view, .secret-card, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
+.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .cl-use-bubble, .cl-use-bubble__view, .secret-card, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
 /* A message without a rim has Apple's outline itself (corners.ts), where the browser can draw one. */
 .conversation[data-floating] .bubble:not(:has(> .bubble__rim)) { border-shape: var(--outline, none); }
 .conversation[data-floating] .bubble__rim { corner-shape: inherit; }
@@ -971,7 +976,16 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .attachment { padding: 11px 16px 11px 12px; box-shadow: none; }
 .conversation[data-floating] .attachment__icon { border-radius: 12px; }
 .conversation[data-floating] .reply-files__img { border-color: var(--card-rim); }
-.conversation[data-floating] :is(.bubble-row--user + :is(.bubble-row--bot, .question), :is(.bubble-row--bot, .question) + .bubble-row--user, .bubble-row--user + .status-line) { margin-top: 12px; }
+/* Where the word goes over: 16 with the column's own 4. Messages stand in blocks, so the one before may be the last of the block before. A question answered in its
+   card had the person's last word: the bot's next stands as under a message of theirs, its bubble as well as the message that takes the bubble's place. */
+.conversation[data-floating] :is(
+  .bubble-row--user + :is(.bubble-row--bot, .question, .status-line), :is(.bubble-row--bot, .question) + .bubble-row--user,
+  .question:is([data-question-state="answered"], [data-question-state="skipped"]) + :is(.bubble-row--bot, .status-line),
+  .messages__block:has(> .bubble-row--user:last-child) + .messages__block > :is(.bubble-row--bot, .question):first-child,
+  .messages__block:has(> :is(.bubble-row--bot, .question):last-child) + .messages__block > .bubble-row--user:first-child,
+  .messages__block:has(> .question:is([data-question-state="answered"], [data-question-state="skipped"]):last-child) + .messages__block > .bubble-row--bot:first-child,
+  .messages__block:has(> :is(.bubble-row--user, .question:is([data-question-state="answered"], [data-question-state="skipped"])):last-child) + :is(.status-line, .secret-card)
+) { margin-top: 12px; }
 .conversation[data-floating] .status-line { --bubble-y: 10px; --bubble-x: 16px; margin-block: 0; }
 .messages__time { align-self: center; margin: 20px 0 12px; color: var(--muted); font-size: 12px; }
 /* The way back to the end, over the message box while the person reads further up: an arrow, dots while the bot thinks, "Answer" once one came. */

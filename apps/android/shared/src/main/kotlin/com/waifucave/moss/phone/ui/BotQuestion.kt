@@ -71,6 +71,7 @@ internal fun readQuestions(log: List<ChatMessage>): QuestionsRead {
     if (all.none { it.question != null }) return QuestionsRead(all, emptyMap(), links, links + threads)
     val asked = all.mapNotNull { m -> m.question?.takeIf { !it.closing && it.parts.isNotEmpty() }?.let { q -> q.callId to (q to m.id) } }.toMap()
     val given = HashMap<String, List<QuestionAnswer>>()
+    for ((call, at) in asked) at.first.given?.let { given[call] = it }
     val out = ArrayList<ChatMessage>()
     var pick: String? = null
     for (m in all) {

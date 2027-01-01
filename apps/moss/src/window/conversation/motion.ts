@@ -51,7 +51,12 @@ const MARGIN = 80;
 
 interface Size { w: number; h: number }
 /** The conversation as it was drawn before a change. */
-export interface Shot { tops: Map<Element, Map<number, number>>; line?: { bubble: HTMLElement; step: string; words: string; size: Size; bottom: number } }
+export interface Shot {
+  /** What stood last: the thinking bubble, or the bot's sign while it waits. */
+  last: Element | null;
+  tops: Map<Element, Map<number, number>>;
+  line?: { bubble: HTMLElement; step: string; words: string; size: Size; bottom: number };
+}
 
 /** A line of the conversation, or one bubble or component of a bot's message; what only goes with the one before it (a time) counts for none. */
 interface Unit { el: HTMLElement; counts: boolean; row: Element; n: number }
@@ -97,7 +102,11 @@ function sizeOf(el: HTMLElement): Size {
   return { w: el.offsetWidth - (right ?? top ?? 0), h: el.offsetHeight - (top ?? 0) };
 }
 
-const lineOf = (scroller: HTMLElement): HTMLElement | null => scroller.querySelector<HTMLElement>(":scope > [data-status-line] > .bubble");
+/** The thinking bubble that becomes the next message: not one that stays, with a screen in it. */
+const lineOf = (scroller: HTMLElement): HTMLElement | null => scroller.querySelector<HTMLElement>(":scope > [data-status-line]:not([data-stays]) > .bubble");
+
+/** What stands last in the chat of what the bot does: its thinking bubble, or its sign while it waits for an answer. */
+const lastOf = (scroller: HTMLElement): Element | null => scroller.querySelector(":scope > [data-status-line]")?.firstElementChild ?? null;
 
 /** The step a thinking bubble says. */
 const stepOf = (line: HTMLElement): string => line.querySelector("[data-step]")?.textContent ?? "";
@@ -109,7 +118,7 @@ export function shoot(scroller: HTMLElement): Shot {
     tops.get(row)!.set(n, topOf(el, scroller));
   }
   return {
-    tops,
+    tops, last: lastOf(scroller),
     ...(line !== null ? { line: { bubble: line, step: stepOf(line), words: stepOf(line), size: sizeOf(line), bottom: topOf(line, scroller) + line.offsetHeight } } : {}),
   };
 }
@@ -117,7 +126,7 @@ export function shoot(scroller: HTMLElement): Shot {
 /** Whether what the thinking bubble says, or whether it is there, changed since. */
 export const lineChanged = (scroller: HTMLElement, before: Shot): boolean => {
   const line = lineOf(scroller);
-  return line !== (before.line?.bubble ?? null) || line !== null && stepOf(line) !== before.line!.step;
+  return lastOf(scroller) !== before.last || line !== (before.line?.bubble ?? null) || line !== null && stepOf(line) !== before.line!.step;
 };
 
 const push = (el: HTMLElement, x: number, y: number, near: number): void => {
@@ -175,8 +184,8 @@ function settle(el: HTMLElement): void {
 export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void {
   const now = units(scroller, before), line = lineOf(scroller);
   const isNew = (u: Unit): boolean => topBefore(before, u) === undefined;
-  // The thinking bubble that was there is the first message that came after it.
-  const taken = before.line !== undefined && line === null ? now.findLast((u) => isNew(u) && u.counts && u.el.closest("[data-live]")?.classList.contains("bubble-row--bot")) : undefined;
+  // The thinking bubble that was there is the first message that came after it. (The line over a message that says what it answers isn't the message.)
+  const taken = before.line !== undefined && line === null ? now.findLast((u) => isNew(u) && u.counts && !u.el.classList.contains("said-quote") && u.el.closest("[data-live]")?.classList.contains("bubble-row--bot")) : undefined;
   // Everything is read before anything moves: a read after a write lays the whole conversation out again.
   const tops = new Map(now.map((u) => [u, topOf(u.el, scroller)])), high = taken?.el.offsetHeight ?? 0;
   let between = 0;
@@ -193,6 +202,10 @@ export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void
       push(el, 0, from.bottom - tops.get(u)! - high, 1);
       if (el.matches('.bubble')) become(el, from.size, from.words);
       else { arrive(el, "left"); giveWay(el, from.size, from.words); }
+    } else if (taken !== undefined && u.row === taken.row && el.classList.contains("said-quote")) {
+      // It comes up from behind the bubble, with what stands over it.
+      push(el, 0, before.line!.bottom - before.line!.size.h - tops.get(u)!, 1);
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: NEW_WORDS, easing: "ease-out" });
     } else if (row?.hasAttribute("data-sent") && field !== undefined) leave(el, field);
     else if (row !== null) arrive(el, row.classList.contains("bubble-row--user") ? "right" : "left");
     else if (line !== null && el.contains(line)) arrive(el, "left");

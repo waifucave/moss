@@ -14,7 +14,7 @@ import { windowText } from "../window-text";
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { BesideEditor } from "../editor/layout";
 import { oneFailureLine, standingCards } from "./failureLine";
 import { CodeBlock, OWN } from "./CodeBlock";
@@ -62,8 +62,8 @@ import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { lineChanged, play, shoot, type Shot } from "./motion";
 import { ThinkingLine } from "./thinkingLine";
-import { ComputerCard } from "../../../../../plugins/moss/plugins/screen-view/client/work/ComputerCard";
-import { useWork, useWorkPicture } from "../../../../../plugins/moss/plugins/screen-view/client/work/work";
+import { ScreenInBubble } from "../../../../../plugins/moss/plugins/screen-view/client/work/ComputerCard";
+import { useWork, useWorkPicture, workWords, type Work, type WorkPicture } from "../../../../../plugins/moss/plugins/screen-view/client/work/work";
 import { BubblePace } from "./bubblePace";
 import { CHANGE, shine } from "./writtenStep";
 
@@ -288,7 +288,7 @@ export function Conversation(props: { /** Counts the changes of settings: what s
       // A failed turn's note takes the thinking bubble's place in the same drawing. With the bubble still under it for a moment, the
       // note would slide down once the bubble goes, and a press on its Try again would land where the button had just been.
       else if (m.failed === true) think.current((line, now) => line.said(now));
-      const sent = m.from === "user" && m.answers === undefined && leaving.current > 0;
+      const sent = m.from === "user" && leaving.current > 0;
       if (sent) { leaving.current--; hold.drop(); }
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
       // turn takes it or it is dropped (its Queued or Not delivered mark changes): it changes in place.
@@ -493,6 +493,7 @@ export function Conversation(props: { /** Counts the changes of settings: what s
   /** Where a session the bot started isn't drawn a second time. */
   const repeated = useMemo(() => repeatedSessions(messages), [messages]);
   const own = useMemo(() => ({ all: reactions, remove: (key: string) => react(key, null) }), [reactions, react]);
+  const [, redraw] = useReducer((n: number) => n + 1, 0), resizes = useCallback(() => { if (following.current) moved.current = true; redraw(); }, []);
   const [threadGoes, setThreadGoes] = useState(false), lift = useRef<{ id: string; by: number }>(undefined), heardBefore = useRef<Set<string>>(undefined);
   const openThread = useCallback((message: string) => { heardBefore.current = undefined; setThreadGoes(false); setThread(message); }, []);
   // What of it isn't loaded here is read from the environment.
@@ -548,8 +549,11 @@ export function Conversation(props: { /** Counts the changes of settings: what s
   const accent = faceAccent(appearance);
   const shows = props.compact !== true && props.onScreen !== undefined, worker = useMemo(() => (shows ? { bot: bot.id } : undefined), [shows, bot.id]);
   const workDoor = shows ? workPort() : undefined, work = useWork(workDoor, worker), still = useWorkPicture(workDoor, work);
-  // (It is as tall as its picture, which comes in over the bar.)
-  useLayoutEffect(followEnd, [work === undefined, still === undefined, still && still.height / still.width, followEnd]);
+  /** The computer it uses, for the thinking bubble to close round. The bubble stays while there is a picture, or somebody has control. */
+  const screen = work !== undefined && props.onScreen !== undefined ? { work, picture: still, open: props.onScreen } : undefined;
+  const stays = screen !== undefined && (still !== undefined || work!.taken !== undefined);
+  // (It is as tall as its picture.)
+  useLayoutEffect(followEnd, [stays, still && still.height / still.width, followEnd]);
   const pairing = props.compact ? undefined : props.pairing;
   // The host's comparison is the next stage of this turn, not an additional
   // request. Keep the same transcript slot and let CardFrame own every action.
@@ -589,6 +593,7 @@ export function Conversation(props: { /** Counts the changes of settings: what s
     <main className="conversation" hidden={away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={windowText("moss.bots.named.conversationWith", { name: props.bot.name })} {...(props.compact ? {} : right.on)}>
       <TranscriptLanguage.Provider value={windowLanguage()}>
       <OwnReactions.Provider value={own}>
+      <Resizes.Provider value={resizes}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
           <BotHead bot={bot} rev={props.settingsRev ?? 0} />
@@ -613,9 +618,8 @@ export function Conversation(props: { /** Counts the changes of settings: what s
         {props.secret !== undefined && !props.compact && !away ? <SecretEntry key={props.secret.request} prompt={props.secret} {...(accent !== undefined ? { accent } : {})} /> : null}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
-        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
-        {/* The last thing in the chat for as long as it is there: what is said meanwhile comes in over it. */}
-        {work !== undefined && props.onScreen !== undefined ? <ComputerCard name={bot.name} work={work} picture={still} onOpen={props.onScreen} /> : null}
+        {/* The last thing in the chat. While the computer is used it stays and closes round the screen: what is said meanwhile comes in over it. */}
+        {phrase !== undefined || stays ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} {...(screen !== undefined ? { screen } : {})} onGrow={followEnd} /> : null}
         <div />
       </div>
       {!props.compact && <><SoftEdge at="top" /><SoftEdge at="foot" /><ConversationEdge /></>}
@@ -629,6 +633,7 @@ export function Conversation(props: { /** Counts the changes of settings: what s
         onReply={(by) => { const { message, on } = right.held!; if (!inThread) { lift.current = { id: message, by }; openThread(message); } setAnswering({ id: message, ...(on !== undefined ? { on } : {}) }); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onCopied={setPressWhy}
         onClose={right.let} /> : null}
       <Composer {...(props.smallStop !== undefined ? { smallStop: props.smallStop } : {})} {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={away === true} {...(inThread !== undefined ? { answers: permanent(answering?.id ?? (inThread.findLast((m) => isKept(m) && m.takenBack !== true) ?? inThread.at(-1)!).id), ...(answering?.on !== undefined ? { on: answering.on } : {}), onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      </Resizes.Provider>
       </OwnReactions.Provider>
       </TranscriptLanguage.Provider>
     </main>
@@ -708,6 +713,8 @@ function withReplies(messages: Shown[]): Shown[] {
 }
 /** The person's own reactions, by piece (`<message>/<piece>`). */
 const OwnReactions = createContext<{ all: Readonly<Record<string, string>>; remove: (key: string) => void }>({ all: {}, remove: () => {} });
+/** Said with a change that makes something in the chat higher or lower: the bubbles go along as they do for a message. */
+const Resizes = createContext<() => void>(() => undefined);
 /** Opens the thread a message is in; none where the environment keeps no threads. */
 const OpenThread = createContext<((message: string) => void) | undefined>(undefined);
 /** The message a reply answers, small and grey over it, with an arrow to it. A press opens their thread. */
@@ -912,10 +919,10 @@ const openLink = (url: string): void => { void bridge().openLink(url); };
 /** A bot's question on the engine's data, answered through MOSS's main process; it stands as it was answered. */
 function BotQuestion(props: { m: Message; bot: string; name: string }) {
   const q = props.m.question!;
-  const [why, setWhy] = useState<string | undefined>(undefined);
+  const [why, setWhy] = useState<string | undefined>(undefined), resizes = useContext(Resizes);
   return (
     <div className="question" data-question={q.callId} data-question-state={q.state}>
-      <BotQuestionCard question={q} bot={props.bot} name={props.name} answer={async (answers) => {
+      <BotQuestionCard question={q} bot={props.bot} name={props.name} onResize={resizes} answer={async (answers) => {
         const r = await bridge().answer(props.bot, q.callId, answers);
         setWhy(r.ok ? undefined : r.why);
         // The card takes answers again when the answer did not go in (it says so beside the engine's own words).
@@ -1005,18 +1012,39 @@ function WrittenStep({ words }: { words: string }) {
 }
 
 /** The spoken description is throttled independently of the animation. */
-function StatusLine(props: { bot: BotRow; phrase: string }) {
-  const [told, setTold] = useState(props.phrase);
+function StatusLine(props: { bot: BotRow; /** None: the bot is saying something while it uses the computer, and the words before stay. */ phrase: string | undefined; /** The computer it uses: the bubble closes round its screen once there is a picture, and can be pressed. */ screen?: { work: Work; picture: WorkPicture | undefined; open: () => void }; onGrow?: () => void }) {
+  const { screen, onGrow } = props, said = useRef<string>(undefined), line = useRef<HTMLDivElement>(null);
+  if (props.phrase !== undefined) said.current = props.phrase;
+  const held = screen?.work.taken !== undefined;
+  // While somebody has control the bot waits, and the line says who.
+  const phrase = held ? workWords(props.bot.name, screen!.work) : said.current ?? windowText("moss.bots.pages.usingComputer");
+  const [told, setTold] = useState(phrase);
+  // The bubble grows round the screen from where it stood, and the chat's end goes along.
+  const round = screen?.picture !== undefined, small = useRef<{ w: number; h: number } | undefined>(undefined);
+  useLayoutEffect(() => { const el = line.current; if (el !== null && !round) small.current = { w: el.offsetWidth, h: el.offsetHeight }; });
+  useLayoutEffect(() => {
+    const el = line.current, from = small.current;
+    if (el === null || !round) return;
+    if (from === undefined || typeof el.animate !== "function" || (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches)) { onGrow?.(); return; }
+    const grow = el.animate([{ width: `${from.w}px`, height: `${from.h}px` }, { width: `${el.offsetWidth}px`, height: `${el.offsetHeight}px` }], { duration: CHANGE.ms, easing: CHANGE.curve });
+    // (One that is cut short by the next state is no fault.)
+    grow.finished?.catch(() => undefined);
+    let frame = 0;
+    const follow = (): void => { onGrow?.(); if (grow.playState === "running") frame = requestAnimationFrame(follow); };
+    follow();
+    return () => { cancelAnimationFrame(frame); grow.cancel(); };
+  }, [round]);
   const last = useRef(0);
   useEffect(() => {
-    const t = setTimeout(() => { last.current = Date.now(); setTold(props.phrase); }, Math.max(0, last.current + 4_000 - Date.now()));
+    const t = setTimeout(() => { last.current = Date.now(); setTold(phrase); }, Math.max(0, last.current + 4_000 - Date.now()));
     return () => clearTimeout(t);
-  }, [props.phrase]);
+  }, [phrase]);
   return (
-    <div className="status-line" data-status-line>
-      {props.bot.mood === "asking"
+    <div className={`status-line${round ? " cl-use-bubble" : ""}`} data-status-line ref={line} {...(screen !== undefined ? { "data-used": "" } : {})} {...(round || held ? { "data-stays": "" } : {})}>
+      {props.bot.mood === "asking" && !round && !held
         ? <BotIcon bot={props.bot} mood="asking" size={32} surface="page" />
-        : <WrittenStep words={props.phrase} />}
+        : held ? <div className="bubble bubble--bot status-line__held" aria-hidden="true">{phrase}</div> : <WrittenStep words={phrase} />}
+      {screen !== undefined ? <ScreenInBubble name={props.bot.name} work={screen.work} picture={screen.picture} onOpen={screen.open} /> : null}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>
   );

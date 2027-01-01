@@ -4,17 +4,31 @@ import UIKit
 
 private let steps = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "screen")
 
-/// The computer a bot or a coding session uses now, for the card in its conversation (`ComputerCard`): what the environments tell of it (`screen.works`,
-/// `screen_work_changed`), and the newest picture it took there, asked for only while the card is looked at.
+/// The computer a bot or a coding session uses now, which its thinking bubble closes round (`AroundScreen`): what the environments tell of it (`screen.works`,
+/// `screen_work_changed`), and the newest picture it took there, asked for only while the bubble is looked at.
 @MainActor @Observable
 final class ComputerInUse {
-    /// What the card shows; nil: there is none.
-    private(set) var now: ScreenWork? { didSet { if uses != (now != nil) { uses = now != nil } } }
+    /// What it does there; nil: it uses none.
+    private(set) var now: ScreenWork? {
+        willSet { if (newValue != nil) != uses || (newValue?.taken != nil) != held { changes() } }
+        didSet {
+            if uses != (now != nil) { uses = now != nil }
+            if held != (now?.taken != nil) { held = now?.taken != nil }
+        }
+    }
     /// The newest picture, kept while no newer one came.
-    private(set) var image: UIImage? { didSet { let new = image.map { $0.size.width / max(1, $0.size.height) }; if new != shape { shape = new } } }
+    private(set) var image: UIImage? {
+        willSet { if Self.ratio(newValue) != shape { changes() } }
+        didSet { let new = Self.ratio(image); if new != shape { shape = new } }
+    }
+    private static func ratio(_ image: UIImage?) -> CGFloat? { image.map { $0.size.width / max(1, $0.size.height) } }
     /// Whether it uses one, and its picture's width by its height: what the conversation goes by, which isn't drawn anew for each picture.
     private(set) var uses = false
+    /// Somebody has control of it: the bot waits.
+    private(set) var held = false
     private(set) var shape: CGFloat?
+    /// Said just before the screen comes or goes, or somebody takes it: the bubbles make room for it.
+    @ObservationIgnored var changes: () -> Void = {}
 
     @ObservationIgnored let worker: ScreenWorker
     @ObservationIgnored private let client: any EngineClient
@@ -83,7 +97,7 @@ final class ComputerInUse {
         number = got.number
     }
 
-    /// Who uses what, or who has it, for the card's bar.
+    /// Who uses what, or who has it: read out with the bubble, and on its line while somebody has control.
     func line(_ name: String) -> String { now.map { Self.words(name, $0) } ?? "" }
     static func words(_ name: String, _ work: ScreenWork) -> String {
         let browser = work.on == .browser
