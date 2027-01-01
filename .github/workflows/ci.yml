@@ -1652,7 +1652,7 @@ jobs:
     needs: [changes, installers-windows-build]
     if: github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

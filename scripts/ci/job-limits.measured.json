@@ -18,7 +18,7 @@
     "ci.yml:gallery": 11,
     "ci.yml:gate": 1,
     "ci.yml:installers": 31,
-    "ci.yml:installers-windows": 9,
+    "ci.yml:installers-windows": 31,
     "ci.yml:installers-windows-build": 19,
     "ci.yml:installers-windows-one-copy": 26,
     "ci.yml:lane-gate": 1,

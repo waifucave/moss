@@ -324,8 +324,8 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
       const plain = (readdirSync(dirs[key], { recursive: true }) as string[]).find((rel) => /\.(avi|mov|m4v|mp4|m4p|qt|mkv|webm|vmdk)$/i.test(rel) && lstatSync(join(dirs[key], rel)).nlink > 1);
       console.log(`install-check: one copy: ${APPS[key].product}'s file the setup extracts on its own: ${plain ?? "none in this build"}`);
       return ["icudtl.dat", "resources/plugins/moss/bin/deno/deno.exe", key === "moss" ? "resources/host/resources.pak" : "resources.pak", ...(plain === undefined ? [] : [plain])];
-  };
-  for (const [key, other] of [["moss", "code"], ["code", "moss"]] as const) {
+    };
+    for (const [key, other] of [["moss", "code"], ["code", "moss"]] as const) {
     const files = own(key).map((rel) => ({ rel, path: join(dirs[key], rel), was: sha(join(dirs[key], rel)) }));
     for (const f of files) {
       must(`${f.rel} of ${APPS[key].product} is a second name`, lstatSync(f.path).nlink > 1);
@@ -339,9 +339,9 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     must(`and ${APPS[other].product} keeps what it had, the changed bytes included`, holds(dirs[other]).digest === changed);
     install(other);
     once(`${APPS[other].product} set up again after that`, other);
-  }
-  install("moss");
-  once("MOSS set up again after that", "moss");
+    }
+    install("moss");
+    once("MOSS set up again after that", "moss");
   };
 
   const gone = (pid: number) => !stepsRunning().some((s) => s.pid === pid);
@@ -357,71 +357,71 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
       const before = stepLines().length, seconds = setUp("moss"), running = stepsRunning();
       must("the setup has ended and its step still runs, one of them", running.length === 1, JSON.stringify(running));
       return { before, seconds, ...running[0]! };
-  };
-  const first = startStep();
-  setUpBeside = first.seconds;
-  must("the step is below normal priority and shows no window", first.priority === "BelowNormal" && first.window === "0", `${first.priority}, window ${first.window}`);
-  setUp("moss");
-  must("a setup of the same app, run while the step runs, ends it and ends whole", gone(first.pid));
-  stepEnds(first.before);
-  once("MOSS set up again while its step ran", "moss");
-  const second = startStep();
-  setUp("code");
-  must("a setup of the other app ends it too", gone(second.pid));
-  stepEnds(second.before);
-  once("MOSS Code set up while MOSS's step ran", "code");
-  must("both apps are whole", holds(dirs.moss).digest === whole.moss && holds(dirs.code).digest === whole.code);
-  for (const removed of ["code", "moss"] as const) {
+    };
+    const first = startStep();
+    setUpBeside = first.seconds;
+    must("the step is below normal priority and shows no window", first.priority === "BelowNormal" && first.window === "0", `${first.priority}, window ${first.window}`);
+    setUp("moss");
+    must("a setup of the same app, run while the step runs, ends it and ends whole", gone(first.pid));
+    stepEnds(first.before);
+    once("MOSS set up again while its step ran", "moss");
+    const second = startStep();
+    setUp("code");
+    must("a setup of the other app ends it too", gone(second.pid));
+    stepEnds(second.before);
+    once("MOSS Code set up while MOSS's step ran", "code");
+    must("both apps are whole", holds(dirs.moss).digest === whole.moss && holds(dirs.code).digest === whole.code);
+    for (const removed of ["code", "moss"] as const) {
     const step = startStep(), kept = removed === "code" ? "moss" : "code";
     remove(removed);
     must(`${APPS[removed].product} removed while the step ran: the step is gone and ${APPS[kept].product} is whole`, gone(step.pid) && holds(dirs[kept]).digest === whole[kept]);
     install(removed);
-  }
+    }
 
-  // Ended halfway, as a shut-down ends it.
-  const halfway = startStep();
-  for (const until = Date.now() + 5 * 60_000; secondNames(dirs.moss) === 0 && Date.now() < until; ) Bun.sleepSync(500);
-  run(["taskkill", "/F", "/PID", String(halfway.pid)]);
-  for (let i = 0; i < 20 && !gone(halfway.pid); i++) Bun.sleepSync(500);
-  const linked = secondNames(dirs.moss);
-  must("the step was ended halfway", linked > 0 && linked < full, `${linked} of ${full}`);
-  must("both apps are whole", holds(dirs.moss).digest === whole.moss && holds(dirs.code).digest === whole.code);
-  for (const key of ["moss", "code"] as const) writeFileSync(join(dirs[key], "resources", "left-by-an-ended-step.moss-one"), "left");
-  install("moss");
-  once("MOSS set up after a step was ended halfway", "moss");
-  must("nothing an ended step left stays", leftOver(dirs.moss).length + leftOver(dirs.code).length === 0, [...leftOver(dirs.moss), ...leftOver(dirs.code)].join(", "));
+    // Ended halfway, as a shut-down ends it.
+    const halfway = startStep();
+    for (const until = Date.now() + 5 * 60_000; secondNames(dirs.moss) === 0 && Date.now() < until; ) Bun.sleepSync(500);
+    run(["taskkill", "/F", "/PID", String(halfway.pid)]);
+    for (let i = 0; i < 20 && !gone(halfway.pid); i++) Bun.sleepSync(500);
+    const linked = secondNames(dirs.moss);
+    must("the step was ended halfway", linked > 0 && linked < full, `${linked} of ${full}`);
+    must("both apps are whole", holds(dirs.moss).digest === whole.moss && holds(dirs.code).digest === whole.code);
+    for (const key of ["moss", "code"] as const) writeFileSync(join(dirs[key], "resources", "left-by-an-ended-step.moss-one"), "left");
+    install("moss");
+    once("MOSS set up after a step was ended halfway", "moss");
+    must("nothing an ended step left stays", leftOver(dirs.moss).length + leftOver(dirs.code).length === 0, [...leftOver(dirs.moss), ...leftOver(dirs.code)].join(", "));
 
-  // One step at a time: while the name is held, as a running step holds it, the next one waits.
-  const held = createServer();
-  await new Promise<void>((done, bad) => void held.once("error", bad).listen(oneCopyPipe(), () => done()));
-  const waiting = startStep();
-  await Bun.sleep(30_000);
-  must("while another step holds the name, this one waits", !gone(waiting.pid) && secondNames(dirs.moss) === 0, `${secondNames(dirs.moss)} second names`);
-  // Held here, a file is opened by another program that lets nobody rename over it: the step leaves it a copy.
-  const inUse = join(dirs.moss, "icudtl.dat");
-  const holder = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `$f = [IO.File]::Open('${inUse}', 'Open', 'Read', 'Read'); 'held'; Start-Sleep -Seconds 900`], { stdout: "pipe" });
-  try {
+    // One step at a time: while the name is held, as a running step holds it, the next one waits.
+    const held = createServer();
+    await new Promise<void>((done, bad) => void held.once("error", bad).listen(oneCopyPipe(), () => done()));
+    const waiting = startStep();
+    await Bun.sleep(30_000);
+    must("while another step holds the name, this one waits", !gone(waiting.pid) && secondNames(dirs.moss) === 0, `${secondNames(dirs.moss)} second names`);
+    // Held here, a file is opened by another program that lets nobody rename over it: the step leaves it a copy.
+    const inUse = join(dirs.moss, "icudtl.dat");
+    const holder = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", `$f = [IO.File]::Open('${inUse}', 'Open', 'Read', 'Read'); 'held'; Start-Sleep -Seconds 900`], { stdout: "pipe" });
+    try {
     must("another program holds a shared file open", new TextDecoder().decode((await holder.stdout.getReader().read()).value).includes("held"));
     held.close();
     stepEnds(waiting.before);
     const line = stepLines().at(-1)!;
     must("a file in use stays a copy, and that is no error", /"kept":[1-9]\d*,/.test(line) && lstatSync(inUse).nlink === 1, line);
-  } finally {
+    } finally {
     holder.kill();
     await holder.exited;
-  }
-  once("MOSS set up while another step ran and held a file", "moss");
+    }
+    once("MOSS set up while another step ran and held a file", "moss");
 
-  // The app started while the step runs, as the setup's own "run now" does. On this runner's own home: only there does an app
-  // start its engine.
-  const used = startStep();
-  const home = join(homedir(), ".moss");
-  must("the home has no engine yet", !existsSync(join(home, "bin")));
-  const said = join(tmpdir(), "moss-one-copy-app.out"), appOut = openSync(said, "w"), exe = join(dirs.moss, `${APPS.moss.product}.exe`);
-  // Without a window, as the other installed rows start it: a windowed start also looks for a newer release, and would set it up.
-  const app = Bun.spawn([exe, "--moss-headless"], { env: { ...process.env, ...USAGE_INERT_ENV }, stdout: appOut, stderr: appOut });
-  const core = join(home, "bin", "daemon", engineFile("win"));
-  try {
+    // The app started while the step runs, as the setup's own "run now" does. On this runner's own home: only there does an app
+    // start its engine.
+    const used = startStep();
+    const home = join(homedir(), ".moss");
+    must("the home has no engine yet", !existsSync(join(home, "bin")));
+    const said = join(tmpdir(), "moss-one-copy-app.out"), appOut = openSync(said, "w"), exe = join(dirs.moss, `${APPS.moss.product}.exe`);
+    // Without a window, as the other installed rows start it: a windowed start also looks for a newer release, and would set it up.
+    const app = Bun.spawn([exe, "--moss-headless"], { env: { ...process.env, ...USAGE_INERT_ENV }, stdout: appOut, stderr: appOut });
+    const core = join(home, "bin", "daemon", engineFile("win"));
+    try {
     stepEnds(used.before);
     // A first start copies the engine and its tree under the home before it starts it: minutes on a slow disk.
     const from = performance.now(), up = await engineUp(core, home, version, 600);
@@ -440,7 +440,7 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}; ${second} of ${full} files have a second name, ${kept} were in use and stay copies`);
     must("every shared file has a second name or was in use", second + kept >= full, `${second} + ${kept} of ${full}`);
     refusesNothing("the engine MOSS started", home);
-  } finally {
+    } finally {
     spawnSync(exe, ["--quit"], { timeout: 60_000 });
     if (existsSync(core)) run([core, "autostart", "remove"]);
     run(["taskkill", "/T", "/F", "/PID", String(app.pid)]);
@@ -450,9 +450,9 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     await Bun.sleep(3_000);
     // The logs stay: the rows below read the steps' lines.
     for (const name of ["bin", "apps"]) rmSync(join(home, name), { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-  }
-  install("moss");
-  for (const line of stepLines()) console.log(`install-check: one copy, a setup's step: ${line.slice(line.indexOf("{"))}`);
+    }
+    install("moss");
+    for (const line of stepLines()) console.log(`install-check: one copy, a setup's step: ${line.slice(line.indexOf("{"))}`);
   };
 
   const apart = async () => {
@@ -502,14 +502,14 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
       const { second, bytes, whole } = holds(join(home, "bin"));
       console.log(`install-check: one copy, the home's engine: ${second} files have a second name (${(bytes / 1e6).toFixed(0)} MB of ${(whole / 1e6).toFixed(0)} MB)`);
       return second;
-  };
-  const tempHome = mkdtempSync(join(tmpdir(), "moss-home-"));
-  must("on the app's disk the home's engine is kept as second names of the app's files", place(tempHome) > ONE_COPY_MOST);
-  const placed = join(tempHome, "bin", "daemon", engineFile("win"));
-  const heard = join(tempHome, "run.out"), out = openSync(heard, "a");
-  const running = Bun.spawn([placed, "daemon", "run"], { cwd: tempHome, env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: tempHome, MOSS_NO_AUTOLAUNCH: "1" }, stdout: out, stderr: out });
-  const stays = async () => (await engineUp(placed, tempHome, version, 30)) && running.exitCode === null;
-  try {
+    };
+    const tempHome = mkdtempSync(join(tmpdir(), "moss-home-"));
+    must("on the app's disk the home's engine is kept as second names of the app's files", place(tempHome) > ONE_COPY_MOST);
+    const placed = join(tempHome, "bin", "daemon", engineFile("win"));
+    const heard = join(tempHome, "run.out"), out = openSync(heard, "a");
+    const running = Bun.spawn([placed, "daemon", "run"], { cwd: tempHome, env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: tempHome, MOSS_NO_AUTOLAUNCH: "1" }, stdout: out, stderr: out });
+    const stays = async () => (await engineUp(placed, tempHome, version, 30)) && running.exitCode === null;
+    try {
     must("the home's engine runs and answers", await engineUp(placed, tempHome, version, 90), tailOf(heard));
     // Other bytes into a shared file through the home's name (the app's file holds them too): a setup that wrote into it would
     // change the home's, one that replaces it leaves them.
@@ -530,20 +530,20 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     // The changed bytes are the row's own and in the plugin program alone: every plugin the engine takes by its list is as placed.
     refusesNothing("the home's engine, running from files with two names,", tempHome);
     engineSays(placed, version);
-  } finally {
+    } finally {
     running.kill();
     await running.exited;
     closeSync(out);
     await Bun.sleep(3_000);
     rmSync(tempHome, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-  }
-  install("moss");
-  if (existsSync("D:\\")) {
+    }
+    install("moss");
+    if (existsSync("D:\\")) {
     const elsewhere = "D:\\moss-home-one-copy";
     must("a home on another drive gets its own copy of every file", place(elsewhere) === 0);
     engineSays(join(elsewhere, "bin", "daemon", engineFile("win")), version);
     rmSync(elsewhere, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-  } else console.log("install-check: one copy: this computer has no drive D:, so the home-on-another-drive row did not run");
+    } else console.log("install-check: one copy: this computer has no drive D:, so the home-on-another-drive row did not run");
   };
 
   const runs = { "one-copy-over": over, "one-copy-step": step, "one-copy-alone": apart } satisfies Record<OneCopySection, () => Promise<void>>;
