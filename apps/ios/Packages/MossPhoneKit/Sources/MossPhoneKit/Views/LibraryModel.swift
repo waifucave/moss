@@ -134,7 +134,7 @@ final class LibraryModel {
             gone.insert(item.id)
             items.removeAll { $0.id == item.id }
             if let said = try? await client.librarySpace() { space = said }
-        } catch { errorText = phoneText("It wasn't deleted. Try again.") }
+        } catch { errorText = (error as? EnvironmentRefused)?.words ?? phoneText("It wasn't deleted. Try again.") }
     }
 
     /// It can't be had now: only on an environment that is off, and not on this phone.

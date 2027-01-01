@@ -621,6 +621,20 @@ final class ViewModelTests: XCTestCase {
         XCTAssertNil(run.turn)
     }
 
+    func testASuccessfulAnswerClearsTheEarlierFailure() async throws {
+        let c = fake()
+        let m = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c4" }!), client: c)
+        await m.loadComposer()
+        let q = try XCTUnwrap(m.question)
+        await c.setFail(.init("offline"))
+        let refused = await m.answerQuestion(["Tag colour": "Green"], to: q)
+        XCTAssertFalse(refused)
+        XCTAssertNotNil(m.errorText)
+        let accepted = await m.answerQuestion(["Tag colour": "Green"], to: q)
+        XCTAssertTrue(accepted)
+        XCTAssertNil(m.errorText)
+    }
+
     func testQuestionIsAnsweredOnce() async {
         let c = fake()
         let m = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c4" }!), client: c)

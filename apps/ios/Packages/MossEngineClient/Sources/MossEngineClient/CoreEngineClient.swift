@@ -2007,8 +2007,15 @@ public actor CoreEngineClient: EngineClient {
         default: throw SessionPanelUnavailable()
         }
     }
+    private func editing<T: Sendable>(_ work: () async throws -> T) async throws -> T {
+        do { return try await work() }
+        catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 && !words.isEmpty {
+            throw EnvironmentRefused(words: words)
+        }
+    }
+
     public func organize(session: String, edit: SessionEdit) async throws {
-        try await link().organize(session: session, edit: edit)
+        try await editing { try await link().organize(session: session, edit: edit) }
     }
     public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
         guard app == .code, confirmed else { throw SessionEditUnavailable() }
@@ -2019,7 +2026,7 @@ public actor CoreEngineClient: EngineClient {
     }
     public func options(session: String) async throws -> SessionOptions { try await link().options(session: session) }
     public func setOption(session: String, _ change: SessionOption) async throws {
-        try await link().setOption(session: session, change)
+        try await editing { try await link().setOption(session: session, change) }
     }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
@@ -2578,7 +2585,7 @@ public actor CoreEngineClient: EngineClient {
     public func startOptions(backend: String, on place: String?) async throws -> BackendOptions { try await link().startOptions(backend: backend, computer: place ?? computer?.name) }
     public func recentStart() async throws -> RecentStart { try await link().recentStart() }
     public func finishProject(session: String) async throws {
-        try await link().finishProject(session: session)
+        try await editing { try await link().finishProject(session: session) }
     }
 
     public func startDirectory(on computer: String, root: String?) async throws -> StartDirectory {
@@ -2668,12 +2675,14 @@ public actor CoreEngineClient: EngineClient {
     /// reads as `LevelNotOffered`: the screen says so plainly.
     public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
         let c = try await link()
-        do { return LevelChange(appliesWhenTurnEnds: try await c.setSessionLevel(session: session, level: level, confirmed: confirmed)) }
-        catch let e as LinkError where e.isNotOffered { throw LevelNotOffered() }
+        return try await editing {
+            do { return LevelChange(appliesWhenTurnEnds: try await c.setSessionLevel(session: session, level: level, confirmed: confirmed)) }
+            catch let e as LinkError where e.isNotOffered { throw LevelNotOffered() }
+        }
     }
     public func setMode(session: String, option: String, mode: String) async throws {
         let c = try await link()
-        try await c.setMode(session: session, option: option, mode: mode)
+        try await editing { try await c.setMode(session: session, option: option, mode: mode) }
     }
     public func setModel(session: String, model: String?, effort: String?) async throws {
         let c = try await link()
@@ -2681,7 +2690,7 @@ public actor CoreEngineClient: EngineClient {
         var m = model
         if m == nil { m = try await c.sessions().first { $0.id == session }?.model }
         guard let m else { throw NotAvailableYet("session.setModel") }
-        try await c.setModel(session: session, model: m, effort: effort)
+        try await editing { try await c.setModel(session: session, model: m, effort: effort) }
     }
 
     /// A picture for the next message (`session.stagePicture`, in chunks, through the core).
@@ -2713,7 +2722,7 @@ public actor CoreEngineClient: EngineClient {
     public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
     public func memory(bot: String) async throws -> [BotMemoryFile] { try await link().memory(bot: bot) }
     public func memoryText(bot: String, path: String) async throws -> String { try await link().memoryText(bot: bot, path: path) }
-    public func removeFromLibrary(_ files: [String]) async throws { try await link().removeFromLibrary(files) }
+    public func removeFromLibrary(_ files: [String]) async throws { try await editing { try await link().removeFromLibrary(files) } }
     /// Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more.
     private func fileWords(_ body: () async throws -> FilePiece) async throws -> FilePiece {
         do { return try await notOfferedMapped("session.replyFile", body) }
@@ -2841,10 +2850,10 @@ public actor CoreEngineClient: EngineClient {
 
     public func pendingQuestion(session: String) async throws -> AskQuestion? { try await link().pendingQuestion(session: session) }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
-        try await link().answerQuestion(session: session, callId: question.callId, answers: answers)
+        try await editing { try await link().answerQuestion(session: session, callId: question.callId, answers: answers) }
     }
     public func skipQuestion(session: String, question: AskQuestion) async throws {
-        try await link().skipQuestion(session: session, callId: question.callId)
+        try await editing { try await link().skipQuestion(session: session, callId: question.callId) }
     }
 }
 

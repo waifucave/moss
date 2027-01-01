@@ -1240,7 +1240,7 @@ public final class ConversationModel {
         } catch let e as LevelNotOffered {
             permissionNote = e.errorDescription
         } catch {
-            permissionNote = "That didn't work."
+            permissionNote = (error as? EnvironmentRefused)?.words ?? "That didn't work."
         }
     }
 
@@ -1250,7 +1250,8 @@ public final class ConversationModel {
         do {
             _ = try await client.setSessionLevel(session: sessionID, level: "plan:\(chosen.level)", confirmed: chosen.needsConfirmation)
             level = "plan:\(chosen.level)"
-        } catch { errorText = "That didn't work." }
+        } catch let e as LevelNotOffered { errorText = e.errorDescription }
+        catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
 
     private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }
@@ -1263,14 +1264,14 @@ public final class ConversationModel {
     public func setEffort(_ effort: String) async {
         let running = isRunning
         do { try await client.setModel(session: sessionID, model: nil, effort: effort); offers?.effort = effort; noteChange(running) }
-        catch { errorText = "That didn't work." }
+        catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
     public func setMode(_ mode: ComposerMode) async {
         guard !mode.selected, offers?.modes.contains(mode) == true else { return }
         do {
             try await client.setMode(session: sessionID, option: mode.option, mode: mode.id)
             offers = try await client.composerOffers(session: sessionID, kind: kind)
-        } catch { errorText = "Couldn't change the mode." }
+        } catch { errorText = (error as? EnvironmentRefused)?.words ?? "Couldn't change the mode." }
     }
     public func setModel(_ choice: ModelChoice) async {
         let running = isRunning
@@ -1279,7 +1280,7 @@ public final class ConversationModel {
             try await client.setModel(session: sessionID, model: choice.id, effort: effort)
             offers?.model = choice.id; offers?.efforts = choice.efforts; offers?.effort = effort
             noteChange(running)
-        } catch { errorText = "That didn't work." }
+        } catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
     var commandPrompt: CodeCommandForm?
     var commandResult: String?
@@ -1484,8 +1485,13 @@ public final class ConversationModel {
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
         picks(QuestionAnswer.shown(asked: q.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false), in: q)
-        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { asks(nil) }; return true }
-        catch { picks(nil, in: q); await failedOn(q); return false }
+        do {
+            try await client.answerQuestion(session: sessionID, question: q, answers: answers)
+            if question?.callId == q.callId { asks(nil) }
+            errorText = nil
+            return true
+        }
+        catch { picks(nil, in: q); await failedOn(q, error); return false }
     }
     /// What was picked in a bot's question stands on its card from the press on: the answer comes back as a message, a moment after the question is over.
     private func picks(_ given: [QuestionAnswer]?, in q: AskQuestion) {
@@ -1500,8 +1506,12 @@ public final class ConversationModel {
     public func skipQuestion(_ asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
         guard canSkipQuestion else { return false }
-        do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { asks(nil) }; return true }
-        catch { await failedOn(q); return false }
+        do {
+            try await client.skipQuestion(session: sessionID, question: q)
+            if question?.callId == q.callId { asks(nil) }
+            errorText = nil
+            return true
+        } catch { await failedOn(q, error); return false }
     }
     private func replaced() -> Bool {
         errorText = question == nil ? "That question was answered or skipped on another device."
@@ -1509,10 +1519,11 @@ public final class ConversationModel {
         return false
     }
     /// An answer or skip that didn't go: if the question was closed elsewhere meanwhile, say so rather than "still waiting".
-    private func failedOn(_ q: AskQuestion) async {
+    private func failedOn(_ q: AskQuestion, _ error: Error) async {
         await refreshQuestion()
-        errorText = question?.callId == q.callId ? "That didn't work. The question is still waiting."
-                                                 : "That question was answered or skipped on another device."
+        errorText = question?.callId == q.callId
+            ? (error as? EnvironmentRefused)?.words ?? "That didn't work. The question is still waiting."
+            : "That question was answered or skipped on another device."
     }
     /// Re-reads the open question (asked, or closed here or elsewhere). A read that fails keeps what is shown.
     public func refreshQuestion() async {

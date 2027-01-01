@@ -1595,7 +1595,17 @@ class CoreEngineClient(
         catch (_: Exception) { throw IllegalStateException("Private entry unavailable") }
     }
 
-    override suspend fun organizeSession(id: String, edit: SessionEdit) = io { calls.organizeSession(id, edit) }
+    private suspend fun <T> editing(work: suspend () -> T): T = try {
+        work()
+    } catch (e: CoreException.Rpc) {
+        if (e.code == -32603L || e.code == -32700L || e.computersWords.isBlank()) throw e
+        throw EnvironmentRefused(visibleText(e.computersWords, true))
+    } catch (e: EngineRpcError) {
+        if (e.code == -32603L || e.code == -32700L || e.words.isBlank()) throw e
+        throw EnvironmentRefused(visibleText(e.words, true))
+    }
+
+    override suspend fun organizeSession(id: String, edit: SessionEdit) = io { editing { calls.organizeSession(id, edit) } }
     override suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> = io {
         check(app == PhoneApp.code && confirmed)
         try { c().deleteCodingSession(id, confirmed) }
@@ -1605,7 +1615,7 @@ class CoreEngineClient(
         }
     }
     override suspend fun sessionOptions(id: String) = io { calls.sessionOptions(id) }
-    override suspend fun setSessionOption(id: String, change: SessionOption) = io { calls.setSessionOption(id, change) }
+    override suspend fun setSessionOption(id: String, change: SessionOption) = io { editing { calls.setSessionOption(id, change) } }
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }
     override suspend fun work(id: String) = io { calls.work(id) }
     override suspend fun taskPrint(id: String, task: String) = io { calls.taskPrint(id, task) }
@@ -1809,8 +1819,10 @@ class CoreEngineClient(
 
     override suspend fun finishProject(session: String) = io {
         val link = c()
-        ReadBack.afterUncertain({ link.finishProject(session) }, ::uncertain) {
-            link.sessions().firstOrNull { it.id == session && it.projectId == null && it.projectName == null }?.let { Unit }
+        editing {
+            ReadBack.afterUncertain({ link.finishProject(session) }, ::uncertain) {
+                link.sessions().firstOrNull { it.id == session && it.projectId == null && it.projectName == null }?.let { Unit }
+            }
         }
     }
 
@@ -1860,11 +1872,11 @@ class CoreEngineClient(
     } }
 
     override suspend fun setMode(session: String, option: String, mode: String): Unit = io {
-        c().setMode(session, option, mode)
+        editing { c().setMode(session, option, mode) }
     }
     override suspend fun setModel(session: String, model: String?, effort: String?): Unit = io {
         val m = model ?: synchronized(this) { sessionModels[session] } ?: throw IllegalStateException("no model to keep")
-        c().setModel(session, m, effort)
+        editing { c().setModel(session, m, effort) }
         synchronized(this) { sessionModels[session] = m }
     }
 
@@ -1906,7 +1918,7 @@ class CoreEngineClient(
         LibraryPage(page.items.map { LibraryItem(it.id, it.name, it.kind, it.at, it.size?.toLong(), it.on, it.off, it.of, it.session, it.chat, it.bot, it.attached, it.own, it.kept) }, page.next, page.asking)
     }
     override suspend fun librarySpace(): LibrarySpace = io { c().librarySpace().let { LibrarySpace(it.on, it.bytes.toLong(), it.waiting.toInt()) } }
-    override suspend fun removeFromLibrary(files: List<String>): Unit = io { c().libraryRemove(files) }
+    override suspend fun removeFromLibrary(files: List<String>): Unit = io { editing { c().libraryRemove(files) } }
     /** Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more. */
     private suspend fun fileWords(f: suspend () -> FilePiece): FilePiece = io {
         try { f() } catch (e: CoreException) {
@@ -1950,10 +1962,10 @@ class CoreEngineClient(
         // The engine keys each answer by its question's text: every question of the call answered, by those texts only
         // (questions that read the same share an entry that holds both answers, `QuestionDraft.answers`).
         require(answers.keys == question.questions.map { it.text }.toSet() && answers.values.all { it.isNotBlank() }) { "every question needs its own answer" }
-        c().answerQuestion(session, question.callId, answers)
+        editing { c().answerQuestion(session, question.callId, answers) }
     }
 
-    override suspend fun skipQuestion(session: String, question: AskQuestion): Unit = io { c().skipQuestion(session, question.callId) }
+    override suspend fun skipQuestion(session: String, question: AskQuestion): Unit = io { editing { c().skipQuestion(session, question.callId) } }
 
     // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
 
@@ -2074,8 +2086,10 @@ class CoreEngineClient(
 
     /** `session.setLevel`: a coding session's own approval level. An engine without it answers -32601 (or its remote list refuses): [LevelNotOffered]. */
     override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange = io {
-        try { LevelChange(c().setSessionLevel(session, level, confirmed).appliesWhenTurnEnds) }
-        catch (e: CoreException.Rpc) { if (e.code == -32601L || e.code == -32010L) throw LevelNotOffered() else throw e }
+        editing {
+            try { LevelChange(c().setSessionLevel(session, level, confirmed).appliesWhenTurnEnds) }
+            catch (e: CoreException.Rpc) { if (e.code == -32601L || e.code == -32010L) throw LevelNotOffered() else throw e }
+        }
     }
 
     override fun events(): Flow<EngineEvent> = flow {

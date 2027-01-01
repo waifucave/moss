@@ -149,6 +149,20 @@ class ComposerControlsLogicTest {
         assertEquals(Triple("c2", "ask", false), c.levelCalls.last())
     }
 
+    @Test fun aRefusedLevelKeepsThePreviousChoiceAndExplainsWhy() = runTest {
+        val engine = FakeEngineClient(Scenario.composerControls)
+        val client = object : com.waifucave.moss.phone.client.EngineClient by engine {
+            override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): com.waifucave.moss.phone.client.LevelChange {
+                throw com.waifucave.moss.phone.model.EnvironmentRefused("This session is archived.")
+            }
+        }
+        val model = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }), client)
+        val before = model.level
+        model.setPermission(PermissionLevel.Automatic, confirmed = true)
+        assertEquals(before, model.level)
+        assertEquals("This session is archived.", model.permissionNote)
+    }
+
     @Test fun anOlderEngineGivesTheUpdateLineAndNothingChanges() = runTest {
         val c = FakeEngineClient(Scenario.composerControls)
         c.olderEngine = true

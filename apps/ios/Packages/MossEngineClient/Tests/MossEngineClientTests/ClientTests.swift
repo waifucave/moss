@@ -291,8 +291,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     /// What `setSessionLevel` was asked: (session, level); and whether the engine refuses it from a remote role (an older engine).
     var levelAsked: [(String, String, Bool)] = []
     var refusesLevel = false
+    var levelRefusal: LinkError?
     var levelAtTurnEnd = false
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool {
+        if let levelRefusal { throw levelRefusal }
         if refusesLevel { throw LinkError.rpc(code: -32601, words: "method not found", dataJSON: nil) }
         lock.withLock { levelAsked.append((session, level, confirmed)) }
         return levelAtTurnEnd
@@ -1420,6 +1422,12 @@ final class ClientTests: XCTestCase {
         let later = try await c.setSessionLevel(session: "s9", level: "automatic", confirmed: true)
         XCTAssertTrue(later.appliesWhenTurnEnds)
         XCTAssertEqual(conn.levelAsked.map(\.2), [false, true], "fully automatic is asked with the person's confirmation, the other level without")
+        conn.levelRefusal = .rpc(code: -32001, words: "This session is archived.", dataJSON: nil)
+        do {
+            _ = try await c.setSessionLevel(session: "s9", level: "ask", confirmed: false)
+            XCTFail("the change was refused")
+        } catch let refusal as EnvironmentRefused { XCTAssertEqual(refusal.words, "This session is archived.") }
+        conn.levelRefusal = nil
         conn.refusesLevel = true
         do { _ = try await c.setSessionLevel(session: "s9", level: "ask", confirmed: false); XCTFail("an older engine refuses it") } catch is LevelNotOffered {}
     }

@@ -289,6 +289,8 @@ public actor FakeEngineClient: EngineClient {
     }
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    private var editRefusal: EnvironmentRefused?
+    func refuseNextEdit(_ words: String) { editRefusal = EnvironmentRefused(words: words) }
     public func setFail(_ f: Failure?) { failNext = f }
 
     public func voiceReady() async throws -> Bool {
@@ -1107,6 +1109,7 @@ public actor FakeEngineClient: EngineClient {
     public var pairedComputer: PairedComputer? { paired }
 
     private func maybeFail() async throws {
+        if let refusal = editRefusal { editRefusal = nil; throw refusal }
         if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
         if case .unreachable = connection { throw Failure("unreachable") }
         if let f = failNext { failNext = nil; throw f }
@@ -1935,6 +1938,7 @@ public actor FakeEngineClient: EngineClient {
         return []
     }
     public func organize(session: String, edit: SessionEdit) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-refuseOrganization") { throw EnvironmentRefused(words: "That session is busy.") }
         try await maybeFail()
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
         switch edit {
