@@ -14,6 +14,7 @@ import { open, readFile, realpath, rename, unlink, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { familyOf, inFamilyOrder, type ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
 import type { HostPluginApi, McpServerTransport, PointEntry, SettingsApi } from "@waifucave/moss-plugin-sdk";
 
 export const PROVIDERS = "moss.image.providers";
@@ -166,22 +167,22 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
   return { offered, ready, pick };
 }
 
-interface Choice { value: string; title: string; detail?: string; off?: string; now?: true }
+interface Choice extends Partial<ModelFamily> { value: string; title: string; detail?: string; off?: string; now?: true; provider?: string }
 
 let given: PicturesApi | undefined;
 export function start(api: HostPluginApi): void {
   given = api;
 }
 
-/** The `model` setting's choices. */
+/** The `model` setting's choices: the cheapest, then the models by family. */
 export async function modelChoices(): Promise<Choice[]> {
   if (given === undefined) return [];
   const p = pictures(given);
   const all = await p.offered();
   const out: Choice[] = [{ value: "", title: "Cheapest ready" }];
-  for (const { entry, model } of all) {
-    const can = await p.ready(entry);
-    out.push({ value: valueOf(entry, model), title: `${nameOf(entry)} ${model.title}`, detail: model.usd === undefined ? "billed by tokens" : `about $${amount(model.usd)} a picture`, ...(can.ready ? {} : { off: can.why ?? "not set up" }) });
+  for (const { entry, model } of inFamilyOrder("image", all, (x) => x.model.id)) {
+    const can = await p.ready(entry), of = familyOf("image", model.id);
+    out.push({ value: valueOf(entry, model), title: `${nameOf(entry)} ${model.title}`, detail: model.usd === undefined ? "billed by tokens" : `about $${amount(model.usd)} a picture`, ...(can.ready ? {} : { off: can.why ?? "not set up" }), ...(of !== undefined ? { ...of, provider: nameOf(entry) } : {}) });
   }
   return out;
 }

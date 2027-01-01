@@ -473,6 +473,30 @@ describe("what is said to a bot whose own voice doesn't listen", () => {
   });
 });
 
+describe("the order of the lists a model is picked from", () => {
+  const entry = (pluginId: string, entryId: string, value: Record<string, unknown> = {}) => ({ pluginId, entryId, value: { name: entryId, listen: "listen", ready: "ready", ...value } });
+
+  test("who writes it down: what needs no setting up, then by family with one model's providers together, then another plugin's; the pick stays the pick", async () => {
+    const providers = [entry("other", "fish-audio"), entry("moss/fish-audio", "fish-audio"), entry("moss/model-openrouter", "openrouter", { name: "OpenRouter" }), entry("moss/model-google", "google"), entry("moss/model-openai", "openai", { name: "OpenAI" }), entry("mac", "system", { fallback: true })];
+    fake({ providers, settings: { listener: "moss/fish-audio#fish-audio" } });
+    const said = await host.ui.listenerChoices();
+    expect(said.map((c) => c.value)).toEqual(["mac#system", "moss/model-openai#openai", "moss/model-openrouter#openrouter", "moss/model-google#google", "moss/fish-audio#fish-audio", "other#fish-audio"]);
+    expect((await host.ui.listeners()).map((l) => l.id)).toEqual(said.map((c) => c.value));
+    expect(said.find((c) => c.now)?.value).toBe("moss/fish-audio#fish-audio");
+    const of = { family: { id: "gpt-transcribe", name: "GPT Transcribe" }, maker: "OpenAI", model: "gpt-transcribe" };
+    expect(said.slice(1, 3)).toEqual([{ value: "moss/model-openai#openai", title: "OpenAI", ...of, provider: "OpenAI" }, { value: "moss/model-openrouter#openrouter", title: "OpenRouter", ...of, provider: "OpenRouter" }]);
+    expect([said[0]!.family, said[5]!.family]).toEqual([undefined, undefined]);
+  });
+
+  test("a bot's voice model: by family, newest first, after the provider's default; a free and a paid one are two rows", async () => {
+    fake({ providers: [{ pluginId: "moss/fish-audio", entryId: "fish-audio", value: { name: "Fish Audio", speak: "speak", ownVoice: true, models: ["drama-3", "s2.1-pro-free", "s3-pro", "s2.1-pro"].map((id) => ({ id, title: id })) } }], settings: { "provider@alpha": "fish-audio", "model@alpha": "s2.1-pro" } });
+    const said = await host.ui.modelChoices({ bot: "alpha" });
+    expect(said.map((c) => c.value)).toEqual(["", "s3-pro", "s2.1-pro", "s2.1-pro-free", "drama-3"]);
+    expect(said.map((c) => c.family?.name)).toEqual([undefined, "Text to Speech", "Text to Speech", "Text to Speech", "Drama"]);
+    expect(said.map((c) => c.model)).toEqual([undefined, "s3-pro", "s2.1-pro", "s2.1-pro", "drama-3"]);
+  });
+});
+
 describe("what is said to a coding session", () => {
   const listener = (pluginId: string, value: Record<string, unknown> = {}) => ({ pluginId, entryId: pluginId, value: { name: pluginId, listen: "listen", ready: "ready", ...value } });
   const mac = listener("mac", { fallback: true });

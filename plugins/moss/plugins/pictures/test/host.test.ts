@@ -4,7 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { INPUT_SCHEMA, PICTURE_MAX_BYTES, QUOTE_TOOL, readDrawn, serve, tool, writeIn, type Model, type PicturesApi } from "../host/index";
+import { INPUT_SCHEMA, PICTURE_MAX_BYTES, modelChoices, QUOTE_TOOL, readDrawn, start, serve, tool, writeIn, type Model, type PicturesApi } from "../host/index";
 import manifest from "../moss.json" with { type: "json" };
 
 const model = (id: string, title: string, more: Partial<Model> = {}): Model => ({ id, title, words: "", sizes: [], maxCount: 4, takesImages: 4, mask: true, transparent: false, ...more });
@@ -295,6 +295,17 @@ describe("GenerateImage", () => {
     await expect(readDrawn(new Blob(["no line"]).stream())).rejects.toThrow("no first line");
     expect((await readdir(temp)).filter((f) => f.endsWith(".room"))).toEqual([]);
   }));
+
+  test("the setting's choices: the cheapest, then the models by family, newest first, each with its maker's name; what draws unpicked is still the cheapest", async () => {
+    const w = world({ notReady: ["openai"] });
+    const call = w.api.points.call.bind(w.api.points);
+    const listed: Record<string, Model[]> = { openai: [model("openai/gpt-image-2", "GPT Image 2"), model("openai/gpt-image-2.6-flare", "GPT Image 2.6 Flare")], google: [model("google/new-one", "New", { usd: 0.01 }), model("google/gemini-nano-banana-3", "Nano Banana 3", { usd: 0.1 })] };
+    start({ ...w.api, points: { ...w.api.points, call: (async (p: string, e: { entryId: string }, handler: string, args: Record<string, unknown>) => (handler === "models" ? listed[e.entryId] : call(p, e as never, handler, args))) as never } } as never);
+    const said = await modelChoices();
+    expect(said.map((c) => c.title)).toEqual(["Cheapest ready", "OpenAI GPT Image 2.6 Flare", "OpenAI GPT Image 2", "Google Nano Banana 3", "Google New"]);
+    expect(said[1]).toEqual({ value: "moss/model-openai#openai#openai/gpt-image-2.6-flare", title: "OpenAI GPT Image 2.6 Flare", detail: "billed by tokens", off: "add your key in Settings first", family: { id: "gpt-image", name: "GPT Image" }, maker: "OpenAI", model: "gpt-image-2.6-flare", provider: "OpenAI" });
+    expect(said[4]!.family).toBeUndefined();
+  });
 
   test("the manifest names the tool and the point this code reads", () => {
     expect(Object.keys(manifest.contributes.mcpServers.pictures.tools)).toEqual(["GenerateImage"]);

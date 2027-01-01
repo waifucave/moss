@@ -2,12 +2,12 @@
 // generated and committed; this is the check that they match (CI fails while they don't), and that each one is a
 // valid child of `moss` that the plugin SDK classifies as it should: data for an endpoint, code for an adapter.
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GENERIC_ADAPTER_IDS, loadCatalog } from "@waifucave/clover-provider-catalog";
 import { pluginFromFolder } from "../../../src/bots/tests/fixtures";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginFolder } from "../../../src/runtime-sdk/model-plugins/bundled";
-import { checkModelPlugins, generateModelPlugins, oncePerModel, TELEMETRY_MODELS_FILE, telemetryModels } from "../../../src/runtime-sdk/model-plugins/generate";
+import { checkModelPlugins, FAMILY_MODELS_FILE, familyModels, generateModelPlugins, oncePerModel, TELEMETRY_MODELS_FILE, telemetryModels } from "../../../src/runtime-sdk/model-plugins/generate";
 
 const whole = loadCatalog();
 // The model MOSS runs itself (`local-model/`, in the catalog of a runtime that has the engine) is the core's own, no plugin.
@@ -23,6 +23,28 @@ describe("the bundled model plugins", () => {
     const list = telemetryModels();
     for (const id of ['"anthropic"', '"openai"', '"moss-cloud"']) expect(list).toContain(id);
     for (const p of whole.providers) if (p.authKinds.includes("local-none")) expect(list).not.toContain(`  ${JSON.stringify(p.id)}:`);
+  });
+
+  test("the families of the models for pictures, voices, listening and talking are the catalog's, and hold every such model a bundled plugin offers", async () => {
+    expect(readFileSync(FAMILY_MODELS_FILE, "utf8") === familyModels()).toBe(true);
+    const { familyOf, inFamilyOrder, onlyModelOf } = await import("../../../../plugin-sdk/src/model-families");
+    const without: string[] = [];
+    let seen = 0;
+    for (const folder of readdirSync(BUNDLED_CHILDREN_DIR)) {
+      const path = join(BUNDLED_CHILDREN_DIR, folder, "moss.json");
+      if (!existsSync(path)) continue;
+      const points = (JSON.parse(readFileSync(path, "utf8")) as { contributes?: Record<string, { id: string; listen?: string; fallback?: boolean; models?: { id: string }[] }[]> }).contributes ?? {};
+      for (const [point, kind] of [["moss.voice.providers", "voice"], ["moss.voice.conversations", "conversation"]] as const) for (const e of points[point] ?? []) {
+        for (const m of e.models ?? []) { seen++; if (familyOf(kind, `${e.id}/${m.id}`) === undefined) without.push(`${folder}: ${m.id}`); }
+        // This environment's own recogniser is no catalog model.
+        if (e.listen !== undefined && e.fallback !== true) { seen++; if (onlyModelOf("speech", e.id) === undefined) without.push(`${folder}: its listener`); }
+      }
+    }
+    expect(without).toEqual([]);
+    expect(seen).toBeGreaterThan(30);
+    expect(familyOf("conversation", "azure-openai/gpt-realtime-2.1")).toEqual(familyOf("conversation", "openai/gpt-realtime-2.1"));
+    expect(inFamilyOrder("conversation", ["google/gemini-live-1", "theirs/one", "azure-openai/gpt-realtime-2.1", "openai/gpt-realtime-2.1-mini", "theirs/two", "openai/gpt-realtime-2.1"], (x) => x))
+      .toEqual(["openai/gpt-realtime-2.1", "azure-openai/gpt-realtime-2.1", "openai/gpt-realtime-2.1-mini", "google/gemini-live-1", "theirs/one", "theirs/two"]);
   });
 
   test("Claude on Bedrock stands once for each model, whatever places it can run in", () => {

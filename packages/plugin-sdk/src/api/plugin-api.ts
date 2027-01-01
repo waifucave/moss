@@ -662,8 +662,9 @@ export const KEYS_PER_PLUGIN_MAX = 16;
 /** The plugin's own settings, from its host half or its components alike; a plugin changes only its own values. A
  *  `bot`-scoped setting has one value per bot. */
 /** What the handler of a setting's `choices` answers: what can be chosen, and `{ more: true }` where that isn't all there is, so that a value that isn't on the
- *  list may be typed too. `{ reset: true }` offers the default with a null write. */
-export type SettingChoiceAnswer = readonly ({ value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true } | { more: true } | { reset: true })[];
+ *  list may be typed too. `{ reset: true }` offers the default with a null write. A choice that is a
+ *  model may say which (`model`, its own id, the same at every provider), its `family`, its `maker` and the `provider` that serves it. MOSS shows the list in the order it is given. */
+export type SettingChoiceAnswer = readonly ({ value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true; family?: { id: string; name: string }; maker?: string; model?: string; provider?: string } | { more: true } | { reset: true })[];
 
 export interface SettingsApi {
   /** `null` for the key gives every setting that has a value, by key (`get<Record<string, unknown>>(null)`), a bot's own with `{ bot }`; a

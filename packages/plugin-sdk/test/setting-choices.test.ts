@@ -16,6 +16,12 @@ test("a list says it isn't complete; one that doesn't is complete, as it always 
   for (const none of [undefined, null, "clara", {}]) expect(settingChoiceList(none)).toEqual({ choices: [] });
 });
 
+test("a choice that is a model says its family, its maker, its own id and who serves it; one that doesn't is the choice it always was", () => {
+  const of = { family: { id: "gpt-transcribe", name: "GPT Transcribe" }, maker: "OpenAI", model: "gpt-transcribe", provider: "OpenRouter" };
+  const said: SettingChoiceAnswer = [{ ...CLARA, ...of }, CLARA];
+  expect(settingChoiceList(said)).toEqual({ choices: [{ ...CLARA, ...of }, CLARA] });
+});
+
 test("an older MOSS leaves the entry out: it is no choice by itself", () => {
   expect(SettingChoice.safeParse({ more: true }).success).toBe(false);
 });

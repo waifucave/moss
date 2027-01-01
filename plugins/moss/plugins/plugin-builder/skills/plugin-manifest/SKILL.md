@@ -133,7 +133,8 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `title` (required), `description`, `default`, `min`, `max`.
 - `choices`, for a `string` whose choices aren't fixed: a handler in the host half's `ui` table, asked each time somebody chooses. It
   answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: `off` says why one can't be chosen now, `needsKey` names the
-  plugin whose key it waits for, and `now` marks what holds while nothing is chosen.
+  plugin whose key it waits for, and `now` marks what holds while nothing is chosen. MOSS shows the choices in your order. One that is a model may
+  add `family: { id, name }`, `maker`, `model` (its own id, the same at every provider) and `provider`.
 - `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot, synced), `bot-device` (one value per bot on each environment, never synced).
 - `about: "look"` (scope `bot`): a value about how the bot looks; MOSS shows it on the bot's look page, beside its face. `about: "portrait"` (a `hidden` string of scope `bot`): the bot's picture, shown in a circle wherever the bot is small. It `dependsOn` the setting it is a picture of, and holds that setting's value, a line break, and a square WebP or PNG as a `data:` URL of at most 16,384 characters.
 - `dependsOn: "<key>"` (a bot's value): shown, and counted, only while that other setting of the bot differs from its default.

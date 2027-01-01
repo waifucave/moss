@@ -1,6 +1,7 @@
 // Settings, Voice in MOSS Code: MOSS Voice's own section, with every provider that writes down what is said, and those one can talk with a session through. The names, prices and sentences are the
 // providers' own (their moss.json); only their states are made up.
 import { fakeApi, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { inFamilyOrder } from "@waifucave/moss-plugin-sdk/model-families";
 import { useEffect, useRef, useState } from "react";
 import fish from "../../fish-audio/moss.json" with { type: "json" };
 import google from "../../model-google/moss.json" with { type: "json" };
@@ -16,19 +17,19 @@ import type { Story } from "./story";
 const noop = () => undefined;
 
 interface State { ready?: true; used?: true; why?: string; needs?: "key" }
-const entries = [mac, fish, google, openai, openrouter, xai].map((m) => m.contributes["moss.voice.providers"][0]!);
+const entries = [mac, openai, openrouter, google, xai, fish].map((m) => m.contributes["moss.voice.providers"][0]!);
 const noKey = (id: string): State => ({ needs: "key", why: `add your ${entries.find((e) => e.id === id)!.name} key in Settings first` });
 
 const LANGUAGES = [{ value: "", title: "This environment's", now: true }, ...Object.entries({ de: "Deutsch", en: "English", es: "Español", fr: "Français", it: "Italiano", ja: "日本語" }).map(([value, title]) => ({ value, title }))];
 
 /** Talking with a session aloud: off, on with nobody's key given (`none`), or with one used. */
 type Talk = "off" | "none" | "used";
-const talkers = (talk: Talk) => [fish, google, openai, xai].flatMap((m) => {
+const talkers = (talk: Talk) => inFamilyOrder("conversation", [fish, google, openai, xai].flatMap((m) => {
   const e = m.contributes["moss.voice.conversations"][0]!;
-  return e.models.map((x) => {
+  return e.models.map((x) => ({ e, x }));
+}), ({ e, x }) => `${e.id}/${x.id}`).map(({ e, x }) => {
     const id = `${e.id}#${e.id}#${x.id}`, ready = talk === "used" && e.id !== "xai";
     return { words: x.words, row: { id, name: `${e.name} ${x.title}`, about: x.help, price: x.detail, ready, ...(ready ? {} : { needs: "key", why: `add your ${e.name} key in Settings first` }), ...(ready && x.id === "live-3" ? { used: true } : {}) } };
-  });
 }).sort((a, b) => Number(b.words === "agent") - Number(a.words === "agent")).map((t) => t.row);
 
 interface VoiceProps { states: Record<string, State>; about?: string; press?: string; talk?: Talk }
