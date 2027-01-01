@@ -159,15 +159,6 @@ final class CodePanelsAudits: XCTestCase {
     func testDefaultSize_codeRoutine() throws { try codeRoutine("light") }
     func testDark_codeRoutine() throws { try codeRoutine("dark") }
     func testLargestAccessibilitySize_codeRoutine() throws { try codeRoutine("largest") }
-    func testIWFormHLight() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=H"], "light") { $0.newRoutine() } }
-    func testIWFormHDark() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=H"], "dark") { $0.newRoutine() } }
-    func testIWFormHLargest() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=H"], "largest") { $0.newRoutine() } }
-    func testIWFormPLight() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=P"], "light") { $0.newRoutine() } }
-    func testIWFormPDark() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=P"], "dark") { $0.newRoutine() } }
-    func testIWFormPLargest() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=P"], "largest") { $0.newRoutine() } }
-    func testIWFormHPLight() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=HP"], "light") { $0.newRoutine() } }
-    func testIWFormHPDark() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=HP"], "dark") { $0.newRoutine() } }
-    func testIWFormHPLargest() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=HP"], "largest") { $0.newRoutine() } }
     private func codeRoutine(_ look: String) throws {
         try audit("codeRoutine", CodePanels.list, look) { $0.newRoutine() }
     }

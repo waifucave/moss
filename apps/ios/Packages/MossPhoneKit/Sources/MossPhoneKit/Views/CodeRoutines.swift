@@ -139,7 +139,6 @@ struct ScheduleDetail: View {
 
 /// The form of a coding routine: as the desktop's, on the phone's own controls.
 private struct ScheduleEditor: View {
-    static func iw(_ k: String) -> Bool { (ProcessInfo.processInfo.arguments.first { $0.hasPrefix("-iwForm=") } ?? "").dropFirst(8).contains(k) }
     let client: EngineClient
     @State private var form: CodeRoutineForm
     @State private var place: NewSessionModel?
@@ -189,11 +188,13 @@ private struct ScheduleEditor: View {
                     }.tint(.primary)
                 }
             }
-        }.tint(.primary).modifier(IWPage(on: Self.iw("P")))
+        }.tint(.primary)
+        // On an iPad a form's small sheet cut its rows at the foot and its headers didn't read on it: the form takes a page's size.
+        .presentationSizing(.page)
     }
 
     private var when: some View {
-        Section {
+        Section("When") {
             Picker("Runs", selection: Binding(get: { form.every }, set: { form.choose($0) })) {
                 ForEach(CodeRoutineForm.Every.allCases, id: \.self) { Text(phoneText($0.rawValue)).tag($0) }
             }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-every")
@@ -216,7 +217,7 @@ private struct ScheduleEditor: View {
                 }, set: { form.at(Calendar.current.component(.hour, from: $0), Calendar.current.component(.minute, from: $0)) }), displayedComponents: .hourAndMinute)
                     .accessibilityIdentifier("code-routine-time")
             }
-        } header: { if Self.iw("H") { Text("When").foregroundStyle(.primary) } else { Text("When") } }
+        }
     }
     private static var days: [String] {
         var calendar = Calendar(identifier: .gregorian)
@@ -245,7 +246,7 @@ private struct ScheduleEditor: View {
                 .disabled(form.draft.computer.isEmpty)
             TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).accessibilityLabel("Working folder").autocorrectionDisabled().textInputAutocapitalization(.never)
                 .accessibilityIdentifier("code-routine-folder")
-        } header: { if Self.iw("H") { Text("Folder").foregroundStyle(.primary) } else { Text("Folder") } } footer: { Text("Each run starts a session in this folder, with the environment’s time and approval level.") }
+        } header: { Text("Folder") } footer: { Text("Each run starts a session in this folder, with the environment’s time and approval level.") }
     }
 
     private var agent: some View {
@@ -290,9 +291,4 @@ private struct WholeChoice: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
     }
-}
-
-private struct IWPage: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View { if on { content.presentationSizing(.page) } else { content } }
 }
