@@ -662,6 +662,29 @@ describe("the methods of the devices' one group", () => {
     expect([isIn(last, moss), isIn(last, again), await told(last, moss), entry(last, moss)]).toEqual([true, true, again.key.id, was[0]]);
   }, 90_000);
 
+  test("a member that starts again while another one's exchange runs keeps the new key it has by the group, and the earlier one goes out", async () => {
+    const { a, b, net, hs } = await three();
+    const moss = await phoneOn(net, a, "iPhone");
+    await until("the phone's pairing written down", async () => a.links.registry.pairWith(moss.key.id) !== undefined);
+    const code = await otherApp(net, a, moss);
+    expect(await code.join()).toBe("paired");
+    for (const d of [a, b]) await until("one phone with both apps", async () => (await bothApps(d)) !== undefined);
+    const again = await otherApp(net, a, moss, { replaces: code.key.id });
+    // The moment in which the group has said that the new key is in, and not yet that the earlier one is out.
+    const group = a.links.oneGroup!, replaces = group.replacesPhone.bind(group), goesOn = Promise.withResolvers<void>();
+    group.replacesPhone = async (old, now) => { await goesOn.promise; return replaces(old, now); };
+    const joining = again.join();
+    await until("the new key in by the group", async () => isIn(b, again) && isIn(b, code));
+    await b.links.close();
+    await b.links.registry.kept();
+    const back = await daemon(net, hs, "Laptop", { kept: b.kept });
+    expect([back.links.registry.get(again.key.id)?.addedBy, isIn(back, code), isIn(back, moss)]).toEqual(["group", true, true]);
+    expect(back.links.registry.cutExchange()).toBeUndefined();
+    goesOn.resolve();
+    expect(await joining).toBe("paired");
+    for (const d of [a, back]) await until("the new key in and the earlier one out", async () => !isIn(d, code) && isIn(d, again) && isIn(d, moss) && (await bothApps(d)) !== undefined);
+  }, 90_000);
+
   test("the other way round: MOSS's entry is made again by MOSS Code's introduction, and the phone stays one", async () => {
     const { a, b, c, net } = await three();
     const moss = await phoneOn(net, a, "iPhone");

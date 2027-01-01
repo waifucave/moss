@@ -660,12 +660,13 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return this.otherApp(id) === other && this.#find(other)?.app === app;
   }
 
-  /** An app of a phone that was being paired again when this engine ended: both of its keys are here. `whole`: the new one's pairing was written down. */
+  /** An app of a phone that THIS engine was pairing again as it ended: both of its keys are here. `whole`: the new one's pairing was written down. A key
+   *  that came by the group is another member's exchange, which the group's statements settle. */
   cutExchange(): { old: string; now: string; whole: boolean } | undefined {
     const on = this.#state.devices.filter((d) => d.kind === "phone" && d.revokedAt === undefined);
     for (const now of on) {
       const first = now.phoneParent === undefined ? undefined : on.find((d) => d.id === now.phoneParent);
-      if (!first) continue;
+      if (!first || now.addedBy !== "code") continue;
       const old = on.find((d) => d.id !== now.id && d.app === now.app && on.indexOf(d) < on.indexOf(now) && (d.phoneParent === first.id || d.id === first.phoneParent));
       if (old) return { old: old.id, now: now.id, whole: this.pairWith(now.id) !== undefined };
     }
