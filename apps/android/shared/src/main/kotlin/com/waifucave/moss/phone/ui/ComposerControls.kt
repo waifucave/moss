@@ -117,10 +117,11 @@ fun LevelButton(level: PermissionLevel?, computer: String?, chat: Boolean = fals
 /** What is drawn over the composer for the open control: the slider's panel above it, or a bottom sheet. Nothing when none is open. */
 @Composable
 fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -> Unit, composerHeight: Dp) {
+    // Confirm returns to the level list immediately. A write belongs to the conversation, across sheet changes.
+    val scope = rememberCoroutineScope()
     when (open) {
         Controls.SLIDER -> {
             val offers = model.offers
-            val scope = rememberCoroutineScope()
             val group = ModelGroup.groupOf(offers?.model, ModelGroup.groups(offers?.models.orEmpty()))
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .38f))
@@ -137,10 +138,9 @@ fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -
                 }
             }
         }
-        Controls.MODEL -> ModelSheet(model) { onOpen(null) }
-        Controls.LEVEL -> LevelSheet(model, onConfirm = { onOpen(Controls.CONFIRM) }) { onOpen(null) }
+        Controls.MODEL -> ModelSheet(model, scope) { onOpen(null) }
+        Controls.LEVEL -> LevelSheet(model, scope, onConfirm = { onOpen(Controls.CONFIRM) }) { onOpen(null) }
         Controls.CONFIRM -> {
-            val scope = rememberCoroutineScope()
             ConfirmSheet(model.isChat, { scope.launch { model.setPermission(PermissionLevel.Automatic, confirmed = true) } }) { onOpen(Controls.LEVEL) }
         }
     }
@@ -200,9 +200,8 @@ internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, /**
 
 /** The model and the intelligence (the effort) to choose between; a model with faster modes offers them as a speed. */
 @Composable
-private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
+private fun ModelSheet(model: ConversationModel, scope: kotlinx.coroutines.CoroutineScope, onDismiss: () -> Unit) {
     val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
     val offers = model.offers
     val groups = ModelGroup.groups(offers?.models ?: emptyList())
     val here = ModelGroup.groupOf(offers?.model, groups)
@@ -317,9 +316,8 @@ internal fun RowLine() = HorizontalDivider(Modifier.padding(start = 54.dp), colo
  * or a value from a newer one) says it follows its computer's level and cannot be changed here. Fully automatic asks once first.
  */
 @Composable
-private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun LevelSheet(model: ConversationModel, scope: kotlinx.coroutines.CoroutineScope, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
     val current = PermissionLevel.of(model.level)
     BottomSheet(null, "level-sheet", onDismiss) {
         LevelsTop(model.isChat)

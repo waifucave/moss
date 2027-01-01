@@ -148,6 +148,33 @@ import UIKit
         #expect(try await takesAYes(cards), "\(cards.standings)")
     }
 
+    /// In larger letters the card scrolls as one where its answers would leave the words a slit; where they leave enough, its words scroll over them. Either way a
+    /// yes waits for the last line, comes with it, and stays.
+    @Test(arguments: [DynamicTypeSize.accessibility5, .accessibility2]) func aCardInLargeLettersTakesAYesAtItsLastLineAndKeepsIt(letters: DynamicTypeSize) async throws {
+        let client = FakeEngineClient(scenario: .tallCardChat)
+        let model = ConversationModel(source: .bot(try #require(SampleData.bots.first { $0.id == "alpha" })), client: client), cards = CardsModel(client: client, app: .moss, now: { SampleData.now }, settleWait: .zero)
+        await model.load()
+        await cards.load()
+        let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards).environment(\.pageBounds, CGRect(x: 0, y: 0, width: 402, height: 811)).environment(\.dynamicTypeSize, letters))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: 60, left: 0, bottom: 82, right: 0)
+        window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        try await Task.sleep(for: .seconds(4))
+        let card = try #require(cards.cards.first)
+        func mark(_ v: UIView) -> UIScrollView? {
+            if v is CardEyeView { return sequence(first: v.superview, next: { $0?.superview }).lazy.compactMap { $0 as? UIScrollView }.first }
+            return v.subviews.lazy.compactMap(mark).first
+        }
+        let box = try #require(mark(host.view), "\(cards.standings)")
+        #expect(!cards.mayAnswer(card), "\(cards.standings)")
+        box.setContentOffset(CGPoint(x: 0, y: box.contentSize.height - box.bounds.height), animated: false)
+        #expect(try await takesAYes(cards), "\(cards.standings)")
+        // (What it waited for is no longer said among its answers: it stands as it stood.)
+        try await Task.sleep(for: .seconds(3))
+        #expect(cards.mayAnswer(card), "\(cards.standings)")
+    }
+
     /// The view never says that the last line came into sight: the slow look reads it from the screen.
     @Test func theSlowLookFindsWhatNobodySaid() async throws {
         let cards = CardsModel(client: FakeEngineClient(scenario: .quiet), app: .moss, now: { SampleData.now }, settleWait: .zero)

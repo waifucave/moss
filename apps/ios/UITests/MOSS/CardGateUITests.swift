@@ -41,12 +41,12 @@ final class CardGateUITests: XCTestCase {
     }
 
     /// One short drag that lands where it stops (no coasting): towards the top of the content when `towardsTop`.
-    private func nudge(_ app: XCUIApplication, towardsTop: Bool) {
+    private func nudge(_ app: XCUIApplication, towardsTop: Bool, by part: CGFloat = 0.05, speed: CGFloat = 60) {
         let w = app.windows.firstMatch
-        let start = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.45 : 0.5))
-        let end = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.5 : 0.45))
+        let high = 0.5 - part, start = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? high : 0.5))
+        let end = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.5 : high))
         // An explicit speed: the `.slow` preset sometimes moved the content about five times as far as the finger.
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 0.2)
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: speed), thenHoldForDuration: 0.2)
         usleep(400_000)
     }
 
@@ -308,8 +308,8 @@ final class CardGateUITests: XCTestCase {
         print("IW huge: \(seen.count) of 120 paths seen after opening; Allow enabled \(enabledAfterOpening); last seen \(seen.contains("notes/file-120.md"))")
         XCTAssertFalse(enabledAfterOpening, "opening is not reading: 120 paths do not fit")
         XCTAssertLessThan(seen.count, 120, "opening does not show all 120 at once")
-        // In short steps: the words have the room their answers leave, and every path has to stand in one of the pictures this takes.
-        for _ in 0..<120 where !allow.isEnabled { nudge(app, towardsTop: false); seen.formUnion(visiblePaths(app)) }
+        // In steps of about half the room the answers leave the words: every path has to stand in one of the pictures this takes.
+        for _ in 0..<60 where !allow.isEnabled { nudge(app, towardsTop: false, by: 0.13, speed: 160); seen.formUnion(visiblePaths(app)) }
         scroll(app, up: true, tries: 1, guardrail: {
             seen.formUnion(visiblePaths(app))
             if allow.isEnabled {

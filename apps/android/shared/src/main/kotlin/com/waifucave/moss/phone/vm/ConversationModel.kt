@@ -1227,13 +1227,13 @@ class ConversationModel(
         try {
             client.setMode(sessionID, mode.option, mode.id)
             offers = client.composerOffers(sessionID, kind)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "Couldn’t change mode." }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = (e as? EnvironmentRefused)?.words ?: "Couldn’t change mode." }
     }
 
     suspend fun setEffort(effort: String) {
         val running = isRunning
         try { client.setModel(sessionID, null, effort); offers = offers?.copy(effort = effort); noteChange(running) }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = (e as? EnvironmentRefused)?.words ?: "That didn't work." }
     }
     suspend fun setModel(choice: ModelChoice) {
         val running = isRunning
@@ -1243,7 +1243,7 @@ class ConversationModel(
             client.setModel(sessionID, choice.id, effort)
             offers = offers?.copy(model = choice.id, efforts = choice.efforts, effort = effort)
             noteChange(running)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = (e as? EnvironmentRefused)?.words ?: "That didn't work." }
     }
     private fun noteChange(duringTurn: Boolean) { changeNote = if (duringTurn) PermissionLevel.TAKES_EFFECT_NEXT else null }
 
@@ -1263,17 +1263,18 @@ class ConversationModel(
             if (result.appliesWhenTurnEnds) permissionNote = PermissionLevel.APPLIES_LATER
         } catch (e: CancellationException) { throw e }
         catch (e: LevelNotOffered) { permissionNote = PermissionLevel.UPDATE_LINE }
-        catch (e: Exception) { permissionNote = PermissionLevel.CHANGE_FAILED }
+        catch (e: Exception) { permissionNote = (e as? EnvironmentRefused)?.words ?: PermissionLevel.CHANGE_FAILED }
     }
     /** The level a session that plans goes on with once its plan is started: said beside the plan, and changed there. */
     suspend fun setPlanThen(chosen: PermissionLevel, confirmed: Boolean = false) {
         if (chosen.needsConfirmation && !confirmed) return
         val to = PermissionLevel.Plan.id + ":" + chosen.id
         try { client.setSessionLevel(sessionID, to, chosen.needsConfirmation); level = to }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = PermissionLevel.CHANGE_FAILED }
+        catch (e: CancellationException) { throw e } catch (e: LevelNotOffered) { errorText = PermissionLevel.UPDATE_LINE }
+        catch (e: Exception) { errorText = (e as? EnvironmentRefused)?.words ?: PermissionLevel.CHANGE_FAILED }
     }
     suspend fun run(command: PluginCommand) {
-        try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
+        try { client.runCommand(sessionID, command.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = (e as? EnvironmentRefused)?.words ?: "That didn't work." }
     }
     /** What is attached and can be shown whole, on this phone until it is sent or taken out. */
     private val copies = mutableStateMapOf<String, java.io.File>()
@@ -1463,8 +1464,10 @@ class ConversationModel(
     suspend fun answerQuestion(callId: String, answers: Map<String, String>): Boolean {
         val q = drawn(callId) ?: return false
         picks(QuestionAnswer.shown(q.questions.map { it.text }, answers.map { QuestionAnswer(it.key, it.value) }, false), callId)
-        return try { client.answerQuestion(sessionID, q, answers); asks(null); errorText = null; true }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { picks(null, callId); failedOn(q); false }
+        return try {
+            withContext(NonCancellable) { client.answerQuestion(sessionID, q, answers) }
+            answered(q)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { picks(null, callId); failedOn(q, e); false }
     }
     /** What was picked in a bot's question stands on its card from the press on: the answer comes back as a message, a moment after the question is over. */
     private fun picks(given: List<QuestionAnswer>?, callId: String) {
@@ -1483,7 +1486,9 @@ class ConversationModel(
         listOf(onCard, begunAnswers.answer(hostID, draftSessionID)).firstNotNullOfOrNull { a -> (a as? T)?.takeIf { it.question.callId == of.callId } }?.also { onCard = it }
             ?: begin().also { onCard = it; if (question?.callId == of.callId) begunAnswers.setAnswer(it, hostID, draftSessionID) }
     /** The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes. */
+    private var questionRead = 0
     private fun asks(q: AskQuestion?) {
+        questionRead++
         // A bot's question stands in its chat: the bubbles make room as it comes or goes.
         if (source is Source.OfBot && q?.callId != question?.callId) movedRevision++
         question = q
@@ -1509,20 +1514,33 @@ class ConversationModel(
     suspend fun skipQuestion(callId: String): Boolean {
         if (!canSkipQuestion) return false
         val q = drawn(callId) ?: return false
-        return try { client.skipQuestion(sessionID, q); asks(null); errorText = null; true }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
+        return try {
+            withContext(NonCancellable) { client.skipQuestion(sessionID, q) }
+            answered(q)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q, e); false }
+    }
+
+    private fun answered(q: AskQuestion): Boolean {
+        if (question?.callId == q.callId) asks(null)
+        errorText = null
+        return true
     }
 
     /** An answer or a skip that didn't go: if the question was closed elsewhere meanwhile, say so, not "still waiting". */
-    private suspend fun failedOn(q: AskQuestion) {
+    private suspend fun failedOn(q: AskQuestion, error: Exception) {
         refreshQuestion()
-        errorText = if (question?.callId == q.callId) "That didn't work. The question is still waiting."
+        errorText = if (question?.callId == q.callId) (error as? EnvironmentRefused)?.words ?: "That didn't work. The question is still waiting."
             else "That question was answered or skipped on another device."
     }
 
     /** Reads the open question again. A read that fails keeps what is shown. */
     suspend fun refreshQuestion() {
-        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
+        if (gone) return
+        val read = ++questionRead
+        try {
+            val latest = client.pendingQuestion(sessionID)
+            if (read == questionRead) asks(latest)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
 
     /** Only the very same message. A new question or a newly offered command must never take a retry. */
@@ -1532,7 +1550,7 @@ class ConversationModel(
 
     suspend fun stop() {
         isInterrupting = true
-        try { client.stop(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
+        try { client.stop(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = (e as? EnvironmentRefused)?.words ?: "That didn't work." }
         finally { isInterrupting = false }
     }
 }

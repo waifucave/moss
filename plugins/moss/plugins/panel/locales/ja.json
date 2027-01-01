@@ -92,6 +92,7 @@
     "moss.panel.copyBranch": "ブランチ名をコピー",
     "moss.panel.copied": "コピー済み",
     "moss.panel.findBranch": "ブランチを検索または命名",
+    "moss.panel.filterMore": "結果の一部を表示しています。検索語を追加して絞り込んでください。",
     "moss.panel.newBranch": "新しいブランチ：{name}",
     "moss.panel.branchElsewhere": "別のフォルダで開く",
     "moss.panel.branchRemote": "リモート",

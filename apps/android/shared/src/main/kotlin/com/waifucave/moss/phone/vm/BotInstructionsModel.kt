@@ -31,6 +31,7 @@ class BotInstructionsModel(val bot: String, private val client: EngineClient, /*
         try { client.host(HostCalls.instructions(bot)).let { saved = it; draft = it } }
         catch (e: CancellationException) { throw e }
         catch (e: HostSettingsNotOffered) { note = e.message }
+        catch (e: SettingsRefused) { note = e.words }
         catch (_: Exception) { note = "Couldn't read them. Try again." }
     }
 
@@ -39,7 +40,11 @@ class BotInstructionsModel(val bot: String, private val client: EngineClient, /*
         if (!changed || saving) return !changed
         saving = true; note = null
         val text = draft
-        try { client.host(HostCalls.setInstructions(bot, text)); saved = text; return !changed }
+        try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { client.host(HostCalls.setInstructions(bot, text)) }
+            saved = text
+            return !changed
+        }
         catch (e: CancellationException) { throw e }
         catch (e: HostSettingsNotOffered) { note = e.message }
         catch (e: SettingsRefused) { note = e.words }

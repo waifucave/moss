@@ -13,16 +13,27 @@ import { Row, Toggle } from "../../../../plugins/moss/plugins/settings/client/ro
 const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
 
 export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPreferences; onChange: (prefs: MenuPreferences) => void }) {
+  // Kept with its own button: the system's list can stay open longer than main's press lasts.
+  const [shortcut, setShortcut] = useState(prefs.shortcut);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setShortcut(prefs.shortcut); }, [prefs.shortcut]);
   const change = (enabled: boolean, shortcut: string) => {
-    void bridge().menuPreferences?.({ enabled, shortcut }).then(next => { if (next) onChange(next); });
+    setFailed(false);
+    void bridge().menuPreferences?.({ enabled, shortcut }).then(next => {
+      if (next) onChange(next);
+      setFailed(next?.enabled !== enabled || next.shortcut !== shortcut);
+    }, () => setFailed(true));
   };
+  const save = () => { if (shortcut !== prefs.shortcut) change(prefs.enabled, shortcut); };
   return <>
     <Row label={windowText("moss.bots.showBotInMenuBar")}><Toggle label={windowText("moss.bots.showBotInMenuBar")} on={prefs.enabled} onChange={on => change(on, prefs.shortcut)} /></Row>
     <Row label={windowText("moss.bots.shortcut")} {...(prefs.unavailable ? { detail: windowText("moss.bots.shortcutUnavailableChooseAnotherLetter") } : {})}>
-      <select className="cl-settings__input cl-settings__input--short" aria-label={windowText("moss.bots.shortcut")} disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
+      <select className="cl-settings__input cl-settings__input--short" aria-label={windowText("moss.bots.shortcut")} disabled={!prefs.enabled} value={shortcut} onChange={e => setShortcut(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); save(); } }}>
         {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={prefs.shortcut.slice(0, -1) + letter}>{keys(letter).join(" ")}</option>)}
       </select>
+      {shortcut !== prefs.shortcut ? <button type="button" className="cl-settings__button" onClick={save}>{windowText("moss.bots.save")}</button> : null}
     </Row>
+    {failed ? <p className="cl-settings__note" role="alert">{windowText("moss.bots.theSettingWasnTSaved")}</p> : null}
   </>;
 }
 

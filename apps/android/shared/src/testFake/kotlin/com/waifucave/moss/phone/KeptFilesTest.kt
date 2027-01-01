@@ -317,6 +317,19 @@ class KeptFilesTest {
         assertEquals("one deleted here doesn't come back from a list made before", "Harbour.jpg", model.items.first().name)
     }
 
+    @Test fun aRefusedRemovalKeepsTheFileAndShowsWhy() = runTest {
+        val engine = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val client = object : com.waifucave.moss.phone.client.EngineClient by engine {
+            override suspend fun removeFromLibrary(files: List<String>) { throw com.waifucave.moss.phone.model.EnvironmentRefused("This file is in use.") }
+        }
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        model.load()
+        val item = model.items.first()
+        model.delete(item)
+        assertEquals(item.id, model.items.first().id)
+        assertEquals("This file is in use.", model.error)
+    }
+
     @Test fun theLibraryListsOpensAndDeletes() = runTest {
         val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
         val model = com.waifucave.moss.phone.vm.LibraryModel(client)

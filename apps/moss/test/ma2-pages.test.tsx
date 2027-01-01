@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { daemonEndpoint, dial } from "../src/main/client";
 import { MossEngine } from "../src/main/engine";
 import { settingsParams } from "../src/main/settings-calls";
-import { startAccountSignIn } from "../src/main/account-sign-in";
+import { startAccountSignIn, startSignIn } from "../src/main/account-sign-in";
 import { SealedFrames } from "../src/main/sealed";
 import { CLIPBOARD_WRITE, COPY_PRESS_MS, copyAllowed, PressRecord } from "../src/main/press";
 import { mossHello } from "../src/main/connection";
@@ -22,6 +22,7 @@ import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 import type { BotSetting, MossBridge } from "../src/shared/view";
 import type { ToolsAnswer } from "../../../plugins/moss/plugins/settings/client/door";
 import { connectorAnswer } from "../../../packages/plugin-sdk/src/ui/tool-groups/sample";
+import { onePress, takeRefused } from "./one-press";
 
 GlobalRegistrator.register();
 const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
@@ -44,10 +45,13 @@ const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC
 const homes: string[] = [];
 const closers: (() => unknown)[] = [];
 afterEach(async () => {
+  // Each change of the page's came from a press of its own, as main asks it.
+  const refused = takeRefused();
   // A row that fails before its own unmount leaves no page behind for the next file's rows.
   cleanup();
   for (const c of closers.splice(0).reverse()) await c();
   for (const d of homes.splice(0)) rmSync(d, { recursive: true, force: true });
+  expect(refused).toEqual([]);
 });
 
 const settle = async (ms = 60): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -106,7 +110,7 @@ async function setup(opts: { connector?: ToolsAnswer; place?: "attached" | "home
     relay: () => engine.relay(), setRelay: (c) => engine.setRelay(c),
     submitSecret: (id, value) => engine.submitSecret(id, value), pairBegin: () => engine.pairBegin(), pairJoin: (c) => engine.pairJoin(c), pairCancel: () => engine.pairCancel(), removeDevice: (id) => engine.removeDevice(id),
     setPermission: (s, t, p) => engine.setPermission(s, t, p),
-    signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
+    signIn: (p, i, k, then) => startSignIn(engine, p, i, k, then, (url) => { opened.push(url); }), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
     accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
     setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(), cliPath: () => engine.cliPath(), setCliPath: (on) => engine.setCliPath(on), version: () => engine.version(),
@@ -115,7 +119,7 @@ async function setup(opts: { connector?: ToolsAnswer; place?: "attached" | "home
   };
   const used: string[] = [];
   const bridge = new Proxy(real, { get: (t, k: string) => { const f = t[k as keyof MossBridge] as unknown; return typeof f === "function" ? (...a: unknown[]) => { used.push(k); return (f as (...x: unknown[]) => unknown)(...a); } : f; } });
-  (window as unknown as { moss: MossBridge }).moss = bridge;
+  (window as unknown as { moss: MossBridge }).moss = onePress(bridge);
   return { e, engine, bridge, used, opened };
 }
 
@@ -536,6 +540,27 @@ describe("Settings", () => {
     await click(r.container.querySelector("[data-pick='plugin:moss/voice.language'] [data-value=de]")!);
     await until(() => callsOf(e, "settings.set").length === 2);
     expect(callsOf(e, "settings.set")[1]).toEqual({ computer: "Studio", id: "plugin:moss/voice.language", value: "de" });
+    r.unmount();
+  });
+
+  test("Keys: one press on Sign in with Google turns MOSS Cloud on and opens the account's sign-in; a refusal is said under its name", async () => {
+    const { e, opened } = await setup();
+    e.setCardSet("cloud-out");
+    const r = render(h(SettingsPage, { bots: [], section: "keys" }));
+    await until(() => r.container.querySelector("[data-keys-add-open]") !== null);
+    await click(r.container.querySelector("[data-keys-add-open]")!);
+    const row = () => r.container.querySelector("[data-key-row^='moss/model-moss-cloud']")!;
+    await until(() => row()?.querySelector("[data-key-use=google]:not([disabled])") != null);
+    await click(row().querySelector("[data-key-use=google]")!);
+    await until(() => opened.length === 1);
+    expect(callsOf(e, "plugin.auth.signIn")).toEqual([{ id: "moss/model-moss-cloud", index: 0 }]);
+    expect(callsOf(e, "account.signIn")).toEqual([{ provider: "google" }]);
+    expect(opened).toEqual(["https://accounts.example.test/start"]);
+    e.setSignIn({ refuse: "MOSS Cloud isn't open to this account yet." });
+    await until(() => row().querySelector("[data-key-use=discord]:not([disabled])") !== null);
+    await click(row().querySelector("[data-key-use=discord]")!);
+    await until(() => row().textContent!.includes("MOSS Cloud isn't open to this account yet."));
+    expect(opened).toHaveLength(1);
     r.unmount();
   });
 

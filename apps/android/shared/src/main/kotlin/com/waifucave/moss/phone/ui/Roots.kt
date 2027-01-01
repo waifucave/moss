@@ -825,11 +825,16 @@ fun MossCodeApp(
                     starting = true
                     scope.launch {
                         try {
+                            val asked = awaitingRow != null
                             val id = awaitingRow ?: newSession.start() ?: run { awaitingRow = newSession.made; return@launch }
                             awaitingRow = id
                             sessions.load()
                             sessions.hold(client.code.controls.value, computerName)
-                            val row = sessions.known(id) ?: return@launch
+                            val row = sessions.known(id) ?: run {
+                                val read = if (newSession.privateChat) client.code.controls.value.features.isNotEmpty() else !sessions.loadFailed
+                                if (newSession.missing(listRead = read, asked = asked)) awaitingRow = null
+                                return@launch
+                            }
                             if (unsent) newSession.letGo() else if (!newSession.applyLevel(id)) return@launch
                             awaitingRow = null
                             newSession.noted()

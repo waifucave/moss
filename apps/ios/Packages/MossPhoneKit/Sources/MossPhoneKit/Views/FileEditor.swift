@@ -46,7 +46,7 @@ struct FileEditor: View {
                     .accessibilityIdentifier("edit-close")
                     // In the middle of the page: hung from this button an iPad gives it a narrow strip, which cuts the largest letters.
                     .alert(phoneText("Save your changes to {0}?", Sealed.visible(edit.name)), isPresented: $leaving) {
-                        Button("Save") { Task { if await edit.save() { done() } } }.disabled(edit.tooLarge)
+                        Button("Save") { Task { if await edit.save(), !edit.dirty { done() } } }.disabled(edit.tooLarge)
                         Button("Don’t save", role: .destructive) { done() }
                         Button("Keep editing", role: .cancel) {}
                     }

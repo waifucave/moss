@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, smallerCopy, STORE_FILES_MAX, STORE_IMAGES_MAX } from "../src/main/attachments";
+import { fitPictures, PICTURE_MAX_BYTES, PickedAttachments, smallerCopy, HELD_FILES_MAX, HELD_IMAGES_MAX } from "../src/main/attachments";
 import { jpegTurn } from "@waifucave/moss-protocol/raster-picture";
 import { PASTE_MAX_BYTES, readDrop } from "../src/main/dropped";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "@waifucave/moss-protocol";
@@ -18,6 +18,13 @@ const file = (name: string, body: string | Buffer = name.endsWith(".png") ? PNG 
 const sized = (name: string, bytes: number): string => { const p = file(name, PNG); truncateSync(p, bytes); return p; };
 
 describe("the store of picked attachments", () => {
+  test("an oversized batch leaves the current draft intact and says how many to choose", async () => {
+    const a = new PickedAttachments();
+    const first = a.take(file("draft.txt"))!;
+    const batch = Array<string>(30_000).fill(join(dir, "more.txt"));
+    expect(await a.takeDrop(batch, async () => undefined, () => undefined)).toEqual({ why: "Nothing was attached. Choose up to 20 items at a time." });
+    expect([...a.files.keys()]).toEqual([first.id]);
+  });
   test("eight clipboard pictures are kept in order, and a ninth gets a reason", async () => {
     const files = Array.from({ length: 9 }, (_, i) => new File([new Uint8Array([i])], i + ".png", { type: "image/png" }));
     const parts = await readDrop(files.slice(0, 8), () => "");
@@ -105,13 +112,13 @@ describe("the store of picked attachments", () => {
 
   test("as a floor it never refuses: past its bound the oldest goes", () => {
     const a = new PickedAttachments();
-    const ids = Array.from({ length: STORE_FILES_MAX + 3 }, (_, i) => a.take(file(`g${i}.txt`))!.id);
-    expect(a.files.size).toBe(STORE_FILES_MAX);
+    const ids = Array.from({ length: HELD_FILES_MAX + 3 }, (_, i) => a.take(file(`g${i}.txt`))!.id);
+    expect(a.files.size).toBe(HELD_FILES_MAX);
     expect(a.files.has(ids[0]!)).toBe(false);
     expect(a.files.has(ids[ids.length - 1]!)).toBe(true);
-    const pics = Array.from({ length: STORE_IMAGES_MAX + 2 }, (_, i) => a.take(file(`p${i}.png`))!);
+    const pics = Array.from({ length: HELD_IMAGES_MAX + 2 }, (_, i) => a.take(file(`p${i}.png`))!);
     expect(pics.every((p) => p.kind === "image")).toBe(true); // pictures stay pictures: they don't degrade to files
-    expect(a.images.size).toBe(STORE_IMAGES_MAX);
+    expect(a.images.size).toBe(HELD_IMAGES_MAX);
   });
 
   test("a picture the request can't carry goes as a file, with one plain line saying so; one at the bound is a picture", () => {

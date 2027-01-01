@@ -40,6 +40,36 @@ final class SettingsTabsUITests: XCTestCase {
         XCTAssertTrue(level("Fully automatic").waitForExistence(timeout: 10), app.debugDescription)
     }
 
+    private func customize(_ page: String) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", page, "-stillMotion"]
+        app.launch()
+        let face = app.descendants(matching: .any)["bot-top-name"].firstMatch
+        XCTAssertTrue(face.waitForExistence(timeout: 40))
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 15))
+        face.tap()
+        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    func testCustomizeShowsTheRefusalAndAllowsAnotherChoice() {
+        let app = customize("look-refused")
+        let mint = app.buttons["look-color-mint"]
+        XCTAssertTrue(mint.waitForExistence(timeout: 10))
+        mint.tap()
+        XCTAssertTrue(app.staticTexts["That colour is unavailable."].waitForExistence(timeout: 10))
+        XCTAssertFalse(mint.isSelected)
+        mint.tap()
+        XCTAssertTrue(mint.wait(for: \.isSelected, toEqual: true, timeout: 10))
+    }
+
+    func testCustomizeCanReadTheListAgainAfterARefusal() {
+        let app = customize("look-list")
+        XCTAssertTrue(app.staticTexts["Settings are busy."].waitForExistence(timeout: 10))
+        app.buttons["Try again"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["look-color-mint"].waitForExistence(timeout: 10))
+    }
+
     func testTheSearchFindsASettingAndOpensItsTab() {
         SettingsTabsChecks.theSearchFindsASettingAndOpensItsTab(bundle, words: "relay", hit: "links.relay", tab: "Devices")
     }

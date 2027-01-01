@@ -185,7 +185,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // the scripts' few macOS-only tests (scripts/**/*.darwin.test.ts, on a macOS runner): the scripts themselves only, so
   // a change under apple/ alone takes no macOS runner for them (a push to main still runs every area)
   // (not the acceptance harness and CI's own scripts: no `*.darwin.test.ts` reads them, and a macOS job per leg is the dear part of a lane's run)
-  scriptsmac: ["scripts/", "!scripts/acceptance/", "!scripts/ci/", ...READ_BY_SCRIPTSMAC],
+  scriptsmac: ["scripts/", "!scripts/acceptance/", "!scripts/ci/", "native/screen/", ...READ_BY_SCRIPTSMAC],
   codegen: ["packages/protocol/"],
   // PARKED (see PARKED): the browser host's Swift tests (apple/ComputerUse/WinterBrowserHost), on a macOS runner: that folder and nothing
   // else. The old Mac app's kits left this repository.
@@ -804,7 +804,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     if (areas.windows && onWindows.length < files.length) areas.windows = areasFor(onWindows, opts.parked).windows;
     // The core's tests: its Linux shards; its macOS legs when a core file names macOS.
     if (scoped.core) { areas.corelinux = true; areas.core = namesIn("core", "mac"); }
-    areas.scriptsmac = scoped.scriptsmac && namesIn("scriptsmac", "mac");
+    areas.scriptsmac = scoped.scriptsmac && (namesIn("scriptsmac", "mac") || touches(["native/screen/"]));
     // The workspaces' tests: linux-x64 (`workspaces-pr`); the machines (no build: only their workspaces step) when a workspace file names a system.
     outputs.workspaceslinux = scoped.workspaces;
     areas.workspaces = scoped.workspaces && (namesIn("workspaces", "mac") || namesIn("workspaces", "windows"));
@@ -1005,6 +1005,7 @@ if (import.meta.main) {
   const scope = also.length === 0 ? named : `${named}; beside it, on a lane's branch started with it and read by its gates: ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
+    `screen_tests=${(changed ?? parkedDiff)?.some(p => p.startsWith("native/screen/")) ?? true}`,
     // (an own run's outputs: no other run prints them, so every job reads exactly what it read before)
     ...(own !== undefined ? [...OWN_OUTPUTS.map((o) => `${o}=${own!.outputs[o]}`), `mac_off=${own.mac.off.join(" ")}`, `mac_units=${JSON.stringify(own.mac.units)}`] : []),
     `acceptance_units=${JSON.stringify(units)}`,

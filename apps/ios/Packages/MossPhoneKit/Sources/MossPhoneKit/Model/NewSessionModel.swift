@@ -104,8 +104,10 @@ public final class NewSessionModel {
         if row == nil { missing(listRead: !sessions.loadFailed, asked: asked) } else { found() }
         return row
     }
-    func levelFailed() {
-        errorText = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent."
+    func levelFailed(_ error: Error? = nil) {
+        let why = (error as? EnvironmentRefused)?.words ?? (error as? LevelNotOffered)?.errorDescription
+        let status = phoneText("The session was created, but its permission mode couldn’t be set. Your message wasn’t sent.")
+        errorText = why.map { $0 + " " + status } ?? status
     }
 
     /// An explicit path takes precedence over a previously selected folder.
@@ -227,7 +229,7 @@ public final class NewSessionModel {
             resetCheckout()
             return id
         } catch StartError.folderRefused {
-            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? phoneText("Choose a folder inside your home on {0}.", place) : "That folder can't be used. Choose one of your own, not MOSS's."
+            errorText = chat ? phoneText("That didn't work.") : creatingProject ? phoneText("Choose a folder inside your home on {0}.", place) : "That folder can't be used. Choose one of your own, not MOSS's."
         } catch is MayHaveReached {
             errorText = creatingProject ? "Your environment didn't answer, so the project may have started. Check Projects before trying again."
                 : chat ? "Your environment didn't answer, so the chat may have started. Check your chats before trying again."

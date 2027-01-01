@@ -1,11 +1,39 @@
 package com.waifucave.moss.phone
 
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import com.waifucave.moss.phone.ui.CodeAction
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.SessionActionPanel
 import com.waifucave.moss.phone.client.*
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.SessionsListModel
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35])
+class SessionChangeUiTest {
+    @get:org.junit.Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun aRefusedRenameShowsTheEnvironmentsWords() {
+        val engine = FakeEngineClient()
+        val client = object : EngineClient by engine {
+            override suspend fun organizeSession(id: String, edit: SessionEdit) { throw EnvironmentRefused("That session is busy.") }
+        }
+        val sessions = SessionsListModel(client)
+        val row = SampleData.sessions.first { it.id == "c2" }
+        compose.setContent { MossTheme { SessionActionPanel(row, sessions, CodeAction.Rename, archived = {}, close = {}) } }
+        compose.onNodeWithTag("session-rename").performTextReplacement("Notes")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithText("That session is busy.").assertExists()
+    }
+}
 
 class SessionPanelsTest {
     @Test fun organizeAndRestoreAreReflectedByTheEnvironment() = runTest {

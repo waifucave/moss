@@ -11,6 +11,7 @@ struct CodeSessionHeader: View {
     @State private var renaming = false
     @State private var title = ""
     @State private var failed = false
+    @State private var refusal: String?
     @State private var finish = false
     @State private var finishing = false
     @State private var finishFailed = false
@@ -33,7 +34,7 @@ struct CodeSessionHeader: View {
         let id = session.row.id
         Task {
             do { try await sessions.organize(id, edit) }
-            catch { failed = true }
+            catch { refusal = (error as? EnvironmentRefused)?.words; failed = true }
         }
     }
 
@@ -241,7 +242,7 @@ struct CodeSessionHeader: View {
                 Task {
                     defer { finishing = false }
                     do { try await sessions.finishProject(row.id) }
-                    catch { finishFailed = true }
+                    catch { refusal = (error as? EnvironmentRefused)?.words; finishFailed = true }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -249,7 +250,8 @@ struct CodeSessionHeader: View {
             Text("Stop the main agent and keep every conversation. Members continue independently.")
         }
         .alert("Couldn’t finish the project", isPresented: $finishFailed) { Button("OK") {} } message: {
-            Text("Wait for the main agent to finish or stop it, then check the connection to its environment.")
+            if let refusal { Text(verbatim: refusal) }
+            else { Text("Wait for the main agent to finish or stop it, then check the connection to its environment.") }
         }
         .alert("Rename session", isPresented: $renaming) {
             TextField("Title", text: $title)
@@ -257,7 +259,9 @@ struct CodeSessionHeader: View {
             Button("Save") { change(.title(title.trimmingCharacters(in: .whitespacesAndNewlines))) }
                 .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
         }
-        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
+        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} } message: {
+            if let refusal { Text(verbatim: refusal) }
+        }
         .padding(.horizontal, 20).padding(.bottom, 12)
         .accessibilityElement(children: .contain).accessibilityIdentifier("session-top")
     }

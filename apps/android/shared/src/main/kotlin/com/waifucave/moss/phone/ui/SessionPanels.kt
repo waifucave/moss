@@ -47,16 +47,18 @@ internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, ac
         else -> null
     }) }
     var failed by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf<String?>(null) }
     val change = edit
     when {
         failed -> AlertDialog(onDismissRequest = close, title = { Text(phoneText("Couldn’t update the session")) },
+            text = { reason?.let { Text(it) } },
             confirmButton = { TextButton(onClick = close) { Text("OK") } })
         change != null -> LaunchedEffect(change) {
             try {
                 sessions.organize(row.id, change)
                 close()
                 if (action == CodeAction.Archive || action == CodeAction.Unread) archived()
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { reason = (e as? EnvironmentRefused)?.words; failed = true }
         }
         action == CodeAction.Rename -> AlertDialog(onDismissRequest = close, title = { Text(if (row.sideOf != null) phoneText("Rename") else phoneText("Rename session")) },
             text = {
@@ -208,7 +210,7 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
     var options by remember { mutableStateOf<SessionOptions?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
-    var refused by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val c = MossTheme.colors
     LaunchedEffect(id, retry) {
@@ -218,9 +220,9 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
     }
     fun set(change: SessionOption) {
         scope.launch {
-            refused = false
+            refused = null
             try { sessions.setOption(id, change) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { refused = true }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { refused = (e as? EnvironmentRefused)?.words ?: phoneText("Couldn’t change this.") }
             try { options = sessions.options(id) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
@@ -228,7 +230,7 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
     val shown = options
     if (shown == null) { if (error) RetryPanel { retry++ } else CircularProgressIndicator() }
     else LazyColumn {
-        if (refused) item { Text(phoneText("Couldn’t change this."), color = c.destructive) }
+        refused?.let { why -> item { Text(why, color = c.destructive) } }
         item {
             ListItem(headlineContent = { Text(phoneText("Keep awake")) },
                 supportingContent = { Text(phoneText("The environment doesn’t go to sleep until you archive this session or turn this off.")) },

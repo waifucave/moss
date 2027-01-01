@@ -160,13 +160,17 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         busy = busy + row
         notes = notes - row
         try {
-            val outcome = work()
+            val outcome = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { work() }
             if (mine != turn) return false
             if (outcome is HostOutcome.Card) { notes = notes + (row to CARD_NOTE); raisedCard = outcome.id }
             return true
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            if (mine == turn) notes = notes + (row to ((e as? SettingsRefused)?.words ?: notChanged(what)))
+            if (mine == turn) notes = notes + (row to when (e) {
+                is SettingsRefused -> e.words
+                is HostSettingsNotOffered -> e.message ?: notChanged(what)
+                else -> notChanged(what)
+            })
             return false
         } finally { if (mine == turn) busy = busy - row }
     }

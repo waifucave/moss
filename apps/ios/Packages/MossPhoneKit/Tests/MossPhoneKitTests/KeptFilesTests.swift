@@ -320,6 +320,16 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.name).first, "Harbour.jpg", "one deleted here doesn't come back from a list made before")
     }
 
+    func testRefusedRemovalKeepsTheFileAndShowsWhy() async throws {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        await model.load()
+        let item = try XCTUnwrap(model.items.first)
+        await client.refuseNextEdit("This file is in use.")
+        await model.delete(item)
+        XCTAssertEqual(model.items.first?.id, item.id)
+        XCTAssertEqual(model.errorText, "This file is in use.")
+    }
+
     func testTheLibraryListsOpensAndDeletes() async throws {
         let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
         await model.load()

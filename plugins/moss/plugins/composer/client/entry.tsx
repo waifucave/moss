@@ -34,7 +34,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
 import { FULL, percent } from "./ContextCard";
-import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
+import { argsFor, inScope, reasonOr, refusalText, resultText, type SlashCommand } from "./slash";
 import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { chatLevels, levelsOf, PLAN_LEVEL } from "./levels";
@@ -48,6 +48,7 @@ import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBac
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
 interface FolderList {
+  more?: boolean;
   folder?: { token: string; name: string };
   up?: string;
   folders: { token: string; name: string }[];
@@ -264,6 +265,21 @@ export function lastAnswer(events: readonly Record<string, unknown>[]): string |
     if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") return e.text;
   }
   return undefined;
+}
+
+/** Tool events may fill whole pages after the last answer. Keep only one
+ * page in memory and distinguish an incomplete look from no answer. */
+export async function readLastAnswer(read: (page: { before?: number; limit: number }) => Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>): Promise<string | undefined> {
+  let before: number | undefined;
+  for (let i = 0; i < 10; i++) {
+    const page = await read({ ...(before === undefined ? {} : { before }), limit: 200 });
+    const answer = lastAnswer(page.events);
+    if (answer !== undefined || !page.hasMore) return answer;
+    const first = page.events[0]?.seq;
+    if (typeof first !== "number" || (before !== undefined && first >= before)) break;
+    before = first;
+  }
+  throw new Error(S.copyLimited);
 }
 
 /** When a message was said, short: the time today, else the day. */
@@ -739,6 +755,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const folderMenu: ComposerFolders | undefined = looking && {
     environment: where!, ...(looking.change ? { change: true } : {}), word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
     ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up, looking.change) } : {}),
+    ...(list?.more ? { more: true } : {}),
     inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token, looking.change) })),
     recent: (list?.recent ?? []).map((f) => ({ name: f.name, ...(f.branch !== undefined ? { branch: f.branch } : {}), onAdd: give(f) })),
   };
@@ -788,8 +805,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(props.onOpenMemory !== undefined && session?.backend === "moss-code" ? [{ id: "memory", name: "memory", about: COMMAND_WORDS.memory, words: ["instructions", "notes"], run: () => props.onOpenMemory!() }] : []),
     { id: "clear", name: "clear", about: COMMAND_WORDS.clear, words: ["new", "reset"], run: () => does("clear", () => core.call("session.startOver", { id: props.session }), (r) => (r as { note?: string } | undefined)?.note) },
     { id: "copy", name: "copy", about: COMMAND_WORDS.copy, run: () => does("copy", async () => {
-      const page = await api.sessions?.history?.(props.session, { limit: 200 });
-      const text = lastAnswer(page?.events ?? []);
+      const sessions = api.sessions;
+      if (!sessions?.history) throw new Error(S.copyLimited);
+      const text = await readLastAnswer(page => sessions.history(props.session, page));
       if (text === undefined) throw new Error(S.nothingToCopy);
       if (!(await copyText(text))) throw new Error(notCopied());
     }, S.copied) },
@@ -797,8 +815,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => {
       // With no name yet the line stays, waiting for one.
       if (rest === "") { setDraft("/rename "); said("rename", S.renameNeeds, true); return; }
-      // Cut between characters, never through one.
-      does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "") } }));
+      if (rest.length > 200) { setDraft("/rename " + rest); said("rename", S.renameLong, true); return; }
+      does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest } }));
     } },
     // The window's own, but for those the box has itself.
     ...windowDoes.flatMap((a): SlashEntry[] => (a.name === undefined || a.name === "plugins" ? [] : [{
@@ -876,7 +894,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             // A level goes with the model only when that model takes it; one that doesn't gets its own default.
             const to = models.find((m) => m.id === next);
             const nextEffort = to?.efforts !== undefined && asked !== undefined && !to.efforts.includes(asked) ? to.defaultEffort : asked;
-            host.setModel(next, nextEffort).then(() => setRev((n) => n + 1), () => setNotice(S.modelRefused));
+            host.setModel(next, nextEffort).then(() => setRev((n) => n + 1), (err: unknown) => setNotice(reasonOr(err, S.modelRefused)));
           },
         }
       : undefined;
@@ -1156,7 +1174,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               // The person's pick, through the engine; the agent may refuse it, which is said as a refused model is.
               onChange: (value: string) => {
                 setNotice(undefined);
-                host.setOption(o.id, value).then(() => setRev((n) => n + 1), () => setNotice(S.optionRefused));
+                host.setOption(o.id, value).then(() => setRev((n) => n + 1), (err: unknown) => setNotice(reasonOr(err, S.optionRefused)));
               },
             })),
           }
@@ -1171,7 +1189,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               ...(kind === "coding" && host !== undefined ? {
                 follows: computer.level,
                 // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.
-                onRequest: (level: string | null) => { setNotice(undefined); (level === PLAN_LEVEL.id ? host.setLevel("read-only", true) : host.setLevel(level)).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(S.levelRefused); }); },
+                onRequest: (level: string | null) => { setNotice(undefined); (level === PLAN_LEVEL.id ? host.setLevel("read-only", true) : host.setLevel(level)).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(reasonOr(err, S.levelRefused)); }); },
               } : {}),
             },
           }

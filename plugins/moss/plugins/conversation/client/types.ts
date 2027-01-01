@@ -479,7 +479,7 @@ export interface ConversationActions {
   onOpenDiff?: (diffId: string) => void;
   /** Open the session's changes at these files, or at one of them. */
   /** Pins an answer, or takes the pin off; refused with a sentence. */
-  onPin?: (seq: number, on: boolean) => Promise<unknown>;
+  onPin?: (seq: number | readonly number[], on: boolean) => Promise<unknown>;
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** Brings a terminal that holds a command (the agent's, or one of a reply the person ran) to the front; `type`: with the cursor in it. */
   onOpenTerminal?: (tab: string, type?: true) => void;

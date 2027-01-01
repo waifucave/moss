@@ -126,6 +126,8 @@ export interface MossView {
   devicesRev?: number;
   /** Moves when a setting changed (here, on another device, or by a bot): an open Settings and bot panel read theirs again. */
   settingsRev?: number;
+  /** Moves when a bot changed, was archived or came back: its panel and the archive read theirs again. */
+  botsRev?: number;
   /** The window language shared by both desktop apps on this environment. */
   language?: string;
   /** Moves when a routine changed (its file, or MOSS asked in a chat): an open Routines tab reads them again. */
@@ -673,7 +675,7 @@ export interface MossBridge {
   pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 5.8 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
-  pickAttachments(): Promise<Attached[]>;
+  pickAttachments(): Promise<Attached[] | { why: string }>;
   /** Files dropped or pasted, including pictures without paths. Main keeps them as it does the dialog's. */
   dropAttachments(files: readonly File[]): Promise<Attached[] | { why: string }>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
@@ -770,7 +772,7 @@ export interface MossBridge {
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
   setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
-  setLevel(computer: string, level: string): Promise<boolean>;
+  setLevel(computer: string, level: string): Promise<{ ok: boolean; why?: string }>;
   /** One of Settings' own engine calls (main/settings-calls.ts names them all): a change only right after the person's press.
    *  Absent on an older main process. */
   settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false; why?: string }>;
@@ -789,8 +791,9 @@ export interface MossBridge {
   /** A tool's permission (always allow / ask / always block), the person's own, after their press. */
   setPermission(server: string, tool: string, permission: "allow" | "ask" | "deny"): Promise<boolean>;
   /** Signs in with one of a plugin's `auth` entries: a key goes in once and never comes back; for a browser sign-in
-   *  main opens the page itself (the window never sees the link). */
-  signIn(pluginId: string, index: number, key?: string): Promise<{ state: string } | { ok: false; why: string }>;
+   *  main opens the page itself (the window never sees the link). `then`: what the same press is for besides, the sign-in to the person's
+   *  account the provider is reached with, or the choice a key was given for (`picked`: whether it was kept). */
+  signIn(pluginId: string, index: number, key?: string, then?: { account?: "discord" | "google"; pick?: { computer: string; id: string; value: string } }): Promise<{ state: string; picked?: boolean } | { ok: false; why: string }>;
   /** Signs out of one entry, after the person's yes on a sealed card the router places here. */
   signOut(pluginId: string, index: number): Promise<boolean>;
   /** "Renew here instead" on a sign-in whose renewing computer is off (`renewsOn.id`): this computer renews it from then

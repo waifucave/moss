@@ -307,7 +307,7 @@ struct CodeHome: View {
             do {
                 let result = try await client.setSessionLevel(session: id, level: choice.level, confirmed: choice.needsConfirmation)
                 guard !result.appliesWhenTurnEnds else { model.levelFailed(); return }
-            } catch { model.levelFailed(); return }
+            } catch { model.levelFailed(error); return }
         }
         guard !Task.isCancelled, await client.pairedComputer?.id == host.id else { return }
         onOpen(row, model.firstMessage)

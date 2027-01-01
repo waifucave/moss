@@ -14,6 +14,7 @@ struct SideChatsSheet: View {
     @State private var title = ""
     @State private var deleting: SessionRow?
     @State private var failed = false
+    @State private var refusal: String?
     private var chats: [SessionRow] { sessions.beside.of(session) }
     private var shown: SessionRow? { chats.first { $0.id == chat } }
 
@@ -58,12 +59,14 @@ struct SideChatsSheet: View {
             Button("Save") {
                 guard let id = shown?.id else { return }
                 let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                Task { do { try await sessions.organize(id, .title(name)) } catch { failed = true } }
+                Task { do { try await sessions.organize(id, .title(name)) } catch { refusal = (error as? EnvironmentRefused)?.words; failed = true } }
             }
             .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || title.utf16.count > 200)
         }
         .modifier(ConfirmSessionDeletion(model: sessions, target: $deleting))
-        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} }
+        .alert("Couldn’t update the session", isPresented: $failed) { Button("OK") {} } message: {
+            if let refusal { Text(verbatim: refusal) }
+        }
         .tint(.primary)
         // Its words stand over a conversation, which doesn't shine through them (an iPad's sheet lets it).
         .presentationBackground(Color(uiColor: .systemBackground))

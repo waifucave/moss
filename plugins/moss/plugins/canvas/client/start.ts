@@ -116,7 +116,7 @@ export interface StartSource {
   handedFiles(): Promise<readonly HandedFile[]>;
   /** The app's own folder dialog, for this computer. Inside the press that asks for it. */
   dialog(): Promise<FolderToken | undefined>;
-  repositories(computer: string, refresh?: boolean): Promise<{ signedIn: boolean; repositories: readonly Repository[] }>;
+  repositories(computer: string, refresh?: boolean): Promise<{ signedIn: boolean; more?: boolean; repositories: readonly Repository[] }>;
   clone(computer: string, repo: string): Promise<string>;
   cloneStatus(computer: string, clone: string): Promise<CloneStatus>;
   cloneStop(computer: string, clone: string): Promise<void>;

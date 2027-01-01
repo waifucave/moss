@@ -22,6 +22,12 @@ final class AlertEnvelopeTests: XCTestCase {
         let read = { (json: String) in try JSONDecoder().decode(AlertText.self, from: Data(json.utf8)) }
         let ours = try read(#"{"title":"Alpha","body":"Needs your OK","told":{"key":"alert.card"}}"#)
         XCTAssertEqual(ours.words(in: "ja-JP"), "承認が必要です")
+        let card = try read(#"{"title":"Remove a plugin?","body":"Needs your OK","card":"one"}"#)
+        XCTAssertEqual(card.heading(in: "ja-JP"), "プラグインを削除しますか？")
+        XCTAssertEqual(card.heading(in: "en"), "Remove a plugin?")
+        XCTAssertEqual(try read(#"{"title":"Allow Harbour?","body":"","card":"one"}"#).heading(in: "ja"), "Harbourを許可しますか？")
+        XCTAssertEqual(try read(#"{"title":"Allow Harbour?","body":"","session":"one"}"#).heading(in: "ja"), "Allow Harbour?")
+        XCTAssertEqual(try read(#"{"title":"Other words","body":"","card":"one"}"#).heading(in: "ja"), "Other words")
         XCTAssertEqual(ours.words(in: "en-US"), "Needs your OK")
         XCTAssertEqual(try read(#"{"title":"Alpha","body":"Needs your OK"}"#).words(in: "ja"), "Needs your OK")
         XCTAssertEqual(try read(#"{"title":"Alpha","body":"A later one","told":{"key":"alert.later"}}"#).words(in: "ja"), "A later one")

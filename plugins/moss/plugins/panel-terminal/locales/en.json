@@ -3,6 +3,7 @@
   "lang": "en",
   "strings": {
     "moss.panel-terminal.failed": "The terminal couldn’t open.",
+    "moss.panel-terminal.unheard": "What you typed didn’t reach this terminal.",
     "moss.panel-terminal.retry": "Try again",
     "moss.panel-terminal.terminals": "Terminals",
     "moss.panel-terminal.newTerminal": "New terminal",

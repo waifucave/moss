@@ -50,6 +50,8 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
   const counter = useRef(0);
   const generation = useRef(0);
   const [failed, setFailed] = useState(false);
+  /** The terminal that what was typed last didn't reach: its engine started anew, or it is gone. */
+  const [unheard, setUnheard] = useState<string | undefined>(undefined);
   /** What each terminal shows, for the host's tab: the title its program set, else its folder's name. */
   const [shows, setShows] = useState<Record<string, string>>({});
 
@@ -197,8 +199,13 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
         chunks={chunks}
         {...(away === undefined ? {} : { away })}
         {...(props.typeAsk === undefined ? {} : { typeAsk: props.typeAsk })}
-        {...(failed ? { note: notOpened(another) } : {})}
-        onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)?.catch(() => undefined)}
+        {...(failed ? { note: notOpened(another) } : unheard === active && !away && tabs.some((t) => t.id === active && t.exited === undefined)
+          ? { note: <div className="cl-term__hint" data-about="failed" role="status">{S.unheard} <button type="button" onClick={() => { setUnheard(undefined); if (props.agentTab === undefined) another(); else start(); }}>{props.agentTab === undefined ? S.newTerminal : S.retry}</button></div> }
+          : {})}
+        onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)?.then(() => setUnheard(undefined), (err: unknown) => {
+          // (A key the app itself doesn't hand on, as one it didn't see pressed, says nothing of the terminal.)
+          if (!(err instanceof Error && /only (?:a key press|a paste|the user's own)/.test(err.message))) setUnheard(active);
+        })}
       />
     </>
   );

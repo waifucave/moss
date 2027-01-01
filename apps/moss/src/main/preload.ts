@@ -197,7 +197,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     pairCancel: () => ipcRenderer.invoke("moss:pair-cancel"),
     removeDevice: (id) => ipcRenderer.invoke("moss:remove-device", { id }),
     setPermission: (server, tool, permission) => ipcRenderer.invoke("moss:set-permission", { server, tool, permission }),
-    signIn: (pluginId, index, key) => ipcRenderer.invoke("moss:sign-in", { pluginId, index, ...(key !== undefined ? { key } : {}) }),
+    signIn: (pluginId, index, key, then) => ipcRenderer.invoke("moss:sign-in", { pluginId, index, ...(key !== undefined ? { key } : {}), ...(then !== undefined ? { then } : {}) }),
     signOut: (pluginId, index) => ipcRenderer.invoke("moss:sign-out", { pluginId, index }),
     renewHere: (id) => ipcRenderer.invoke("moss:renew-here", { id }),
     accountSignIn: (provider) => ipcRenderer.invoke("moss:account-sign-in", { provider }),

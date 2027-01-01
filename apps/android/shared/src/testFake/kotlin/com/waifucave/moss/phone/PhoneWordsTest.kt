@@ -9,6 +9,7 @@ import com.waifucave.moss.phone.ui.notice
 import com.waifucave.moss.phone.ui.cardRowWords
 import com.waifucave.moss.phone.ui.cardWords
 import com.waifucave.moss.phone.ui.alertBody
+import com.waifucave.moss.phone.ui.alertTitle
 import com.waifucave.moss.phone.ui.told
 import com.waifucave.moss.phone.model.Told
 import com.waifucave.moss.phone.ui.choiceWords
@@ -148,6 +149,10 @@ class PhoneWordsTest {
             assertEquals("インターネット接続なし", PhoneWords.told(null, "No internet", "waiting_for_internet"))
             assertEquals("承認が必要です", alertBody(app, "alert.card", "Needs your OK"))
             assertEquals("Needs your OK", alertBody(app, null, "Needs your OK"))
+            assertEquals("プラグインを削除しますか？", alertTitle(app, "Remove a plugin?", true))
+            assertEquals("Harbourを許可しますか？", alertTitle(app, "Allow Harbour?", true))
+            assertEquals("Allow Harbour?", alertTitle(app, "Allow Harbour?", false))
+            assertEquals("Other words", alertTitle(app, "Other words", true))
             assertEquals(body, PhoneWords.failure(null, body))
             PhoneWords.choose("en")
             assertEquals(body, PhoneWords.failure("billing", body))

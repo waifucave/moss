@@ -496,9 +496,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     }
     if (!c.authed) throw new RpcError(-32002, "say hello first");
     // An app ahead of the engine: the release door and nothing else (the real engine's rule, RELEASE_DOOR_METHODS).
-    if (o.guide !== undefined && cloud !== undefined) {
+    if (cloud !== undefined) {
       const mine = params.id === "moss/model-moss-cloud", name = cloud === "cloud-out" ? {} : { account: "Sam" };
-      if (method === "setup.state") return cloud === "cloud-on" ? { ready: true, missing: [], providers: ["moss-cloud"], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false } : { ready: false, missing: ["provider"], providers: [], dismissed: false };
+      if (method === "setup.state" && o.guide !== undefined) return cloud === "cloud-on" ? { ready: true, missing: [], providers: ["moss-cloud"], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false } : { ready: false, missing: ["provider"], providers: [], dismissed: false };
       if (method === "account.status") return cloud === "cloud-out" ? { signedIn: false } : account;
       if (method === "plugin.auth.list" && cloud === "cloud-google" && params.id === "moss/model-vertex-anthropic") return { auth: [{ index: 0, method: "api-key", secret: "gcp-service-account", state: "signed-out" }, { index: 1, method: "custom", secret: "savedKey", name: "The key saved for Google Vertex AI", state: "signed-out" }] };
       if (method === "plugin.auth.list" && mine) return { auth: [{ index: 0, method: "core", state: cloud === "cloud-on" ? "signed-in" : "signed-out", ...name }] };

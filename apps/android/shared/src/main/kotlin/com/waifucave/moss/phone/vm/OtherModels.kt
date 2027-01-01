@@ -11,6 +11,8 @@ import com.waifucave.moss.phone.ui.ShardDesign
 import com.waifucave.moss.phone.ui.readShard
 import com.waifucave.moss.phone.ui.wire
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Starting a coding session from the phone: the agent (the last used preselected), its model and effort (defaults
@@ -93,12 +95,29 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     /** Gives the new one its level, before its first words go. False: it is there without it, and `errorText` says so. */
     suspend fun applyLevel(id: String): Boolean {
         val level = permission ?: return true
+        var why: String? = null
         val applied = try { !client.setSessionLevel(id, level.id, level.needsConfirmation).appliesWhenTurnEnds }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+            catch (e: CancellationException) { throw e }
+            catch (e: EnvironmentRefused) { why = e.words; false }
+            catch (e: com.waifucave.moss.phone.client.LevelNotOffered) { why = phoneText(PermissionLevel.UPDATE_LINE); false }
+            catch (_: Exception) { false }
         if (applied) permission = null
-        else errorText = "The ${if (chat) "chat" else "session"} was created but the level couldn’t be applied. Your message hasn’t been sent."
+        else errorText = why?.let { it + " " + phoneText("The session was created, but its permission mode couldn’t be set. Your message wasn’t sent.") }
+            ?: "The ${if (chat) "chat" else "session"} was created but the level couldn’t be applied. Your message hasn’t been sent."
         return applied
     }
+    /** A start was confirmed but the session is missing. A failed list read never releases the pending start. */
+    fun missing(listRead: Boolean, asked: Boolean): Boolean {
+        val gone = listRead && asked
+        errorText = when {
+            !listRead -> phoneText("Can't reach your environment.")
+            gone -> phoneText("That session isn't there any more.")
+            else -> phoneText("The session list hasn’t refreshed yet.")
+        }
+        if (gone) noted()
+        return gone
+    }
+
     /** The person goes on without the level, or without sending. */
     fun letGo() { permission = null; errorText = null }
     /** A new session in this one's folder, or a new chat. */
@@ -225,9 +244,15 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
                 projectName = if (creatingProject) projectName.trim() else null, chat = chat, worktree = worktree.takeUnless { chat }))
             errorText = null
             return id
+        } catch (e: StartUnconfirmed) {
+            errorText = when {
+                creatingProject -> phoneText("Your environment didn't answer, so the project may have started. Check Projects before trying again.")
+                chat -> phoneText("Your environment didn't answer, so the chat may have started. Check your chats before trying again.")
+                else -> phoneText("Your environment didn't answer, so the session may have started. Check your sessions before trying again.")
+            }
         } catch (e: StartException) {
             errorText = when (e.error) {
-                StartError.folderRefused -> if (chat) "Update MOSS on your environment to begin a chat from here." else "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
+                StartError.folderRefused -> if (chat) phoneText("That didn't work.") else "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
                 StartError.notInstalled -> "That agent isn't installed on $place."
             }
         } catch (e: EnvironmentRefused) { errorText = e.words
@@ -475,7 +500,11 @@ class SettingsModel(
     }
 
     /** The card a press here raised was answered: what it changed is read again. */
-    suspend fun cardSettled() { host.cardSettled(); reloadSettings() }
+    suspend fun cardSettled() {
+        host.cardSettled()
+        rowErrors = rowErrors.filterValues { it != HostSettingsModel.CARD_NOTE }
+        reloadSettings()
+    }
 
     /** The first page's tabs. On the paired environment they are the desktop's, in its order, its own pages among them; on another one,
      *  or with an older MOSS, the settings list's. */
@@ -618,6 +647,8 @@ class SettingsModel(
     suspend fun run() = listener.run(client, ::load) { apply(it) }
 
     private fun resetHostSettings() {
+        readNumber++
+        listRefusal = null
         host.reset()
         listFailed = false
         environments = emptyList()
@@ -631,21 +662,31 @@ class SettingsModel(
         choicesErrors = emptyMap()
     }
 
+    private var readNumber = 0
+    private var listRefusal by mutableStateOf<String?>(null)
     suspend fun reloadSettings() {
+        val read = ++readNumber
         try {
             val list = client.settingsList(null)
+            if (read != readNumber) return
             olderMoss = false
-            listFailed = false
+            listRefusal = null
+            listFailed = list.isEmpty()
             environments = list.map { it.copy(entries = it.entries.map(SettingsEntry::forBotSettings)) }
             if (selectedEnvironment.isEmpty() || list.none { it.computer == selectedEnvironment }) {
                 selectedEnvironment = list.firstOrNull { it.isSelf }?.computer ?: list.firstOrNull()?.computer ?: ""
             }
         } catch (e: SettingsNotOffered) {
+            if (read != readNumber) return
+            listRefusal = null
             olderMoss = true
             environments = emptyList()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (read != readNumber) return
+            olderMoss = false
+            listRefusal = (e as? SettingsRefused)?.words
             // Keep the last list shown if a refresh fails while offline or reconnecting.
             listFailed = true
         }
@@ -905,7 +946,7 @@ class SettingsModel(
         null -> null
         Waiting.loading -> "Loading ${named?.let { "$it's" } ?: "your environment's"} settings"
         Waiting.away -> "${named ?: "Your environment"} is off or can't be reached. Its settings show here once it's back."
-        Waiting.failed -> "${named ?: "Your environment"}'s settings didn't load."
+        Waiting.failed -> listRefusal ?: "${named ?: "Your environment"}'s settings didn't load."
     }
 
     private suspend fun sendSet(
@@ -917,23 +958,29 @@ class SettingsModel(
         val env = givenComputer ?: selectedList?.computer ?: return
         val key = rowKey(env, entry.id)
         rowErrors = rowErrors - key
+        val sentDraft = drafts[key]
         askingField(entry)?.let { (plugin, field) ->
-            if (host.setField(entry, plugin, field, value) && entry.id !in host.notes) { drafts = drafts - key; reloadSettings() }
+            if (host.setField(entry, plugin, field, value) && entry.id !in host.notes) {
+                if (drafts[key] == sentDraft) drafts = drafts - key
+                reloadSettings()
+            }
             host.notes[entry.id]?.let { rowErrors = rowErrors + (key to it) }
             return
         }
         try {
-            val updated = client.settingsSet(env, entry.id, value, confirmed)
+            // The row may already have left the screen when the environment answers.
+            val updated = withContext(NonCancellable) { client.settingsSet(env, entry.id, value, confirmed) }
             replace(updated, env)
             if (editingBot != null && updated.id == entry.id && env == selectedList?.computer &&
                 updated.belongs == SettingBelongs.Bot(editingBot.id)) savedLook(updated)
-            drafts = drafts - key
+            if (drafts[key] == sentDraft) drafts = drafts - key
         } catch (e: SettingsRefused) {
             rowErrors = rowErrors + (key to e.words)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            rowErrors = rowErrors + (key to (e.message ?: "That didn't work."))
+            rowErrors = rowErrors + (key to if (e is SettingsNotOffered) "Update MOSS on this environment to change this here."
+                else "That may not have been saved. Look before you try again.")
         }
     }
 

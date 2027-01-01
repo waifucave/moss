@@ -149,6 +149,20 @@ class ComposerControlsLogicTest {
         assertEquals(Triple("c2", "ask", false), c.levelCalls.last())
     }
 
+    @Test fun aRefusedLevelKeepsThePreviousChoiceAndExplainsWhy() = runTest {
+        val engine = FakeEngineClient(Scenario.composerControls)
+        val client = object : com.waifucave.moss.phone.client.EngineClient by engine {
+            override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): com.waifucave.moss.phone.client.LevelChange {
+                throw com.waifucave.moss.phone.model.EnvironmentRefused("This session is archived.")
+            }
+        }
+        val model = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }), client)
+        val before = model.level
+        model.setPermission(PermissionLevel.Automatic, confirmed = true)
+        assertEquals(before, model.level)
+        assertEquals("This session is archived.", model.permissionNote)
+    }
+
     @Test fun anOlderEngineGivesTheUpdateLineAndNothingChanges() = runTest {
         val c = FakeEngineClient(Scenario.composerControls)
         c.olderEngine = true
@@ -277,6 +291,35 @@ class ComposerControlsUiTest {
             val selected = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected)
             assertFalse("no level is ticked: $t", selected == true)
         }
+    }
+
+    @Test fun confirmChangesTheLevelWhenTheEnvironmentAnswersAfterTheSheetCloses() {
+        val engine = FakeEngineClient(Scenario.composerControls)
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val client = object : com.waifucave.moss.phone.client.EngineClient by engine {
+            override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): com.waifucave.moss.phone.client.LevelChange {
+                answer.await()
+                return engine.setSessionLevel(session, level, confirmed)
+            }
+        }
+        val session = SampleData.sessions.first { it.id == "c2" }.copy(level = "ask-risky")
+        val model = ConversationModel(ConversationModel.Source.OfSession(session), client)
+        val open = androidx.compose.runtime.mutableStateOf<String?>("level")
+        compose.setContent {
+            com.waifucave.moss.phone.ui.MossTheme {
+                com.waifucave.moss.phone.ui.ControlsOverlay(model, open.value, { open.value = it }, 0.dp)
+            }
+        }
+        waitFor("level-automatic")
+        compose.onNodeWithTag("level-automatic", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("confirm-yes")
+        compose.onNodeWithTag("confirm-yes", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("level-sheet")
+        assertTrue(engine.levelCalls.isEmpty())
+        answer.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(listOf(Triple("c2", "automatic", true)), engine.levelCalls)
+        assertEquals(true, compose.onNodeWithTag("level-automatic", useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected))
     }
 
     @Test fun theConfirmationIsTwoPlainSentencesWithTwoButtons() {

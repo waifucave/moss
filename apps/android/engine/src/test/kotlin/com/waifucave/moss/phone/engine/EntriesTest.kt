@@ -9,6 +9,14 @@ import org.junit.Test
 
 /** Which entries are paired anew from the phone's other app. */
 class EntriesTest {
+    @Test fun onlyTheLastMinuteCounts() {
+        assertEquals(false, Entries.recent(null, 500))
+        assertEquals(true, Entries.recent(500, 500))
+        assertEquals(true, Entries.recent(500, 60_499))
+        assertEquals(false, Entries.recent(500, 60_500))
+        assertEquals(false, Entries.recent(500, 60_501))
+    }
+
     @Test fun onlyAnEntryThatIsGoneCountsAsGone() {
         assertEquals(EntryTrouble.Gone, Entries.troubleOf(CoreException.Storage("the key is damaged")))
         assertEquals(EntryTrouble.Gone, Entries.troubleOf(CoreException.Invalid("no such computer")))

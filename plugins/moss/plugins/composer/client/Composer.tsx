@@ -527,7 +527,8 @@ export function Composer(props: ComposerProps) {
 
   // The branches the menu lists: every other one, by what the field says; a name none of them has can be made from here.
   const word = find.trim();
-  const found = known.filter((b) => b.name !== place?.branch && b.name.toLowerCase().includes(word.toLowerCase())).slice(0, SHOWN_BRANCHES);
+  const matchingBranches = known.filter((b) => b.name !== place?.branch && b.name.toLowerCase().includes(word.toLowerCase()));
+  const found = matchingBranches.slice(0, SHOWN_BRANCHES);
   const fresh = word !== "" && !/\s/.test(word) && !known.some((b) => b.name === word);
   const levelRows: MenuItem[] = level === undefined ? [] : level.levels.map((l) => ({
     id: l.id,
@@ -544,10 +545,12 @@ export function Composer(props: ComposerProps) {
   const effort = menu === "effort" && model ? effortMenu(model) : undefined;
   const openers = { add: addButton, model: modelPill, effort: modelPill, level: levelPill, attached: attachedPill, folder: folderPill, environment: environmentPill, branch: branchPill, context: contextPill };
   const menuSide = adding || menu === "add" || menu === "attached" || menu === "folder" || menu === "environment" || menu === "branch" || (menu === "level" && controlsInside) ? "start" : "end";
-  const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);
+  const matchingFolders = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase()));
+  const inFolder = matchingFolders.slice(0, SHOWN_FOLDERS);
+  const folderNote = adding?.more ? S.foldersLimited : matchingFolders.length > SHOWN_FOLDERS ? S.filterMore : undefined;
   const openMenu =
     adding ? (
-      <ChoiceMenu label={S.foldersOn(adding.environment)} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
+      <ChoiceMenu label={S.foldersOn(adding.environment)} {...(folderNote && { note: folderNote })} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
         { items: [
           ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: adding.change ? S.goOnIn(adding.name) : S.addThis(adding.name), icon: adding.change ? <IconFolder /> : <IconPlusRow />, action: true, onPick: adding.onAdd }] : []),
           ...(adding.onUp ? [{ id: "up", label: S.upOne, icon: <IconArrowUp />, action: true, stays: true, onPick: adding.onUp }] : []),
@@ -652,6 +655,7 @@ export function Composer(props: ComposerProps) {
       <ChoiceMenu label={place.branch === undefined ? S.noBranch : S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
         { id: "switch", label: S.switchBranch, submenu: {
           label: S.switchBranch, find: { label: S.findBranch, value: find, onChange: setFind },
+          ...(matchingBranches.length > SHOWN_BRANCHES && { intro: S.filterMore }),
           sections: [
             { items: found.map((b) => ({ id: `b:${b.name}`, label: b.name, action: true, ...(b.elsewhere ? { off: true, detail: S.branchElsewhere } : b.remote ? { detail: S.branchRemote } : {}), onPick: () => branches.onSwitch(b.name, false) })) },
             ...(fresh ? [{ items: [{ id: "new", label: S.newBranch(word), action: true, onPick: () => branches.onSwitch(word, true) }] }] : found.length === 0 ? [{ items: [{ id: "none", label: S.noBranches, action: true, off: true }] }] : []),
