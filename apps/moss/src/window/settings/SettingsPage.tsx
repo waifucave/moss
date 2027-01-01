@@ -81,6 +81,8 @@ export interface SettingsPageProps {
   devicesRev?: number;
   /** Moves when any setting changed, wherever it was changed: the pages read theirs again. */
   settingsRev?: number;
+  /** Moves when a bot changed, was archived or came back. */
+  botsRev?: number;
   botsRun?: import("../../shared/view").BotsRunRow | undefined;
   /** How long a sign-in nobody finishes is waited for (the engine's 10 minutes; a test's shorter one). */
   accountWaitMs?: number;
@@ -90,7 +92,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const close = props.onClose ?? (() => undefined);
   if (props.bot !== undefined) {
     const b = props.bots.find((x) => x.id === props.bot);
-    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} asks={props.asks} />;
+    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={(props.settingsRev ?? 0) + (props.botsRev ?? 0)} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} asks={props.asks} />;
   }
   return (
     <div className="settings-layer" hidden={props.aside === true} data-page="settings" data-settings-layer onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -125,9 +127,19 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     if ("section" in p) { setSection(p.section); setItem(props.item ?? p.item); }
   }, [props.section, props.item]);
   const [s, setS] = useState<SettingsView | undefined>(undefined);
-  const load = (): void => { void bridge().settings().then(setS); };
+  const lastRead = useRef(0);
+  const load = (): void => {
+    const mine = ++lastRead.current;
+    void bridge().settings().then(next => { if (mine === lastRead.current) setS(next); });
+  };
+  const waiting = (section === "levels" && (!s || s.computers === "waiting")) || (section === "devices" && (!s || s.devices === "waiting"));
+  useEffect(() => {
+    if (!waiting || !s) return;
+    const timer = setTimeout(load, 2000);
+    return () => clearTimeout(timer);
+  }, [waiting, s]);
   // Read again when a device came, went or was added by a pairing (the engine's `device_changed`).
-  useEffect(load, [props.devicesRev]);
+  useEffect(load, [props.devicesRev, props.settingsRev]);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const listed = useListed(props.settingsRev ?? 0, props.devicesRev ?? 0, section, props.bots);
   const { door, call } = listed;
@@ -268,7 +280,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     ...(menu ? [{ id: "menu-bar", title: windowText("moss.bots.menuBar"), index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={switchPlugin} /> },
     { id: "library", title: windowText("moss.bots.library"), help: windowText("moss.bots.filesYourBotsAndSessionsSentAnd"), icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
-    { id: "archived", title: windowText("moss.bots.archivedBots"), help: windowText("moss.bots.bringingOneBackBringsItsConversationMemory"), icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
+    { id: "archived", title: windowText("moss.bots.archivedBots"), help: windowText("moss.bots.bringingOneBackBringsItsConversationMemory"), icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived rev={(props.settingsRev ?? 0) + (props.botsRev ?? 0)} />) },
     ...(notices === undefined ? [{ id: "notifications", title: windowText("moss.bots.notifications"), render: () => <Pending /> }] : []),
   ];
   if (choosingLanguage && own && door && language?.choices) {
@@ -287,7 +299,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
       waitingForMenu={!menuRead}
-      waiting={listed.waiting && (section === "models" || section === "telemetry")}
+      waiting={waiting || (listed.waiting && (section === "models" || section === "telemetry"))}
       hideRows={["main", "themePlugin", "textSize"]}
       {...(door !== undefined ? { door } : {})}
       saves={saves}
@@ -338,7 +350,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       onOpenLink={(url) => void bridge().openLink(url)}
       {...(s !== undefined && s.account !== "waiting" && s.account.signedIn ? { onDeleteAccount: () => void bridge().deleteAccount().then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeTheAsk")); }) } : {})}
       onEraseEverything={() => void bridge().eraseEverything().then((ok) => { if (!ok) setFailure(windowText("moss.bots.eraseFailed")); })}
-      onRequestLevel={(computer, level) => void bridge().setLevel(computer, level).then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeTheChange")); load(); })}
+      onRequestLevel={(computer, level) => { setFailure(undefined); void bridge().setLevel(computer, level).then((r) => { if (!r.ok) setFailure(r.why ?? windowText("moss.bots.theEngineDidnTTakeTheChange")); load(); }); }}
       {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})}
       sandboxCall={sandboxCall}
       terminalCall={terminalCall}
@@ -402,7 +414,14 @@ export function useAccount(a: SettingsView["account"] | undefined, onChanged: ()
   return {
     signedIn, waiting: waiting > 0, busy, ...(note !== undefined ? { note } : {}),
     ...(a.signedIn && (a.name ?? a.email) !== undefined ? { who: (a.name ?? a.email)! } : {}),
-    onSignIn: (provider) => { setWaiting(0); void run(() => bridge().accountSignIn(provider), () => setWaiting((n) => n + 1), windowText("moss.bots.dynamic.loginFailed")); },
+    onSignIn: (provider, key) => {
+      setWaiting(0);
+      const at = key?.lastIndexOf("#") ?? -1;
+      // A provider's row turns it on and signs in to the account it is reached with, by one press.
+      const start = key === undefined ? () => bridge().accountSignIn(provider)
+        : async () => { const r = await bridge().signIn(key.slice(0, at), Number(key.slice(at + 1)), undefined, { account: provider }); onChanged(); return "ok" in r ? r : { ok: true as const }; };
+      void run(start, () => setWaiting((n) => n + 1), windowText("moss.bots.dynamic.loginFailed"));
+    },
     onSignOut: () => void run(() => bridge().accountSignOut(), onChanged, windowText("moss.bots.dynamic.rejected")),
   };
 }
@@ -497,14 +516,14 @@ function Heard({ id, door, signIns, onSigned }: { id: string; door: NonNullable<
   const save = async (l: Listener, key: string) => {
     setGiving(undefined);
     const row = signIns?.find((r) => r.pluginId === l.id.slice(0, l.id.indexOf("#")) && r.method === "api-key");
-    const res = row === undefined ? undefined : await bridge().signIn(row.pluginId, row.index, key).catch(() => undefined);
+    // The one press saves the key and makes its listener the pick.
+    const res = row === undefined ? undefined : await bridge().signIn(row.pluginId, row.index, key, { pick: { computer, id: entry.id, value: l.id } }).catch(() => undefined);
     onSigned();
     if (res === undefined || "ok" in res || res.state !== "signed-in") { setSaid(res !== undefined && "ok" in res && res.why !== undefined ? res.why : windowText("moss.bots.dynamic.keyFailed")); return; }
     const now = await read().catch(() => [] as Listener[]);
     const got = now.find((x) => x.id === l.id);
     if (now.length > 0) setAll(now);
-    if (got !== undefined && !got.ready) { setSaid(whyNot(got)); return; }
-    pick(l.id);
+    if (res.picked !== true) setSaid(got !== undefined && !got.ready ? whyNot(got) : windowText("moss.bots.dynamic.choiceFailed"));
   };
   const entering = all.find((l) => l.id === giving && !l.ready);
   return (
@@ -602,13 +621,9 @@ function AccountUseRow(props: { row: SignIn; underName?: true; onChanged: () => 
   }, [waiting]);
   const turnOn = async (account?: "discord" | "google"): Promise<void> => {
     setNote(undefined);
-    const res = await bridge().signIn(r.pluginId, r.index);
-    if ("ok" in res) { setNote(res.why); return props.onChanged(); }
-    if (account !== undefined) {
-      const opened = await bridge().accountSignIn(account);
-      if (!opened.ok) setNote(opened.why);
-      else setStarted(true);
-    }
+    const res = await (account === undefined ? bridge().signIn(r.pluginId, r.index) : bridge().signIn(r.pluginId, r.index, undefined, { account }));
+    if ("ok" in res) setNote(res.why);
+    else if (account !== undefined) setStarted(true);
     props.onChanged();
   };
   const turnOff = async (): Promise<void> => { setNote((await bridge().signOut(r.pluginId, r.index)) ? windowText("moss.bots.lookForTheCardToConfirmTurning") : windowText("moss.bots.theEngineDidnTTakeIt")); };
@@ -757,11 +772,20 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
 }
 
 /** The archived bots, each with Bring back (`bot.restore`: its conversation, memory and routines whole). */
-function Archived() {
+function Archived({ rev }: { rev: number }) {
   const [bots, setBots] = useState<{ id: string; name: string }[] | "waiting" | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const load = (): Promise<void> => bridge().archivedBots().then((b) => setBots("waiting" in b ? "waiting" : b));
-  useEffect(() => { void load(); }, []);
+  const load = (): Promise<void> => bridge().archivedBots().then((b) => setBots((was) => (!("waiting" in b) ? b : Array.isArray(was) ? was : "waiting")));
+  useEffect(() => { void load(); }, [rev]);
+  /** The ones asked to go for good: the yes stands on its card, and nothing tells of an archived bot that went, so the list is read until they did. */
+  const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
+  const leaving = Array.isArray(bots) && bots.some((b) => going.has(b.id));
+  useEffect(() => {
+    if (!leaving) return;
+    // (As long as a card of the person's may stand unanswered, and no longer.)
+    const t = setInterval(() => void load(), 1_500), over = setTimeout(() => clearInterval(t), 5 * 60_000);
+    return () => { clearInterval(t); clearTimeout(over); };
+  }, [leaving]);
   /** The ones on their way back, until the list says so: a second press is the same press, not a bot that can't come back. */
   const coming = useRef(new Set<string>());
   const restore = (b: { id: string; name: string }): void => {
@@ -775,7 +799,7 @@ function Archived() {
       {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">{windowText("moss.bots.none")}</p> : bots.map((b) => (
         <div key={b.id} data-archived-bot={b.id}><Row label={b.name}>
           <button type="button" className="cl-settings__button" onClick={() => restore(b)}>{windowText("moss.bots.bringBack")}</button>
-          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote(windowText("moss.bots.theEngineDidnTTakeTheAskOther")); })}>{windowText("moss.bots.delete")}</button>
+          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (ok) setGoing((now) => new Set(now).add(b.id)); else setNote(windowText("moss.bots.theEngineDidnTTakeTheAskOther")); })}>{windowText("moss.bots.delete")}</button>
         </Row></div>
       ))}
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}

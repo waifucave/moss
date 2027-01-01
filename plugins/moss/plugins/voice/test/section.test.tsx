@@ -144,6 +144,19 @@ describe("Settings › Voice", () => {
     expect(a.stored.get("listener")).toBeUndefined();
   });
 
+  test("a pick that wasn't kept says so, and the next one that is puts that away", async () => {
+    const a = coding({ listeners: [offered[0]!, { id: "moss/y#y", name: "Whisper", ready: true }] as never });
+    const set = a.settings.set.bind(a.settings);
+    a.settings.set = (async () => { throw new Error("The environment didn't answer."); }) as never;
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    await act(async () => { fireEvent.click(screen.getByRole("radio", { name: /^Whisper/ })); await settle(8); });
+    expect(screen.getByRole("alert").textContent).toBe("That didn't work: The environment didn't answer.");
+    a.settings.set = set as never;
+    await act(async () => { fireEvent.click(screen.getByRole("radio", { name: /^Whisper/ })); await settle(8); });
+    expect([a.stored.get("listener"), screen.queryByRole("alert")]).toEqual(["moss/y#y", null]);
+  });
+
   test("a press on one that can't for another reason says why, under it, and the next press puts that away", async () => {
     const a = coding({ listeners: offered });
     mount(a, <VoiceSection />);

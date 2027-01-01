@@ -331,6 +331,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const [updates, setUpdates] = useState<UpdateRow[]>([]);
   const [checking, setChecking] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<DetailStatus | undefined>(undefined);
+  const [indexError, setIndexError] = useState<DetailStatus>();
   const [indexRows, setIndexRows] = useState<IndexRow[]>([]);
   const [indexStatus, setIndexStatus] = useState<DetailStatus | undefined>(undefined);
   // A folder the user chose (a token and a name, never the path) is kept like the tab: the window's document loads again when
@@ -644,6 +645,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   };
   const pin = (id: string, pinned: boolean) => {
     if (!core) return;
+    setUpdateStatus(undefined);
     core.call("plugin.pin", { id, pinned }).then(() => setRevision((n) => n + 1), (err: unknown) => setUpdateStatus({ tone: "danger", text: S.failed(why(err)) }));
   };
 
@@ -651,10 +653,11 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   useEffect(() => {
     if (!core || tab !== "indexes") return;
     let live = true;
+    setIndexError(undefined);
     core.call("plugin.index.list", {}).then((r) => live && setIndexRows(r.indexes.map((i) => ({
       url: i.url,
       ...(i.name ? { name: i.name } : {}), ...(i.lastCheckedAt ? { lastCheckedAt: i.lastCheckedAt } : {}), ...(i.error ? { error: i.error } : {}),
-    }))), () => undefined);
+    }))), (e: unknown) => { if (live) setIndexError({ tone: "danger", text: S.failed(why(e)) }); });
     return () => {
       live = false;
     };
@@ -850,9 +853,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
               {...(status ? { status } : {})}
             />
           ) : tab === "updates" ? (
-            <Updates updates={updates} checking={checking} onCheck={check} onApply={apply} onPin={pin} {...(updateStatus ? { status: updateStatus } : {})} />
+            <Updates updates={updates} checking={checking} onCheck={() => { setUpdateStatus(undefined); check(); }} onApply={apply} onPin={pin} {...(updateStatus ? { status: updateStatus } : {})} />
           ) : tab === "indexes" ? (
-            <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexStatus ? { status: indexStatus } : {})} />
+            <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexError || indexStatus ? { status: (indexError ?? indexStatus)! } : {})} />
           ) : tab === "add" ? (
             <Add way={addWay} signIns={addedSignIns.map((s) => ({ ...s, name: installed?.find((i) => i.id === s.id)?.name ?? s.name }))} onSignIn={(s) => void signIn(s.id, s.index).then(() => setRevision((n) => n + 1), (err: unknown) => setAddStatus({ tone: "danger", text: S.failed(why(err)) }))} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
           ) : (

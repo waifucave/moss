@@ -4,6 +4,8 @@ import en from "../locales/en.json" with { type: "json" };
 const t = windowWords(en.strings);
 
 export const S = {
+  get linkFailed() { return t("moss.panel.linkFailed"); },
+  get orderFailed() { return t("moss.panel.orderFailed"); },
   views: {
     get session() { return t("moss.panel.views.session"); },
     get terminal() { return t("moss.panel.views.terminal"); },
@@ -90,6 +92,7 @@ export const S = {
   get copyBranch() { return t("moss.panel.copyBranch"); },
   get copied() { return t("moss.panel.copied"); },
   get findBranch() { return t("moss.panel.findBranch"); },
+  get filterMore() { return t("moss.panel.filterMore"); },
   newBranch: (name: string) => t("moss.panel.newBranch", { name }),
   get branchElsewhere() { return t("moss.panel.branchElsewhere"); },
   get branchRemote() { return t("moss.panel.branchRemote"); },

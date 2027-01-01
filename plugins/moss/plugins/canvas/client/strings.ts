@@ -4,6 +4,7 @@ import en from "../locales/en.json" with { type: "json" };
 const t = windowWords(en.strings);
 
 export const S = {
+  get newsFailed() { return t("moss.canvas.newsFailed"); },
   get now() { return t("moss.canvas.now"); },
   minutes: (n: number) => t("moss.canvas.minutes", { n }),
   hours: (n: number) => t("moss.canvas.hours", { n }),
@@ -85,6 +86,9 @@ export const S = {
   get recentFolders() { return t("moss.canvas.recentFolders"); },
   get folders() { return t("moss.canvas.folders"); },
   get filterFolders() { return t("moss.canvas.filterFolders"); },
+  get filterMore() { return t("moss.canvas.filterMore"); },
+  get loadedOnly() { return t("moss.canvas.loadedOnly"); },
+  get repositoriesLimited() { return t("moss.canvas.repositoriesLimited"); },
   get chosen() { return t("moss.canvas.chosen"); },
   get upOne() { return t("moss.canvas.upOne"); },
   get noFolders() { return t("moss.canvas.noFolders"); },

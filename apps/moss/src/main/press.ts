@@ -168,7 +168,8 @@ export class PressRecord {
   }
 
   /** Takes the press for a PERSON'S WRITE from `frame` (a send, a new bot, a setting): the same press and the same frame as
-   *  `take` requires, and one write per press, but a press's age and its report's delay are counted without the time the main
+   *  `take` requires. One press pays for one named action. That action can enable a provider and open sign-in, save a listener's
+   *  key and select it, or remove all pins from a turn. A press's age and its report's delay are counted without the time the main
    *  process itself was not running (`stalls`): on an overloaded machine the mouse down, the page's report and the write can be
    *  handled seconds apart though they were one press. The credit is the process's own measured wait (never the page's word),
    *  at most STALL_CREDIT_MAX_MS, so with no stall the bounds are exactly PRESS_MS and REPORT_MS. A refusal says which check

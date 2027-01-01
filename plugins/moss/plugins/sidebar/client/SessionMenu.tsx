@@ -65,9 +65,16 @@ export function menuTop(row: { top: number; bottom: number }, h: number, win: { 
 
 /** The most rows a list of sessions draws: a word more narrows it. */
 const LISTED = 100;
-export const sessionsFound = <T extends { title: string }>(all: readonly T[], words: string, also: (one: T) => string): T[] => {
+export const sessionsFound = <T extends { title: string }>(all: readonly T[], words: string, also: (one: T) => string) => {
   const asked = words.toLowerCase().split(/\s+/).filter((w) => w !== "");
-  return all.filter((one) => { const own = `${one.title} ${also(one)}`.toLowerCase(); return asked.every((w) => own.includes(w)); }).slice(0, LISTED);
+  const rows: T[] = [];
+  for (const one of all) {
+    const own = `${one.title} ${also(one)}`.toLowerCase();
+    if (!asked.every(w => own.includes(w))) continue;
+    if (rows.length === LISTED) return { rows, limited: true };
+    rows.push(one);
+  }
+  return { rows, limited: false };
 };
 
 /** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. `past`: a list of its
@@ -114,11 +121,13 @@ export function SessionMenu(p: SessionMenuProps) {
   // Asked for with the menu, and as it was then: a session that is used meanwhile doesn't move the list.
   const [places] = useState(() => p.nest?.places() ?? []);
   const [words, setWords] = useState("");
+  const parents = sessionsFound(places, words, x => x.folder ?? "");
   const nests: MenuItem[] = p.nest === undefined ? [] : [
     ...item("top", S.toTop, p.nest.under === undefined ? undefined : () => p.nest!.onPick(null)),
     ...(places.length === 0 ? [] : [{ id: "under", label: S.nestUnder, submenu: {
       label: S.nestUnder, find: { label: S.searchSessions, value: words, onChange: setWords },
-      sections: [{ items: sessionsFound(places, words, (x) => x.folder ?? "").map((x): MenuItem => ({ id: `under:${x.id}`, label: x.title, value: x.folder ?? S.noFolder, checked: x.id === p.nest!.under, onPick: () => p.nest!.onPick(x.id) })) }],
+      ...(parents.limited ? { intro: S.sessionsLimited } : {}),
+      sections: [{ items: parents.rows.map((x): MenuItem => ({ id: `under:${x.id}`, label: x.title, value: x.folder ?? S.noFolder, checked: x.id === p.nest!.under, onPick: () => p.nest!.onPick(x.id) })) }],
     } }]),
   ];
   const further = [{ items: copies }, { items: nests }, { items: stays }].filter((s) => s.items.length > 0);

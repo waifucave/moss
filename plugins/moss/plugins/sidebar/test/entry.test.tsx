@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { menuTop } from "../client/SessionMenu";
+import { menuTop, sessionsFound } from "../client/SessionMenu";
 import { agentStatus, LISTING, SidebarEntry, type SidebarEntryProps, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
 afterEach(cleanup);
@@ -97,6 +97,24 @@ test("a downloaded update shows a row over the account, which a press installs; 
   expect(row()?.textContent).toBe("Relaunch to updateYou went back from this version");
   fireEvent.click(row()!);
   expect(core.calls.filter((c) => c.method === "app.installUpdate")).toHaveLength(2);
+});
+
+test("an update, a session found elsewhere and a project kept elsewhere that can't be taken say the engine's reason", async () => {
+  const { routes } = await mount(undefined, { outside: true, list: async () => SESSIONS, calls: {
+    "app.update": () => ({ state: "ready" }), "app.installUpdate": () => { throw new Error("There is no update to install."); },
+    "agent.adoptOutside": () => { throw new Error("That folder is gone."); },
+    "projects.list": () => ({ projects: [{ id: "garden", name: "Garden", pinned: true, computer: "Laptop" }] }), "projects.openSession": () => ({ refused: { about: "environment", why: "Laptop didn't answer." } }),
+  } });
+  await act(() => settle());
+  const press = (e: HTMLElement) => act(async () => { fireEvent.click(e); await settle(); });
+  await press(screen.getByRole("button", { name: "Relaunch to update" }));
+  expect(screen.getByText("There is no update to install.")).toBeTruthy();
+  await press(screen.getByRole("button", { name: "Find other sessions" }));
+  await press(screen.getByRole("menuitem", { name: /Budget/ }));
+  expect(screen.getByText("That folder is gone.")).toBeTruthy();
+  await press(screen.getByText("Garden"));
+  expect(screen.getByText("Laptop didn't answer.")).toBeTruthy();
+  expect(routes.at(-1)).toEqual({ route: "projects", params: {} });
 });
 
 test("a window that loads anew shows the update again at once, with no event", async () => {
@@ -1128,6 +1146,15 @@ test("a session whose upper one is archived or went into a project stands at the
   await mount(undefined, { list: async () => [at("upper"), at("stays", { under: "upper" }), at("away", { archived: true }), at("left", { under: "away" }), at("inside", { project: { id: "inside", name: "P" } }), at("behind", { under: "inside" })] });
   const depth = (id: string) => document.querySelector(`[data-session="${id}"]`)!.closest(".cl-sidebar__agent")!.getAttribute("data-depth");
   expect(["upper", "stays", "left", "behind"].map(depth)).toEqual([null, "1", null, null]);
+});
+
+test("the session menus mark a limited result and reach the last of 2,000 by folder", () => {
+  const all = Array.from({ length: 2_000 }, (_, i) => ({ title: "Work", folder: `notes-${i}` }));
+  const first = sessionsFound(all, "work", s => s.folder);
+  expect(first.limited).toBe(true);
+  expect(first.rows).toHaveLength(100);
+  expect(sessionsFound(first.rows, "", s => s.folder).limited).toBe(false);
+  expect(sessionsFound(all, "notes-1999", s => s.folder)).toEqual({ rows: all.slice(-1), limited: false });
 });
 
 test("Nest under: a list beside the menu, the last used first, without itself and what stands below it; a pick and the way back", async () => {

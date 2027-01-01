@@ -160,6 +160,7 @@ export interface ComposerContext {
 
 /** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */
 export interface ComposerFolders {
+  more?: boolean;
   environment: string;
   /** The one the session goes on in is chosen, not one more. */
   change?: true;

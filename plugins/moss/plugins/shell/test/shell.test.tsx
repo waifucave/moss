@@ -72,6 +72,8 @@ const SidebarStub: EntryComponent = ({ props }) => (
 );
 
 let browserHost: PageHost | undefined;
+let closeTerminal: (() => Promise<void>) | undefined;
+afterEach(() => { closeTerminal = undefined; });
 /** Called as the second stand-in editor is about to let go of its changes, the last of the two to do so. */
 let docsLetGo: (() => void) | undefined;
 const COMPONENTS: Record<string, EntryComponent> = {
@@ -82,7 +84,15 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Composer: stub("composer"),
   Column: stub("panel:session"),
   // A plugin frame (its mount is how the core tells the shell it holds unsaved work).
-  Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
+  Terminal: (p) => {
+    const control = (p.props.single as { control?: { current: unknown } } | undefined)?.control;
+    useEffect(() => {
+      if (!control || !closeTerminal) return;
+      control.current = { close: closeTerminal };
+      return () => { control.current = null; };
+    }, [control]);
+    return <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>;
+  },
   Changes: ({ props }) => <button type="button" onClick={() => (props.onOpenFile as ((p: string) => void) | undefined)?.("src/a.ts")}>open the file</button>,
   Files: stub("panel:files"),
   ChangesAsked: stub("panel:diff"),
@@ -187,8 +197,10 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
     settings: startSettings,
     sessions: { list: async () => { await listGate; return sessions; }, get: async (id: string) => sessions.find((x) => x.id === id)!, watch: (l: (v: SessionView) => void) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
   });
+  let notifyWidth: (() => void) | undefined;
   let notifyShard: (() => void) | undefined;
   api.settings.watch = (key, listener) => {
+    if (key === "panelWidth") notifyWidth = () => listener("panelWidth");
     if (key === "appearance.shard") notifyShard = () => listener("appearance.shard");
     return () => {};
   };
@@ -210,7 +222,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   await act(() => settle(20));
   /** The window's `act` prop arriving after it has drawn (what a plugin frame's `shell.openPanel` becomes). */
   const send = async (extraProps: Record<string, unknown>) => { rendered.rerender(tree(extraProps)); await act(() => settle(20)); };
-  return { core, approvals, send, api, changedShard: () => notifyShard?.() };
+  return { core, approvals, send, api, changedWidth: () => notifyWidth?.(), changedShard: () => notifyShard?.() };
 }
 
 /** The shown tab's name: the selected tab of the strip in the title bar. */
@@ -1143,6 +1155,40 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"file":"src/b.ts","made":[{"call":"c1","path":"src/b.ts"}],"n":2}');
   });
 
+  test("the shell leaves a refused browser tab open until another close succeeds", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    act(() => browserHost!.onPage(browserHost!.tab!, "p1"));
+    let busy = true;
+    browserHost!.control.current = { close: async () => { if (busy) throw new Error("The page is busy."); } };
+    const close = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close Browser" }));
+      await act(() => settle());
+    };
+    await close();
+    expect(screen.getByText("The page is busy.")).toBeTruthy();
+    expect(frontView()).toBe("browser");
+    busy = false;
+    await close();
+    expect(screen.queryByText("The page is busy.")).toBeNull();
+    expect(tabRow()).toEqual([]);
+  });
+
+  test("a page dismissed after a second refusal stays closed when the browser reports it again", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    act(() => browserHost!.onPage(browserHost!.tab!, "p1"));
+    const host = browserHost!;
+    host.control.current = { close: async () => { throw new Error("The page is busy."); } };
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Close Browser" }));
+      await act(() => settle());
+    }
+    act(() => host.onList(["p1"]));
+    expect(tabRow()).toEqual([]);
+    expect(screen.queryByText("The page is busy.")).toBeNull();
+  });
+
   test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
     await openOption("browser");
@@ -1989,6 +2035,41 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
   const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
   const withSheets = [entry("sheets", "panel", "Sheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })];
 
+  for (const way of ["key", "middle click"]) test("a refused terminal closes on the second " + way, async () => {
+    let calls = 0;
+    closeTerminal = async () => { calls++; throw new Error("The terminal is busy."); };
+    const opened = await mount(OPEN);
+    const close = async (n: number) => {
+      if (way === "key") await key(opened, n, "close", "panel");
+      else {
+        const tab = document.querySelector('[data-panel-tab="terminal"]')!;
+        fireEvent.mouseDown(tab, { button: 1 });
+        fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+        await act(() => settle());
+      }
+    };
+    await close(1);
+    expect(screen.getByText("The terminal is busy.")).toBeTruthy();
+    expect(rowsPanel()).toEqual(["Terminal"]);
+    await close(2);
+    expect(calls).toBe(2);
+    expect(screen.queryByText("The terminal is busy.")).toBeNull();
+    expect(rowsPanel()).toEqual([]);
+    expect(sessionTabs()).toEqual(["code-1"]);
+  });
+
+  test("closing a session's tab closes no terminal of it: what runs there goes on", async () => {
+    let calls = 0;
+    closeTerminal = async () => { calls++; };
+    await mount(OPEN);
+    const tab = document.querySelector('.cl-tab[data-tab="code-1"]')!;
+    fireEvent.mouseDown(tab, { button: 1 });
+    fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    await act(() => settle());
+    expect(sessionTabs()).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
   test("with the focus in the panel: new shows the options page, next and previous move between its tabs, close closes the front one; the session strip is left alone", async () => {
     const opened = await mount(OPEN, withSheets);
     fireEvent.click(screen.getByRole("button", { name: "New tab" }));
@@ -2205,6 +2286,38 @@ describe("the side panel's kept width", () => {
     await act(() => settle(5));
     expect(w.hasAttribute("data-panel-sized")).toBe(false);
     expect(api.stored.get("panelWidth") ?? null).toBeNull();
+  });
+
+  test("the latest width from another window wins even when the previous read comes last", async () => {
+    lay(1440);
+    const { api, changedWidth } = await mount(code);
+    const old = Promise.withResolvers<number>();
+    let n = 0;
+    const get = api.settings.get;
+    api.settings.get = (async (key: string) => key !== "panelWidth" ? get(key) : ++n === 1 ? old.promise : 510) as typeof get;
+    changedWidth();
+    changedWidth();
+    await act(() => settle(5));
+    await act(async () => { old.resolve(420); await settle(5); });
+    expect(document.querySelector<HTMLElement>(".cl-window")?.style.getPropertyValue("--cl-panel-w")).toBe("510px");
+  });
+
+  test("a refused width leaves a quiet line until the next try", async () => {
+    lay(1440);
+    const { api } = await mount(code);
+    const edge = document.querySelector(".cl-panel-resizer")!;
+    const set = api.settings.set;
+    api.settings.set = async () => { throw new Error("The engine is away."); };
+    const resize = async () => {
+      fireEvent.keyDown(edge, { key: "ArrowLeft" });
+      fireEvent.keyUp(edge, { key: "ArrowLeft" });
+      await act(() => settle(5));
+    };
+    await resize();
+    expect(screen.getByText("The engine is away.")).toBeTruthy();
+    api.settings.set = set;
+    await resize();
+    expect(screen.queryByText("The engine is away.")).toBeNull();
   });
 
   test("a width set with the keys is written once, on release, as the one app-wide value", async () => {

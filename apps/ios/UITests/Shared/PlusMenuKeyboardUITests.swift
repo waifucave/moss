@@ -130,11 +130,12 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         XCTAssertEqual(text, "Draft a note", "the text stays")
         if !keys.exists { field.tap(); XCTAssertTrue(keys.waitForExistence(timeout: 10)) }
         Thread.sleep(forTimeInterval: 1)
-        // The system's photo picker takes the keyboard away.
+        // The photos take the keyboard's place.
         open()
         item("Photos").tap()
         XCTAssertTrue(item("Plugins").waitForNonExistence(timeout: 5), "the menu is gone with the keyboard")
-        XCTAssertFalse(keys.exists)
+        XCTAssertTrue(keys.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["photo-panel"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 1.5)
         picture("plus-photos")
     }
@@ -172,6 +173,7 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         let row = item("Photos").frame
         tap(row.midX, row.midY)
         XCTAssertTrue(item("Plugins").waitForNonExistence(timeout: 5), "the row closes the menu")
+        XCTAssertTrue(app.descendants(matching: .any)["photo-panel"].waitForExistence(timeout: 5), "and the photos come up")
         Thread.sleep(forTimeInterval: 2)
         picture("plus-resting-photos")
     }

@@ -176,6 +176,21 @@ describe("the search window", () => {
     expect(box()).toBeNull();
   });
 
+  test("an action the engine refuses says why in the window, and goes when the next one is taken", async () => {
+    let refuses = true;
+    await mount({ answers: { "session.organize": () => { if (refuses) throw new Error("session.organize: That session is on an environment that is off."); return {}; } } });
+    await key("k", mod());
+    const pin = async () => {
+      await key("Enter", { altKey: true });
+      await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Pin" })); await settle(20); });
+    };
+    await pin();
+    expect(box()!.querySelector("[role=alert]")?.textContent).toBe("That session is on an environment that is off.");
+    refuses = false;
+    await pin();
+    expect(box()!.querySelector("[role=alert]")).toBeNull();
+  });
+
   test("Tab turns what is typed into a new session's first message, in the window itself, and back", async () => {
     let words: { words: string; onWords(w: string): void } | undefined;
     COMPONENTS.New = ({ props }) => { words = props.compose as typeof words; return <textarea aria-label="message" value={words?.words} onChange={(e) => words!.onWords(e.target.value)} />; };
@@ -277,6 +292,18 @@ describe("the search window", () => {
     await key("k", mod());
     await type("juniper", 30);
     expect(rows()).toEqual(["chart.png"]);
+  });
+
+  test("a limited search and a first library page are marked even when no session matched", async () => {
+    PACE.typedMs = 1;
+    const items = Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, name: `lantern-${i}.png`, kind: "picture", at: i, computer: "Studio" }));
+    await mount({ answers: {
+      "session.search": () => ({ hits: [], old: [], reading: false, cut: true }),
+      "library.list": () => ({ items, more: true, asking: false }),
+    }, entries: [entry("moss/library", "main", "Library", "library")] });
+    await key("k", mod()); await type("lantern", 30);
+    expect(screen.getByText("Some older messages weren’t searched.")).toBeTruthy();
+    expect(screen.getByText(/Only some matches/)).toBeTruthy();
   });
 
   test("environments that couldn't be asked are named under what was found", async () => {

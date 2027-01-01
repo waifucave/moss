@@ -481,11 +481,15 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     let items: [(Choice, String, MossIcon)]
     let codeHome: Choice?
     @Environment(\.pageBounds) private var bounds
-    @State private var keyboard = false
+    @State private var keys = false
+    /// The photos opened or closed: counted, so that this is asked again once they have.
+    @State private var photosTurned = 0
     @State private var scrub = PhoneTabScrub()
 
     func body(content: Content) -> some View {
-        GeometryReader { page in
+        // The keyboard stands at the foot, or the photos in its place. Asked here, once, for everything below.
+        let photos = photosTurned >= 0 && PhotoKeys.shared.open, keyboard = keys || photos
+        return GeometryReader { page in
             let bottom = page.frame(in: .global).maxY
             let clearance = bounds.isEmpty ? 0 : min(PhoneTabMetrics.under, max(0, bottom - bounds.maxY))
             // The bar must participate in the page proposal. Giving the destination
@@ -508,6 +512,8 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                             .id(items.map(\.1))
                             .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }
                             .padding(.bottom, clearance)
+                            // Gone at once, as under the keyboard: fading, it could be left standing under the photos that come up over it.
+                            .transition(.identity)
                     } else if !keyboard {
                         // Keep the composer in place. The UIKit buttons themselves must leave the tree.
                         Color.clear.frame(height: PhoneTabMetrics.row + clearance).accessibilityHidden(true)
@@ -515,12 +521,13 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .bottom)
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(photos ? .all : .container, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             guard AttachedKeyboard.bringsKeys(note) else { return }
             scrub.hover = nil
-            keyboard = true
+            keys = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keys = false }
+        .onReceive(NotificationCenter.default.publisher(for: PhotoKeys.changed).receive(on: RunLoop.main)) { _ in photosTurned += 1 }
     }
 }

@@ -528,6 +528,9 @@ export function KeyField({ name, onSave, onCancel }: { name: string; onSave: (ke
 function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalProps; item: string | undefined }) {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
+  /** The account's sign-in was asked for from this row: what it says stands here. */
+  const [asked, setAsked] = useState(false);
+  const accountNote = asked ? props.account?.note : undefined;
   const say = (p: Promise<string | undefined> | undefined) => void p?.then((n) => setNote(n), () => setNote(S.choiceFailed(row.name)));
   const askKey = row.method === "api-key" && editing;
   return (
@@ -541,7 +544,8 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
         {row.lines}
         {row.byAccount !== undefined ? <span className="cl-settings__detail" data-key-by-account>{S.keysByAccount}</span> : null}
         {row.byAccount?.waiting === true ? <span className="cl-settings__detail" role="status">{S.finishSigningIn}</span> : null}
-        {row.byAccount?.why !== undefined && note === undefined ? <span className="cl-settings__detail" role="status">{row.byAccount.why}</span> : null}
+        {row.byAccount?.why !== undefined && note === undefined && accountNote === undefined ? <span className="cl-settings__detail" role="status">{row.byAccount.why}</span> : null}
+        {accountNote !== undefined && row.byAccount !== undefined ? <span className="cl-settings__detail" role="status">{accountNote}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
@@ -554,7 +558,7 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
           <button type="button" className="cl-settings__button" data-key-use onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysUse(row.name)}</button>
         ) : row.byAccount !== undefined ? (
           (["discord", "google"] as const).map((by) => (
-            <button key={by} type="button" className="cl-settings__button" data-key-use={by} disabled={props.account === undefined || props.account.busy} onClick={() => { say(props.onKeySignIn?.(row.id).then(() => undefined)); props.account?.onSignIn(by); }}>
+            <button key={by} type="button" className="cl-settings__button" data-key-use={by} disabled={props.account === undefined || props.account.busy} onClick={() => { setNote(undefined); setAsked(true); props.account?.onSignIn(by, row.id); }}>
               {by === "discord" ? S.signInWithDiscord : S.signInWithGoogle}
             </button>
           ))
@@ -762,6 +766,9 @@ function Page({ props }: { props: SettingsModalProps }) {
   const { section, values, onChange } = props;
   const extra = props.extraSections?.find((x) => x.id === section);
   if (extra) return <>{extra.render()}</>;
+  if (props.app === "moss" && props.waiting && (section === "levels" || section === "devices")) {
+    return <p className="cl-settings__note" role="status">{S.loading}</p>;
+  }
   if ((section === "models" || section === "telemetry" || section === "coding") && !ownEnvironment(props.door)) {
     return <p className="cl-settings__note" role={props.waiting ? "status" : "alert"}>{props.waiting ? S.loading : S.pageFailed}</p>;
   }
@@ -1108,6 +1115,7 @@ export function SettingsModal(input: SettingsModalProps) {
             <>
               {/* MOSS Code's pages have no title of their own: one that is a single list begins with its name and question mark, as any group of rows does. */}
               {code && help !== undefined ? <Subhead title={title} help={help} /> : null}
+              {ownEntry(props.door, "settings.partial") && <p role="status" className="cl-settings__note">{S.listLimited}</p>}
               <Page props={{ ...props, section, onEditShard: () => setEditing(true) }} />
             </>
           )}

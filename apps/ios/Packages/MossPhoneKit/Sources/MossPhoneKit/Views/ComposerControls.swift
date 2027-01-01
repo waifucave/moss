@@ -136,13 +136,19 @@ enum EffortWord {
 struct ModelEffortLabel: View {
     let model: String
     let effort: String?
+    /// On a row of its own, at the largest text sizes: as large as the person reads, over two lines.
+    var own = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            label
-                .fadesWhenLong(wrapLines: 1, alwaysFade: true)
-                .lineLimit(1)
-                .dynamicTypeSize(...ComposerMetrics.fieldCap)
+            Group {
+                if own { label.fadesWhenLong(wrapLines: 2) } else {
+                    label
+                        .fadesWhenLong(wrapLines: 1, alwaysFade: true)
+                        .lineLimit(1)
+                        .dynamicTypeSize(...ComposerMetrics.fieldCap)
+                }
+            }
                 .padding(.leading, 2).padding(.trailing, 6).frame(minHeight: 44)
                 .contentShape(.rect)
         }

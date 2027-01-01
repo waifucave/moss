@@ -108,6 +108,19 @@ export function WhoListens({ listeners, onPick, onKey, entering }: { listeners: 
 /** Where that provider's key is entered. */
 const keyOf = (l: Listener) => ({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` }) as const;
 
+/** A change of these rows, and the line that says why the last one wasn't kept. */
+function useKept() {
+  const [why, setWhy] = useState<string | undefined>(undefined);
+  const run = (change: () => unknown, then: () => void = () => undefined): void => {
+    setWhy(undefined);
+    // Called in the press itself: opening the key's page needs it.
+    let made: Promise<unknown>;
+    try { made = Promise.resolve(change()); } catch (err) { made = Promise.reject(err); }
+    void made.then(then, (err: unknown) => { setWhy(S.failed(reasonOf(err))); then(); });
+  };
+  return { run, error: why === undefined ? null : <p className="cl-settings__note" role="alert">{why}</p> };
+}
+
 /** Talking with a session aloud: the switch, and once it is on, who with (`item` "talk": where the wave leads while nobody is set up). */
 function TalkRows() {
   const api = usePluginApi();
@@ -116,6 +129,7 @@ function TalkRows() {
   const { on, failed, turn: toggle } = useTalkSwitch();
   const [holders, setHolders] = useState<Listener[] | undefined>(undefined);
   const turn = useRef(0);
+  const { error, run } = useKept();
   const load = useCallback(() => {
     const mine = ++turn.current;
     void Promise.resolve(api.host.call<Listener[]>("talkers")).then((l) => { if (mine === turn.current && Array.isArray(l)) setHolders(l); }, () => undefined);
@@ -144,10 +158,11 @@ function TalkRows() {
       {on && holders !== undefined && (
         <Listeners
           about={TALKS} note={note} choices={holders} now={used?.id} entering={undefined}
-          onPick={(v) => void Promise.resolve(api.settings.set("conversation", v)).then(load, load)}
-          onKey={(h) => void Promise.resolve(api.host.call("talkWithKey", { id: h.id })).then(() => open(keyOf(h))).catch(() => undefined)}
+          onPick={(v) => run(() => api.settings.set("conversation", v), load)}
+          onKey={(h) => run(() => Promise.all([api.host.call("talkWithKey", { id: h.id }), open(keyOf(h))]))}
         />
       )}
+      {on && error}
     </div>
   );
 }
@@ -159,6 +174,7 @@ function CodingRows() {
   const [speakers, setSpeakers] = useState<Speakers | undefined>(undefined);
   const [language, setLanguage] = useState("");
   const [languages, setLanguages] = useState<Language[] | undefined>(undefined);
+  const { error, run } = useKept();
   /** The newest read counts: each provider is asked, and a slow answer may come after a later one's. */
   const turn = useRef(0);
   const load = useCallback(() => {
@@ -176,8 +192,8 @@ function CodingRows() {
   }, [api, load]);
   if (listeners === undefined) return null;
   // It is his pick once its key is there.
-  const giveKey = (l: Listener) => void Promise.resolve(api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id })).then(() => open(keyOf(l))).catch(() => undefined);
-  const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
+  const giveKey = (l: Listener) => run(() => Promise.all([api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id }), open(keyOf(l))]));
+  const set = (key: string, value: string) => run(() => api.settings.set(key, value), load);
   const used = listeners.find((l) => l.used === true);
   return (
     <>
@@ -186,6 +202,7 @@ function CodingRows() {
         <LanguageRow all={languages} value={language} onPick={(v) => { setLanguage(v); set("language", v); }} />
       )}
       {speakers !== undefined && speakers.choices.length >= 2 && <One label={S.answers} help={S.answersDetail} choices={speakers.choices} now={speakers.now} onPick={(v) => set("speaker", v)} />}
+      {error}
       <TalkRows />
     </>
   );

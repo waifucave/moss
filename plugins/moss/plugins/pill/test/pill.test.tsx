@@ -299,3 +299,18 @@ describe("the Dispatch pill", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });
+
+test("a failed send opens the pill with the reason and keeps the draft for another try", async () => {
+  let refuse = true;
+  const pill = mount({ onSend: async () => { if (refuse) throw new Error("The engine is away."); } });
+  const field = screen.getByLabelText("Message Alpha") as HTMLTextAreaElement;
+  fireEvent.change(field, { target: { value: "Hello" } });
+  const send = async () => { await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); }); pill.clock.run(1500); };
+  await send();
+  expect(field.value).toBe("Hello");
+  expect(screen.getByRole("alert").textContent).toBe("The engine is away.");
+  refuse = false;
+  await send();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(field.value).toBe("");
+});

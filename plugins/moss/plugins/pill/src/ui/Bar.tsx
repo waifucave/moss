@@ -67,6 +67,7 @@ export interface BarProps {
   /** Every target the user can pick; the portrait opens the list when there is more than one. */
   targets?: readonly PillTarget[];
   draft: string;
+  sendFailure?: string;
   /** The working look: the plume shows, the field hides (it stays mounted, so a keystroke still lands). */
   working: boolean;
   circle: CircleRole;
@@ -156,6 +157,7 @@ export function Bar(props: BarProps): ReactElement {
         </button>
       </span>
       <div className="clp-field" data-hidden={working || covered || undefined} style={working || covered ? { opacity: 0 } : undefined}>
+        {expanded && props.sendFailure && <span className="clp-send-failure" role="alert" title={props.sendFailure}>{props.sendFailure}</span>}
         <textarea
           ref={ref}
           className="clp-input"

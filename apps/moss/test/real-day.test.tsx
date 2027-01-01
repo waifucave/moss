@@ -136,6 +136,63 @@ for (const ok of [true, false]) test("switching bots while sending keeps the oth
   expect(c.box().value).toBe(ok ? "" : "Check Friday");
 });
 
+test("what is attached to one bot's message is there again after a look at another bot, and why a message didn't go is said on coming back", async () => {
+  const c = await chat(), pending = Promise.withResolvers<Awaited<ReturnType<MossBridge["send"]>>>();
+  const sent: (readonly string[] | undefined)[] = [];
+  c.api.pickAttachments = async () => [{ id: "p", name: "Plan.txt", kind: "file" }];
+  c.api.send = async (_, __, ___, files) => { sent.push(files); return sent.length === 1 ? pending.promise : { ok: true }; };
+  const names = () => [...c.r.container.querySelectorAll(".staged__item")].map((x) => x.getAttribute("title"));
+  await act(async () => { fireEvent.click(c.r.container.querySelector('[aria-label="Attach files"]')!); });
+  await c.change(fern);
+  expect(names()).toEqual([]);
+  await c.change(kite);
+  expect(names()).toEqual(["Plan.txt"]);
+  c.type("Check Friday"); c.enter();
+  await c.change(fern);
+  await act(async () => pending.resolve({ ok: false, why: "Kite is offline." }));
+  expect(c.r.container.querySelector(".composer__why")).toBeNull();
+  await c.change(kite);
+  expect([c.box().value, names(), c.r.container.querySelector(".composer__why")?.textContent]).toEqual(["Check Friday", ["Plan.txt"], "Kite is offline."]);
+  await act(async () => { c.enter(); });
+  expect([sent, names()]).toEqual([[["p"], ["p"]], []]);
+});
+
+test("files on one bot's message and on another's are both there on going from one to the other and back", async () => {
+  const c = await chat(), released: string[] = [];
+  let at = "a";
+  c.api.releaseAttachments = (ids) => { released.push(...ids); };
+  c.api.pickAttachments = async () => Array.from({ length: 6 }, (_, i) => ({ id: at + i, name: `${at}${i}.txt`, kind: "file" as const }));
+  const pick = () => act(async () => { fireEvent.click(c.r.container.querySelector('[aria-label="Attach files"]')!); });
+  const names = () => [...c.r.container.querySelectorAll(".staged__item")].map((x) => x.getAttribute("title")![0]).join("");
+  await pick();
+  await c.change(fern);
+  at = "b";
+  await pick();
+  await c.change(kite);
+  expect([names(), released]).toEqual(["aaaaaa", []]);
+  await c.change(fern);
+  expect([names(), released]).toEqual(["bbbbbb", []]);
+});
+
+test("more attached to other bots' messages than MOSS holds: the longest left gives its own back and says so there", async () => {
+  const c = await chat(), released: string[] = [];
+  let at = "a";
+  c.api.releaseAttachments = (ids) => { released.push(...ids); };
+  c.api.pickAttachments = async () => Array.from({ length: 6 }, (_, i) => ({ id: at + i, name: `${at}${i}.txt`, kind: "file" as const }));
+  const pick = () => act(async () => { fireEvent.click(c.r.container.querySelector('[aria-label="Attach files"]')!); });
+  const held = () => c.r.container.querySelectorAll(".staged__item").length;
+  await pick();
+  await c.change(fern);
+  at = "b";
+  await pick();
+  await c.change({ ...fern, id: "moth", name: "Moth" });
+  expect(released).toEqual(["a0", "a1", "a2", "a3", "a4", "a5"]);
+  await c.change(fern);
+  expect([held(), c.r.container.querySelector(".composer__why")]).toEqual([6, null]);
+  await c.change(kite);
+  expect([held(), c.r.container.querySelector(".composer__why")?.textContent]).toEqual([0, "Too much was attached to other messages, so what was attached here is gone. Attach it again."]);
+});
+
 test("the first message on each same-named file carries the file in front", async () => {
   const c = await chat(), attached: (number | undefined)[] = [];
   c.api.handFile = async () => {};

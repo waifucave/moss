@@ -66,13 +66,16 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const [rows, setRows] = useState<BotSetting[] | "waiting" | undefined>(undefined);
   const loadRows = (): void => { void bridge().botSettings(id).then((r) => setRows("waiting" in r ? "waiting" : r)); };
   // The instructions' draft is kept here, so a visit to another tab doesn't lose it.
-  const instructions = useInstructions(id);
+  const instructions = useInstructions(id, props.rev ?? 0);
   const load = (): void => { void bridge().botRecord(id).then((r) => setRec("waiting" in r ? "waiting" : r)); };
+  const loadModels = (): void => {
+    void bridge().models().then((m) => setModels((now) => (!("waiting" in m) ? m : Array.isArray(now) ? now : "waiting")));
+    void bridge().setup().then((st) => setDflt((now) => ("waiting" in st ? now : st.default)));
+  };
   useEffect(() => {
     load();
     loadRows();
-    void bridge().models().then((m) => setModels("waiting" in m ? "waiting" : m));
-    void bridge().setup().then((st) => setDflt("waiting" in st ? undefined : st.default));
+    loadModels();
   }, [id]);
   // Changed from the conversation or another device while the panel is open.
   const seen = useRef(props.rev);
@@ -81,6 +84,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
     seen.current = props.rev;
     load();
     loadRows();
+    loadModels();
   }, [props.rev]);
   const edit = async (patch: BotEdit, said: string): Promise<boolean> => {
     const ok = await bridge().editBot(id, patch);
@@ -148,7 +152,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
           {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
           {group !== undefined ? <PluginTab pluginId={group.pluginId} rows={group.rows} onSet={(r, v) => void setSetting(r, v)} />
             : current.startsWith("plugin:") ? <Pending />
-            : <BuiltIn tab={current as BuiltInTab} rec={rec} models={models} dflt={dflt} edit={edit} setNote={setNote} instructions={instructions} mood={props.bot.mood} setLan={(on) => {
+            : <BuiltIn tab={current as BuiltInTab} rec={rec} models={models} dflt={dflt} edit={edit} setNote={setNote} instructions={instructions} mood={props.bot.mood} rev={props.rev ?? 0} setLan={(on) => {
                 void bridge().setBotLan?.(id, on).then((ok) => {
                   if (ok) load();
                   setNote(ok ? windowText(on ? "moss.bots.localNetworkOn" : "moss.bots.localNetworkOff", { name: rec.name }) : windowText("moss.bots.localNetworkNotSaved"));
@@ -166,7 +170,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
 
 function BuiltIn(props: {
   tab: BuiltInTab; rec: BotRecordRow; models: ModelRow[] | "waiting" | undefined; dflt: { model: string; effort?: string } | undefined;
-  edit: (patch: BotEdit, said: string) => Promise<boolean>; setNote: (note: string) => void; instructions: InstructionsState; mood: BotRow["mood"]; setLan: (on: boolean) => void;
+  edit: (patch: BotEdit, said: string) => Promise<boolean>; setNote: (note: string) => void; instructions: InstructionsState; mood: BotRow["mood"]; setLan: (on: boolean) => void; rev: number;
 }) {
   const { rec, models, dflt, edit } = props;
   switch (props.tab) {
@@ -221,7 +225,7 @@ function BuiltIn(props: {
         </section>
       );
     case "memory":
-      return <Memory bot={rec.id} name={rec.name} />;
+      return <Memory bot={rec.id} name={rec.name} rev={props.rev} />;
     case "archive":
       return (
         <>
@@ -312,7 +316,7 @@ function ModelRows(props: { rec: BotRecordRow; models: ModelRow[] | "waiting" | 
 
 /** A bot's memory, read only (`memory.list`, `memory.read`): its files as the engine serves them, and one file's text
  *  drawn as text. The bot keeps its memory itself; editing it here comes later. */
-export function Memory(props: { bot: string; name: string }) {
+export function Memory(props: { bot: string; name: string; rev?: number }) {
   const [files, setFiles] = useState<MemoryFileRow[] | "waiting" | undefined>(undefined);
   const [open, setOpen] = useState<{ path: string; text?: string; why?: string } | undefined>(undefined);
   useEffect(() => {
@@ -322,6 +326,15 @@ export function Memory(props: { bot: string; name: string }) {
     void bridge().memory(props.bot).then((m) => { if (live) setFiles("waiting" in m ? "waiting" : m); });
     return () => { live = false; };
   }, [props.bot]);
+  // Read again under the page with the rest: what is there stays until the new list is in.
+  const seen = useRef(props.rev);
+  useEffect(() => {
+    if (seen.current === props.rev) return;
+    seen.current = props.rev;
+    let live = true;
+    void bridge().memory(props.bot).then((m) => { if (live && !("waiting" in m)) setFiles(m); });
+    return () => { live = false; };
+  }, [props.rev]);
   const show = async (path: string): Promise<void> => {
     if (open?.path === path) { setOpen(undefined); return; }
     setOpen({ path });
@@ -354,9 +367,9 @@ export function Memory(props: { bot: string; name: string }) {
 
 
 /** The instructions as the engine serves them (`bot.instructions.get`, read when the panel opens) and the person's draft. */
-interface InstructionsState { now: string | "waiting" | undefined; v: string; setV: (v: string) => void; setNow: (v: string) => void }
+interface InstructionsState { now: string | "waiting" | undefined; v: string; setV: (v: string) => void; setNow: (v: string) => void; /** They were changed elsewhere under what is written here. */ moved: boolean; /** What was last saved from here: no change of someone else's. */ sent: { current: string | undefined } }
 
-function useInstructions(bot: string): InstructionsState {
+function useInstructions(bot: string, rev: number): InstructionsState {
   const [now, setNow] = useState<string | "waiting" | undefined>(undefined);
   const [v, setV] = useState("");
   useEffect(() => {
@@ -369,18 +382,44 @@ function useInstructions(bot: string): InstructionsState {
     });
     return () => { live = false; };
   }, [bot]);
-  return { now, v, setV, setNow };
+  // Changed elsewhere while the panel is open (the bot may write its own): read again. What the person has written here stays.
+  const [moved, setMoved] = useState(false);
+  const sent = useRef<string | undefined>(undefined);
+  const last = useRef({ now, v });
+  last.current = { now, v };
+  const seen = useRef(rev);
+  useEffect(() => {
+    if (seen.current === rev) return;
+    seen.current = rev;
+    let live = true;
+    void bridge().botInstructions(bot).then((r) => {
+      const { now, v } = last.current;
+      if (!live || "waiting" in r || r.text === now) return;
+      const written = typeof now === "string" && now !== "waiting" && v !== now && v !== r.text;
+      if (!written) setV(r.text);
+      setMoved(written && r.text !== sent.current);
+      setNow(r.text);
+    });
+    return () => { live = false; };
+  }, [bot, rev]);
+  useEffect(() => { if (v === now) setMoved(false); }, [v, now]);
+  return { now, v, setV, setNow, moved, sent };
 }
 
 /** The bot's instructions as they are now (`bot.instructions.get`), edited in place and saved whole. While the engine
  *  doesn't serve the read, the editor stays shut, so nothing ever overwrites a file the person can't see. */
 function Instructions(props: { name: string; bytes: number; state: InstructionsState; onSave: (text: string) => Promise<boolean> }) {
-  const { now, v, setV, setNow } = props.state;
-  const save = async (): Promise<void> => { if (typeof now === "string" && v !== now && await props.onSave(v)) setNow(v); };
+  const { now, v, setV, setNow, moved } = props.state;
+  const save = async (): Promise<void> => {
+    if (typeof now !== "string" || v === now) return;
+    props.state.sent.current = v;
+    if (await props.onSave(v)) setNow(v);
+  };
   if (now !== "waiting" && now !== undefined) {
     return (
       <>
         <textarea className="ma2-field ma2-instructions" rows={8} value={v} onChange={(e) => setV(e.target.value)} {...unsaved(v !== now)} placeholder={windowText("moss.bots.named.instructionsHint", { name: props.name })} aria-label={windowText("moss.bots.named.instructionsFor", { name: props.name })} data-instructions-text />
+        {moved ? <p className="muted small" role="status">{windowText("moss.bots.instructionsMoved")}</p> : null}
         <div className="ma2-inline ma2-inline--end">
           <button type="button" className="text-button" disabled={v === now} onClick={() => setV(now)}>{windowText("moss.bots.undoChanges")}</button>
           <button type="button" className="text-button text-button--solid" disabled={v === now} onClick={() => void save()}>{windowText("moss.bots.saveInstructions")}</button>

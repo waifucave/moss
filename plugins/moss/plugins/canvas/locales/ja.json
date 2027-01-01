@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.canvas.newsFailed": "更新内容を開けませんでした。",
     "moss.canvas.canvas": "セッションキャンバス",
     "moss.canvas.blocks": "セッション",
     "moss.canvas.newSession": "新しいセッション",
@@ -89,6 +90,9 @@
     "moss.canvas.recentFolders": "最近",
     "moss.canvas.folders": "フォルダ",
     "moss.canvas.filterFolders": "フォルダを検索",
+    "moss.canvas.filterMore": "結果の一部を表示しています。検索語を追加して絞り込んでください。",
+    "moss.canvas.loadedOnly": "フォルダの一部のみを読み込みました。検索対象は読み込んだフォルダだけです。",
+    "moss.canvas.repositoriesLimited": "一部のリポジトリのみを読み込みました。他のリポジトリは所有者名/リポジトリ名で指定してください。",
     "moss.canvas.chosen": "選択済み",
     "moss.canvas.upOne": "上の階層",
     "moss.canvas.noFolders": "フォルダがありません",

@@ -26,7 +26,7 @@ export function useUsageRead<T>(api: UsageApi, read: (api: UsageApi) => Promise<
       const n = ++latest;
       readRef.current(api).then(
         (data) => alive && n === latest && setState({ key, api, data }),
-        () => alive && n === latest && setState((was) => (was?.data !== undefined && was.key === key && was.api === api ? was : { key, api, error: true })),
+        () => alive && n === latest && setState((was) => (was?.data !== undefined && was.key === key && was.api === api ? { ...was, error: true } : { key, api, error: true })),
       );
     };
     load();

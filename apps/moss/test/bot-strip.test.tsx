@@ -222,6 +222,22 @@ describe("their order", () => {
     expect(r.q("[data-bot-tip]")).toBeNull();
   });
 
+  test("the strip says why a move or a pin failed until the next try", async () => {
+    const r = await draw(mine());
+    const api = (window as unknown as { moss: MossBridge }).moss;
+    api.placeBot = async () => "Move refused.";
+    api.pinBot = async () => "Pin refused.";
+    await act(async () => { r.face("fig").focus(); });
+    await r.key("ArrowUp", { altKey: true });
+    expect(r.q("[role=alert]")?.textContent).toBe("Move refused.");
+    const pin = async () => { fireEvent.contextMenu(r.face("alpha")); await press(r.q("[data-bot-menu-pin]")); };
+    await pin();
+    expect(r.q("[role=alert]")?.textContent).toBe("Pin refused.");
+    api.pinBot = async () => undefined;
+    await pin();
+    expect(r.q("[role=alert]")).toBeNull();
+  });
+
   test("Alt and the arrows move the bot the keyboard stands on, which keeps the focus; its menu pins it", async () => {
     const r = await draw(mine());
     await act(async () => { r.face("fig").focus(); });

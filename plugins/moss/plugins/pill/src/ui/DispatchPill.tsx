@@ -8,6 +8,7 @@
 // working for it, the asks waiting and the recent turns. It reports back what the user does.
 
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactElement } from "react";
+import { errorWords } from "@waifucave/moss-plugin-sdk/ui";
 import { assignPaletteSlots, type ChildItem } from "../model/children";
 import { questionAdvance, questionAnswers, chooseOption, emptyDraft, typeOther, type PillCard, type QuestionCard, type QuestionDraft } from "../model/cards";
 import type { PillPieces } from "../model/placement";
@@ -125,6 +126,8 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
 
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const [presentation, setPresentation] = useState<Presentation>(props.initialPresentation ?? "compact");
+  const [sendFailure, setSendFailure] = useState<string>();
+  const edits = useRef(0);
   const [ownDraft, setOwnDraft] = useState("");
   const draft = props.draft ?? ownDraft;
   const [menu, setMenu] = useState<BarMenu>(props.initialMenu ?? null);
@@ -220,9 +223,9 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
         const height = previewHeight(replyHeight ?? LINE_HEIGHT, LINE_HEIGHT, previewCeiling(visibleHeight));
         return mainSize("expanded", 0, height, visibleHeight);
       }
-      return mainSize(presentation, composerHeight, undefined, visibleHeight);
+      return mainSize(presentation, composerHeight + (sendFailure ? LINE_HEIGHT : 0), undefined, visibleHeight);
     },
-    [presentation, composerHeight, replyHeight, visibleHeight],
+    [presentation, composerHeight, sendFailure, replyHeight, visibleHeight],
   );
 
   // The shape's spring and the swap, mutable between frames.
@@ -401,6 +404,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   useLeaves(onLeave, !hovered && !held && draft.length === 0 && menu === null && card === null);
 
   const setDraft = (text: string) => {
+    edits.current++;
     if (props.draft === undefined) setOwnDraft(text);
     props.onDraft?.(text);
     // The first keystroke opens the typing pill, and leaves a pinned turn.
@@ -412,13 +416,30 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
     reconcileLater.current = false;
     const text = draft.trim();
     if (text.length === 0) return;
-    const sent = props.onSend?.(text);
-    // A refused send gives the words back, unless the user has typed again; a host that keeps the draft keeps it.
-    if (sent && props.draft === undefined) sent.catch(() => setOwnDraft((now) => (now === "" ? text : now)));
+    setSendFailure(undefined);
+    // Clear the field at once, but only fold the window once the engine accepts
+    // the send. A refusal should never move Send outside the native window.
     setDraft("");
-    setPresentation("compact");
-    setMenu(null);
-    inputRef.current?.blur();
+    const mine = edits.current;
+    const accepted = () => {
+      if (mine !== edits.current) return;
+      setPresentation("compact");
+      setMenu(null);
+      inputRef.current?.blur();
+    };
+    const refused = (e: unknown) => {
+      if (mine !== edits.current) return;
+      const why = errorWords(e);
+      setSendFailure(/^\p{Lu}.*\.$/u.test(why) ? why : t("moss.pill.sendFailed"));
+      if (props.draft === undefined) setOwnDraft(now => now || text);
+      setPresentation("expanded");
+    };
+    if (!props.onSend) return refused(undefined);
+    try {
+      const result = props.onSend(text);
+      if (result) void result.then(accepted, refused);
+      else accepted();
+    } catch (e) { refused(e); }
   };
 
   const collapse = () => {
@@ -517,6 +538,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
             target={target}
             targets={targets}
             draft={draft}
+            {...(sendFailure ? { sendFailure } : {})}
             working={look.working}
             circle={look.circle}
             placeholder={look.placeholder}

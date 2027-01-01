@@ -136,6 +136,14 @@ describe("what is kept of it", () => {
     render(<TestLayer runtime={runtimeWith({ api: () => api, core: () => core })}><SessionColumn props={{ session: "code-1", sessionKind: "coding" }} /></TestLayer>);
   }
 
+  test("the order the engine refused says why", async () => {
+    column({ get: async () => undefined, set: async () => { throw new Error("The engine is away."); }, watch: () => () => undefined });
+    await act(() => settle());
+    fireEvent.keyDown(grip("Outputs"), { key: "Home" });
+    await after(KEEP_AFTER.ms + 30);
+    expect(screen.getByText("The engine is away.")).toBeTruthy();
+  });
+
   test("the plugin's own setting holds the order; a move writes it whole, and the order they came in clears it", async () => {
     let kept: unknown = "changes,environment,agents,connectors,outputs,pins,tasks";
     const wrote: unknown[] = [];

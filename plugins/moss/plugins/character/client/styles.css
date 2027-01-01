@@ -84,3 +84,14 @@
 /* Settings' own rows stand on each other, as on its other pages. */
 .cl-figure-settings > .cl-settings__row + .cl-settings__row { margin-top: calc(-1 * var(--moss-space-s)); }
 .cl-figure-settings__said { margin: 0; color: var(--moss-color-text-muted); }
+
+.cl-figure-failure {
+  position: absolute;
+  inset-inline: var(--moss-space-s);
+  top: var(--moss-space-s);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  padding: var(--moss-space-xs);
+  font-size: var(--moss-font-size-control);
+  pointer-events: none;
+}

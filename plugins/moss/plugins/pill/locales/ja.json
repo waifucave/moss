@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.pill.sendFailed": "メッセージを送信できませんでした。",
     "moss.pill.name": "メッセージバー",
     "moss.pill.label": "{name}にメッセージ",
     "moss.pill.placeholder": "{name}にメッセージ",

@@ -213,6 +213,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @State private var foot: CGFloat = 0
 
     public var body: some View {
+        // Photos in the keyboard's place: the page doesn't shrink for the keys a search brings up over them. The open panel does, for its own search.
+        let photos = PhotoKeys.shared.open && !open
         GeometryReader { safe in
             let frame = safe.frame(in: .global)
             let insets = safe.safeAreaInsets
@@ -231,8 +233,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { foot = $0 }
                         .ignoresSafeArea(.keyboard)
                 }
-                .ignoresSafeArea(.container)
+                .ignoresSafeArea(photos ? .all : .container)
         }
+        .ignoresSafeArea(photos ? .keyboard : [], edges: .bottom)
     }
 
     /// `lowered`: how far the panel starts lower, under the window's own buttons.

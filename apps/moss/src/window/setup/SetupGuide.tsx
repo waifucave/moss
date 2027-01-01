@@ -189,7 +189,7 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; rev?: n
         const provider = providerOf(setup.signedOut);
         const row = Array.isArray(rows) && rows.find(r => provider && r.providers?.includes(provider));
         if (row) { setRepair(row.name); setOpen(row.pluginId); }
-        else load();
+        load();
       }}>{setup.signedOutWhy === "not-running" ? windowText("moss.bots.checkAgain") : windowText("moss.bots.repairSignIn")}</button>}
       <p>{windowText("moss.bots.keysAndSignInsYouAddHere")}</p>
       {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} {...(setup.localNotHere !== undefined ? { localNotHere: setup.localNotHere } : {})} /> : null}
@@ -348,7 +348,7 @@ function FirstBot(props: { botId?: string; originalName: string; changedFace: bo
 function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJoined(): void }) {
   const field = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, fail] = useState(false);
+  const [failed, fail] = useState<string>();
   const pairing = props.pairing;
   /** One that is still going: an ended one leaves the field for the next code. */
   const going = pairing !== undefined && pairing.ended === undefined && pairing.joined !== true;
@@ -359,12 +359,13 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJ
     const input = field.current;
     if (!input || !input.value.trim() || busy) return;
     setBusy(true);
-    fail(false);
+    fail(undefined);
     try {
-      const result = bridge().pairJoin(input.value.trim());
+      const asked = bridge().pairJoin(input.value.trim());
       input.value = "";
-      if ((await result).ok) setStarted(true); else fail(true);
-    } catch { fail(true); } finally { setBusy(false); }
+      const result = await asked;
+      if (result.ok) setStarted(true); else fail(result.why);
+    } catch { fail(windowText("moss.bots.couldnTJoinCheckTheCodeOr")); } finally { setBusy(false); }
   };
   const cancel = () => { if (pairing && !joined) void bridge().pairCancel(); };
   return <>
@@ -374,7 +375,7 @@ function Join(props: { pairing?: PairingRow; onBack(): void; onSkip(): void; onJ
       <p>{windowText("moss.bots.onYourOtherEnvironmentOpenSettingsDevices")}</p>
       <input ref={field} type="password" autoComplete="off" maxLength={4096} aria-label={windowText("moss.bots.pairingCode")} placeholder={windowText("moss.bots.pairingCode")}
         className="ma2-field" onKeyDown={e => { if (e.key === "Enter") void join(); }} />
-      {failed ? <p role="alert">{windowText("moss.bots.couldnTJoinCheckTheCodeOr")}</p>
+      {failed !== undefined ? <p role="alert">{failed}</p>
         : started && pairing?.ended !== undefined ? <p role="status">{windowText("moss.bots.pairingStoppedTryANewCode")}</p> : null}
     </> : <div role="status">{joined ? windowText("moss.bots.checkThisEnvironmentSSetupAsYour") : pairing?.joining ? <>
         <p>{windowText("moss.bots.pairCheck", { peer: pairing.peerName ?? windowText("moss.bots.theOtherEnvironment") })}</p>

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
-import { choiceWords, label, modelWords, refusal } from "./listed-words";
+import { choiceWords, label, leftAsItWas, modelWords, refusal } from "./listed-words";
 import { placeKey, placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
@@ -25,7 +25,7 @@ function useChange(id: string) {
   const run = (work: () => Promise<string | undefined | void>, value?: SettingInput): void => {
     if (state.busy) return;
     setState({ busy: true, ...(value !== undefined ? { value } : {}) });
-    void work().then((note) => setState(typeof note === "string" ? { note } : {}), (err: unknown) => { const why = refusal(err); setState({ failed: true, ...(why === undefined ? {} : { why }) }); });
+    void work().then((note) => setState(typeof note === "string" ? { note } : {}), (err: unknown) => { const why = refusal(err); setState(leftAsItWas(err) ? {} : { failed: true, ...(why === undefined ? {} : { why }) }); });
   };
   const saves = { busy: new Set(state.busy ? [id] : []), failed: new Set(state.failed ? [id] : []) };
   return { state, run, saves };
@@ -49,9 +49,12 @@ export const PICK_SHOWN = 12;
 /** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
 function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string | null) => void; children: (now: string, change: ReactNode) => ReactNode }) {
   const [read, setAll] = useState<ListedChoice[] | undefined>(undefined);
+  /** Why the list couldn't be read: it is read again at the next press on Change. */
+  const [unread, setUnread] = useState<string>();
   /** The list isn't all there is: what is typed may be taken as it stands. */
   const [more, setMore] = useState(false);
   const [reset, setReset] = useState(false);
+  const [tries, setTries] = useState(0);
   // The entry's own choices, or the list it names.
   const all: ListedChoice[] | undefined = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
   const [open, setOpen] = useState(false);
@@ -65,9 +68,11 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
     setMore(false);
     if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : choiceWords(entry.id, row))); setMore(c.more === true); setReset(c.reset === true); } }, () => { if (live) setAll([]); });
+    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : choiceWords(entry.id, row))); setMore(c.more === true); setReset(c.reset === true); setUnread(undefined); } }, (err: unknown) => {
+      if (live) { setAll([]); setUnread(refusal(err) ?? S.choicesUnread); }
+    });
     return () => { live = false; };
-  }, [door, computer, entry.choicesFrom]);
+  }, [door, computer, entry.choicesFrom, tries]);
   const value = typeof entry.value === "string" ? entry.value : "";
   const now = value === "" ? all?.find((c) => c.now === true)?.title ?? (reset ? S.pickDefault : S.notSet) : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? (entry.choicesFrom === "models" ? value.slice(value.indexOf("/") + 1) : value);
   const own = query.trim(), typed = more && own !== "" && !(all ?? []).some((c) => c.value === own || c.title === own) ? own : undefined;
@@ -83,12 +88,12 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   return (
     <>
       {children(now, (
-        <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); }}>{open ? S.cancel : S.change}</button>
+        <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); if (!open && unread !== undefined) setTries((n) => n + 1); }}>{open ? S.cancel : S.change}</button>
       ))}
       {open ? (
         <div className="cl-settings__pick" ref={list} data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
           {reset && value !== "" && <button type="button" className="cl-settings__pick-option" data-pick-reset disabled={busy} onClick={() => { setOpen(false); onPick(null); }}>{S.pickReset}</button>}
-          {(all ?? []).length === 0 && !more && !reset ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
+          {unread ? <p className="cl-settings__note" role="alert">{unread}</p> : (all ?? []).length === 0 && !more && !reset ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
             <>
               <label className="cl-settings__search">
                 <IconSearch />
@@ -96,7 +101,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
               </label>
               <div role="radiogroup" aria-label={entry.title} className="cl-settings__pick-list">
                 {(entry.choicesFrom === "models" ? shown.map(modelWords) : shown).map((c) => (
-                  <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} disabled={c.off !== undefined} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
+                  <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} disabled={c.off !== undefined || busy} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
                     <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}{c.off !== undefined || c.detail !== undefined ? <span className="cl-settings__pick-said">{c.off ?? c.detail}</span> : null}</span>
                     {c.value === value ? <IconCheck /> : null}
                   </button>
@@ -353,6 +358,7 @@ export function EnvironmentPage({ env, door, app, onBack }: { env: ListedEnviron
   }
   return (
     <SubPage title={env.computer} onBack={onBack}>
+      {env.entries.some(e => e.id === "settings.partial") && <p role="status" className="cl-settings__note">{S.copyLimited}</p>}
       {groups.size === 0 ? <p className="cl-settings__note">{S.environmentNone}</p> : null}
       {[...groups].map(([title, entries]) => (
         <section key={title} aria-label={title}>
@@ -375,11 +381,13 @@ export function rulePlace(rule: string): string {
 export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
   const [rules, setRules] = useState<string[] | undefined>(undefined);
   const [draft, setDraft] = useState("");
-  const [bad, setBad] = useState(false);
+  /** Why the last one typed wasn't added: it is no place, or the engine couldn't keep it. */
+  const [bad, setBad] = useState<string | undefined>(undefined);
   const change = useChange("reads");
   // The list as it stood at a press on Remove, until the pointer has left it: the one taken away keeps its place, greyed, so the next one isn't
   // under a second press.
   const [stood, setStood] = useState<readonly string[] | undefined>(undefined);
+  const [lost, setLost] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (stood === undefined) return;
@@ -389,15 +397,18 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
   }, [stood === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let live = true;
-    void door?.reads().then((r) => { if (live) setRules(r); }, () => undefined);
+    setLost(false);
+    void door?.reads().then((r) => { if (live) setRules(r); }, () => { if (live) setLost(true); });
     return () => { live = false; };
   }, [door]);
+  if (door !== undefined && rules === undefined && lost) return <p className="cl-settings__note" role="status">{S.notRead(S.section.privacy)}</p>;
   if (door === undefined || rules === undefined) return null;
   const add = (e: FormEvent): void => {
     e.preventDefault();
     if (draft.trim() === "") return;
-    setBad(false);
-    void door.denyRead(draft.trim()).then((r) => { setStood(undefined); setRules(r); setDraft(""); }, () => setBad(true));
+    setBad(undefined);
+    void door.denyRead(draft.trim()).then((r) => { setStood(undefined); setRules(r); setDraft(""); },
+      (err: unknown) => setBad(/Type a folder or file/.test(String(err)) ? S.privacyBad : S.choiceFailed(S.section.privacy)));
   };
   return (
     <>
@@ -415,9 +426,9 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
       </div>
       {change.state.failed ? <p className="cl-settings__failure" role="alert">{S.choiceFailed(S.section.privacy)}</p> : null}
       <form className="cl-settings__add" onSubmit={add} data-item="reads.add">
-        <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} {...unsaved(draft.trim() !== "")} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(false); setDraft(e.target.value); }} />
+        <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} {...unsaved(draft.trim() !== "")} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(undefined); setDraft(e.target.value); }} />
         <button type="submit" className="cl-settings__button" disabled={draft.trim() === ""}>{S.privacyAdd}</button>
-        {bad ? <span className="cl-settings__save-failed" role="alert">{S.privacyBad}</span> : null}
+        {bad !== undefined ? <span className="cl-settings__save-failed" role="alert">{bad}</span> : null}
       </form>
     </>
   );
@@ -440,24 +451,24 @@ export function SavedSecrets({ door }: { door: SettingsDoor | undefined }) {
   return (
     <section aria-label={S.secrets} data-item="secrets">
       <Subhead title={S.secrets} help={S.secretsHelp} />
-      {rows.map((r) => editing === r.name ? <SecretForm key={r.name} row={r} onKeep={keep} onCancel={() => setEditing(undefined)} /> : (
+      {rows.map((r) => editing === r.name ? <SecretForm key={r.name} row={r} busy={change.state.busy === true} onKeep={keep} onCancel={() => setEditing(undefined)} /> : (
         <Row key={r.name} label={r.name} detail={[r.purpose, r.lastUsedHere !== null ? S.secretUsed(new Date(r.lastUsedHere).toLocaleDateString(windowLanguage(), { dateStyle: "medium" })) : ""].filter(Boolean).join(" · ")}>
           <button type="button" className="cl-settings__button" aria-label={`${S.secretReplace} ${r.name}`} onClick={() => setEditing(r.name)}>{S.secretReplace}</button>
           <Sure label={S.removeLabel} name={`${S.removeLabel} ${r.name}`} onYes={() => change.run(async () => { setRows(await store.remove(r.name)); })} />
         </Row>
       ))}
       {change.state.failed ? <p className="cl-settings__failure" role="alert">{S.choiceFailed(S.secrets)}</p> : null}
-      {editing === "" ? <SecretForm onKeep={keep} onCancel={() => setEditing(undefined)} /> : <button type="button" className="cl-settings__button cl-settings__button--wide" onClick={() => setEditing("")}>{S.secretAdd}</button>}
+      {editing === "" ? <SecretForm busy={change.state.busy === true} onKeep={keep} onCancel={() => setEditing(undefined)} /> : <button type="button" className="cl-settings__button cl-settings__button--wide" onClick={() => setEditing("")}>{S.secretAdd}</button>}
     </section>
   );
 }
 
-function SecretForm({ row, onKeep, onCancel }: { row?: SavedSecretRow; onKeep: (name: string, purpose: string, value: string) => void; onCancel: () => void }) {
+function SecretForm({ row, busy, onKeep, onCancel }: { row?: SavedSecretRow; busy: boolean; onKeep: (name: string, purpose: string, value: string) => void; onCancel: () => void }) {
   const [name, setName] = useState(row?.name ?? "");
   const [purpose, setPurpose] = useState(row?.purpose ?? "");
   const [value, setValue] = useState("");
   const named = /^[A-Za-z0-9._-]{1,96}$/.test(name.trim());
-  const ready = named && purpose.trim() !== "" && value !== "";
+  const ready = !busy && named && purpose.trim() !== "" && value !== "";
   return (
     <form
       className="cl-settings__add" data-secret-form

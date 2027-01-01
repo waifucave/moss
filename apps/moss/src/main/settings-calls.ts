@@ -43,11 +43,14 @@ export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "secret.remove": "press",
 };
 
+const LOCAL_FILES = "model.localFiles";
+
 /** The params as they go to the engine: what a page may not say for the person is dropped or set here. */
 export function settingsParams(method: string, raw: unknown): Record<string, unknown> {
   const p = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
-  // A choice that needs the person's confirmation (Fully automatic) has its own way, the level's card: never a page's word.
-  delete p.confirmed;
+  // A choice that needs the person's confirmation (Fully automatic) has its own way, the level's card: never a page's word. Only whether the local model that
+  // is here may go before the new one comes is asked in its row, and the press on that answer makes this call.
+  if (method !== "settings.set" || p.id !== LOCAL_FILES) delete p.confirmed;
   // A key goes through the settings list's own entry, never as a plain field; a removal always asks on its card.
   if (method === "plugin.settings.set") p.noSecret = true;
   if (method === "plugin.remove") p.card = true;

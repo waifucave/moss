@@ -1120,6 +1120,8 @@ public enum StagingLimits {
     public static let chunkSize = 512 * 1024
     public static let maxFileBytes: Int64 = 50 * 1024 * 1024
     public static let maxFilesPerMessage = 10
+    /// The Mac's own (`USER_SEND_PICTURES_MAX`).
+    public static let maxPicturesPerMessage = 8
     public static func chunks(of data: Data) -> [Data] {
         stride(from: 0, to: data.count, by: chunkSize).map { data.subdata(in: $0..<min($0 + chunkSize, data.count)) }
     }

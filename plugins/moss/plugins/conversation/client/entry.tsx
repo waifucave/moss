@@ -742,10 +742,10 @@ function SessionConversation({ props }: { props: ConversationEntryProps }) {
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
         {...(pinnable && pins?.session === props.session ? {
           pinned: pins.seqs,
-          onPin: (seq: number, on: boolean) => core.call("session.pin", { id: props.session, seq, on }).then(() => setPins((was) => {
+          onPin: (which: number | readonly number[], on: boolean) => core.call("session.pin", { id: props.session, ...(typeof which === "number" ? { seq: which } : { seqs: which }), on } as never).then(() => setPins((was) => {
             if (was?.session !== props.session) return was;
             const seqs = new Set(was.seqs);
-            if (on) seqs.add(seq); else seqs.delete(seq);
+            for (const seq of typeof which === "number" ? [which] : which) if (on) seqs.add(seq); else seqs.delete(seq);
             return { session: was.session, seqs };
           }), (err: unknown) => { throw new Error(pinRefusal(err)); }),
         } : {})}

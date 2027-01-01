@@ -253,6 +253,51 @@ final class SmallestPhoneUITests: XCTestCase {
         try reach(typing ? "plus-keys" : "plus", holds: "Photos", ends: ["Photos", code ? "Plan" : "Plugins"])
     }
 
+    /// The open message box, with the keys up and with the photos in their place: all it holds stands on the screen over them and takes a press.
+    func testTheOpenBoxOverTheKeysAndThePhotos() throws {
+        open((code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-draft", "A short note"])
+        let bar = item("chrome-composer")
+        XCTAssertTrue(bar.waitForExistence(timeout: 40))
+        // By its name: Apple's picker under it has a search field that isn't shown.
+        let own = NSPredicate(format: "label == %@", code ? "Work on Studio" : "Message Ember")
+        let field = bar.textViews.matching(own).firstMatch.exists ? bar.textViews.matching(own).firstMatch : bar.textFields.matching(own).firstMatch
+        func stands(_ on: XCUIElement, _ what: String) {
+            Thread.sleep(forTimeInterval: 1.5)
+            AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-box-\(what)", header: nil)
+            // (The keyboard has a key named Send too.)
+            for (name, one) in [("the field", field), ("the plus", app.buttons["Add to message"].firstMatch), ("Send", bar.buttons["Send"].firstMatch)] + (code ? [("the model", app.buttons["composer-model"].firstMatch)] : []) {
+                print("IW BOX \(what) \(name) \(one.frame) over \(on.frame)")
+                XCTAssertTrue(one.exists && one.isHittable, "\(name) takes a press over the \(what)")
+                XCTAssertGreaterThanOrEqual(one.frame.minY, screen.minY, "\(name) over the \(what)"); XCTAssertLessThanOrEqual(one.frame.maxY, on.frame.minY + 1, "\(name) over the \(what)")
+            }
+        }
+        field.tap()
+        let keys = app.keyboards.firstMatch
+        XCTAssertTrue(keys.waitForExistence(timeout: 10))
+        stands(keys, "keys")
+        app.terminate()
+        open((code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-draft", "A short note", "-attachPhotos", "-controls", "photos"])
+        let photos = item("photo-panel")
+        XCTAssertTrue(photos.waitForExistence(timeout: 40))
+        stands(photos, "photos")
+        XCTAssertGreaterThan(photos.frame.height, photos.frame.width / 3, "a whole row of photos at least")
+        XCTAssertLessThanOrEqual(photos.frame.maxY, screen.maxY + 8, "the photos end where the screen does")
+        XCTAssertTrue(app.buttons["Close photos"].isHittable && app.buttons["Search photos"].isHittable)
+        // Pulled up as well, and while a photo is looked for.
+        press(app.buttons["Show more photos"].firstMatch)
+        XCTAssertTrue(app.buttons["Show fewer photos"].waitForExistence(timeout: 10))
+        stands(photos, "photos-up")
+        press(app.buttons["Search photos"].firstMatch)
+        XCTAssertTrue(keys.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.5)
+        AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-box-search", header: nil)
+        let words = photos.textFields["Search photos"].firstMatch
+        print("IW BOX search the field \(field.frame) words \(words.frame) photos \(photos.frame) keys \(keys.frame)")
+        XCTAssertLessThanOrEqual(words.frame.maxY, keys.frame.minY + 1, "what is looked for stands over the keys")
+        XCTAssertLessThanOrEqual(field.frame.maxY, photos.frame.minY + 1, "the message box stands over the photos")
+        XCTAssertTrue(app.buttons["End search"].isHittable)
+    }
+
     func testTheLibrarysFilter() throws {
         open(code ? ["-screen", "sessions", "-scenario", "keptFiles", "-everyPlace"] : ["-screen", "conversation", "-open", "alpha", "-scenario", "keptFiles"])
         press(code ? app.buttons["open-library"].firstMatch : app.buttons["Library"].firstMatch)

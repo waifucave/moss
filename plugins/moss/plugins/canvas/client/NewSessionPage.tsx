@@ -66,7 +66,7 @@ export interface NewSessionPageProps {
   onAddEnvironment?: (() => void) | undefined;
   greeting?: string;
   /** MOSS was updated since the person last looked: opens what changed. */
-  onNews?: (() => void) | undefined;
+  onNews?: (() => void | Promise<void>) | undefined;
   /** An empty place under the row of choices, for what the window itself says there (sessions that wait for the person). */
   belowRef?: (el: HTMLElement | null) => void;
   /** Only the box, for the window's search (129): no greeting and no row of choices under it. It starts where the page would, and says where that is;
@@ -139,7 +139,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const ownPrivacy = useState(p.initialPrivate === true);
   const [isPrivate, setPrivate] = p.privacy ?? ownPrivacy;
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
-  const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
+  const [repositories, setRepositories] = useState<{ signedIn: boolean; more?: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
   // There again when the window loads anew, each picture drawn from its own bytes.
   const held = useRef<readonly Attached[]>([]);
@@ -544,20 +544,25 @@ export function NewSessionPage(p: NewSessionPageProps) {
     id: `repo-${r.repo}`, label: r.repo, ...(r.folder !== undefined ? { tag: S.cloned } : r.private ? { tag: S.privateRepository } : {}), action: true,
     onPick: () => (r.folder !== undefined ? choose(r.folder, on) : startClone(r.repo)),
   });
+  let folderNote: string | undefined;
   const folderSections = (): MenuSection[] => {
     const home = lists.home;
     const word = find.trim();
     if (word !== "") {
       const typed = wide ? repositoryOf(word) : undefined;
+      const matches = [...(home?.recent ?? []).filter(f => has(f.name, word)), ...(home?.folders ?? []).filter(f => has(f.name, word) && !home?.recent?.some(r => r.name === f.name))];
+      const repos = (repositories?.repositories ?? []).filter(r => has(r.repo, word));
+      folderNote = home?.more ? S.loadedOnly : !chat && repositories?.more ? S.repositoriesLimited :
+        matches.length > FOUND || (!chat && repos.length > FOUND) ? S.filterMore : undefined;
       return [
-        { items: [...(home?.recent ?? []).filter((f) => has(f.name, word)).map((f) => folderItem(f, `recent-${f.token}`)), ...(home?.folders ?? []).filter((f) => has(f.name, word) && !home?.recent?.some((r) => r.name === f.name)).map((f) => folderItem(f, `folder-${f.token}`))].slice(0, FOUND) },
-        ...(chat ? [] : [{ items: [...(repositories?.repositories ?? []).filter((r) => has(r.repo, word)).slice(0, FOUND).map(repositoryItem), ...(typed !== undefined && !repositories?.repositories.some((r) => r.repo === typed) ? [{ id: "clone-typed", label: S.cloneThis(typed), icon: <MossIcon name="download" size={16} />, action: true, onPick: () => startClone(typed) }] : [])] }]),
+        { items: matches.slice(0, FOUND).map(f => folderItem(f, `${home?.recent?.includes(f) ? "recent" : "folder"}-${f.token}`)) },
+        ...(chat ? [] : [{ items: [...repos.slice(0, FOUND).map(repositoryItem), ...(typed !== undefined && !repositories?.repositories.some((r) => r.repo === typed) ? [{ id: "clone-typed", label: S.cloneThis(typed), icon: <MossIcon name="download" size={16} />, action: true, onPick: () => startClone(typed) }] : [])] }]),
       ].filter((s) => s.items.length > 0);
     }
     const at = lists.at ?? home;
-    const inside = (at?.folders ?? []).filter((f) => has(f.name, inner)).slice(0, FOUND);
+    const inside = (at?.folders ?? []).filter((f) => has(f.name, inner));
     const typed = repositoryOf(inner);
-    const found = (repositories?.repositories ?? []).filter((r) => has(r.repo, inner)).slice(0, FOUND);
+    const found = (repositories?.repositories ?? []).filter((r) => has(r.repo, inner));
     return [
       ...(chat && folder !== undefined ? [{ items: [{ id: "without", label: S.withoutFolder, action: true, onPick: () => { turn.current++; setFolder(undefined); } }] }] : []),
       ...((home?.recent?.length ?? 0) > 0 ? [{ title: S.recentFolders, items: home!.recent!.slice(0, 6).map((f) => folderItem(f, `recent-${f.token}`)) }] : []),
@@ -566,24 +571,24 @@ export function NewSessionPage(p: NewSessionPageProps) {
           ...(wide ? [{
             id: "folders", label: S.folders, icon: <MossIcon name="folder" size={16} />,
             submenu: {
-              label: S.folders, find: { label: S.filterFolders, value: inner, onChange: setInner },
+              label: S.folders, ...(at?.more ? { intro: S.loadedOnly } : inside.length > FOUND ? { intro: S.filterMore } : {}), find: { label: S.filterFolders, value: inner, onChange: setInner },
               sections: [
                 ...(at?.folder !== undefined && at.home !== true ? [{ items: [
                   { id: "chosen", label: at.folder.name, checked: true, onPick: close },
                   // One level below the home folder there is no token for the one above: the home's own list again.
                   { id: "up", label: S.upOne, icon: <MossIcon name="arrow-up" size={16} />, action: true, stays: true, onPick: () => { setInner(""); void source.folders(on, at.up).then((l) => setLists((was) => (l.home === true ? { home: l } : { ...was, at: l })), refuse); } },
                 ] }] : []),
-                { items: inside.length > 0 ? inside.map((f) => ({ id: `in-${f.token}`, label: f.name, action: true, stays: true, onPick: () => { setInner(""); choose(f, on, true); } })) : [{ id: "none", label: S.noFolders, off: true, action: true, stays: true }] },
+                { items: inside.length > 0 ? inside.slice(0, FOUND).map((f) => ({ id: `in-${f.token}`, label: f.name, action: true, stays: true, onPick: () => { setInner(""); choose(f, on, true); } })) : [{ id: "none", label: S.noFolders, off: true, action: true, stays: true }] },
               ],
             },
           }] : []),
           ...(wide && !chat ? [{
             id: "repositories", label: S.repositories, icon: <MossIcon name="repository" size={16} />,
             submenu: {
-              label: S.repositories, find: { label: S.filterRepositories, value: inner, onChange: setInner },
+              label: S.repositories, ...(repositories?.more ? { intro: S.repositoriesLimited } : found.length > FOUND ? { intro: S.filterMore } : {}), find: { label: S.filterRepositories, value: inner, onChange: setInner },
               sections: [
                 { items: [
-                  ...found.map(repositoryItem),
+                  ...found.slice(0, FOUND).map(repositoryItem),
                   ...(typed !== undefined && !found.some((r) => r.repo === typed) ? [{ id: "clone-typed", label: S.cloneThis(typed), icon: <MossIcon name="download" size={16} />, action: true, onPick: () => startClone(typed) }] : []),
                   ...(found.length === 0 && typed === undefined ? [{ id: "none", label: repositories?.signedIn === false ? S.noGitHub : S.noRepositories, off: true, action: true, stays: true }] : []),
                 ] },
@@ -612,7 +617,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     const effort = to.effort !== undefined && effortsFor(opts, to.model).includes(to.effort) ? to.effort : m?.defaultEffort;
     setMade({ for: agent!, pick: { ...(to.model !== undefined ? { model: to.model } : {}), ...(effort !== undefined ? { effort } : {}), from: "last" } });
   };
-  const branches = (git?.branches ?? []).filter((b) => has(b.name, inner)).slice(0, FOUND);
+  const branches = (git?.branches ?? []).filter((b) => has(b.name, inner));
 
   const drawn: Record<StartMenu, { label: string; side: "start" | "end"; sections: MenuSection[]; keys?: boolean; find?: boolean }> = {
     add: { label: S.add, side: "start", sections: [{ items: [
@@ -626,10 +631,10 @@ export function NewSessionPage(p: NewSessionPageProps) {
         { id: "own", label: S.ownWorktree, detail: S.ownWorktreeDetail, checked: worktree !== undefined, onPick: () => setWorktree((w) => w ?? {}) },
       ] },
       ...(worktree !== undefined && (git?.branches.length ?? 0) > 0 ? [{ items: [{ id: "base", label: S.startFrom, value: worktree.base ?? git?.branch ?? "", submenu: {
-        label: S.startFrom, find: { label: S.filterBranches, value: inner, onChange: setInner },
+        label: S.startFrom, ...(branches.length > FOUND ? { intro: S.filterMore } : {}), find: { label: S.filterBranches, value: inner, onChange: setInner },
         sections: [
           { items: [{ id: "base-here", label: S.fromHere(git?.branch), checked: worktree.base === undefined, onPick: () => setWorktree({}) }] },
-          ...(branches.length > 0 ? [{ items: branches.map((b) => ({ id: `base-${b.name}`, label: b.name, ...(b.elsewhere ? { detail: S.branchElsewhere } : {}), checked: worktree.base === b.name, onPick: () => setWorktree({ base: b.name }) })) }] : []),
+          ...(branches.length > 0 ? [{ items: branches.slice(0, FOUND).map((b) => ({ id: `base-${b.name}`, label: b.name, ...(b.elsewhere ? { detail: S.branchElsewhere } : {}), checked: worktree.base === b.name, onPick: () => setWorktree({ base: b.name }) })) }] : []),
         ],
       } }] }] : []),
     ] },
@@ -648,7 +653,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     const m = drawn[which];
     return (
       <div className="cv-start__menu" data-side={m.side} data-of={menu}>
-        <ChoiceMenu label={m.label} side={m.side} place="below" sections={m.sections} opener={pills[which]} onClose={close} {...(m.keys ? { keys: true } : {})} {...(m.find ? { find: { label: (chat ? S.findFolderOnly : S.findFolder), value: find, onChange: setFind } } : {})} />
+        <ChoiceMenu {...(m.find && folderNote ? { note: folderNote } : {})} label={m.label} side={m.side} place="below" sections={m.sections} opener={pills[which]} onClose={close} {...(m.keys ? { keys: true } : {})} {...(m.find ? { find: { label: (chat ? S.findFolderOnly : S.findFolder), value: find, onChange: setFind } } : {})} />
       </div>
     );
   };
@@ -664,7 +669,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
 
   return (
     <section className="cv-start" data-compose={compose || undefined} aria-label={chat ? S.untitledChat : S.newSession} onKeyDown={compose ? (e) => { if (e.key.toLowerCase() === "u" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); files.current?.click(); } } : undefined} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
-      {!compose && p.onNews !== undefined && <button type="button" className="cv-start__news" onClick={p.onNews}>{S.whatsNew}</button>}
+      {!compose && p.onNews !== undefined && <button type="button" className="cv-start__news" onClick={() => { setRefusal(undefined); void Promise.resolve(p.onNews?.()).catch(refuse); }}>{S.whatsNew}</button>}
       <div className="cv-start__page">
         {!compose && <div className="cv-start__head" data-chat={chat || undefined}>
           <h1 className="cv-start__title">{chat ? S.chatGreeting(p.hour ?? new Date().getHours(), p.personName?.trim().split(/\s+/)[0] || undefined) : p.greeting ?? greetingOf(new Date().getDate())}</h1>
@@ -722,7 +727,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">
             <span>{S.cloning(cloning.repo, cloning.step, cloning.percent)}</span>
-            <button type="button" className="cv-start__act" onClick={() => { void source.cloneStop(cloning.environment, cloning.id).catch(() => undefined); setCloning(undefined); }}>{S.stopCloning}</button>
+            <button type="button" className="cv-start__act" onClick={() => { void source.cloneStop(cloning.environment, cloning.id).catch(refuse); setCloning(undefined); }}>{S.stopCloning}</button>
           </p>
         )}
         {slow !== undefined && <p className="cv-start__line" role="status">{slow === "worktree" ? S.makingWorktree : S.startingSession}</p>}

@@ -2,6 +2,9 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.panel.linkFailed": "The pull request couldn’t open.",
+    "moss.panel.orderFailed": "The panel order couldn’t be saved.",
+    "moss.panel.library.gone": "This file is no longer in the Library.",
     "moss.panel.views.session": "Session",
     "moss.panel.views.terminal": "Terminal",
     "moss.panel.views.diff": "Changes",
@@ -94,6 +97,7 @@
     "moss.panel.copyBranch": "Copy branch name",
     "moss.panel.copied": "Copied",
     "moss.panel.findBranch": "Find or name a branch",
+    "moss.panel.filterMore": "Only some matches are shown. Type more to narrow the results.",
     "moss.panel.newBranch": "New branch {name}",
     "moss.panel.branchElsewhere": "Open in another folder",
     "moss.panel.branchRemote": "On the remote",

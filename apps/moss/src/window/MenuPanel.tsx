@@ -13,16 +13,27 @@ import { Row, Toggle } from "../../../../plugins/moss/plugins/settings/client/ro
 const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
 
 export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPreferences; onChange: (prefs: MenuPreferences) => void }) {
+  // Kept with its own button: the system's list can stay open longer than main's press lasts.
+  const [shortcut, setShortcut] = useState(prefs.shortcut);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setShortcut(prefs.shortcut); }, [prefs.shortcut]);
   const change = (enabled: boolean, shortcut: string) => {
-    void bridge().menuPreferences?.({ enabled, shortcut }).then(next => { if (next) onChange(next); });
+    setFailed(false);
+    void bridge().menuPreferences?.({ enabled, shortcut }).then(next => {
+      if (next) onChange(next);
+      setFailed(next?.enabled !== enabled || next.shortcut !== shortcut);
+    }, () => setFailed(true));
   };
+  const save = () => { if (shortcut !== prefs.shortcut) change(prefs.enabled, shortcut); };
   return <>
     <Row label={windowText("moss.bots.showBotInMenuBar")}><Toggle label={windowText("moss.bots.showBotInMenuBar")} on={prefs.enabled} onChange={on => change(on, prefs.shortcut)} /></Row>
     <Row label={windowText("moss.bots.shortcut")} {...(prefs.unavailable ? { detail: windowText("moss.bots.shortcutUnavailableChooseAnotherLetter") } : {})}>
-      <select className="cl-settings__input cl-settings__input--short" aria-label={windowText("moss.bots.shortcut")} disabled={!prefs.enabled} value={prefs.shortcut} onChange={e => change(prefs.enabled, e.target.value)}>
+      <select className="cl-settings__input cl-settings__input--short" aria-label={windowText("moss.bots.shortcut")} disabled={!prefs.enabled} value={shortcut} onChange={e => setShortcut(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); save(); } }}>
         {Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter => <option key={letter} value={prefs.shortcut.slice(0, -1) + letter}>{keys(letter).join(" ")}</option>)}
       </select>
+      {shortcut !== prefs.shortcut ? <button type="button" className="cl-settings__button" onClick={save}>{windowText("moss.bots.save")}</button> : null}
     </Row>
+    {failed ? <p className="cl-settings__note" role="alert">{windowText("moss.bots.theSettingWasnTSaved")}</p> : null}
   </>;
 }
 
@@ -80,6 +91,8 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   useEffect(() => {
     if (ready && bot) api.menuAction?.({ select: bot.id });
   }, [ready, bot?.id, api]);
+  const [stopFailure, setStopFailure] = useState<string>();
+  const latestStop = useRef(0);
   if (!view || !prefs) return null;
   const cards = view.cards.filter(c => !c.own && (!c.bot || c.bot === bot?.id));
   const mood = cards.length ? "asking" : view.botsRun?.state === "paused" ? "asleep" : bot?.mood ?? "idle";
@@ -87,10 +100,18 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   // On the neutral bot's black or white the send arrow flips too; on every other colour it is the panel's text.
   const tint = { "--tint": faceCss(look), ...(look.colorName === NEUTRAL[0] ? { "--tint-ink": "var(--on-primary)" } : {}) };
   const at = work ?? view.atWork ?? [];
+  const stop = async (session: string) => {
+    const mine = ++latestStop.current;
+    setStopFailure(undefined);
+    try {
+      const why = await api.menuAction?.({ stopWork: session });
+      if (mine === latestStop.current && why) setStopFailure(why);
+    } catch { if (mine === latestStop.current) setStopFailure(windowText("moss.bots.engine.stopFailed")); }
+  };
   const working = at.length > 0 ? <div className="menu-work" role="group" aria-label={windowText("moss.bots.atWorkHere")}>{at.map(w => {
     const { who, does } = workParts(w);
     return <div key={w.session + (w.on ?? "")} role="status" aria-label={workLine(w)} title={workLine(w)}><MossIcon name="computer-use" size={15} />{who && <b>{who}</b>}<span>{does}</span>
-      {!w.unreached && <button aria-label={windowText("moss.bots.menuStop", { name: w.name })} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;
+      {!w.unreached && <button aria-label={windowText("moss.bots.menuStop", { name: w.name })} onClick={() => void stop(w.session)}>{WORK_WORDS.stop}</button>}</div>;
   })}</div> : null;
   return <div className="menu-bar-panel" ref={box} style={tint as CSSProperties}>
     <button className="menu-full icon-button" aria-label={windowText("moss.bots.openConversationInMOSS")} onClick={() => api.menuAction?.({ open: "conversation" })}>
@@ -106,7 +127,7 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
         return <button key={b.id} aria-pressed={b.id === bot.id} aria-label={status ? b.name + ", " + status : b.name}
           onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{status && <MossIcon name="dot" size={20} />}</button>;
       })}</div>}
-      {working}
+      {working}{stopFailure && <p role="alert">{stopFailure}</p>}
       <div className="menu-field">
         {prefs.tip && !prefs.unavailable && <div className="menu-tip">
           <button aria-label={windowText("moss.bots.dismissShortcutTip")} onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}><MossIcon name="close" size={12} /></button>
@@ -115,6 +136,6 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
         </div>}
         <Conversation key={bot.id} compact bot={bot} cards={cards} talk={view.talk} panelOpen={false} onPanel={() => {}} />
       </div>
-    </> : <>{working}<p>{view.botsLoading ? windowText("moss.bots.loadingBots") : windowText("moss.bots.addABotInMOSS")}</p></>}
+    </> : <>{working}{stopFailure && <p role="alert">{stopFailure}</p>}<p>{view.botsLoading ? windowText("moss.bots.loadingBots") : windowText("moss.bots.addABotInMOSS")}</p></>}
   </div>;
 }

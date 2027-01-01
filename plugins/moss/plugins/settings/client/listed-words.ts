@@ -4,7 +4,7 @@
 // the label map, even if a name happens to be an English button label.
 import type { ListedChoice, ListedEnvironment, ListedSetting } from "./door";
 import en from "../locales/en.json" with { type: "json" };
-import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 import { S } from "./strings";
 
@@ -46,15 +46,20 @@ const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlo
 /** Choices that are names. */
 const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
 
-/** The engine's own sentences on a value it didn't take, said where the value was typed. Any other failure keeps the row's own words. */
+/** The engine's own sentences on a value it didn't take, said where the value was typed. */
 const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong", "moss.settings.relayInvalid", "moss.settings.list.downloadNoRoomForBoth"] as const;
+/** The person's own no to the app's question: nothing was to change, so nothing failed. */
+export const leftAsItWas = (err: unknown): boolean => /wasn't confirmed: nothing changed/.test(String(err));
+
 export function refusal(err: unknown): string | undefined {
   const said = err instanceof Error ? err.message : "";
+  const tooMany = "This list has more than 10,000 choices. Disable some plugins to shorten it.";
+  if (said.endsWith(tooMany)) return saidWords(tooMany);
   const key = REFUSALS.find((k) => said.includes(en.strings[k]));
   if (key !== undefined) return windowText(key);
-  // The shared sentence table translates the size and folder without changing their values.
-  return /^(?:It needs 3 GB of free space, and there is .+|It can't be saved in .+\. See whether that disk works and MOSS may write there)\.$/.test(said)
-    ? saidWords(said) : undefined;
+  // Any other whole sentence of the engine's says why better than the row could; what isn't one (a code, a fragment) stays out.
+  const words = errorWords(err);
+  return /^[\p{Lu}“"][^\n]{3,300}\.$/u.test(said.replace(/^(?:the engine said:\s*)?[a-z][A-Za-z]*(?:\.[A-Za-z]+)+: /, "")) ? words : undefined;
 }
 
 /** One choice of a bundled plugin's own list: what it says of itself and why it can't be picked are its sentences, and so is the title of the empty

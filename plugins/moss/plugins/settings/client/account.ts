@@ -24,7 +24,8 @@ export interface AccountControls {
   busy: boolean;
   /** The engine's own sentence when it refused, or ours when it didn't answer. */
   note?: string;
-  onSignIn: (provider: AccountProvider) => void;
+  /** `key`: a provider's row (`<plugin>#<index>`) reached with the account, turned on by the same press. */
+  onSignIn: (provider: AccountProvider, key?: string) => void;
   onSignOut: () => void;
 }
 
@@ -44,6 +45,8 @@ export interface AccountOptions {
   signedIn: boolean | undefined;
   /** Reads Settings' account again (the status turned signed in, or signing out is done). */
   reload: () => void;
+  /** A provider's row was turned on with the sign-in: the rows are read again. */
+  onKey?: () => void;
   waitMs?: number;
   pollMs?: number;
 }
@@ -75,12 +78,13 @@ export function useAccount(o: AccountOptions): AccountControls | undefined {
     waiting: pending > 0,
     busy,
     ...(note !== undefined ? { note } : {}),
-    onSignIn: (provider) => {
+    onSignIn: (provider, key) => {
       setNote(undefined);
       setPending(0);
       setBusy(true);
-      call("account.signIn", { provider }).then(
-        () => { if (live.current) setPending((n) => n + 1); },
+      const at = key?.lastIndexOf("#") ?? -1;
+      call("account.signIn", { provider, ...(key !== undefined ? { use: { id: key.slice(0, at), index: Number(key.slice(at + 1)) } } : {}) }).then(
+        () => { if (live.current) { setPending((n) => n + 1); if (key !== undefined) latest.current.onKey?.(); } },
         (err: unknown) => { if (live.current) setNote(sayOf(err, S.accountSignInFailed)); },
       ).finally(() => { if (live.current) setBusy(false); });
     },

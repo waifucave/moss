@@ -74,6 +74,7 @@
     "moss.sidebar.toTop": "最上位に移動",
     "moss.sidebar.notNested": "そこにセッションを移動できませんでした。",
     "moss.sidebar.searchSessions": "セッションを検索",
+    "moss.sidebar.sessionsLimited": "セッションの一部を表示しています。検索語を追加して絞り込んでください。",
     "moss.sidebar.noSuchSession": "その名前のセッションはありません",
     "moss.sidebar.noFolder": "フォルダなし",
     "moss.sidebar.search": "検索",

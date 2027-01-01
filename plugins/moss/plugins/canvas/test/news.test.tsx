@@ -25,8 +25,10 @@ test("after an update it stands there until its page was opened", async () => {
   fireEvent.click(p.link()!);
   await act(() => settle(20));
   expect(p.link()).not.toBeNull();
+  expect(screen.getByText("What’s new couldn’t open.")).toBeTruthy();
   opens = true;
   fireEvent.click(p.link()!);
   await act(() => settle(20));
+  expect(screen.queryByText("What’s new couldn’t open.")).toBeNull();
   expect([p.opened(), p.link()]).toEqual([2, null]);
 });

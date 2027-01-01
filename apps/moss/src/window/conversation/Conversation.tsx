@@ -1205,7 +1205,13 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
       .catch((): { ok: false; why: string } => ({ ok: false, why: windowText("moss.bots.dynamic.retrySend") }));
     pending.current.delete(bot);
     if (r.ok && !receipt.edited) bridge().menuAction?.({ bot, draft: "", sent: text });
-    if (draftBot.current !== bot) return;
+    if (draftBot.current !== bot) {
+      // Another bot is looked at: what went is no longer held for this one, and why it didn't go is said when they come back.
+      const mine = kept.current.get(bot);
+      if (!r.ok) kept.current.set(bot, { images: [], files: [], ...mine, why: r.why });
+      else if (mine !== undefined) kept.current.set(bot, { images: mine.images.filter((i) => !images.includes(i)), files: mine.files.filter((f) => !files.includes(f)) });
+      return;
+    }
     setSending(false);
     if (r.ok) {
       props.onAnswered?.();
@@ -1217,14 +1223,34 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     } else { props.leaving.current = Math.max(0, props.leaving.current - 1); if ("about" in r) told.current = aboutKey; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 8 pictures and 10 files. What won't fit is let go of in main
-  // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
+  // and said, never silently cut. A chip's x, and this composer going away, tell main to drop the id. Each bot's message keeps its own, as it keeps its words.
   const held = useRef({ images, files });
   held.current = { images, files };
-  useEffect(() => () => {
-    const ids = [...held.current.images, ...held.current.files].map((x) => x.id);
-    if (ids.length > 0) bridge().releaseAttachments(ids);
-    setImages([]); setFiles([]);
+  const kept = useRef(new Map<string, { images: Attached[]; files: Attached[]; why?: string }>());
+  useEffect(() => {
+    const bot = props.bot.id, back = kept.current.get(bot);
+    kept.current.delete(bot);
+    // Main holds so many at once (attachments.ts): beyond one message's files for the other bots, the longest left gives its own back, and says so there.
+    for (const [of, k] of [...kept.current]) {
+      const all = [...kept.current.values()];
+      if (all.reduce((n, x) => n + x.files.length, 0) <= 10 && all.reduce((n, x) => n + x.images.length, 0) <= 2 * USER_SEND_PICTURES_MAX) break;
+      const ids = [...k.images, ...k.files].map((x) => x.id);
+      if (ids.length === 0) continue;
+      bridge().releaseAttachments(ids);
+      kept.current.set(of, { images: [], files: [], why: windowText("moss.bots.engine.attachmentsGone") });
+    }
+    if (back !== undefined) { held.current = { images: back.images, files: back.files }; setImages(back.images); setFiles(back.files); setWhy(back.why); }
+    return () => {
+      const { images, files } = held.current;
+      if (images.length + files.length > 0) kept.current.set(bot, { images, files });
+      held.current = { images: [], files: [] };
+      setImages([]); setFiles([]);
+    };
   }, [props.bot.id]);
+  useEffect(() => () => {
+    const ids = [...kept.current.values()].flatMap((k) => [...k.images, ...k.files]).map((x) => x.id);
+    if (ids.length > 0) bridge().releaseAttachments(ids);
+  }, []);
   const told = useRef<string | undefined>(undefined);
   const file = props.about;
   const aboutKey = file && JSON.stringify([file.bot, file.library, file.path, file.seq, file.n, file.name]);
@@ -1297,6 +1323,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     receiving.current++;
     try {
       const items = await bridge().pickAttachments();
+      if (!Array.isArray(items)) { if (draftBot.current === props.bot.id) setWhy(items.why); return; }
       if (draftBot.current !== props.bot.id) bridge().releaseAttachments(items.map(item => item.id));
       else take(items);
     } catch { if (draftBot.current === props.bot.id) setWhy(windowText("moss.bots.pages.attachmentFailed")); }
