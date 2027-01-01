@@ -199,7 +199,7 @@ describe("a save over a file a second process has open (Windows' own answers)", 
       console.log(`by a person's own rights: ${JSON.stringify(said)}`);
       return said;
     };
-    acl(p.file, "/deny", `${me}:(W,D)`);
+    acl(p.file, "/deny", `${me}:(WD,AD,DE)`);
     acl(dir, "/deny", `${me}:(DC)`);
     let no: { message?: string; ms: number };
     try { no = await saved(); } finally {
