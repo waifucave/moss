@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "screen: only the row in which the phone watches and drives the runner's screen, and what it needs; page: only the rows of a connector's page and a bot's character, and what they need; empty: everything"
+        description: "screen: only the row in which the phone watches and drives the runner's screen, and what it needs; page: only the rows of a connector's page and a bot's character, and what they need; client: only the engine client's own tests, which need nothing built; empty: everything"
         type: string
         default: ""
 
@@ -46,6 +46,7 @@ env:
 jobs:
   core:
     name: the core · ${{ matrix.slice }}
+    if: ${{ inputs.only != 'client' }}
     runs-on: xcode-27
     timeout-minutes: 30
     strategy:
@@ -101,6 +102,7 @@ jobs:
 
   link:
     name: moss-link
+    if: ${{ inputs.only != 'client' }}
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -126,7 +128,7 @@ jobs:
   # The Swift-only client needs no Rust: a Swift error shows here in minutes.
   client:
     name: the engine client's own tests
-    if: ${{ inputs.only == '' }}
+    if: ${{ inputs.only == '' || inputs.only == 'client' }}
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -255,7 +257,7 @@ jobs:
   # Each part on a Mac, a simulator and an engine of its own.
   hosted:
     name: ${{ matrix.name }} · real engine · simulator
-    if: ${{ inputs.only != 'screen' }}
+    if: ${{ inputs.only != 'screen' && inputs.only != 'client' }}
     needs: [apps, link]
     runs-on: xcode-27
     timeout-minutes: 45
@@ -422,7 +424,7 @@ jobs:
   # moves and says what came to it (EngineTests/harness/screen.ts).
   screen:
     name: MOSS, the runner's screen watched and driven · real engine · simulator
-    if: ${{ inputs.only != 'page' }}
+    if: ${{ inputs.only != 'page' && inputs.only != 'client' }}
     needs: [apps, link]
     runs-on: xcode-27
     timeout-minutes: 45
@@ -501,5 +503,6 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
           if [ "$ONLY" = screen ]; then RESULTS="$(echo "$RESULTS" | jq '{core, link, apps, screen}')"; fi
+          if [ "$ONLY" = client ]; then RESULTS="$(echo "$RESULTS" | jq '{client}')"; fi
           if [ "$ONLY" = page ]; then RESULTS="$(echo "$RESULTS" | jq 'with_entries(select(.value.result != "skipped"))')"; fi
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null

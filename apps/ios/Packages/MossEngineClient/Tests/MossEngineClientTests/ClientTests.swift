@@ -475,7 +475,12 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     var refuses: LinkError?
     func pairedByCode(_ qr: String) throws -> LinkComputer? { codes.append(qr); return computers.first }
     func forgetComputer(_ id: String) throws { computers.removeAll { $0.id == id } }
-    func shutdown() async { shutdowns += 1 }
+    /// How long it takes to close: some seconds where its environment doesn't answer.
+    var closesIn: Duration = .zero
+    func shutdown() async {
+        shutdowns += 1
+        if closesIn > .zero { try? await Task.sleep(for: closesIn) }
+    }
 }
 
 final class ClientTests: XCTestCase {
@@ -1990,6 +1995,49 @@ final class ClientTests: XCTestCase {
         _ = await (a, b); _ = try await (d, e)
         XCTAssertEqual(core.connects, 1, "two links of one phone would take turns replacing each other")
         XCTAssertEqual(core.conn.disconnected, 0)
+    }
+
+    /// Two environments in stores of their own, as MOSS Code has them from the MOSS app's invitations; the first is the one in use.
+    private func twoPaired() -> (CoreEngineClient, FakeCore, FakeCore, Shelf) {
+        let shelf = Shelf()
+        let off = FakeCore(FakeConnection(), computers: [Self.env("c_off", "Delta")])
+        let on = FakeCore(FakeConnection(), computers: [Self.env("c_on", "Delta", 2)])
+        shelf.cores["host:a:"] = off; shelf.cores["host:b:"] = on
+        shelf.index = Data(#"{"slots":[{"id":"a","prefix":"host:a:","name":"Delta","deviceName":"iPhone","environmentID":"c_off"},{"id":"b","prefix":"host:b:","name":"Delta","deviceName":"iPhone","environmentID":"c_on"}],"activeId":"a"}"#.utf8)
+        return (CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss), off, on, shelf)
+    }
+
+    /// The one in use doesn't answer, so its link takes seconds to close, and the page asks all the while how its link does: the link that opens
+    /// is the chosen one's, never one to the environment that was left.
+    func testTheEnvironmentThatIsChosenIsTheOneThatIsDialled() async throws {
+        let (c, off, on, _) = twoPaired()
+        off.conn.linkState = .down
+        off.closesIn = .milliseconds(600)
+        on.conn.botList = [Bot(id: "cedar", name: "Cedar", mainSession: "s_cedar")]
+        _ = await c.pairedComputer
+        XCTAssertEqual(off.connects, 1)
+        let page = Task { while !Task.isCancelled { _ = await c.linkReach(); _ = await c.pairedComputer; try? await Task.sleep(for: .milliseconds(20)) } }
+        let chosen = try await c.selectHost(id: "b")
+        page.cancel(); await page.value
+        XCTAssertEqual(chosen.id, "b")
+        XCTAssertEqual(off.connects, 1, "the environment that was left isn't dialled again")
+        XCTAssertEqual(on.connectedTo, ["c_on"])
+        let reach = await c.linkReach()
+        XCTAssertEqual(reach, .up)
+        let bots = try await c.bots()
+        XCTAssertEqual(bots.map(\.id), ["cedar"])
+    }
+
+    /// A link that was still being opened when the person chose another environment is let go.
+    func testALinkThatOpensLateToTheEnvironmentThatWasLeftIsLetGo() async throws {
+        let (c, off, on, _) = twoPaired()
+        off.opensIn = .milliseconds(200); off.closesIn = .milliseconds(600)
+        let first = Task { await c.start() }
+        try await eventually { off.connects == 1 }
+        _ = try await c.selectHost(id: "b")
+        await first.value
+        XCTAssertEqual(off.conn.disconnected, 1)
+        XCTAssertEqual(on.connectedTo, ["c_on"])
     }
 
     func testTheCodeOfAnEnvironmentAlreadyPairedReachesItAndPairsNothing() async throws {
