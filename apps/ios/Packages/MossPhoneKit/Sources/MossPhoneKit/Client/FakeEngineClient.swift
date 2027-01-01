@@ -1239,6 +1239,11 @@ public actor FakeEngineClient: EngineClient {
     private var hostHeld = false
     private var instructionsLost = ProcessInfo.processInfo.arguments.contains("-instructionsLost")
     public func holdHost(_ on: Bool) { hostHeld = on }
+    /// The next answer to this method is made at once and comes only when it is let go (nil).
+    private var lateAnswer: String?
+    private var answerHeld = false
+    public func lateAnswer(to method: String?) { lateAnswer = method; if method == nil { answerHeld = false } }
+    public func holdsAnswer() -> Bool { answerHeld }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -2941,6 +2946,13 @@ public actor FakeEngineClient: EngineClient {
         return try work(&state)
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        if lateAnswer == request.method {
+            lateAnswer = nil
+            let answer = try await host(request)
+            answerHeld = true
+            while answerHeld { try await Task.sleep(for: .milliseconds(20)) }
+            return answer
+        }
         if !refusedRead, ProcessInfo.processInfo.arguments.contains("-listRefused"),
            request.method == "tool.permissions" || (request.method == "plugin.auth.list" && request.params.contains("mistral")) {
             refusedRead = true

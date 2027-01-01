@@ -359,6 +359,29 @@ class HostSettingsTest {
         compose.onNodeWithText("That list is busy.").assertDoesNotExist()
     }
 
+    /** A list asked for before a change and answered after it doesn't put the old choice back. */
+    @Test fun anAnswerThatComesLateDoesntUndoAChoice() = runTest {
+        val engine = FakeEngineClient(Scenario.quiet)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var late = false
+        val client = object : EngineClient by engine {
+            override suspend fun <T> host(request: HostRequest<T>): T {
+                val answer = engine.host(request)
+                if (late && request.method == "tool.permissions") { late = false; gate.await() }
+                return answer
+            }
+        }
+        val host = HostSettingsModel(client, PhoneApp.moss)
+        late = true
+        val early = launch { host.loadTools() }
+        testScheduler.runCurrent()
+        assertFalse("its answer is on the way", late)
+        host.setTool("web", "WebFetch", ToolPermission.deny)
+        gate.complete(Unit)
+        early.join()
+        assertEquals(ToolPermission.deny, host.tools!!.first { it.server == "web" }.tools.first { it.name == "WebFetch" }.permission)
+    }
+
     @Test fun toolsCanBeReadAgainAfterARefusal() {
         missingList("tool.permissions")
         press("settings-tab-tools")

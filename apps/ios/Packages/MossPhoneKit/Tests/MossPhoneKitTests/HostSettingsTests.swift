@@ -97,6 +97,20 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertTrue(web().tools[1].rules.isEmpty)
     }
 
+    /// A list asked for before a change and answered after it doesn't put the old choice back.
+    func testAnAnswerThatComesLateDoesntUndoAChoice() async throws {
+        let (client, model) = await make()
+        let host = model.host
+        await host.loadTools()
+        await client.lateAnswer(to: "tool.permissions")
+        let early = Task { await host.loadTools() }
+        while !(await client.holdsAnswer()) { try await Task.sleep(for: .milliseconds(10)) }
+        await host.setTool(server: "web", tool: "WebFetch", permission: .deny)
+        await client.lateAnswer(to: nil)
+        await early.value
+        XCTAssertEqual(host.tools?.first { $0.server == "web" }?.tools.map(\.permission), [.allow, .deny])
+    }
+
     func testAConnectorsToolsStandInTheEnginesTwoGroupsAndAGroupIsSetAtOnce() async throws {
         let (client, model) = await make()
         let host = model.host

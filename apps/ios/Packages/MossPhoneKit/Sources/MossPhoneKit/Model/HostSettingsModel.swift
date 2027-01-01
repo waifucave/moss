@@ -113,15 +113,24 @@ public final class HostSettingsModel {
         if providers != nil { await loadProviders() }
     }
 
+    /// Asked for in this order; an answer that comes after a later one's would put back what was changed in between.
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var kept: [String: Int] = [:]
     private func read<A>(_ request: HostRequest<A>, row: String? = nil, _ keep: (A) -> Void) async {
         let mine = turn
+        asked += 1
+        let order = asked
         do {
             let answer = try await client.host(request)
             guard mine == turn, !Task.isCancelled else { return }
-            if let row { readNotes[row] = nil }
+            if let row {
+                guard order > kept[row] ?? 0 else { return }
+                kept[row] = order
+                readNotes[row] = nil
+            }
             keep(answer)
         } catch {
-            guard mine == turn, !Task.isCancelled, let row else { return }
+            guard mine == turn, !Task.isCancelled, let row, order > kept[row] ?? 0 else { return }
             readNotes[row] = reason(error)
         }
     }

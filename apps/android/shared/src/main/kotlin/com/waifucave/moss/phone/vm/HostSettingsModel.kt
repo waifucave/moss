@@ -109,14 +109,22 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         if (providers != null) loadProviders()
     }
 
+    /** Asked for in this order; an answer that comes after a later one's would put back what was changed in between. */
+    private var asked = 0
+    private val kept = mutableMapOf<String, Int>()
     private suspend fun <T> read(request: HostRequest<T>, row: String? = null, keep: (T) -> Unit) {
         val mine = turn
+        val order = ++asked
         val answer = try { client.host(request) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (mine == turn && row != null) readNotes = readNotes + (row to reason(e))
+            if (mine == turn && row != null && order > (kept[row] ?: 0)) readNotes = readNotes + (row to reason(e))
             return
         }
         if (mine != turn) return
-        if (row != null) readNotes = readNotes - row
+        if (row != null) {
+            if (order <= (kept[row] ?: 0)) return
+            kept[row] = order
+            readNotes = readNotes - row
+        }
         keep(answer)
     }
     suspend fun loadAccount(environment: String) = read(AccountCalls.account(environment.ifEmpty { null }), "account:$environment") {
