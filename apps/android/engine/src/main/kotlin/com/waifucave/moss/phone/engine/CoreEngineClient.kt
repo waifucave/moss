@@ -1702,7 +1702,13 @@ class CoreEngineClient(
             is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
                 catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }
                 catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(e.words) }
-            else -> boxed { calls.act(session, act) }
+            is BoxAct.TakeBack, is BoxAct.SendNow -> try { boxed { calls.act(session, act) } } catch (e: EngineRpcError) {
+                throw when {
+                    "isn't waiting any more" in e.words -> MessageNotWaiting()
+                    e.words.isBlank() || e.code == -32603L -> e
+                    else -> EnvironmentRefused(visibleText(e.words, true))
+                }
+            }
         }
     }
 

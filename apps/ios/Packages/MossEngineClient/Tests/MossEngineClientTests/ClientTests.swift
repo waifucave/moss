@@ -1088,9 +1088,32 @@ final class ClientTests: XCTestCase {
         conn.hostRefusal = LinkError.rpc(code: -32001, words: "There is no answer to go on from yet.", dataJSON: nil)
         do { try await c.act(session: "c1", .branch(nil, .folder)); XCTFail("refused") } catch { XCTAssertEqual(error as? EnvironmentRefused, EnvironmentRefused(words: "There is no answer to go on from yet.")) }
         XCTAssertEqual(try sent(), ["id": "c1", "place": "folder"])
+        // A waiting message: that it isn't waiting any more is the environment's word alone.
+        conn.hostRefusal = LinkError.rpc(code: -32004, words: "that message isn't waiting any more", dataJSON: nil)
+        do { try await c.act(session: "c1", .takeBack(3)); XCTFail("refused") } catch { XCTAssertTrue(error is MessageNotWaiting) }
+        conn.hostRefusal = .offline("not connected")
+        do { try await c.act(session: "c1", .sendNow(3)); XCTFail("not reached") } catch { XCTAssertFalse(error is MessageNotWaiting) }
         conn.onHostCall = nil
         conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
         do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }
+    }
+
+    /// What a person presses in a session and the environment refuses: why is its own sentence, never one of ours in its place.
+    func testRefusalsOfWhatIsPressedInASessionKeepTheEnvironmentsWords() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.hostRefusal = LinkError.rpc(code: -32001, words: "This session is working. Stop it first.", dataJSON: nil)
+        func refused(_ what: String, _ act: () async throws -> Void) async {
+            do { try await act(); XCTFail(what + " was done") } catch { XCTAssertEqual((error as? EnvironmentRefused)?.words, "This session is working. Stop it first.", what) }
+        }
+        await refused("the folder") { try await c.changeWork("c1", .folder("/Users/sam/notes")) }
+        await refused("the style") { try await c.changeWork("c1", .style("Brief")) }
+        await refused("stop") { _ = try await c.stopTask("c1", task: "tests") }
+        await refused("clear") { try await c.clearTasks("c1") }
+        await refused("pin") { try await c.pin("c1", seq: 3, on: true) }
+        await refused("the proposal") { _ = try await c.answerProposal("c1", proposal: "p", start: true) }
+        await refused("the terminal") { _ = try await c.openTerminal("c1", on: "Studio", cols: 80, rows: 24) }
+        await refused("the clone") { _ = try await c.clone(on: "Studio", repo: "waifucave/moss") }
     }
 
     /// The engine's notices: the list is read through the link, a `notice_changed` arrives as an event, and seen and dismiss go through.

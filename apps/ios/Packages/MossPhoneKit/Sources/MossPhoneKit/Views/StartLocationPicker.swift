@@ -210,7 +210,7 @@ private struct RepositoryPicker: View {
             do {
                 if let path { start = try await client.startDirectory(on: computer, root: path); pending = nil }
                 else { cloning = try await client.clone(on: computer, repo: repo) }
-            } catch { pending = nil; errorText = phoneText("Couldn’t open this repository on {0}.", computer) }
+            } catch { pending = nil; errorText = (error as? EnvironmentRefused).map { Sealed.visible($0.words) } ?? phoneText("Couldn’t open this repository on {0}.", computer) }
         }
     }
 }

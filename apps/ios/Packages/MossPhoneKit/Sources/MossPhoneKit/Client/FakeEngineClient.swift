@@ -2087,7 +2087,7 @@ public actor FakeEngineClient: EngineClient {
         guard boxSays != nil else { throw MessageBoxNotOffered() }
         acts.append(act)
         func leaves(_ seq: Int64, _ mark: Delivery) throws -> MessageBox.Waiting {
-            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw Failure("that message isn't waiting any more") }
+            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw MessageNotWaiting() }
             let id = "\(session)#\(seq)"
             if mark == .takenBack { conversations[session]?.removeAll { $0.id == id } }
             else if let at = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[at].delivery = mark }

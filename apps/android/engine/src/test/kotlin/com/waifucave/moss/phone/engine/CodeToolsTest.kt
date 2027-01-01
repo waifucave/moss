@@ -19,6 +19,17 @@ class CodeToolsTest {
         refused { calls.tellProject("one", "Please check", "id") }
         refused { calls.setStyle("one", "plain") }
         refused { calls.openRun("Studio", "one") }
+        refused { calls.changeFolder("one", "/Users/sam/notes") }
+        refused { calls.switchBranch("one", "main", false) }
+        refused { calls.goBack("one", "point", "now") }
+        refused { calls.createPr("one", null, null, null, false) }
+        refused { calls.openTerminal("one", "Studio", 80, 24) }
+        refused { calls.cloneRepo("Studio", "waifucave/moss") }
+        refused { calls.adopt("one") }
+        refused { calls.stopTask("one", "tests") }
+        refused { calls.clearTasks("one") }
+        refused { calls.pin("one", 3, true) }
+        refused { calls.answerProposal("one", "p", true) }
     }
 
     @Test fun anUpdateThatNeedsAChoiceOrFailedSaysWhy() = runBlocking {

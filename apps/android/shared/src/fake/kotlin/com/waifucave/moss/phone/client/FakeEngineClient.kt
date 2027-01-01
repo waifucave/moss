@@ -1389,7 +1389,7 @@ class FakeEngineClient(
         if (boxSays == null) throw MessageBoxNotOffered()
         acts.add(act)
         fun leaves(seq: Long, mark: Delivery?): MessageBox.Waiting {
-            val m = waiting[session]?.firstOrNull { it.seq == seq } ?: throw Failure("that message isn't waiting any more")
+            val m = waiting[session]?.firstOrNull { it.seq == seq } ?: throw MessageNotWaiting()
             waiting[session]?.remove(m)
             val id = "$session#$seq"
             if (mark == Delivery.TakenBack) conversations[session]?.removeAll { it.id == id }
