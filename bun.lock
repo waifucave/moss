@@ -15,7 +15,7 @@
     },
     "apps/desktop": {
       "name": "@waifucave/moss-desktop",
-      "version": "0.124.0",
+      "version": "1.111.1",
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.4",
         "@testing-library/dom": "10.4.2",
@@ -57,7 +57,7 @@
     },
     "apps/moss": {
       "name": "@waifucave/moss-moss",
-      "version": "0.124.0",
+      "version": "1.111.1",
       "devDependencies": {
         "@happy-dom/global-registrator": "21.0.4",
         "@testing-library/dom": "10.4.2",
@@ -101,7 +101,7 @@
     },
     "packages/cli": {
       "name": "@waifucave/moss-cli",
-      "version": "0.124.0",
+      "version": "1.111.1",
       "bin": {
         "moss": "./src/main.ts",
       },
@@ -126,7 +126,7 @@
     },
     "packages/core": {
       "name": "@waifucave/moss-core",
-      "version": "0.124.0",
+      "version": "1.111.1",
       "dependencies": {
         "@waifucave/clover-agent-runtime": "0.0.172",
         "@waifucave/clover-agent-sdk": "0.0.172",
@@ -148,7 +148,7 @@
     },
     "packages/plugin-sdk": {
       "name": "@waifucave/moss-plugin-sdk",
-      "version": "0.124.0",
+      "version": "1.111.1",
       "dependencies": {
         "@waifucave/moss-protocol": "workspace:*",
         "zod": "^4.6.7",
@@ -166,7 +166,7 @@
     },
     "packages/protocol": {
       "name": "@waifucave/moss-protocol",
-      "version": "0.124.0",
+      "version": "1.111.1",
       "dependencies": {
         "zod": "^4.6.7",
       },

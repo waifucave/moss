@@ -1,6 +1,6 @@
 {
   "name": "@waifucave/moss-moss",
-  "version": "0.124.0",
+  "version": "1.111.1",
   "private": true,
   "description": "MOSS, the app for bots (Electron): a fixed, built-in window on the shared engine.",
   "author": "waifucave",
