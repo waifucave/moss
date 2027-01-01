@@ -274,8 +274,8 @@ targets:
         CFBundleName: "$(WINTER_HEADLESS_APP_NAME)"
         CFBundleDisplayName: "$(WINTER_HEADLESS_APP_NAME)"
         CFBundleIdentifier: "$(PRODUCT_BUNDLE_IDENTIFIER)"
-        CFBundleShortVersionString: "1.111.1"
-        CFBundleVersion: "1.111.1"
+        CFBundleShortVersionString: "0.124.0"
+        CFBundleVersion: "0.124.0"
         # No Dock tile, no menu bar, never activated: this process has no UI at all.
         LSBackgroundOnly: true
         LSMinimumSystemVersion: "26.0"
