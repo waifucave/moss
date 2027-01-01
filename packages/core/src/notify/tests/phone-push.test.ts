@@ -67,6 +67,7 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
   expect(open(old)).toMatchObject({ title: "MOSS", body: "private preview", bot: "alpha" });
   await alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "its own words", { title: "Agent · Panels" });
   expect(open(old)).toMatchObject({ title: "Agent · Panels", body: "its own words" });
+  expect(open(old)).not.toHaveProperty("told");
   // Without words of its own: who, and what, as the desktop says it.
   const said = [];
   for (const n of [{ kind: "message" }, { kind: "message", failed: true }, { kind: "card" }, { kind: "question" }, { kind: "agent-finished" }, { kind: "agent-finished", failed: true }] as const) {
@@ -74,6 +75,7 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
     said.push(open(old));
   }
   expect(said.map((s) => `${s.title}: ${s.body}`)).toEqual(["Alpha: Sent you a message", "Alpha: Couldn't answer", "Alpha: Needs your OK", "Alpha: Has a question for you", "Alpha: Is done", "Alpha: Failed"]);
+  expect(said.map((s) => s.told)).toEqual(["message", "unanswered", "card", "question", "done", "failed"].map((k) => ({ key: `alert.${k}` })));
   phone.revokedAt = now;
   await alerts.remove(id);
   await send();
@@ -243,7 +245,7 @@ test("a card that belongs to no chat is pushed once, to MOSS or where there is n
 
     await asks(card("card_1"));
     expect(sent.map((s) => [s.path, s.badge, Object.keys(s.sealed)])).toEqual([["/v1/notify", 1, [to]]]);
-    expect(open(to, sent[0]!.sealed[to]!)).toEqual({ title: "Allow Harbour?", body: "Needs your OK", card: "card_1" });
+    expect(open(to, sent[0]!.sealed[to]!)).toEqual({ title: "Allow Harbour?", body: "Needs your OK", card: "card_1", told: expect.anything() });
     // The same card again, and a chat's own: nothing of it from here.
     await asks(card("card_1"));
     await asks(card("card_2", { bot: "luna", session: "b_luna" }));

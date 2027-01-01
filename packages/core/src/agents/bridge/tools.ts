@@ -12,7 +12,7 @@ import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA } from "../../registr
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
 import { contactRowsText } from "../../sessions/plugin-contacts";
 import { sendMessageTool } from "../../sessions/send-message";
-import { CROSS_SESSION_TOOLS, type Level, type PluginContact, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { CLOSING_ANSWERS_MAX, CLOSING_ANSWER_MAX, CLOSING_ASK_MAX, CLOSING_RECAP_MAX, CROSS_SESSION_TOOLS, type Level, type PluginContact, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 
 /** MCP Apps: a successful call's page, waiting for the agent's own record of the call (its id is the agent's, not the bridge's):
  *  `bind` keeps the page's site under that id and gives the event's stamp. */
@@ -219,6 +219,35 @@ export const NOTIFY_PERSON: BridgeToolDef = {
   },
 };
 
+/** `WrapUp`: the card over the message box as a turn ends (`sessions/closing-card.ts`). For the sessions `NotifyPerson` is for, and never for an agent
+ *  such a session sent off. */
+export const WRAP_UP: BridgeToolDef = {
+  name: "WrapUp",
+  preload: true,
+  description: [
+    "Leave the user a small card as you end your turn: where things stand and, if they have something to decide, one question with short answers they press.",
+    "Call it once, after the last of your work and before your closing message, at the end of a turn that did real work or that needs the user.",
+    "Not for a short answer or a talk, never twice in a turn, and not in place of a question you can't go on without: ask that with your question tool, which stops and waits.",
+    "The card is gone once they write or a new turn begins. An agent you sent off never calls it.",
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: {
+      recap: { type: "string", description: `Two or three plain sentences: what is done, and what isn't. At most ${CLOSING_RECAP_MAX} characters.` },
+      ask: { type: "string", description: `The one question the user has to decide, in one short sentence (at most ${CLOSING_ASK_MAX} characters). Leave it out when nothing waits for them.` },
+      actions: { type: "array", items: { type: "string" }, maxItems: CLOSING_ANSWERS_MAX, description: `Only with ask: up to ${CLOSING_ANSWERS_MAX} answers to it, the one you recommend first. Each is sent as the user's own message when pressed, so write it as they would say it, in a few words (at most ${CLOSING_ANSWER_MAX} characters).` },
+    },
+    required: ["recap"],
+    additionalProperties: false,
+  },
+};
+/** What it answers. */
+export const WRAPPED_UP = "Recorded. Write your closing message now, as the last thing you say this turn.";
+export const WRAPPED_UP_ASKING = `${WRAPPED_UP} End it with your question in one short sentence: a place that doesn't show the card still has it.`;
+export const WRAPPED_UP_ALREADY = "Not recorded: you left a card in this turn already. Write your closing message now.";
+/** Said to an agent that a session sent off. */
+export const WRAP_UP_NOT_A_HELPERS = "Only the session itself ends its turn with a card, not an agent it sent off. Give your answer as your last message.";
+
 /** `Suggest` (`registry/suggest.ts`): finds a connector or plugin that would help and proposes it to the person. On demand: an agent that
  *  searches its tools finds it there. For a session the person started, as `NotifyPerson`; a bot has it as a core tool. */
 export const SUGGEST: BridgeToolDef = { name: SUGGEST_NAME, description: SUGGEST_DESCRIPTION, inputSchema: SUGGEST_SCHEMA as unknown as Record<string, unknown> };
@@ -256,7 +285,7 @@ export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; t
 export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SESSIONS, GLOSSARY];
 
 /** Whether the bridge serves this tool itself, for the sessions it lists it to: never a plugin's. */
-export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
+export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === WRAP_UP.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
 /** What a session a bot started is told about questions, and what a question it puts all the same is answered with (the owner's words of
  *  2026-12-25: it works on its own; what really matters goes to its bot). */

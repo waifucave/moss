@@ -12,7 +12,8 @@
 // A coding session or a background agent (`sessionKind: "coding"` / `"agent"`, the MOSS Code phones' pushes; the update names
 // the session, never a bot, and its count is the session's own). What is pushed, in the spirit of no noise:
 // * a card or a question now waits in it                                                                -> `card`, `question`
-//   (the session needs the person, whoever started its turn)
+//   (the session needs the person, whoever started its turn); a question its agent leaves as its turn ends (`WrapUp`) is one, and that end
+//   is not announced beside it
 // * a turn of it ends after running at least `FINISH_MIN_MS` (a long one the person has likely walked away from), normally
 //   or refused, or fails however soon (nothing goes on there without the person), in a session they started  -> `agent-finished`
 // * the session's agent tells the person something itself (`say`, its `NotifyPerson` tool)               -> `message`
@@ -33,6 +34,7 @@ import type { Unsubscribe } from "../contracts/common";
 import type { SessionKind, SessionView } from "@waifucave/moss-protocol";
 import type { SessionHost, SessionRecord } from "../contracts/session-host";
 import type { NotifierUpdate } from "@waifucave/moss-plugin-sdk";
+import { CLOSING_CARD_EVENT } from "../sessions/closing-card";
 import { NOTE_MAX, NOTES_PER_HOUR, type PhoneStanding } from "./note";
 import { notifyLine } from "./service";
 
@@ -130,6 +132,8 @@ interface Followed {
   /** When the agent told the person something itself, in the last hour, oldest first; and whether it did in this turn. */
   notes: number[];
   noted?: boolean;
+  /** The agent left the person a question in this turn, for its end. */
+  asks?: boolean;
 }
 
 export class CoreNotices {
@@ -275,7 +279,9 @@ export class CoreNotices {
     // One that another environment only lists here has its counts from there.
     const listed = view.listed === true;
     if (cards > f.cards) this.#announce(f, { kind: "card", ...this.#named(f, view.id) }, { copied: listed });
-    if (questions > f.questions) this.#announce(f, { kind: "question", ...this.#named(f, view.id) }, { copied: listed || f.copied === true });
+    // (What the agent told them itself a moment ago is not told again as the question it left with it.)
+    const told = f.asks === true && f.noted === true && (this.o.now ?? Date.now)() - (f.notes.at(-1) ?? 0) < FINISH_MIN_MS;
+    if (questions > f.questions && !told) this.#announce(f, { kind: "question", ...this.#named(f, view.id) }, { copied: listed || f.copied === true });
     // Something taken off (answered, withdrawn, timed out): the user has caught up with it.
     if (cards < f.cards || questions < f.questions) this.#over(f.key);
     f.cards = cards;
@@ -296,13 +302,14 @@ export class CoreNotices {
     switch (record.type) {
       case "input": {
         const input = record.input;
-        if (input.from === "user") this.#over(f.key);
+        if (input.from === "user") { f.asks = false; this.#over(f.key); }
         // (A routine's report and an agent's are the bot's alone: its own message about it is what the person hears of.)
         return;
       }
       case "driver": {
         // Whether this turn said anything the person can see (its words are never read beyond that).
         const event = record.event;
+        if (event.type === CLOSING_CARD_EVENT) f.asks = typeof event["ask"] === "string";
         const said = event.type === "assistant_message" && typeof event["text"] === "string" ? event["text"] : event.type === "assistant_delta" && typeof event["delta"] === "string" ? event["delta"] : undefined;
         if (said !== undefined && said.trim() !== "") f.said = true;
         if (this.o.phone && said !== undefined && f.as === "bot") {
@@ -315,6 +322,7 @@ export class CoreNotices {
         f.turnStartedAt = record.ts;
         f.said = false;
         f.noted = false;
+        f.asks = false;
         f.preview = "";
         return;
       case "turn_ended": {
@@ -335,6 +343,8 @@ export class CoreNotices {
           }
           f.preview = undefined;
         } else if (!late && f.finishes && FINISH_REASONS.has(record.end.reason) && (ran >= FINISH_MIN_MS || record.end.reason === "failed")
+          // The question it left is told as one, for the turn's end too.
+          && !(record.end.reason === "end_turn" && f.asks === true)
           // The agent just said it itself: one notice for one thing. A failure is news either way.
           && !(record.end.reason === "end_turn" && f.noted === true && record.ts - (f.notes.at(-1) ?? 0) < FINISH_MIN_MS)) {
           this.#announce(f, { kind: "agent-finished", ...this.#named(f, id), ...(record.end.reason === "failed" ? { failed: true } : {}) }, { copied });

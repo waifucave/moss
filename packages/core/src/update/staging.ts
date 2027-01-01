@@ -7,7 +7,7 @@
 // is never stopped compares nothing. The checks of what will run (`verifyStagedEngine`, `verifyStagedSidecar`) are not this file's: they
 // run on the staged files at every try, taken over or not.
 import { createHash } from "node:crypto";
-import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, cpSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync, type Stats } from "node:fs";
+import { appendFileSync, chmodSync, closeSync, constants, copyFileSync, cpSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineCopy } from "../contracts/release-home";
 import type { Waits } from "../platform/rename-retry";
@@ -47,6 +47,30 @@ function readNotes(path: string, copy: string): Map<string, Note> | undefined {
     } catch { /* the last line of a try that was stopped while it wrote it */ }
   }
   return notes;
+}
+
+/** Windows, on one disk: a file placed under the home is a second name of the app's file, not a copy, so it takes no room. The
+ *  installers replace files by name and never write into one (packaging/windows/unpack-and-move.nsh), and Windows lets the other
+ *  name of a running program be renamed and removed. Where a link can't be made (another disk), it is copied. */
+export function linkOrCopy(from: string, to: string): void {
+  try {
+    linkSync(from, to);
+  } catch {
+    copyFileSync(from, to, constants.COPYFILE_FICLONE);
+  }
+}
+
+/** Whether a file of `from`'s can be given a second name in `dir`. */
+export function canLink(from: string, dir: string): boolean {
+  const probe = join(dir, `.link-${process.pid}`);
+  try {
+    mkdirSync(dir, { recursive: true });
+    linkSync(from, probe);
+    rmSync(probe, { force: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class Staging {

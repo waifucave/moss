@@ -15,13 +15,20 @@ import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
 import type { KeptTime } from "../routines/engine";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { transcriptsDir } from "../sessions/ids";
+import { PLAN_NOTE_LABEL } from "../sessions/wire";
 import { timeOf } from "./messages/lines";
 import type { SayWarning } from "./warnings";
 import { messageOf } from "./messages/ledger";
 
 const DAY = 24 * 60 * 60_000, AGAIN_MS = 10 * 60_000, TRIES = 3;
-/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
-export const PLAN_NOTE_LABEL = "Paused by itself";
+export { PLAN_NOTE_LABEL } from "../sessions/wire";
+/** What the person is told of a plan that is nearly used up: behind the bell (`title`, `said`) and in the bot's chat (`text`). The apps know these sentences by
+ *  their fixed parts (`plan` in the kit's `notice-codes.json`). */
+export function planNearlyUsedWords(o: { usedPercent: number; plan: string; resetsAt?: number; timeZone?: string }): { title: string; said: string; text: string } {
+  const title = `${Math.floor(o.usedPercent)} % of your ${o.plan} plan is used`;
+  const rest = `the routines your bots made by themselves wait until it is new${o.resetsAt === undefined ? "" : ` (${timeOf(o.resetsAt, o.timeZone)})`}. Everything else goes on.`;
+  return { title, said: `${rest[0]!.toUpperCase()}${rest.slice(1)}`, text: `${title}, so ${rest}` };
+}
 /** From this much of a plan's window on, no routine a bot made by itself runs until the window is new. */
 export const PLAN_NEARLY_USED = 90;
 /** Of a small amount a day that comes with the person's MOSS account, those leave the person this much. */
@@ -245,11 +252,10 @@ export class OwnWork {
     if ((this.#state.told[key] ?? 0) > now) return true;
     this.#state.told[key] = full.resetsAt ?? now + DAY;
     this.#save();
-    const main = this.#main(id), title = `${Math.floor(full.usedPercent)} % of your ${full.plan} plan is used`;
-    const rest = `the routines your bots made by themselves wait until it is new${full.resetsAt === undefined ? "" : ` (${timeOf(full.resetsAt, this.#d.timeZone?.())})`}. Everything else goes on.`;
-    this.#d.tell?.({ warning: "plan", title, said: `${rest[0]!.toUpperCase()}${rest.slice(1)}`, of: key, until: this.#state.told[key]! });
+    const main = this.#main(id), { title, said, text } = planNearlyUsedWords({ ...full, timeZone: this.#d.timeZone?.() });
+    this.#d.tell?.({ warning: "plan", title, said, of: key, until: this.#state.told[key]! });
     if (main !== undefined) await this.#d.host.deliver(main, { from: "note", label: PLAN_NOTE_LABEL, by: { kind: "core" },
-      text: `${title}, so ${rest}` } as DeliveredInput)
+      text } as DeliveredInput)
       .catch((err: unknown) => this.#warn(`the person wasn't told that the plan is nearly used: ${err instanceof Error ? err.message : String(err)}`));
     return true;
   }

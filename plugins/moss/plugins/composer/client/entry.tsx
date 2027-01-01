@@ -1033,8 +1033,17 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     return () => document.removeEventListener("visibilitychange", look);
   }, []);
   const [next, setNext] = useState<{ session: string; messages: string[] } | undefined>(undefined);
+  // The card its agent left as it ended its turn. An answer on it goes as the person's own words do, from inside the press.
+  const closing = kind === "coding" && !beside && props.task !== true ? session?.closing : undefined;
+  const [answering, setAnswering] = useOwn<string | undefined>(id, undefined);
+  const answerClosing = (card: string, words: string): void => {
+    if (!send) return;
+    setNotice(undefined);
+    setAnswering(card);
+    send({ session: id }, { text: words }).then(() => { if (shown.current === id) field.current?.focus(); }, (err: unknown) => { setAnswering(undefined); setNotice(sendRefusal(err)); });
+  };
   const rests = kind === "coding" && !beside && session?.status === "idle" && !cardPending;
-  const asks = suggests === true && rests && draft === "" && heldFiles.length === 0;
+  const asks = suggests === true && rests && closing?.actions === undefined && draft === "" && heldFiles.length === 0;
   useEffect(() => {
     if (!rests || suggests !== true) setNext(undefined);
   }, [rests, suggests, props.session]);
@@ -1129,6 +1138,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       waiting={waiting}
       waitingOf={id}
       {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
+      {...(closing !== undefined && core !== undefined ? { closing: {
+        card: closing, busy: answering === closing.id, onAnswer: (words: string) => answerClosing(closing.id, words),
+        onAway: () => { core.call("session.putAway", { id, card: closing.id }).catch((err: unknown) => setNotice(errorWords(err))); field.current?.focus(); },
+      } } : {})}
       {...(props.task === true ? { task: true as const } : {})}
       onStop={host ? stop : undefined}
       {...(slash ? { slash } : {})}

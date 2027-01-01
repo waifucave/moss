@@ -17,6 +17,14 @@ struct AlertText: Decodable {
     var card: String? = nil
     /// What it is about: what a quiet push names it by.
     var about: String? { bot ?? session ?? card.map { "card:" + $0 } }
+    /// The key of `body` where the words are MOSS's own; a bot's words have none.
+    var told: Told?
+    struct Told: Decodable { let key: String }
+
+    func words(in language: String) -> String {
+        guard language.hasPrefix("ja"), let told, let said = AlertCatalog.japanese[told.key] else { return body }
+        return said
+    }
 }
 
 /// What still waits for the person, by what it is about (a bot's id, else a session's, else `card:` and the card's): all a quiet push says. Without it there is too much to name.
@@ -27,6 +35,18 @@ struct AlertWaits: Decodable {
 enum AlertEnvelope {
     static let service = "moss.phone.push.v1"
     static var group: String? { Bundle.main.object(forInfoDictionaryKey: "MossPushGroup") as? String }
+
+    /// The app's language, kept where the program that opens a push can read it; until the app has said it, the phone's.
+    static let languageService = "moss.phone.push.language"
+    static var language: String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrAccessGroup as String: group ?? "",
+            kSecAttrService as String: languageService, kSecAttrAccount as String: "language", kSecReturnData as String: true
+        ]
+        var result: CFTypeRef?
+        if group != nil, SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data, let kept = String(data: data, encoding: .utf8) { return kept }
+        return Locale.preferredLanguages.first ?? "en"
+    }
 
     static func decode(_ info: [AnyHashable: Any]) -> (String, AlertText)? { opened(info) }
 

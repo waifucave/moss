@@ -96,6 +96,8 @@ export class MainLease implements Lease {
   #claimTimer: TimerHandle | undefined;
   /** The last device the record named as holder (a hand-over's or hand-back's sender, after it released). */
   #lastHolder: string | null = null;
+  /** The epoch the record named it at. */
+  #lastHolderEpoch = 0;
   #handingOver = false;
   /** Releases so far, so a renew in flight across one is not taken as holding. */
   #releases = 0;
@@ -309,6 +311,12 @@ export class MainLease implements Lease {
     return this.#lastHolder;
   }
 
+  /** Whether `device` is the one that held the lease at the epoch the record has now. One that held it earlier isn't: another has held it since, which this
+   *  device never read. */
+  heldLast(device: string): boolean {
+    return this.#lastHolder === device && this.#lastHolderEpoch === this.#known.epoch;
+  }
+
   /** How many group members the service lists that this device can't name (scope.ts). */
   unknownMembers(): number {
     return this.#o.scope()?.unknownMembers?.() ?? 0;
@@ -508,7 +516,10 @@ export class MainLease implements Lease {
     this.#known = { ...r };
     // Where the record ends on this device's monotonic clock, less the margin for clock error.
     this.#recordEnd = r.expiresAt === null ? null : this.#mono() + (r.expiresAt - this.#o.clock.now()) - this.marginMs;
-    if (r.holder !== null) this.#lastHolder = r.holder;
+    if (r.holder !== null) {
+      this.#lastHolder = r.holder;
+      this.#lastHolderEpoch = r.epoch;
+    }
     this.#raise(r.epoch);
     if (r.holder !== this.self) this.#deadline = null;
     this.#armLapse();

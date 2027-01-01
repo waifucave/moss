@@ -21,6 +21,13 @@ public let noticesMax = 200
 
 /// One notice the engine has for the person (`notices.list`, `notice_changed`), as the desktop draws it: the engine's sentence,
 /// then the names it is about (`names`: each in quotes, cut in the middle at 40, joined by " · "; the core makes it).
+/// One of the engine's own sentences by its key and the names in it (`NoticeCatalog.told`).
+public struct Told: Hashable, Sendable {
+    public var key: String
+    public var names: [String: String]
+    public init(key: String, names: [String: String] = [:]) { self.key = key; self.names = names }
+}
+
 public struct EngineNotice: Identifiable, Hashable, Sendable {
     public var id: String
     public var text: String
@@ -35,6 +42,9 @@ public struct EngineNotice: Identifiable, Hashable, Sendable {
     /// What a bot can't say itself, a card in its chat too: `text` is its few words, `said` the sentence under them.
     public var warning: ChatMessage.Warning?
     public var said: String?
+    /// The keys of `text` and `said`, where the engine sends them.
+    public var told: Told?
+    public var toldSaid: Told?
     public static func warning(_ warning: ChatMessage.Warning, id: String, title: String, said: String, at: Int64) -> EngineNotice {
         var n = EngineNotice(id: id, text: title, first: at, at: at)
         n.warning = warning; n.said = said

@@ -814,7 +814,7 @@ class CoreEngineClient(
             if (retry != null) { synchronized(this) { retried.add(i.session) }; events.tryEmit(EngineEvent.Retrying(i.session, retry)) }
             else if (Typed.answers(i) && synchronized(this) { retried.remove(i.session) }) events.tryEmit(EngineEvent.Retrying(i.session, null))
         }
-        (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
+        (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text, it.told?.let(Typed::told))) }
         (i.kind as? ItemKind.MessageChanged)?.let { events.tryEmit(EngineEvent.Corrected(i.session, "${i.session}#${it.of}", it.text)) }
         (i.kind as? ItemKind.MessageReaction)?.let { events.tryEmit(EngineEvent.Reacted(i.session, "${i.session}#${it.of}", it.byPerson, it.piece, it.emoji)) }
         (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first, it.replyTo?.let { r -> Typed.link(r, i.session) })) }
@@ -1608,6 +1608,7 @@ class CoreEngineClient(
     override suspend fun labels(id: String, of: List<String>, make: Boolean) = io { calls.labels(id, of, make) }
     override suspend fun stopTask(id: String, task: String?) = io { calls.stopTask(id, task) }
     override suspend fun clearTasks(id: String) = io { calls.clearTasks(id) }
+    override suspend fun putAway(id: String, card: String) = io { calls.putAway(id, card) }
     override suspend fun answerProposal(id: String, proposal: String, start: Boolean) = io { calls.answerProposal(id, proposal, start) }
     override suspend fun outputs(id: String) = io { calls.outputs(id) }
     override suspend fun pins(id: String) = io { calls.pins(id) }

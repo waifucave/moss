@@ -128,6 +128,20 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         )
     }
 
+    /** A turn that ended with a card (`SessionRow.closing`): its last words hold the question too. */
+    fun closingTurn(japanese: Boolean): List<ChatMessage> = if (japanese) listOf(
+        ChatMessage("k1", MessageRole.user, "散歩コースの冊子を印刷できるようにして", ago(900)),
+        ChatMessage("k2", MessageRole.agent, "十二のコースすべてに地図とルートカードが付きました。試し刷りも問題ありません。索引はまだ空のままです。索引は距離順にまとめますか？", ago(600)),
+    ) else listOf(
+        ChatMessage("k1", MessageRole.user, "Get the walking guide ready to print", ago(900)),
+        ChatMessage("k2", MessageRole.agent, "All twelve walks have a map and a route card now, and the proof prints cleanly. The index is still empty. Should I group it by distance?", ago(600)),
+    )
+    fun withClosing(row: SessionRow, japanese: Boolean): SessionRow = row.copy(
+        title = if (japanese) "散歩コースの冊子" else "Walking guide", status = SessionStatus.idle, waiting = null, needsYou = NeedsYou(0, 1),
+        closing = if (japanese) ClosingCard("card_k", "十二のコースすべてに地図とルートカードができ、試し刷りも問題ありません。索引はまだ空のままです。", "索引は距離順にまとめますか？", listOf("距離順にまとめる", "出発地点ごとにまとめる", "索引なしで印刷する", "あとで決める"))
+        else ClosingCard("card_k", "All twelve walks have a map and a route card, and the proof prints cleanly. The index is still empty.", "Group the index by distance?", listOf("Group by distance", "By starting point")),
+    )
+
     /** Questions of a coding session that are over, each way the phone draws them. */
     val codeQuestionsOver: List<ChatMessage> = run {
         val where = AskedQuestion.Part("Computers", "Which environments should run the nightly backup?", listOf("Studio", "Laptop", "Cloud environment"), multi = true)
@@ -202,7 +216,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             ChatMessage("w2", MessageRole.user, "Is it still on time?", ago(600)),
             card("w3", ago(590), Warning.modelEnded, "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on."),
             card("w4", ago(580), Warning.localModel, "No internet: answered by Gemma on this environment. Your own model is back when the connection is."),
-            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (18:00). Everything else goes on."),
+            card("w5", ago(400), Warning.plan, "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on."),
             card("w6", ago(200), Warning.allowance, "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings."),
             card("w7", ago(100), Warning.internet, "No internet. This is sent when the connection is back."),
         )
@@ -273,7 +287,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val warningNotices: List<EngineNotice> = listOf(
         EngineNotice("nw1", "No internet", at = ago(100), warning = Warning.internet, said = "What you write is sent when the connection is back."),
         EngineNotice("nw2", "MOSS Cloud is used up for today", at = ago(200), warning = Warning.allowance, said = "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings."),
-        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "The routines your bots made by themselves wait until it is new (18:00). Everything else goes on."),
+        EngineNotice("nw3", "95 % of your Claude plan is used", at = ago(400), warning = Warning.plan, said = "The routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on."),
         EngineNotice("nw4", "The local model answers", at = ago(580), warning = Warning.localModel, said = "No internet: Gemma answers on this environment. Your own model is back when the connection is."),
         EngineNotice("nw5", "Claude Opus 5 has ended", at = ago(590), warning = Warning.modelEnded, said = "Claude Opus 5.6 answers from now on."),
     )
@@ -282,7 +296,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     val notices: List<EngineNotice> = listOf(
         EngineNotice("n3", "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", first = ago(600), at = ago(120)),
         EngineNotice("n2", "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first = ago(7200), at = ago(1800), count = 3),
-        EngineNotice("n1", "A file was moved aside because another environment changed it too.", names = "\"Laptop\" · \"notes.md\"", more = 2, first = ago(86400), at = ago(5400), seen = true),
+        EngineNotice("n1", "Your theme and text size were changed on two of your environments at about the same time; the ones from the environment shown are kept.", names = "\"Laptop\"", more = 2,
+            told = Told("said.yourWereChangedOnTwoOf", mapOf("a" to "theme and text size")), first = ago(86400), at = ago(5400), seen = true),
     )
 
     /**

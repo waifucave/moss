@@ -1,6 +1,6 @@
 import { windowText } from "./window-text";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MossIcon, noticeText, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, toldWords, windowLanguage } from "@waifucave/moss-plugin-sdk/ui";
 import { cardWord } from "../../../../packages/app-release/src/card-language";
 import { bridge, shortTime } from "./bridge";
 import { CardFrame } from "./cards/CardFrame";
@@ -60,8 +60,8 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
                 bot !== undefined ? <BotIcon bot={bot} mood="idle" size={28} surface="page" /> : <MossIcon name="hand" size={18} />,
                 () => <CardFrame bare card={c} />);
             })}
-            {items.map((n) => row(`notice-${n.id}`, "MOSS", noticeText(n.warning, n.text), <MossIcon name={n.warning === undefined ? "info" : "alert"} size={18} />, () => <>
-              {n.said !== undefined ? <p className="notification__said">{noticeText(n.warning, n.said)}</p> : null}
+            {items.map((n) => row(`notice-${n.id}`, "MOSS", toldWords(n.told?.text, n.text, n.warning), <MossIcon name={n.warning === undefined ? "info" : "alert"} size={18} />, () => <>
+              {n.said !== undefined ? <p className="notification__said">{toldWords(n.told?.said, n.said, n.warning)}</p> : null}
               <p>{[n.where, n.count > 1 ? NOTICE_WORDS.repeats.replace("{}", String(n.count)) : undefined, n.more !== undefined ? NOTICE_WORDS.more.replace("{}", String(n.more)) : undefined, shortTime(n.at)].filter(Boolean).join(" · ")}</p>
               {n.reviewFolder && <ReviewFolder id={n.id} className="notification__dismiss" />}
               <button type="button" className="notification__dismiss" onClick={() => void bridge().noticesDismiss(n.id)}>{NOTICE_WORDS.dismiss}</button>

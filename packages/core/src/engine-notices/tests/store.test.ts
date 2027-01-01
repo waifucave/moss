@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineNotice } from "@waifucave/moss-protocol";
 import { EngineNoticeStore, noticesPath } from "../store";
+import { planNearlyUsedWords } from "../../bots/own-work";
+import { shellFoldersNotice } from "../../approvals/shell-grant-watch";
+import { linkAdvice } from "../../fence/win-home-registry";
 
 const homes: string[] = [];
 function home(): string {
@@ -103,6 +106,26 @@ describe("the engine's notices", () => {
     expect([...n.where!.folder!].length).toBeLessThanOrEqual(300);
     expect(store.add({ kind: "Bad Kind", text: "x" })).toBeUndefined();
     expect(store.add({ kind: "k", text: " ​ " })).toBeUndefined();
+  });
+
+  test("a notice carries the keys of its words and the names in them, also of a sentence that is cut, and after a restart", () => {
+    const h = home(), { store } = make(h), folder = `/w/${"x".repeat(300)}`, long = shellFoldersNotice("Fern", [folder]);
+    store.add({ kind: "shell-folders-given", text: long, where: { bot: "fern" } });
+    store.add({ kind: "home-item-link", text: linkAdvice("/a/one"), where: { file: "/a/one" } });
+    store.add({ kind: "warning.plan", warning: "plan", ...planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }) , text: planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title });
+    store.add({ kind: "k", text: "Words of no list." });
+    const keys = () => store.list().notices.map((n) => n.told);
+    const kept: EngineNotice["told"][] = [undefined, { text: { key: "notice.planTitle", names: { percent: "95", plan: "Claude" } }, said: { key: "notice.planSaid" } }, { text: { key: "said.isALinkMossCantProtectIt", names: { a: "/a/one" } } }, { text: { key: "said.wasGivenWriteAccessForIts", names: { a: "Fern", b: folder } } }];
+    expect(long.length).toBeGreaterThan(400);
+    expect(keys()).toEqual(kept);
+    store.flush();
+    expect(make(h).store.list().notices.map((n) => n.told)).toEqual(kept);
+    // An older engine reads the notices by the shape it knows: the keys stand beside them. One it wrote has none: they are read from the sentence.
+    const file = JSON.parse(readFileSync(noticesPath(h), "utf8")) as { notices: object[]; told?: object };
+    expect(file.notices.some((n) => "told" in n)).toBe(false);
+    delete file.told;
+    writeFileSync(noticesPath(h), JSON.stringify(file));
+    expect(make(h).store.list().notices.map((n) => n.told).slice(0, 3)).toEqual(kept.slice(0, 3));
   });
 
   test("a file that can't be read is an empty list, said in the log; a bad entry is dropped, the rest kept", () => {

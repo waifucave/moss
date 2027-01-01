@@ -1,5 +1,6 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { appForPush, type PhonePush, type PhoneApp } from "@waifucave/moss-protocol";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 import { isSyncComputer } from "../sync/record-stream";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { DeviceRegistry } from "../contracts/device-registry";
@@ -40,8 +41,9 @@ const WORDS: Partial<Record<Notice["kind"], string>> = { message: "Sent you a me
 function alertOf(pair: Pair, notice: Notice, preview: string, by = "") {
   const title = notifyLine(by, 120) || (pair.app === "moss" ? "MOSS" : "MOSS Code");
   const fallback = notice.failed === true ? (notice.kind === "message" ? "Couldn't answer" : "Failed") : WORDS[notice.kind] ?? "Has something for you";
-  const body = Array.from(preview.trim()).slice(0, 240).join("") || fallback;
-  return { title, body, bot: notice.bot, session: notice.session, ...(notice.card === undefined ? {} : { card: notice.card }) };
+  const own = Array.from(preview.trim()).slice(0, 240).join(""), told = own === "" ? toldOf(fallback, "alert") : undefined;
+  // Words of ours go with their key: the phone says them in its language, on the lock screen too.
+  return { title, body: own || fallback, bot: notice.bot, session: notice.session, ...(notice.card === undefined ? {} : { card: notice.card }), ...(told === undefined ? {} : { told }) };
 }
 
 interface Options {

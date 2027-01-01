@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, expect, test } from "bun:test";
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
-import { MossEngine } from "../src/main/engine";
+import { messageOf, MossEngine } from "../src/main/engine";
 import { SealedFrames } from "../src/main/sealed";
 
 GlobalRegistrator.register();
@@ -13,11 +13,13 @@ const { listedWords, refusal } = await import("../../../plugins/moss/plugins/set
 const { localFilesChoices } = await import("../../../packages/core/src/settings-list/entries");
 const { cantSaveText, NO_ROOM_FOR_BOTH_TEXT, noRoomText, NOT_BY_PROXY_TEXT, UNREACHABLE_TEXT, WRONG_FILE_TEXT } = await import("../../../packages/core/src/local-model/files");
 const { BATTERY_TEXT, METERED_TEXT } = await import("../../../packages/core/src/local-model/moment");
-const { noticeText, turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
+const { noticeText, toldWords, turnFailureText } = await import("@waifucave/moss-plugin-sdk/ui");
+const { toldOf } = await import("@waifucave/moss-plugin-sdk/told");
 const { WAITING_TEXT } = await import("../../../packages/core/src/local-model/offline");
 const { localModelNoteText } = await import("../../../packages/core/src/local-model/bot-driver");
 const { usedUpNotice, usedUpText } = await import("../../../packages/core/src/allowance-wait");
 const { endedRefusalText, movedText } = await import("../../../packages/core/src/model-ended");
+const { planNearlyUsedWords } = await import("../../../packages/core/src/bots/own-work");
 const { L } = await import("../../../plugins/moss/plugins/panel/client/library/strings");
 const { scheduleWords, specOf, whenOf } = await import("../src/window/panel/when");
 const kit = await import("../../../packages/plugin-sdk/src/ui/locales/en.json");
@@ -66,11 +68,28 @@ test("every sentence the engine says of no internet, a used-up allowance and an 
       const said = noticeText(code, text);
       expect([text, said !== text, holds.filter((h) => !said.includes(h)), /until|answers|ended|tomorrow|used up/.test(said)]).toEqual([text, true, [], false]);
       if (code === "model_ended" && /Pick another/.test(text)) expect(turnFailureText("model_not_found", text)).toBe(said);
+      // Behind the bell it comes with its key and its names.
+      expect(toldWords(toldOf(text, code), "Words of a later engine.", code)).toBe(said);
+      // As the chat gets it, the general table for the engine's words hasn't taken it first ("tomorrow at 01:00" stayed English, and Small's name was lost).
+      expect(noticeText(code, messageOf({ type: "continuity_warning", warning: code, text, seq: 1, sessionId: "s", ts: 1 })!.text)).toBe(said);
     }
     expect(noticeText("waiting_for_internet", "Something a later engine says.")).toBe("Something a later engine says.");
-    for (const code of [undefined, "plan", "constructor"]) expect(noticeText(code, WAITING_TEXT)).toBe(WAITING_TEXT);
+    for (const code of [undefined, "unknown_future_code", "constructor"]) expect(noticeText(code, WAITING_TEXT)).toBe(WAITING_TEXT);
   } finally { showLanguage("en-US"); }
   expect(noticeText("waiting_for_internet", WAITING_TEXT)).toBe(WAITING_TEXT);
+});
+
+test("what the engine says of a plan that is nearly used up is said in the chosen language, with its reset", () => {
+  const at = (month: number): string => planNearlyUsedWords({ usedPercent: 95.4, plan: "Claude", resetsAt: Date.UTC(2027, month, 4, 18), timeZone: "UTC" }).text;
+  const { title, said, text } = planNearlyUsedWords({ usedPercent: 95.4, plan: "Claude" });
+  try {
+    showLanguage("ja");
+    const used = "Claudeプランの利用枠を95%使いました", waits = (until: string) => `ボットが自分で作ったルーチンは、利用枠が新しくなるまで${until}待ちます。それ以外は今までどおり動きます。`;
+    expect([title, said, text].map((t) => noticeText("plan", t))).toEqual([used, waits(""), `${used}。${waits("")}`]);
+    // Every month as the system writes it, "Sept" too.
+    expect([...Array(12).keys()].map((m) => noticeText("plan", at(m)))).toEqual([...Array(12).keys()].map((m) => `${used}。${waits(`（${m + 1}月4日 18:00）`)}`));
+  } finally { showLanguage("en-US"); }
+  expect(noticeText("plan", text)).toBe(text);
 });
 
 test("Office and connector labels follow the selected language without translating names or saved values", () => {

@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CORE_EVENT_NOTIFICATION } from "@waifucave/moss-protocol";
+import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { messageOf, MossEngine } from "../src/main/engine";
 import type { Message } from "../src/shared/view";
@@ -146,6 +147,13 @@ describe("the conversation", () => {
   test("a bot's markup stays text: the message is the string as written", () => {
     const m = messageOf({ type: "assistant_message", seq: 1, sessionId: "s", ts: 1, threadId: "t", text: "<img src=x onerror=alert(1)><b>hi</b>" });
     expect(m?.text).toBe("<img src=x onerror=alert(1)><b>hi</b>");
+  });
+
+  test("a project's rules that a cut-short save left unfinished are told in the window's language", () => {
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      expect(messageOf({ type: "continuity_warning", warning: "project_rules_unfinished", seq: 6, sessionId: "s", ts: 1, text: "/a/.claude/settings.json couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file." })?.text).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
   });
 
   test("a turn that ended in an error is the conversation's failed note; one that ended well is no message", () => {
@@ -710,6 +718,14 @@ describe("the status line's inputs", () => {
     await until(() => step() === null);
     e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Comparing two fares" });
     await until(() => step() === "Comparing two fares");
+    // In a Japanese window MOSS's own words are Japanese, by their key; what the model calls its own work stays.
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Reading notes.md", told: { key: "step.readingNamed", names: { a: "notes.md" } } });
+      await until(() => step() === "notes.mdを読んでいます");
+      e.hear("juniper", { type: "turn_step", seq: 9, ts: 1, text: "Checking the agents of the week" });
+      await until(() => step() === "Checking the agents of the week");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
     e.hear("juniper", { type: "turn_completed", seq: 10, ts: 2, threadId: "main", stopReason: "end_turn", inputTokens: 0, outputTokens: 0 });
     await until(() => step() === undefined);
     expect(JSON.stringify(engine.view())).not.toContain("secret");
@@ -922,6 +938,15 @@ describe("the engine's notices", () => {
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "plan", said: "They start nothing." }), note("n-5", { at: 390, warning: "another" })] });
     expect(engine.view().notices!.items.slice(0, 2)).toMatchObject([{ id: "n-4", warning: "plan", said: "They start nothing." }, { id: "n-5" }]);
     expect(engine.view().notices!.items[1]).not.toHaveProperty("warning");
+    // The window says them in its language: they reach it as they came, with their keys (one of another shape is left out).
+    const told = { text: { key: "notice.allowanceDayTitle", names: { name: "MOSS Cloud" } } };
+    engine.notification("core.event", { type: "notice_changed", ts: 1, gone: false, notices: [note("n-4", { at: 400, warning: "waiting_for_allowance", text: "MOSS Cloud is used up for today", told }), note("n-5", { at: 390, text: "Two relays are on. Turn one off.", told: { text: 5 } })] });
+    setWindowStrings({ lang: "ja", strings: {} });
+    const [kind, plain] = engine.view().notices!.items;
+    setWindowStrings(EMPTY_STRINGS);
+    expect(kind).toMatchObject({ text: "MOSS Cloud is used up for today", told });
+    expect(plain!.text).toBe("Two relays are on. Turn one off.");
+    expect(plain).not.toHaveProperty("told");
     engine.notification("core.event", { type: "notice_changed", ts: 1, gone: true, notices: [note("n-4", { at: 400 }), note("n-5", { at: 390 })] });
     expect(engine.view().notices!.items[0]).toMatchObject({ count: 2 });
     engine.notification("core.event", { type: "notice_changed", ts: 2, gone: true, notices: [note("n-1"), note("n-3")] });

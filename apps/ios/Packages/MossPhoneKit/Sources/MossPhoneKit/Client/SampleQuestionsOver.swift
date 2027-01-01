@@ -43,5 +43,27 @@ extension SampleData {
             ChatMessage(id: "p3", role: .agent, text: "I looked at the charts as well. Here is the plan again, with them in it.", at: ago(600)),
         ]
     }()
+
+    /// A turn that ended with a card (`SessionRow.closing`): its last words hold the question too.
+    static func closingTurn(japanese: Bool) -> [ChatMessage] {
+        japanese ? [
+            ChatMessage(id: "k1", role: .user, text: "散歩コースの冊子を印刷できるようにして", at: ago(900)),
+            ChatMessage(id: "k2", role: .agent, text: "十二のコースすべてに地図とルートカードが付きました。試し刷りも問題ありません。索引はまだ空のままです。索引は距離順にまとめますか？", at: ago(600)),
+        ] : [
+            ChatMessage(id: "k1", role: .user, text: "Get the walking guide ready to print", at: ago(900)),
+            ChatMessage(id: "k2", role: .agent, text: "All twelve walks have a map and a route card now, and the proof prints cleanly. The index is still empty. Should I group it by distance?", at: ago(600)),
+        ]
+    }
+    static func withClosing(_ row: SessionRow, japanese: Bool) -> SessionRow {
+        var row = row
+        row.title = japanese ? "散歩コースの冊子" : "Walking guide"
+        row.status = .idle; row.waiting = nil; row.needsYou = NeedsYou(cards: 0, questions: 1)
+        row.closing = japanese
+            ? ClosingCard(id: "card_k", recap: "十二のコースすべてに地図とルートカードができ、試し刷りも問題ありません。索引はまだ空のままです。", ask: "索引は距離順にまとめますか？",
+                          actions: ["距離順にまとめる", "出発地点ごとにまとめる", "索引なしで印刷する", "あとで決める"])
+            : ClosingCard(id: "card_k", recap: "All twelve walks have a map and a route card, and the proof prints cleanly. The index is still empty.", ask: "Group the index by distance?",
+                          actions: ["Group by distance", "By starting point"])
+        return row
+    }
 }
 #endif

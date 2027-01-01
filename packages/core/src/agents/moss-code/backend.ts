@@ -72,7 +72,7 @@ import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere, sandboxMissing } from "../sandbox/in-process";
 import { NOT_FOR_A_HELPER, SESSIONS, beginsSession } from "../bridge/sessions";
 import { isMossBridgeTool } from "../bridge/own-tools";
-import { GLOSSARY } from "../bridge/tools";
+import { GLOSSARY, WRAP_UP, WRAP_UP_NOT_A_HELPERS } from "../bridge/tools";
 import { chatTooLong, failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
 import { helpersOf } from "./helpers";
@@ -935,6 +935,11 @@ export class MossCodeBackend implements AgentBackend {
       const call = input as { tool_name?: unknown; tool_input?: unknown; agent_id?: unknown };
       return typeof call.agent_id === "string" && call.agent_id !== "" && call.tool_name === `mcp__${bridge.name}__${SESSIONS.name}` && beginsSession(call.tool_input)
         ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: NOT_FOR_A_HELPER } } : {};
+    }] });
+    // Nor does it leave the card at the end of the session's turn.
+    if (bridge !== undefined) agentHook.push({ matcher: `mcp__${bridge.name}__${WRAP_UP.name}`, failClosed: true, hooks: [async (input) => {
+      const by = (input as { agent_id?: unknown }).agent_id;
+      return typeof by === "string" && by !== "" ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: WRAP_UP_NOT_A_HELPERS } } : {};
     }] });
     // Many agents at once (many-agents.ts): the runtime's workflow, asked about before each of them starts. The person turned it on, so beginning one
     // isn't asked about; what its agents do is judged as the session's own acts are.

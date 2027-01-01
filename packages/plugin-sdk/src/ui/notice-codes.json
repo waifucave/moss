@@ -19,6 +19,13 @@
     "allowanceSaidLocal",
     "allowanceSaid"
   ],
+  "plan": [
+    "plan",
+    "planUntil",
+    "planTitle",
+    "planSaid",
+    "planSaidUntil"
+  ],
   "model_ended": [
     "endedChosen",
     "ended",

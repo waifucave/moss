@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { KeptFileId } from "./common";
 import { utf16 } from "./strings";
+import { Told } from "./told";
 import { CoworkSessionCreatedFacts } from "./cowork";
 
 const Base = z.object({
@@ -962,6 +963,8 @@ export const ContinuityWarningEvent = ThreadBase.extend({
   type: z.literal("continuity_warning"),
   warning: utf16(64, 1),
   text: utf16(4_000, 1),
+  /** The words by their key (`told.ts`), where they are one of MOSS's own sentences. */
+  told: Told.optional(),
   /** Size of the conversation immediately before a successful compaction, when measured by the runtime. */
   preTokens: z.number().int().positive().optional(),
 });

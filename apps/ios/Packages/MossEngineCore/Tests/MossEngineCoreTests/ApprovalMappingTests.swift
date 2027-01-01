@@ -9,7 +9,7 @@ import XCTest
 final class ApprovalMappingTests: XCTestCase {
     private func item(_ approval: MossPhoneCore.CommandApproval?) -> LinkItem {
         Records.item(MossPhoneCore.SessionItem(id: "s_alpha#7", session: "s_alpha", seq: 7, at: 1_000, late: false,
-            kind: .note(label: "Command approval", text: "Approved: run it now.", approval: approval)))
+            kind: .note(label: "Command approval", text: "Approved: run it now.", approval: approval, told: nil)))
     }
     private func core(_ outcome: MossPhoneCore.ApprovalOutcome, exit: Int64? = nil, by: String? = nil) -> MossPhoneCore.CommandApproval {
         MossPhoneCore.CommandApproval(callId: "call_1", tool: "Bash", command: "npm test\nrm x", outcome: outcome, exitCode: exit, stoppedBy: by, reason: nil)

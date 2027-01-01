@@ -63,6 +63,9 @@ const OWN: Readonly<Record<string, string>> = {
   pluginvalidate: "Checking a plugin", pluginstatus: "Checking a plugin", plugininstall: "Installing a plugin",
   enterworktree: "Preparing a work folder", exitworktree: "Tidying up the work folder",
 };
+/** Every phrase a step can be, `{}` for its detail: each has its key and its Japanese in the kit (`moss.kit.step.*`; `apps/desktop/test/said-words.test.ts` holds them to it). */
+export const STEP_PHRASES: readonly string[] = [...new Set([...Object.values(STATUS_WORDS), ...Object.values(OWN)])];
+
 /** The outside agents by their own names: an agent named in a call is said by this list, and no other word of the call. */
 const AGENTS: Readonly<Record<string, string>> = {
   antigravity: "Antigravity", "claude-code": "Claude Code", codex: "Codex", copilot: "Copilot", cursor: "Cursor", deepseek: "DeepSeek", devin: "Devin",

@@ -32,9 +32,9 @@ struct NotificationsSheet: View {
                     }
                     ForEach(notices.notices.warningsFirst) { n in
                         let id = "notice-" + n.id, tint = n.warning.map(CardTint.init)
-                        NotificationRow(title: PhoneWords.current.notice(n.warning?.code, n.text), whose: "MOSS", isOpen: open == id, onPress: { press(id) }, tint: tint) { NotificationSign(n.warning == nil ? .info : .alert, tint: tint) } more: {
+                        NotificationRow(title: PhoneWords.current.told(n.told, n.text, n.warning?.code), whose: "MOSS", isOpen: open == id, onPress: { press(id) }, tint: tint) { NotificationSign(n.warning == nil ? .info : .alert, tint: tint) } more: {
                             VStack(alignment: .leading, spacing: 12) {
-                                if let said = n.said { Text(verbatim: PhoneWords.current.notice(n.warning?.code, said)).font(.body).foregroundStyle(tint?.ink ?? .primary).fixedSize(horizontal: false, vertical: true) }
+                                if let said = n.said { Text(verbatim: PhoneWords.current.told(n.toldSaid, said, n.warning?.code)).font(.body).foregroundStyle(tint?.ink ?? .primary).fixedSize(horizontal: false, vertical: true) }
                                 if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                                 let dismiss = Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(phoneText(NoticeWords.dismiss)).frame(maxWidth: .infinity).foregroundStyle(tint?.ink ?? Theme.subtle) }
                                 if let tint { dismiss.buttonStyle(TintedButton(ink: tint.ink)) } else { dismiss.buttonStyle(.bordered).tint(Theme.subtle) }

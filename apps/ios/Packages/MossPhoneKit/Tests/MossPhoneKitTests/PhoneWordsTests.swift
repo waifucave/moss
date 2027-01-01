@@ -39,8 +39,24 @@ final class PhoneWordsTests: XCTestCase {
             XCTAssertEqual(words.notice("waiting_for_allowance", used.replacingOccurrences(of: "{until}", with: until)),
                            "MOSS Cloudの今日の利用枠を使い切りました。このメッセージは\(said)まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。")
         }
+        let rest = "he routines your bots made by themselves wait until it is new", used95 = "95 % of your Claude plan is used"
+        XCTAssertEqual(words.notice("plan", used95), "Claudeプランの利用枠を95%使いました")
+        for (time, said) in [("", "新しくなるまで待ちます。"), (" (Fri, 1 Jan 2027, 18:00)", "新しくなるまで（1月1日 18:00）待ちます。"), (" (Fri, 4 Sept 2026, 08:05)", "新しくなるまで（9月4日 08:05）待ちます。")] {
+            let waits = "ボットが自分で作ったルーチンは、利用枠が\(said)それ以外は今までどおり動きます。"
+            XCTAssertEqual(words.notice("plan", "\(used95), so t\(rest)\(time). Everything else goes on."), "Claudeプランの利用枠を95%使いました。\(waits)")
+            XCTAssertEqual(words.notice("plan", "T\(rest)\(time). Everything else goes on."), waits)
+        }
         XCTAssertEqual(words.notice("waiting_for_internet", "A later engine's sentence."), "A later engine's sentence.")
         XCTAssertEqual(words.notice(nil, "No internet"), "No internet")
+        // By its key: the sentence that comes with it can be one this build has never read.
+        XCTAssertEqual(words.told(Told(key: "notice.planSaidUntil", names: ["until": "Fri, 1 Jan 2027, 18:00"]), "Later words.", "plan"),
+                       "ボットが自分で作ったルーチンは、利用枠が新しくなるまで（1月1日 18:00）待ちます。それ以外は今までどおり動きます。")
+        XCTAssertEqual(words.told(Told(key: "said.madeInYourHomeAndMossPut", names: ["a": "Fern", "b": "\"/a/.zshrc\"", "c": "your login shell runs this file at every start", "d": "q-7"]), "Later words."),
+                       "Fernがホームフォルダに\"/a/.zshrc\"を作ったため（ログインシェルが起動のたびに実行するファイル）、MOSSが隔離しました。自分で作ったもの（インストーラやログインなど）なら、ターミナルで次を実行してください：moss-core quarantine restore q-7")
+        XCTAssertEqual(words.told(Told(key: "said.aLaterOne"), "Later words."), "Later words.")
+        XCTAssertEqual(words.told(Told(key: "step.readingNamed", names: ["a": "notes.md"]), "Reading notes.md"), "notes.mdを読んでいます")
+        XCTAssertEqual(words.told(nil, "Comparing two recipes"), "Comparing two recipes")
+        XCTAssertEqual(words.told(nil, "No internet", "waiting_for_internet"), "インターネット接続なし")
         XCTAssertEqual(words.failure(nil, body), body)
         words.choose("en")
         XCTAssertEqual(words.failure("billing", body), body)

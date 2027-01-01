@@ -990,6 +990,17 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(try sent(), ["id": "t1", "stream": "st", "computer": "Studio"])
     }
 
+    /// The cross on an agent's closing card names the card, so a newer one is left standing.
+    func testAClosingCardIsPutAwayByItsOwnId() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.putAway"] = "{}"
+        let (c, _) = client(conn)
+        try await c.putAway("c1", card: "card_k")
+        XCTAssertEqual(conn.calls.map(\.0), ["session.putAway"])
+        let sent = try XCTUnwrap(conn.calls.last?.1.data(using: .utf8))
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: sent), ["id": "c1", "card": "card_k"])
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()

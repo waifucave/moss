@@ -291,6 +291,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         return row
     }
     public var warning: Warning?
+    /// The words of a warning or a note of MOSS's own by their key, where the engine sends one.
+    public var told: Told?
     /// The same in a coding session, which says it as a line of its own.
     var lineWarning: Warning?
     public static func warning(_ warning: Warning, id: String, text: String, at: Int64) -> ChatMessage {
@@ -443,6 +445,15 @@ public struct InputQuestion: Codable, Hashable, Sendable {
     public init(seq: Int64, start: Int64, end: Int64) { self.seq = seq; self.start = start; self.end = end }
 }
 
+/// What a coding session's agent left as it ended its turn (`SessionView.closing`): where things stand and, where the person has something to
+/// decide, its question with the answers it offers. It is over when they write, press an answer or put it away.
+public struct ClosingCard: Codable, Hashable, Sendable {
+    public let id, recap: String
+    public let ask: String?
+    public let actions: [String]
+    public init(id: String, recap: String, ask: String? = nil, actions: [String] = []) { self.id = id; self.recap = recap; self.ask = ask; self.actions = actions }
+}
+
 /// A session as `session.list` serves it (`SessionView`, the fields the phone draws).
 public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var repository: String?
@@ -491,6 +502,7 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     /// The session whose agent started it: it stands under that one until the person puts it elsewhere.
     public var startedBy: String?
     public var inputQuestion: InputQuestion?
+    public var closing: ClosingCard?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -676,7 +688,7 @@ public enum EngineEvent: Hashable, Sendable {
     /// Only a live, dated start supplies an elapsed clock. A reconnect alone never starts a timer.
     case turnClock(subject: String, at: Int64)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
-    case turnStep(subject: String, text: String?)
+    case turnStep(subject: String, text: String?, told: Told? = nil)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
     case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
