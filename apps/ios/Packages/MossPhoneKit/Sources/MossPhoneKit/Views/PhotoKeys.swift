@@ -155,7 +155,7 @@ struct PhotoPanel: View {
         Capsule().fill(.white).frame(width: 52, height: 5).shadow(color: .black.opacity(0.35), radius: 3)
             .padding(.top, 7).frame(width: 150, height: 44, alignment: .top).contentShape(.rect)
             // A press on the handle itself is never the photo's under it. Apple's picker runs outside the app and takes every touch where the app draws nothing: so a breath of colour.
-            .overlay(alignment: .top) { Button(action: turn) { Color.black.opacity(0.01).frame(width: 76, height: 44).contentShape(.rect) }.buttonStyle(.plain) }
+            .overlay(alignment: .top) { Button(action: turn) { Color.black.opacity(0.01).frame(width: 76, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityHidden(true) }
             .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { pull = -$0.translation.height }.onEnded { drag in
                 let way = -drag.predictedEndTranslation.height
                 if !tall, way < -90 { pull = 0; close(); return }
@@ -261,15 +261,16 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         var tall = false
         var most: Int
         /// At a keyboard's height the picker sets five small photos in a row; once closer it is three, and once closer again a single one. It hears that only when it has come
-        /// up, and its view is empty until then. As long as Apple's note about private access isn't answered it has three by itself. It doesn't say how many it shows: until it is sure that
-        /// the note was answered it goes as close as it can, and from there one step back. After that, or after five seconds whatever it did, it is shown.
+        /// up, and its view is empty until then; a step that comes while another runs is lost. As long as Apple's note about private access isn't answered it has three by itself. It doesn't say how
+        /// many it shows: so it is brought as close as it goes, with two steps more than that takes, and from there one back. After that, or after five seconds whatever it did, it is shown.
         func opens(_ p: PHPickerViewController) {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }
+                func loads(_ v: UIView) -> Bool { !v.isHidden && v.alpha > 0 && ((v as? UIActivityIndicatorView)?.isAnimating == true || v.subviews.contains(where: loads)) }
                 for _ in 0..<125 {
                     try? await Task.sleep(for: .milliseconds(40))
                     guard let p else { return }
-                    if deep(p.view) > 2 { break }
+                    if deep(p.view) > 2, !loads(p.view) { break }
                 }
                 try? await Task.sleep(for: .milliseconds(view.again ? 450 : 250))
                 // Told before it had come up it can miss its colour, and shows its checks in the app's own.
@@ -277,23 +278,17 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 p?.view.tintColor = view.tint
                 func step(_ go: (PHPickerViewController) -> Void) async {
                     if let p { go(p) }
-                    try? await Task.sleep(for: .milliseconds(350))
+                    try? await Task.sleep(for: .milliseconds(250))
                 }
-                await step { $0.zoomIn() }
-                if !UserDefaults.standard.bool(forKey: Self.used) {
-                    await step { $0.zoomIn() }
-                    await step { $0.zoomOut() }
-                }
+                for _ in 0..<4 { await step { $0.zoomIn() } }
+                await step { $0.zoomOut() }
                 view.ready = true
             }
         }
-        /// A photo was picked here once, so the note was answered.
-        static let used = "photos.used"
         init(_ view: SystemPhotos) { self.view = view; most = view.most }
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             let now = results.compactMap { r in r.assetIdentifier.map { view.photo($0, r.itemProvider) } }
             sent = now.map(\.id)
-            if !now.isEmpty { UserDefaults.standard.set(true, forKey: Self.used) }
             let taken = Set(view.pick(now).map(\.id)), refused = sent.filter { !taken.contains($0) }
             if !refused.isEmpty { sent.removeAll { refused.contains($0) }; picker.deselectAssets(withIdentifiers: refused) }
         }
