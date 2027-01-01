@@ -74,8 +74,11 @@ export async function notificationClickStep(x: NotificationClickCtx): Promise<st
     };
     await part(async () => {
       await x.until("the host placing its pill", 60_000, () => (/surface: pill bounds/.test(x.host.log()) ? true : undefined), 300);
-      // (The idle row before this one keeps the pill on the screen; here it rests, as for everybody.)
+      // (The idle row before this one keeps the pill on the screen; here it rests, as for everybody. A tap puts away one that is still there.)
+      const kept = (await c.request<{ settings: { key: string; value?: unknown }[] }>("plugin.settings.get", { id: "moss/pill" })).settings.some((s) => s.key === "keepOnScreen" && s.value === true);
+      const before = x.host.log().length;
       await c.request("plugin.settings.set", { id: "moss/pill", key: "keepOnScreen", value: false });
+      if (kept) await x.until("the pill gone to rest", 20_000, () => (/surface: pill put away by its setting/.test(x.host.log().slice(before)) ? true : undefined), 100, () => why(x.host.log()));
       const card = await x.installAsker();
       await x.until("the host hearing of the fixture's card", 30_000, () => (x.host.log().includes(`router: ${card} placed`) ? true : undefined), 200);
       await tap(/a tap of four fingers: the window of the card that waits comes to the front \(MOSS\)/, "the tap going to the card that waits");
