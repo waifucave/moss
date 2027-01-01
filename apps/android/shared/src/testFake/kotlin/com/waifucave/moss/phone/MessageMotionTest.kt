@@ -400,7 +400,6 @@ class MessageMotionFilm(private val dark: Boolean) {
         // The reply is the thinking bubble there was: its ground never goes in between.
         val drawn = compose.onRoot().captureToImage().asAndroidBitmap()
         assertNotEquals("the bubble was gone before the reply came", drawn.getPixel((stood.left / 2).toInt(), stood.center.y.toInt()), drawn.getPixel((stood.left + 8).toInt(), stood.center.y.toInt()))
-        assertNotEquals("the bubble was gone before the reply came", empty, filled)
         play(1_200) { }
     }
 

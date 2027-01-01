@@ -184,8 +184,8 @@ function settle(el: HTMLElement): void {
 export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void {
   const now = units(scroller, before), line = lineOf(scroller);
   const isNew = (u: Unit): boolean => topBefore(before, u) === undefined;
-  // The thinking bubble that was there is the first message that came after it.
-  const taken = before.line !== undefined && line === null ? now.findLast((u) => isNew(u) && u.counts && u.el.closest("[data-live]")?.classList.contains("bubble-row--bot")) : undefined;
+  // The thinking bubble that was there is the first message that came after it. (The line over a message that says what it answers isn't the message.)
+  const taken = before.line !== undefined && line === null ? now.findLast((u) => isNew(u) && u.counts && !u.el.classList.contains("said-quote") && u.el.closest("[data-live]")?.classList.contains("bubble-row--bot")) : undefined;
   // Everything is read before anything moves: a read after a write lays the whole conversation out again.
   const tops = new Map(now.map((u) => [u, topOf(u.el, scroller)])), high = taken?.el.offsetHeight ?? 0;
   let between = 0;
@@ -202,6 +202,10 @@ export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void
       push(el, 0, from.bottom - tops.get(u)! - high, 1);
       if (el.matches('.bubble')) become(el, from.size, from.words);
       else { arrive(el, "left"); giveWay(el, from.size, from.words); }
+    } else if (taken !== undefined && u.row === taken.row && el.classList.contains("said-quote")) {
+      // It comes up from behind the bubble, with what stands over it.
+      push(el, 0, before.line!.bottom - before.line!.size.h - tops.get(u)!, 1);
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: NEW_WORDS, easing: "ease-out" });
     } else if (row?.hasAttribute("data-sent") && field !== undefined) leave(el, field);
     else if (row !== null) arrive(el, row.classList.contains("bubble-row--user") ? "right" : "left");
     else if (line !== null && el.contains(line)) arrive(el, "left");

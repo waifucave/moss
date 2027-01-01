@@ -349,8 +349,8 @@ const ANSWER_READY = (talk: TalkScene, calm: boolean): string => `(async () => {
   }
   await wait(600);
   const was = new Map(), jumps = [], way = [], began = performance.now();
-  let at = performance.now(), fastest = 0;
-  window.__moves = { jumps, way, get fastest() { return fastest; } };
+  let at = performance.now(), fastest = 0, stood, away = 0;
+  window.__moves = { jumps, way, get fastest() { return fastest; }, get away() { return away; } };
   const look = (now) => {
     const ms = Math.max(1, now - at);
     at = now;
@@ -365,6 +365,11 @@ const ANSWER_READY = (talk: TalkScene, calm: boolean): string => `(async () => {
       // (With less motion everything is in its place at once, and is not asked how it got there.)
       if (${!calm} && by > 12 && by / ms > 2.5) jumps.push((e.dataset.key ?? e.className) + ": " + Math.round(before) + " to " + Math.round(top) + " in " + Math.round(ms) + " ms");
     }
+    // The reply takes the thinking bubble's place: its bubble stands on the same foot from its first picture on, where the chat is followed to its end.
+    const m = document.querySelector(".messages"), line = document.querySelector("[data-status-line] > .bubble"), reply = [...document.querySelectorAll(".messages .bubble-row--bot .bubble")].find((b) => b.textContent.includes("book it that way"));
+    const foot = (e) => e.getBoundingClientRect().bottom;
+    if (line) stood = foot(line);
+    if (${!calm} && reply && stood !== undefined && m.scrollHeight > m.clientHeight + 1) away = Math.max(away, Math.abs(foot(reply) - stood));
     window.__look = requestAnimationFrame(look);
   };
   window.__look = requestAnimationFrame(look);
@@ -381,11 +386,12 @@ const ANSWERED = (talk: TalkScene): string => `(async () => {
   await wait(1200);
   cancelAnimationFrame(window.__look);
   const said = reply() && apart(word(), reply());
-  const { jumps, way, fastest } = window.__moves;
+  const { jumps, way, fastest, away } = window.__moves;
   if (${talk === "own"} && !word().textContent.includes("balcony")) throw new Error("the person's own words aren't a message");
   if (!(Math.abs(bubble - 16) <= 0.6) || !(Math.abs(said - 16) <= 0.6)) throw new Error("the bubble stands " + bubble + " under it and the message " + said + ", not 16");
   if (jumps.length) throw new Error("it jumped: " + jumps.slice(0, 6).join("; ") + " | " + way.slice(0, 80).join("; "));
-  return { bubble, said, fastest };
+  if (away > 6) throw new Error("the reply came " + away + " away from the thinking bubble it takes the place of");
+  return { bubble, said, fastest, away };
 })()`;
 
 export interface Scene {

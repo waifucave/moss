@@ -6,11 +6,13 @@ import XCTest
 final class AnsweredQuestionUITests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
     private static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-    private static let folder = "Which folder should I keep this week's receipts in?", seats = "Which seats do you want?"
+    private static let folder = "Which folder should I keep this week's receipts in?"
     private var said: XCUIElement { element("You: Yes, and keep") }
     private var bubble: XCUIElement { app.descendants(matching: .any)["bot-turn-dots"].firstMatch }
     private func element(_ begins: String) -> XCUIElement { app.scrollViews["conversation-transcript"].descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", begins)).firstMatch }
-    private func question(_ text: String) -> XCUIElement { app.otherElements[text].firstMatch }
+    /// Luna's question: its card goes on 12 over its words and 16 under its last option (Juniper's last one ends with "Table").
+    private var asks: XCUIElement { app.staticTexts[Self.folder].firstMatch }
+    private func foot(_ option: String = "A new folder") -> CGFloat { stands(app.buttons[option].firstMatch, option).maxY + 16 }
 
     private func open(_ bot: String, _ more: [String] = []) {
         app.launchArguments = ["-screen", "conversation", "-scenario", "asking", "-open", bot, "-moss.phone.language", "en"] + more
@@ -28,9 +30,9 @@ final class AnsweredQuestionUITests: XCTestCase {
     /// The receipt is in the message's own frame: 19 of the 24 a reply stands under the bubble.
     func testWhatTheBotDoesNextStandsUnderTheSeenMessageAsAReply() {
         for size in [[], Self.largest] {
-            for (bot, more, next) in [("ember", [], bubble), ("luna", [], question(Self.folder)), ("luna", ["-asked", "end"], question(Self.folder))] as [(String, [String], XCUIElement)] {
+            for (bot, more, next) in [("ember", [], bubble), ("luna", [], asks), ("luna", ["-asked", "end"], asks)] as [(String, [String], XCUIElement)] {
                 open(bot, ["-stillMotion"] + size + more)
-                let under = stands(next, bot), gap = under.minY - said.frame.maxY
+                let under = stands(next, bot), gap = under.minY - (bot == "luna" ? 12 : 0) - said.frame.maxY
                 print("IW under Seen: \(bot) \(more) \(size.isEmpty ? "usual" : "largest"): \(gap)")
                 XCTAssertTrue(said.label.hasSuffix(". Seen"), said.label)
                 XCTAssertEqual(gap, 5, accuracy: 1, "\(bot) \(more) \(size)")
@@ -43,15 +45,15 @@ final class AnsweredQuestionUITests: XCTestCase {
     func testAfterAPickedAnswerTheBubbleAndTheNextMessageStandInTheSamePlace() {
         for more in [[], ["-stillMotion"], ["-stillMotion"] + Self.largest] {
             open("luna", more)
-            _ = stands(question(Self.folder))
+            _ = stands(asks)
             app.buttons["Taxes"].firstMatch.tap()
-            let thinks = stands(bubble, "no thinking bubble"), card = question(Self.folder).frame
-            print("IW answered \(more): the bubble \(thinks.minY - card.maxY)")
-            XCTAssertEqual(thinks.minY - card.maxY, 16, accuracy: 1, "\(more)")
+            let thinks = stands(bubble, "no thinking bubble"), card = foot()
+            print("IW answered \(more): the bubble \(thinks.minY - card)")
+            XCTAssertEqual(thinks.minY - card, 16, accuracy: 1, "\(more)")
             let reply = stands(element("Luna: Got it"), "no reply"), line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.folder)).firstMatch
-            let after = question(Self.folder).frame, top = line.exists ? line.frame.minY : reply.minY
-            print("IW answered \(more): the message \(reply.minY - after.maxY), the line over it \(line.exists ? "\(line.frame)" : "none")")
-            XCTAssertEqual(top - after.maxY, 16, accuracy: 1, "\(more)")
+            let after = foot(), top = line.exists ? line.frame.minY : reply.minY
+            print("IW answered \(more): the message \(reply.minY - after), the line over it \(line.exists ? "\(line.frame)" : "none")")
+            XCTAssertEqual(top - after, 16, accuracy: 1, "\(more)")
             XCTAssertFalse(bubble.exists)
         }
     }
@@ -59,20 +61,20 @@ final class AnsweredQuestionUITests: XCTestCase {
     func testSeveralPicksAndDoneAndOwnWordsGoOnTheSameWay() {
         open("juniper", ["-stillMotion"])
         answerSeveral()
-        XCTAssertEqual(stands(bubble, "no thinking bubble").minY - question(Self.seats).frame.maxY, 16, accuracy: 1)
+        XCTAssertEqual(stands(bubble, "no thinking bubble").minY - foot("Table"), 16, accuracy: 1)
         open("luna", ["-stillMotion"])
         answerInOwnWords()
         let own = stands(element("You: Keep them"), "the person's own words are no message")
-        XCTAssertGreaterThan(own.minY, question(Self.folder).frame.maxY)
+        XCTAssertGreaterThan(own.minY, foot())
         XCTAssertEqual(stands(bubble, "no thinking bubble").minY - own.maxY, 16, accuracy: 1)
     }
     private func answerSeveral() {
-        _ = stands(question(Self.seats))
+        _ = stands(app.buttons["Table"].firstMatch)
         for option in ["Friday", "Window", "Table"] { app.buttons[option].firstMatch.tap() }
         app.buttons["Done"].firstMatch.tap()
     }
     private func answerInOwnWords() {
-        _ = stands(question(Self.folder))
+        _ = stands(asks)
         let bar = app.descendants(matching: .any)["chrome-composer"], field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
         field.tap()
         field.typeText("Keep them with last month's")
