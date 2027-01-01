@@ -3,7 +3,7 @@
  * Provisions the Oracle Always-Free relay pair (SP2b Task 6): a VCN + internet gateway + public
  * dual-stack (IPv4 + IPv6) subnet + security list, two `VM.Standard.E2.1.Micro` instances
  * (`norma-relay-1`/`norma-relay-2`, Ubuntu 24.04, running `iroh-relay` via the rendered
- * `cloud-init.yaml.tmpl`), then Cloudflare `A`/`AAAA` records for `relay-1`/`relay-2.yanlinglabs.com`.
+ * `cloud-init.yaml.tmpl`), then Cloudflare `A`/`AAAA` records for `relay-1`/`relay-2` under the domain in `RELAY_ZONE`.
  *
  * IDEMPOTENT: every resource this script *creates* is looked up by display name first and reused
  * if present -- safe to re-run after a partial failure (e.g. the tenancy 404s partway through).
@@ -48,7 +48,9 @@ const SHAPE = "VM.Standard.A1.Flex";
 const SHAPE_OCPUS = 1;
 const SHAPE_MEMORY_GB = 6;
 const INSTANCE_NAMES = ["norma-relay-1", "norma-relay-2"] as const;
-const DOMAIN_BASE = "yanlinglabs.com";
+/** The Cloudflare zone the relays' names are in, from `RELAY_ZONE`. The domain they once had is given up: its names no longer resolve. */
+const DOMAIN_BASE = process.env.RELAY_ZONE ?? "";
+if (DOMAIN_BASE === "") throw new Error("set RELAY_ZONE to the Cloudflare zone the relays' names go in, for example RELAY_ZONE=example.com");
 const RELAY_HOSTNAMES = ["relay-1", "relay-2"] as const;
 
 // iroh-relay pin (SP2b Task 6): latest release on the `>= 1.0.2` line iroh-ffi v1.1.0 (this
@@ -422,6 +424,7 @@ function renderCloudInit(domain: string): string {
   const template = readFileSync(join(HERE, "cloud-init.yaml.tmpl"), "utf8");
   return template
     .replaceAll("{DOMAIN}", domain)
+    .replaceAll("{DOMAIN_BASE}", DOMAIN_BASE)
     .replaceAll("{IROH_RELAY_VERSION}", IROH_RELAY_VERSION)
     .replaceAll("{IROH_RELAY_SHA256}", IROH_RELAY_SHA256)
     .replaceAll("{IROH_RELAY_ARCH}", IROH_RELAY_ARCH)
@@ -555,7 +558,7 @@ function readCloudflareToken(): string {
     throw new Error(
       'Cloudflare API token not found in Keychain (service "com.norma.cf", account "api-token"). ' +
         "The controller must add it: `security add-generic-password -s com.norma.cf -a api-token -w <token>` " +
-        "(zone yanlinglabs.com, DNS edit permission) -- see README.md."
+        `(zone ${DOMAIN_BASE}, DNS edit permission) -- see README.md.`
     );
   }
 }

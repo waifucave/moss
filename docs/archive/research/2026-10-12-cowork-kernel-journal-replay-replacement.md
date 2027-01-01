@@ -1,6 +1,6 @@
 # Kernel replay replaces the failed journal-only command
 
-The prior e2fsck `-Ejournal_only`/DEVNULL test failed in [run38256511895, job114835873624](https://github.com/yanlinglabs/winter/actions/runs/38256511895/job/114835873624). Its source and original evidence remain preserved in9d6a3a70/2d1b031d and the historical journal-only report. This correction does not add preen, automatic yes, forced interactive mode, full repair, journal recreation or reformatting.
+The prior e2fsck `-Ejournal_only`/DEVNULL test failed in [run38256511895, job114835873624](https://github.com/waifucave/moss/actions/runs/38256511895/job/114835873624). Its source and original evidence remain preserved in9d6a3a70/2d1b031d and the historical journal-only report. This correction does not add preen, automatic yes, forced interactive mode, full repair, journal recreation or reformatting.
 
 ## Implemented replacement
 

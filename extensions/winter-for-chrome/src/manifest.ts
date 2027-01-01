@@ -1,7 +1,7 @@
 // OpenSky for Chrome (the folder has the name it had until 1.2.0) — its MV3 manifest, built per flavor by scripts/build.ts.
-//  - store: what goes to the Chrome Web Store (publisher yanlingLabs), to the listing it has had since 1.0.0; no `key` (the
+//  - store: what goes to the Chrome Web Store (publisher waifucave), to the listing it has had since 1.0.0; no `key` (the
 //    store assigns the id).
-//  - edge: what goes to Edge Add-ons (publisher yanlingLabs) — the store build under the name "OpenSky for Edge" and
+//  - edge: what goes to Edge Add-ons (publisher waifucave) — the store build under the name "OpenSky for Edge" and
 //    nothing else (a test holds the two to that); its own store-assigned id, the same hosts.
 //  - dev: the unpacked build; its `key` (keys/dev.pub, a public key) fixes its id, and it talks to the dev hosts.
 //

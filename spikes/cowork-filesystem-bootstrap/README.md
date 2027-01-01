@@ -120,7 +120,7 @@ or "none" and consistent journalReplayed. No e2fsck preen, interactive override,
 full repair or reformat is used.
 
 The previous -Ejournal_only +DEVNULL test failed in
-[CI38256511895/job114835873624](https://github.com/yanlinglabs/winter/actions/runs/38256511895/job/114835873624).
+[CI38256511895/job114835873624](https://github.com/waifucave/moss/actions/runs/38256511895/job/114835873624).
 That evidence/source remains historical; no -p/-y workaround is accepted.
 
 The fixture-only regular-file adapter configures an unused loop atomically from
@@ -185,7 +185,7 @@ The fixture remains regular-file-only and cannot authenticate production native 
 
 ## Retained-helper diagnostics
 
-The second reviewed kernel run [38268479494/job114876585334](https://github.com/yanlinglabs/winter/actions/runs/38268479494/job/114876585334) retained both helpers after the unchanged20-second parent wait. It did not establish which retain branch ran. Original failed evidence remains preserved; no cleanup or kernel success is inferred.
+The second reviewed kernel run [38268479494/job114876585334](https://github.com/waifucave/moss/actions/runs/38268479494/job/114876585334) retained both helpers after the unchanged20-second parent wait. It did not establish which retain branch ran. Original failed evidence remains preserved; no cleanup or kernel success is inferred.
 
 Helpers now emit bounded fixed scalar `replayStage`/`errno` records before potential kernel I/O and at retained failures. Stages1–12 identify device/header admission, namespace/private mount, mountpoint, mount, mounted-open, syncfs, normal unmount, device flush, removal and completion. Fixture stages32–43 identify source admission, loop control/lookup/open/configure/association, detach request/close/observation, backing flush and completion. Association mismatch adds only numeric expected/observed device/inode/offset/capacity/flags. No paths, volume content or credentials are diagnostic output.
 

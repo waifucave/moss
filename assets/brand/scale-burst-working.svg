@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="title desc" style="color:#000">
-  <title id="title">Yanling Scale Burst Working Animation</title>
+  <title id="title">Scale Burst Working Animation</title>
   <desc id="desc">A directional pulse travels across twelve independent dragon-scale rays in a seamless working loop.</desc>
   <style>
     .p{fill:currentColor;transform-box:fill-box;transform-origin:center;animation:work 2.6s cubic-bezier(.4,0,.2,1) infinite}

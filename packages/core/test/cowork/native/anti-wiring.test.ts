@@ -192,7 +192,7 @@ test("the specifier scanner sees every form of import, and resolves it relative 
     ['export { a } from "./native/authority.js";', cowork, "named re-export with extension"], ['import("./native/recovery");', cowork, "dynamic"], ['const m = await import(`./native/power`);', cowork, "dynamic template"],
     ['const m = require("./native/stop-proof");', cowork, "require"], ['import "./native/fd-channel";', cowork, "side effect"], ['import {\n  a,\n  b,\n} from "./native/host";', cowork, "multi-line"],
     ['import x from "../cowork/native/host";', cowork, "up and back down"], ['import x from "../cowork/native/host";', other, "from a sibling directory"], ['import x from "../../core/src/cowork/native/host";', script.replace("scripts", "scripts"), "from scripts via a path that climbs"],
-    ['const w = new Worker(new URL("./native/fd-receiver-worker.ts", import.meta.url));', cowork, "worker url"], ['import x from "@yanlinglabs/winter-core/src/cowork/native/host";', other, "package path"],
+    ['const w = new Worker(new URL("./native/fd-receiver-worker.ts", import.meta.url));', cowork, "worker url"], ['import x from "@waifucave/moss-core/src/cowork/native/host";', other, "package path"],
   ];
   // The scripts case needs a real climb: scripts/ is a sibling of packages/.
   forms[11] = ['import x from "../packages/core/src/cowork/native/host";', script, "from scripts via a path that climbs"];

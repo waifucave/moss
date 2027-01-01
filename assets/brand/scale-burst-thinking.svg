@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-labelledby="title desc" style="color:#000">
-  <title id="title">Yanling Scale Burst Thinking Animation</title>
+  <title id="title">Scale Burst Thinking Animation</title>
   <desc id="desc">Twelve dragon-scale rays deconstruct, exchange positions, and reconstruct in a seamless loop.</desc>
   <style>
     .p{fill:currentColor;transform-box:fill-box;transform-origin:center;animation-duration:3.6s;animation-iteration-count:infinite;animation-timing-function:cubic-bezier(.45,0,.2,1)}

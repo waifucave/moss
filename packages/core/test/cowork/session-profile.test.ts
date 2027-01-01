@@ -722,7 +722,7 @@ test("anti-wiring, wired behind the refusal: one src importer (mode-options), wh
   expect(readFileSync(join(packages, "core", "src", "index.ts"), "utf8")).not.toMatch(/session-profile|from "\.\/cowork/);
   const own = readFileSync(MODULE, "utf8");
   expect([...own.matchAll(/from "([^"]+)"/g)].map((match) => match[1]!).sort()).toEqual(["./types", "@waifucave/moss-protocol"]);
-  expect(own).not.toMatch(/from "@yanlinglabs\/moss-(agent|runtime)-sdk/);
+  expect(own).not.toMatch(/from "(?:@waifucave\/clover-agent-sdk|@waifucave\/clover-agent-runtime)/);
   expect(own).not.toMatch(/\b(process\.env|Bun\.|readFileSync|writeFileSync|fetch\()/);
   expect(Object.keys(profile).sort()).toEqual([
     "COWORK_DECISIONS", "COWORK_DYNAMIC_TOOL_FAMILIES", "COWORK_GUEST_PROFILE_TOOLS", "COWORK_HOST_ACCESS_REFUSALS", "COWORK_PROMPT_LIMITS", "COWORK_READINESS", "COWORK_TOOL_ALLOWLIST", "COWORK_TOOL_DENYLIST",

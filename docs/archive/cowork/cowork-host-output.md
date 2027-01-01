@@ -15,7 +15,7 @@ bundles provide no production factory; required storage floors still refuse
 without their capabilities. Fixture signature verification is explicit host DI.
 
 The standalone producer, shared C sources and build/staging contract are in the
-dependent [native foundation PR](https://github.com/yanlingLabs/winter/pull/16).
+dependent [native foundation PR](https://github.com/waifucave/moss/pull/16).
 This Core PR alone does not embed that artifact or prove production loading.
 Combined SDK execution fixtures and evidence live on the
 `cowork/output-integration` composition branch; the initial direct service fixture

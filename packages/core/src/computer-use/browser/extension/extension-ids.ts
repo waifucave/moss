@@ -8,7 +8,7 @@ import type { MossProfile } from "../../../profile";
 
 /**
  * The extension ids each profile accepts.
- *  - dist: the store builds (publisher yanlingLabs), each id assigned by its store at the first upload — the Chrome Web
+ *  - dist: the store builds (publisher waifucave), each id assigned by its store at the first upload — the Chrome Web
  *    Store's "Winter for Chrome" (the `store` flavor) and Edge Add-ons' "Winter for Edge" (the `edge` flavor).
  *  - dev: the unpacked dev build, whose id is fixed by its manifest `key`.
  */

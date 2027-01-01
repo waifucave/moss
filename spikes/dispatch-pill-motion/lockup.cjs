@@ -11,7 +11,7 @@ const opentype = require('opentype.js');
 const BOX = 200, GAP = 26, SIZE = 120, TRACK = -2.5;
 const INKS = { 'lockup-on-light.svg': '#0b0b0f', 'lockup-on-dark.svg': '#ffffff' };
 
-const svg = fs.readFileSync(path.join(__dirname, '../../apple/Winter/Assets.xcassets/BrandMark.imageset/yanling-scale-burst-v2.svg'), 'utf8');
+const svg = fs.readFileSync(path.join(__dirname, '../../assets/brand/scale-burst.svg'), 'utf8');
 const polys = [...svg.matchAll(/<path d="([^"]+)"/g)].map(m => m[1]);
 const pts = polys.flatMap(d => d.replace(/[MZ]/g, ' ').trim().split(/\s+/).map(Number)).reduce((a, v, i) => (i % 2 ? a[a.length - 1].push(v) : a.push([v]), a), []);
 const s = BOX / 240;   // the mark's viewBox is 240 wide

@@ -19,7 +19,7 @@ function loadPlaywright() {
 
 // The Winter mark, read from the app's own asset catalog so the video never drifts from it.
 function brandPaths() {
-  const svg = fs.readFileSync(path.join(__dirname, '../../apple/Winter/Assets.xcassets/BrandMark.imageset/yanling-scale-burst-v2.svg'), 'utf8');
+  const svg = fs.readFileSync(path.join(__dirname, '../../assets/brand/scale-burst.svg'), 'utf8');
   return [...svg.matchAll(/<path d="([^"]+)"/g)].map(m => m[1]);
 }
 

@@ -865,5 +865,5 @@ test("anti-wiring: no src file imports the adapter, it has no barrel export, the
   // Only these six existing, reviewed modules are imported; neither the SDK nor the Slice A slot (whose own anti-wiring pin forbids src importers).
   const imports = [...own.matchAll(/from "([^"]+)"/g)].map(match => match[1]!).sort();
   expect(imports).toEqual(["./current-context", "./current-context-callback", "./current-context-resolver", "./guest-paths", "./repository", "./structured-instruction-mapper"]);
-  for (const forbidden of ["guest-context-owner", "CoworkGuestContextOwner", "CoworkGuestOwnerCapture", "CoworkGuestOwnerEvidencePort", "captureCoworkGuestOwner", "@yanlinglabs", "homeIdentity"]) expect(own.includes(forbidden)).toBe(false);
+  for (const forbidden of ["guest-context-owner", "CoworkGuestContextOwner", "CoworkGuestOwnerCapture", "CoworkGuestOwnerEvidencePort", "captureCoworkGuestOwner", "@waifucave", "homeIdentity"]) expect(own.includes(forbidden)).toBe(false);
 });

@@ -2,7 +2,7 @@
 //
 // Spec §3.3: `winter-runtime-sdk` (the router) is archived, and the daemon embeds the SDK directly.
 // The router was a thin `query()` pass-through plus four things the daemon still needs, which live
-// here, in core, from router 0.0.16 (`yanlingLabs/winter-runtime-sdk` @ c542420, the release commit
+// here, in core, from router 0.0.16 (`winter-runtime-sdk` @ c542420, the release commit
 // of the version the daemon last installed):
 //
 //   * run homes (`run-home/`): the per-run folder every generation runs on (WS-21);

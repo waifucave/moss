@@ -77,4 +77,4 @@ Apple describes sub-second startup for prepared lightweight Containerization gue
 
 Still unverified: signed Bun/native integration; exact host PID counts; cold/warm Winter readiness; CPU/RAM/disk overhead across many guests; concurrent Project filesystem semantics; folder revocation; Linux tool execution; failure recovery; and compatible image/runtime updates. A documentation survey can establish candidate coverage, but cannot choose a performance winner.
 
-The [working specification](../../cowork-spec.md) records the accepted behavior. [SDK PR #2](https://github.com/yanlingLabs/winter-agent-sdk/pull/2) is merged (`ec8012b5`, reviewed head `27f1c43e`) but unreleased and unpinned in Winter. It supplies a subagent-continuation prerequisite, not a Cowork VM implementation.
+The [working specification](../../cowork-spec.md) records the accepted behavior. [SDK PR #2](https://github.com/waifucave/clover-sdk/pull/2) is merged (`ec8012b5`, reviewed head `27f1c43e`) but unreleased and unpinned in Winter. It supplies a subagent-continuation prerequisite, not a Cowork VM implementation.
