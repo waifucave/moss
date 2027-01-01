@@ -1,6 +1,6 @@
 {
   "name": "@waifucave/moss-desktop",
-  "version": "1.111.1",
+  "version": "0.124.0",
   "private": true,
   "description": "MOSS's desktop app (Electron).",
   "author": "waifucave",
