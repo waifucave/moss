@@ -121,7 +121,7 @@ export const CLAUDE_USAGE_ARGS = [
 
 /** Why a `/usage` run was refused. `guard` (and `guard-model-turn`) mean `/usage` reached the model loop: the caller
  *  switches the rung off for this exact binary. Everything else is an ordinary failure, retried after the throttle. */
-export type ClaudeCliFailure = "guard" | "guard-model-turn" | "no-local-command" | "error" | "no-report" | "no-result" | "timeout" | "spawn-failed" | "too-large" | "not-installed";
+export type ClaudeCliFailure = "guard" | "guard-model-turn" | "no-local-command" | "error" | "no-report" | "no-result" | "timeout" | "spawn-failed" | "too-large" | "not-opened" | "not-installed";
 
 /** PURE: does a stream frame show a MODEL turn (an assistant message that used tokens, or any tool use)? */
 export function isModelTurnSignal(msg: Record<string, unknown>): boolean {
@@ -171,7 +171,7 @@ export function judgeClaudeUsage(lines: readonly string[], now: number): { readi
 export async function claudePlanFromCli(outside: Outside, opts: { timeoutMs?: number; now: () => number }):
   Promise<{ reading?: UsagePlanReading; failure?: ClaudeCliFailure }> {
   const ran = await runOutside(outside, "claude", [...CLAUDE_USAGE_ARGS], { timeoutMs: opts.timeoutMs ?? CLAUDE_USAGE_TIMEOUT_MS });
-  if (ran.kind === "not-installed" || ran.kind === "spawn-failed" || ran.kind === "too-large") return { failure: ran.kind };
+  if (ran.kind === "not-installed" || ran.kind === "not-opened" || ran.kind === "spawn-failed" || ran.kind === "too-large") return { failure: ran.kind };
   const judged = judgeClaudeUsage(ran.stdout.split("\n").map((l) => l.trim()).filter((l) => l.length > 0), opts.now());
   if (judged.reading !== undefined || judged.failure === "guard" || judged.failure === "guard-model-turn") return judged;
   if (ran.kind === "timeout") return { failure: "timeout" };
@@ -185,10 +185,11 @@ export const CLAUDE_AUTH_STATUS_ARGS = ["auth", "status", "--json"] as const;
 /**
  * The user's Claude plan name ("max", "pro", …) from Claude Code's own `auth status`. ONLY `subscriptionType` is read;
  * the rest of the answer (email, organisation, ids) is parsed in memory and dropped — never kept, logged or sent.
- * Undefined when not signed in with claude.ai, or on any failure.
+ * Undefined when not signed in with claude.ai, or on any failure; `notOpened` while macOS still has to ask about it.
  */
-export async function claudeSubscriptionType(outside: Outside, opts: { timeoutMs?: number } = {}): Promise<string | undefined> {
+export async function claudeSubscriptionType(outside: Outside, opts: { timeoutMs?: number } = {}): Promise<string | { notOpened: true } | undefined> {
   const ran = await runOutside(outside, "claude", [...CLAUDE_AUTH_STATUS_ARGS], { timeoutMs: opts.timeoutMs ?? 8_000 });
+  if (ran.kind === "not-opened") return { notOpened: true };
   if (ran.kind !== "exited" && ran.kind !== "timeout") return undefined;
   let parsed: unknown;
   try { parsed = JSON.parse(ran.stdout.slice(0, 64 * 1024)); } catch { return undefined; }

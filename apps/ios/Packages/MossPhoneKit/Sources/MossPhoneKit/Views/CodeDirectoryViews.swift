@@ -247,6 +247,8 @@ struct UsageList: View {
     @State private var own: [String: UsageTotals.Total] = [:]
     @State private var services: [String: [UsageTotals.Total]] = [:]
     @State private var plans: PlanUsage?
+    /// The environments whose plans the person has opened here: reading them again for another period is no new opening.
+    @State private var seen: Set<String> = []
     @Environment(\.nowMs) private var now
     @State private var rows: [CodeUsageRows.Row] = []
     @State private var cursor: String?
@@ -326,7 +328,8 @@ struct UsageList: View {
         .task(id: [computer ?? "", String(days), group.rawValue]) {
             next = nil; cursor = nil; rows = []; amounts = nil; models = nil; plans = nil; names = [:]; own = [:]; services = [:]
             loading = true; failed = false
-            async let p = try? client.planUsage(on: computer)
+            let opening = seen.insert(computer ?? "").inserted
+            async let p = try? client.planUsage(on: computer, opened: opening)
             async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group.rawValue, bot: nil)
             async let m = group == .model ? nil : (try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.model.rawValue, bot: nil))
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)

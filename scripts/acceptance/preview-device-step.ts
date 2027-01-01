@@ -94,6 +94,14 @@ export async function checkPreviewStream(program: string, udid: string): Promise
   }
 }
 
+/** The devices this run checks, one after the other: both, or the one a job of its own names (ci.yml). Each has the same minutes. */
+export const previewFamilies = (only = process.env.MOSS_PREVIEW_FAMILY): readonly ("iPad" | "iPhone")[] => {
+  if (only === undefined || only === "") return ["iPad", "iPhone"];
+  if (only !== "iPad" && only !== "iPhone") throw new Error(`MOSS_PREVIEW_FAMILY is ${only}, not iPad or iPhone`);
+  return [only];
+};
+const MINUTES = 15;
+
 let helperCopy: string | undefined;
 export async function previewHardwareUnit(): Promise<void> {
   if (!onRunner() || process.platform !== "darwin" || !helperCopy) return;
@@ -103,18 +111,19 @@ export async function previewHardwareUnit(): Promise<void> {
     const devices: Devices = JSON.parse(result.stdout).devices;
     const phone = previewPhone(devices);
     if (!phone || phone.state === "Booted") return fail("preview-device needs a stopped iPhone on its own runner");
-    // Exercise the tablet first, independently of the phone's longer sequence of gestures.
     // Only the two stopped devices chosen here ever belong to this unit.
     const pad = previewTablet(devices, phone.udid);
     if (!pad) return fail("No stopped iPad on the iPhone's runtime");
     const failures: string[] = [];
-    for (const [family, device, minutes] of [["iPad", pad, 8], ["iPhone", phone, 15]] as const) {
+    for (const family of previewFamilies()) {
+      const device = family === "iPad" ? pad : phone;
       const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, device.udid, family], { stdout: "inherit", stderr: "inherit" });
-      const limit = setTimeout(() => tool.kill("SIGKILL"), minutes * 60_000);
+      const limit = setTimeout(() => tool.kill("SIGKILL"), MINUTES * 60_000);
       const code = await tool.exited;
       clearTimeout(limit);
       if (code !== 0) {
-        failures.push(`${family} ended with ${code}`);
+        // The phone's or tablet's own minutes are over: the last row above says how far it came, and no FAIL line may be there.
+        failures.push(tool.signalCode === "SIGKILL" ? `${family} was ended after its ${MINUTES} minutes` : `${family} ended with ${code}`);
         // A killed child can't dispose its own simulator. Leave the failure recorded and free the runner.
         if (tool.signalCode === "SIGKILL") await simctl("shutdown", device.udid).catch(() => undefined);
       }

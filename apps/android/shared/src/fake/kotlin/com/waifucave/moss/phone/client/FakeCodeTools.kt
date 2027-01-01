@@ -68,7 +68,7 @@ class FakeCodeTools : CodeTools {
                          PlanAmount("claude-code", "max", "five_hour", 23.0, now + 4 * 3_600_000L, now - 120_000)),
                   listOf(PlanAmount("codex", "pro", "five_hour", 80.0, now - 3_600_000L, now - 2 * 3_600_000L)), listOf("antigravity"))
     }
-    override suspend fun plans(computer: String?) = plansRead
+    override suspend fun plans(computer: String?, opened: Boolean) = plansRead
     override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?): List<TokenAmount> {
         // A longer period has more of it.
         val part = if (from == 0L) 6.0 else (to - from) / 604_800_000.0

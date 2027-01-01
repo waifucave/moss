@@ -1696,7 +1696,7 @@ public actor FakeEngineClient: EngineClient {
         OutsideSessions(sessions: [.init(token: "sample", folder: "shop", title: "Check the folder picker", backend: "MOSS Code")], failed: nil)
     }
     public func openOutside(_ token: String) async throws -> String { "c3" }
-    public func planUsage(on computer: String?) async throws -> PlanUsage {
+    public func planUsage(on computer: String?, opened: Bool) async throws -> PlanUsage {
         // Codex last read two hours ago, its 5 hours over since; Claude Code just read; Antigravity never.
         let now = clock(), hour: Int64 = 3_600_000, here = computer ?? "Studio"
         // For pictures of the ring: `-planUsed 100`.

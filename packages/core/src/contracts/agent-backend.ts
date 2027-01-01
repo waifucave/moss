@@ -163,6 +163,13 @@ export interface AgentDetection {
   reason?: string;
 }
 
+/** A program macOS asks about at its first start. `open` starts it for the person and waits for their answer: whether it ran. `waiting`:
+ *  called once it has said nothing for a moment, so the question is likely up. */
+export interface UnopenedProgram {
+  program: string;
+  open(signal?: AbortSignal, waiting?: () => void): Promise<boolean>;
+}
+
 /** The bridge MCP server handed to the agent at `session/new` (§9.3, S5 edit 4): its token is the only secret
  *  handed over, only in this entry's `env`. */
 export interface BridgeServer {
@@ -338,7 +345,11 @@ export interface AgentBackend {
   manyAgents?(model: string | undefined): { atOnce: number; helpers?: true } | undefined;
   /** The model a session with none of its own runs on now. */
   defaultModel?(): string;
-  detect(): Promise<AgentDetection>;
+  /** `background`: nobody asked for this look (a list, a page). A program macOS still has to ask the person about isn't started for it then, nor one
+   *  that ran out of time again and again: it counts as there, its version unknown. */
+  detect(o?: { background?: boolean }): Promise<AgentDetection>;
+  /** The person's programs its start runs that macOS still has to ask them about (`platform/first-open.ts`). None: nothing to wait for. */
+  unopened?(): Promise<UnopenedProgram[]>;
   /** A discovery process gets neither a session bridge nor a prompt. */
   listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {
     admitted: { path: string; version?: string; sha256?: string };

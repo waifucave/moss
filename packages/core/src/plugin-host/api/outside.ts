@@ -16,6 +16,8 @@
 // * The folders (`host.outside.read`): `outsideReadFolders` turns them into real paths for the plugin's host process's
 //   fence, read only, never inside the MOSS home (the fence's last denies, the Keychain's files and the tools'
 //   credential files, still hold).
+// * A program of the person's that macOS still has to ask them about (platform/first-open.ts) isn't started by what runs by itself: a call made for
+//   the engine or for the plugin itself (a usage reader). One made for the person or a session goes ahead.
 // * A program in one of the plugin's own downloads (`download:<name>/<path>`): the file that download placed, only while
 //   its hash matched and the file is still the one checked (its size and modification time, `plugin-downloads/
 //   program.ts`), reached through no link. It is the plugin's own file, so "of yours" doesn't apply; the list is the grant.
@@ -49,6 +51,7 @@ import { parseDownloadProgram, type PluginDownloads } from "../../plugin-downloa
 import { cmdReadsPath, spawnPlan } from "../../agents/process/spawn-plan";
 import { programStart } from "../../agents/program-path";
 import { findOnPath, realPathOf } from "../../platform/find-program";
+import { firstOpen, notOpenedYet, type FirstOpen } from "../../platform/first-open";
 import type { PluginServers } from "./outside-servers";
 import type { PluginSpawns } from "./outside-spawns";
 import type { ApiHandlers } from "./router";
@@ -360,7 +363,12 @@ export function outsideApi(o: {
   downloads?: Pick<PluginDownloads, "program">;
   /** The build's verified copy: a file the build staged for a plugin's tree (`staged:<path>`) runs only with it. */
   staged?: StagedPrograms;
+  /** Whether macOS still has to ask about a program; the engine's own by default. */
+  firstOpen?: Pick<FirstOpen, "asks" | "answered">;
 }): ApiHandlers {
+  const first = o.firstOpen ?? firstOpen;
+  /** The programs left alone, by plugin and name: each is said once in the log, until it is started. */
+  const left = new Set<string>();
   const userHome = o.userHome ?? noUserHome();
   const moss = real(o.mossHome);
   return {
@@ -380,6 +388,16 @@ export function outsideApi(o: {
       const timeoutMs = typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) ? Math.min(OUTSIDE_TIMEOUT_MAX_MS, Math.max(1_000, Math.floor(opts.timeoutMs))) : OUTSIDE_TIMEOUT_MS;
       const env = userEnv();
       const { at } = await resolveOutsideProgram(program, ctx, { mossHome: o.mossHome, path: o.path?.() ?? envValue(env, "PATH"), writable: o.writable?.(ctx.pluginId) ?? [], ...(o.downloads !== undefined ? { downloads: o.downloads } : {}), ...(o.staged !== undefined ? { staged: o.staged } : {}) });
+      // MOSS's own files (a download it checked, a staged one) have no mark and nobody to ask.
+      const theirs = parseStagedProgram(program) === undefined && parseDownloadProgram(program) === undefined;
+      const byItself = ctx.caller?.kind !== "user" && ctx.caller?.kind !== "session" && ctx.caller?.kind !== "peer";
+      const key = `${ctx.pluginId}\0${program}`;
+      if (theirs && byItself && await first.asks(at)) {
+        if (!left.has(key)) o.log?.(`[plugins] ${ctx.pluginId}: ${notOpenedYet(program)}`);
+        left.add(key);
+        throw new ContractError("refused", notOpenedYet(program));
+      }
+      left.delete(key);
       // `closeInputAfter`: the program's input stays open after `input` is written, until its output holds this text.
       const closeAfter = opts.closeInputAfter;
       if (closeAfter !== undefined) {
@@ -435,6 +453,7 @@ export function outsideApi(o: {
         }
         const ended = timedOut ? "its time ran out" : child.signalCode !== null && child.signalCode !== undefined ? `signal ${child.signalCode}` : `exit ${code}`;
         o.log?.(`[plugins] ${ctx.pluginId} ran ${program} outside its sandbox: ${ended}`);
+        if (theirs && !byItself && !timedOut && code === 0) await first.answered(at);
         return {
           code: child.signalCode !== null && child.signalCode !== undefined ? null : code,
           stdout: out.text, stderr: err.text,

@@ -259,7 +259,7 @@ export async function codexPlanFromAppServer(outside: Outside, opts: { timeoutMs
     { id: 2, method: READ_METHOD, params: { excludeResetCreditDetails: true } },
   ].map((m) => JSON.stringify(m)).join("\n") + "\n";
   const ran = await runOutside(outside, "codex", ["app-server"], { timeoutMs: opts.timeoutMs ?? CODEX_APP_SERVER_TIMEOUT_MS, input, closeInputAfter: REPLY_TO_READ });
-  if (ran.kind === "not-installed" || ran.kind === "spawn-failed" || ran.kind === "too-large") return { failure: ran.kind };
+  if (ran.kind === "not-installed" || ran.kind === "not-opened" || ran.kind === "spawn-failed" || ran.kind === "too-large") return { failure: ran.kind };
   let initialized = false;
   for (const raw of ran.stdout.split("\n")) {
     const line = raw.trim();

@@ -128,6 +128,28 @@ describe("plans", () => {
     expect(quietRows({ readings: [], unread: ["codex", "antigravity"] }, NOW)).toEqual([]);
   });
 
+  test("an app that waits says for what, in its place; also where nothing was ever read", () => {
+    const waits = [{ source: "claude-code", computer: "Studio", why: "not-opened" }, { source: "opencode", computer: "Studio", why: "slow", nextAt: NOW + 40 * 60_000 }, { source: "codex", computer: "Studio", why: "of tomorrow" }];
+    const asked = "macOS asks about Claude Code before its first start. Open it once on Studio, then its usage shows here.";
+    expect(quietRows({ readings: SAMPLE_PLANS, unread: ["claude-code", "antigravity"], waits }, NOW).map((r) => [r.title, r.status, r.waits])).toEqual([
+      ["Claude Code", undefined, asked],
+      ["OpenCode", undefined, "OpenCode didn’t answer in time. MOSS asks it again in 40 min."],
+      ["Antigravity", "Not read yet", undefined],
+    ]);
+    expect(quietRows({ readings: [], unread: ["claude-code"], waits: waits.slice(0, 1) }, NOW).map((r) => r.waits)).toEqual([asked]);
+    try {
+      setLanguage("ja");
+      setTranslator((key, vars) => { const s = (ja.strings as Record<string, string | { other: string }>)[key] ?? key; return (typeof s === "string" ? s : s.other).replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name])); });
+      expect(quietRows({ readings: [], waits }, NOW).map((r) => r.waits)).toEqual([
+        "macOSは、Claude Codeを初めて起動する前に確認を求めます。Studioで一度開くと、使用量がここに表示されます。",
+        "OpenCodeから時間内に応答がありませんでした。40分後にもう一度問い合わせます。",
+      ]);
+    } finally {
+      setLanguage(undefined);
+      setTranslator(null);
+    }
+  });
+
   test("a plan's name starts large; an app that names none stands alone", () => {
     const title = (source: string, plan: string) => planRows([{ ...SAMPLE_PLANS[0]!, source, plan }], NOW)[0]!.title;
     expect([title("codex", "pro"), title("antigravity", "antigravity")]).toEqual(["Codex · Pro", "Antigravity"]);
@@ -232,6 +254,18 @@ test("the page draws a window that is over and an app never read as words, witho
   await settle();
   expect(none.getByText("No plans read yet")).toBeTruthy();
   expect(none.container.querySelectorAll(".cl-usage__plan")).toHaveLength(0);
+});
+
+test("the page draws what an app waits for under its name, and only its first read is the person's opening", async () => {
+  const api = memoryUsage(sampleRows(), LAST_KNOWN.readings, { unread: ["antigravity"], waits: [{ source: "antigravity", computer: "Studio", why: "not-opened" }] });
+  const opened: (boolean | undefined)[] = [], read = api.plans;
+  api.plans = (o) => { opened.push(o); return read(o); };
+  const page = render(<UsageView api={api} now={() => NOW} timeZone="UTC" />);
+  await settle();
+  expect([...page.container.querySelectorAll('.cl-usage__plan[data-quiet="true"]')].map((p) => p.textContent)).toEqual(["AntigravitymacOS asks about Antigravity before its first start. Open it once on Studio, then its usage shows here."]);
+  act(() => page.getByText("30 days").click());
+  await settle();
+  expect(opened).toEqual([true, false]);
 });
 
 describe("the Usage section of Settings", () => {

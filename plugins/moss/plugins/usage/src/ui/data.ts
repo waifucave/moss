@@ -14,17 +14,21 @@ export interface UsageState<T> {
   error?: boolean;
 }
 
-export function useUsageRead<T>(api: UsageApi, read: (api: UsageApi) => Promise<T>, key: string): UsageState<T> {
+export function useUsageRead<T>(api: UsageApi, read: (api: UsageApi, opened: boolean) => Promise<T>, key: string): UsageState<T> {
   // A different range or grouping gives the same numbers a different meaning.
   const [state, setState] = useState<UsageState<T> & { key: string; api: UsageApi }>();
   const readRef = useRef(read);
   readRef.current = read;
+  /** The first read is the person's opening of the page; every later one is the page's own. */
+  const opening = useRef(true);
   useEffect(() => {
     let alive = true;
     let latest = 0;
     const load = () => {
       const n = ++latest;
-      readRef.current(api).then(
+      const opened = opening.current;
+      opening.current = false;
+      readRef.current(api, opened).then(
         (data) => alive && n === latest && setState({ key, api, data }),
         () => alive && n === latest && setState((was) => (was?.data !== undefined && was.key === key && was.api === api ? { ...was, error: true } : { key, api, error: true })),
       );

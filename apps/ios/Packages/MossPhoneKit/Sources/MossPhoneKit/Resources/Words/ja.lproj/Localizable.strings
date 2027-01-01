@@ -4212,6 +4212,11 @@
 "install your system's openh264 package for smooth video" = "お使いのシステムのopenh264パッケージをインストールすると映像が滑らかになります。";
 "just now" = "たった今";
 "macOS asks" = "macOSの質問";
+"macOS asks about {0} before its first start. Open it once on {1}, then its usage shows here." = "macOSは、{0}を初めて起動する前に確認を求めます。{1}で一度開くと、使用量がここに表示されます。";
+"macOS asks about %@ before its first start. Open it once on %@, then its usage shows here." = "macOSは、%1$@を初めて起動する前に確認を求めます。%2$@で一度開くと、使用量がここに表示されます。";
+"macOS asks about %@ before its first start. Open it once on %lld, then its usage shows here." = "macOSは、%1$@を初めて起動する前に確認を求めます。%2$lldで一度開くと、使用量がここに表示されます。";
+"macOS asks about %lld before its first start. Open it once on %@, then its usage shows here." = "macOSは、%1$lldを初めて起動する前に確認を求めます。%2$@で一度開くと、使用量がここに表示されます。";
+"macOS asks about %lld before its first start. Open it once on %lld, then its usage shows here." = "macOSは、%1$lldを初めて起動する前に確認を求めます。%2$lldで一度開くと、使用量がここに表示されます。";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "{0}でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "%1$@でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "%1$lldでmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
@@ -4453,6 +4458,11 @@
 "{0} didn't get your message. Try it in MOSS." = "{0}にメッセージが届きませんでした。MOSSで試してください。";
 "%@ didn't get your message. Try it in MOSS." = "%1$@にメッセージが届きませんでした。MOSSで試してください。";
 "%lld didn't get your message. Try it in MOSS." = "%1$lldにメッセージが届きませんでした。MOSSで試してください。";
+"{0} didn’t answer in time. MOSS asks it again {1}." = "{0}から時間内に応答がありませんでした。{1}にもう一度問い合わせます。";
+"%@ didn’t answer in time. MOSS asks it again %@." = "%1$@から時間内に応答がありませんでした。%2$@にもう一度問い合わせます。";
+"%@ didn’t answer in time. MOSS asks it again %lld." = "%1$@から時間内に応答がありませんでした。%2$lldにもう一度問い合わせます。";
+"%lld didn’t answer in time. MOSS asks it again %@." = "%1$lldから時間内に応答がありませんでした。%2$@にもう一度問い合わせます。";
+"%lld didn’t answer in time. MOSS asks it again %lld." = "%1$lldから時間内に応答がありませんでした。%2$lldにもう一度問い合わせます。";
 "{0} didn’t answer. You’re on {1} now." = "{0}から応答がなかったため、{1}に切り替えました。";
 "%@ didn’t answer. You’re on %@ now." = "%1$@から応答がなかったため、%2$@に切り替えました。";
 "%@ didn’t answer. You’re on %lld now." = "%1$@から応答がなかったため、%2$lldに切り替えました。";

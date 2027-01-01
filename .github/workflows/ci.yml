@@ -3591,12 +3591,18 @@ jobs:
   # anything but a GitHub-hosted runner. Not a part of either gate and not of any acceptance matrix: by hand with `only=preview-device`, and in a scoped run
   # that changes the plugin or the unit's own scripts (the `previewdevice` area, scripts/ci-changes.ts, a parked one).
   preview-device:
-    name: preview-device (macos-26, Xcode 26.6)
+    name: preview-device · ${{ matrix.family }} (macos-26, Xcode 26.6)
     needs: [changes, typecheck-own, workspaces-pr, core-linux-own, scripts-own]
     if: ${{ !cancelled() && needs.typecheck-own.result != 'failure' && needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts-own.result != 'failure' && (github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'preview-device' || needs.changes.outputs.previewdevice == 'true')) }}
     runs-on: macos-26
     timeout-minutes: 30
+    # A Mac for each: iOS's own first start takes most of a runner for minutes, and the iPad's share of one job ended it in the middle of its rows.
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [iPad, iPhone]
     env:
+      MOSS_PREVIEW_FAMILY: ${{ matrix.family }}
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
@@ -3654,7 +3660,7 @@ jobs:
         continue-on-error: true
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          name: acceptance-preview-device-${{ matrix.family }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-preview-device
           retention-days: 7
           if-no-files-found: warn
@@ -3663,7 +3669,7 @@ jobs:
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: acceptance-preview-device${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          ARTIFACT: acceptance-preview-device-${{ matrix.family }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"

@@ -8,7 +8,7 @@ struct SampleApp: App {
   var body: some Scene { WindowGroup { Home() } }
 }
 
-/** Every touch the app gets, in its log: the check reads it when a gesture did nothing. It takes part in no gesture. */
+/** Every touch the app gets, in its log, as each change of the field: the check reads them when a row is red. It takes part in no gesture. */
 final class TouchLog: UIGestureRecognizer {
   private func say(_ what: String, _ touches: Set<UITouch>, _ event: UIEvent) {
     guard let t = touches.first else { return }
@@ -32,6 +32,7 @@ struct Home: View {
       List {
         Text(greeting).accessibilityIdentifier("greeting")
         TextField("Your name", text: $name).accessibilityIdentifier("name-field").autocorrectionDisabled().textInputAutocapitalization(.never)
+          .onChange(of: name) { NSLog("TEXT %ld characters", name.count) }
         Button("Greet") { greeting = "Hello, \(name)" }
         Toggle("Loud", isOn: $loud)
         Button("Not now") {}.disabled(true)

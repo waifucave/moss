@@ -202,6 +202,7 @@ export class AgentDriver implements SessionDriver {
   #startOver: AbortController | undefined;
   #origin: TurnOrigin | undefined;
   #signal: AbortSignal | undefined;
+  #ctl: TurnControl | undefined;
   #retriedStart = false;
   #stopping = false;
   #stalled = false;
@@ -251,6 +252,11 @@ export class AgentDriver implements SessionDriver {
   /** The running turn's origin, for the approval request: only the user's own turn makes a card wait (§5.5). */
   currentOrigin(): TurnOrigin | undefined {
     return this.#origin;
+  }
+
+  /** MOSS's word to the person while the running turn's agent is still starting: what it waits for. Nothing without a turn. */
+  say(text: string): void {
+    if (this.#ctl !== undefined) this.#record(this.#ctl, { type: "agent_notice", text });
   }
 
   /** The running turn's signal: a request the turn made is withdrawn with it. */
@@ -451,6 +457,7 @@ export class AgentDriver implements SessionDriver {
     if (this.#signal !== ctl.signal) return;
     this.#origin = undefined;
     this.#signal = undefined;
+    this.#ctl = undefined;
   }
 
   async #turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
@@ -458,6 +465,7 @@ export class AgentDriver implements SessionDriver {
     this.#cancelIdle();
     this.#origin = ctl.origin;
     this.#signal = ctl.signal;
+    this.#ctl = ctl;
     this.#retriedStart = false;
     try { this.#opts.turnStarted?.(input, ctl.origin); } catch { /* an observer never stops a turn */ }
     let session: AgentSession;

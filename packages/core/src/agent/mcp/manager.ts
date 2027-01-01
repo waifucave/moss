@@ -1,5 +1,8 @@
 import { realpathSync } from "node:fs";
+import { firstOpen, notOpenedYet, type FirstOpen } from "../../platform/first-open";
+import { findOnPath } from "../../platform/find-program";
 import { homedir } from "node:os";
+import { basename } from "node:path";
 import { connectMcpServer as sdkConnectMcpServer, createElicitationAsker, McpConnectError, type ConnectMcpServerOptions, type ConnectedMcpClient, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-client";
 import { readRawProjectMcpConfig, parseProjectMcpServers, type McpOAuthSetting } from "./project-file";
 import { projectScopeRootFor, projectScopeTrusted } from "../../runtime-sdk/run-home-input";
@@ -117,6 +120,8 @@ export class McpManager {
     remote?: { oauthStore: () => McpOAuthStore };
     /** WS-25: the directory a USER stdio server's probe starts in (default: the user's home directory). */
     stdioCwd?: string;
+    /** Whether macOS still has to ask about a program (the engine's own by default). */
+    firstOpen?: Pick<FirstOpen, "asks">;
     /** Test seam: the SDK's `connectMcpServer`. */
     connect?: McpConnect;
   }) {}
@@ -140,7 +145,11 @@ export class McpManager {
    * it under. The log line names the server and the SDK's typed code only — never a URL's query, a header
    * or anything a server sent.
    */
-  private async probe(name: string, cfg: McpServerConfig, cwd: string, opts?: { label?: string; context?: string }): Promise<ProbeResult> {
+  private async probe(name: string, cfg: McpServerConfig, cwd: string, opts?: { label?: string; context?: string; /** Nobody asked for it: the engine's start, a list drawn. */ byItself?: boolean }): Promise<ProbeResult> {
+    if (opts?.byItself === true && "command" in cfg && await this.unopened(cfg)) {
+      this.deps.log?.(`mcp: ${opts.label ?? "server"} '${name}'${opts.context ?? ""} not started: ${notOpenedYet(basename(cfg.command))}`);
+      return { status: "failed", toolNames: [] };
+    }
     const remote = cfg.type === "http" || cfg.type === "sse";
     let client: ConnectedMcpClient | undefined;
     const budget = this.timeoutMs();
@@ -185,6 +194,13 @@ export class McpManager {
     }
   }
 
+  /** A server whose program macOS still has to ask the person about: it isn't started only to look at it. */
+  private async unopened(cfg: { command: string; env?: Record<string, string> }): Promise<boolean> {
+    if (process.platform !== "darwin" && this.deps.firstOpen === undefined) return false;
+    const at = cfg.command.includes("/") ? cfg.command : await findOnPath(cfg.command, cfg.env?.PATH ?? process.env.PATH, { windows: false, extensions: [] });
+    return at !== undefined && await (this.deps.firstOpen ?? firstOpen).asks(at);
+  }
+
   private row(name: string, cfg: McpServerConfig, result: ProbeResult, source: McpServerStatus["source"]): McpServerStatus {
     return { name, status: result.status, toolNames: result.toolNames, source, ...(cfg.type === "http" || cfg.type === "sse" ? { transport: cfg.type } : {}) };
   }
@@ -197,7 +213,7 @@ export class McpManager {
   /** Boot: probe the user servers given (the daemon passes its stdio ones — `stdioMcpServersFor`). */
   async startAll(servers: Record<string, McpServerConfig>): Promise<void> {
     await Promise.all(Object.entries(servers).map(async ([name, cfg]) => {
-      const result = await this.probe(name, cfg, this.userCwd());
+      const result = await this.probe(name, cfg, this.userCwd(), { byItself: true });
       this.noteUserTools(name, result);
       this.statuses.set(name, this.row(name, cfg, result, "user"));
     }));
@@ -307,7 +323,7 @@ export class McpManager {
         return;
       }
       // A project's stdio server starts in the project directory, as a session's child would start it.
-      const result = await this.probe(name, cfg, dir, { label: "folder server", context: ` (${dir})` });
+      const result = await this.probe(name, cfg, dir, { label: "folder server", context: ` (${dir})`, byItself: true });
       if (result.tools !== undefined) tools.set(name, result.tools);
       servers.push(this.row(name, cfg, result, "project"));
     }));

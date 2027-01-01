@@ -18,6 +18,7 @@ import { createZstdDecompress } from "node:zlib";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { resolveProgram, runCapture } from "./backend";
+import { firstOpen } from "../platform/first-open";
 import { runBounded } from "./model-list";
 import type { MemoryFile } from "./agent-memory";
 import { ExportCommands, ExportedSessions } from "./session-export";
@@ -156,6 +157,8 @@ class FileSessions {
     const env = this.o.env() as Record<string, string>;
     const path = await resolveProgram(s.program, env["PATH"] ?? env["Path"]);
     if (path === undefined) return false;
+    // Only a look before a move: one macOS would ask the person about isn't started for it, so it can't be asked here.
+    if (await firstOpen.asks(path)) return undefined;
     const said = await runCapture(path, [...s.identity.versionArgs], env, 10_000).catch(() => undefined);
     if (said === undefined || !new RegExp(s.identity.versionPattern, "m").test(said.trim())) return false;
     return (await runBounded(path, s.args, env, 15_000, 64 * 1024)) !== undefined;
