@@ -146,7 +146,10 @@ final class CodePanelsAudits: XCTestCase {
             let keys = panels.app.keyboards.firstMatch, corner = panels.app.coordinate(withNormalizedOffset: .zero)
             XCTAssertTrue(keys.waitForExistence(timeout: 10))
             for _ in 0..<3 where keys.exists {
-                corner.withOffset(CGVector(dx: 30, dy: 480)).press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: 30, dy: 360)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                // On an iPad the sheet stands in the middle of the screen: the pull is on it, under its fields.
+                let pad = UIDevice.current.userInterfaceIdiom == .pad
+                let from = pad ? panels.app.textFields["Width"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 180)) : corner.withOffset(CGVector(dx: 30, dy: 480))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: .slow, thenHoldForDuration: 0.3)
                 _ = keys.waitForNonExistence(timeout: 3)
             }
             XCTAssertFalse(keys.exists, "the keys are put away")
