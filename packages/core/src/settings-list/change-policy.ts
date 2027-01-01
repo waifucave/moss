@@ -6,7 +6,7 @@ export const isBotLan = (id: string): boolean => /^bot:[^.]+\.lan$/.test(id);
  *  or a message of anyone else's. */
 export const PERSONS_TURN_ONLY: ReadonlySet<string> = new Set(["bots.agentsPerBot", "bots.helperLimit", "browser.proxy", "browser.proxyAddress"]);
 // The single change policy. 'owner' means the existing RPC owns both the card and the continuation.
-export const isReviewSetting = (id: string) => id === "model.reviewer" || id === "model.reviewer.effort";
+export const isReviewSetting = (id: string) => id === "model.reviewer" || id === "model.reviewer.effort" || id === "model.reviewer.way";
 
 export const changePolicy = {
   "model.reviewer": () => true,

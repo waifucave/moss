@@ -191,7 +191,7 @@ const LINES: Lines = [
   [{ of: "card", all: true, first: "copy", older: "cards" }, "card.list"],
   // (A plugin's own part asks what waits of its plugin's calls; and the frame is this app's, which a card of another environment has none of.)
   [{ of: "card", by: "copy" }, "card.pending"],
-  [{ of: "here" }, "card.frame"],
+  [{ of: "here" }, "card.frame reviewer.compare"],
   // ---- an environment ----
   [{ of: "environment", key: "computer", older: "settings" }, "settings.choices settings.set"],
   [{ of: "environment", key: "computer", older: "settings", elseHere: true }, "settings.icon"],

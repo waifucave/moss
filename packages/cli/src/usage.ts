@@ -34,6 +34,7 @@ export const mainUsage = (version: string): string => `${t("cli.help.title", { v
   device rename <name> <new-name> | folders [clear <folder>]
   device relay get | relay set n0 | relay set off | relay set custom <https-url>
   settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   ${t("cli.help.settings")}
+  reviewer compare <list.json> [--json]   ${t("cli.help.reviewer")}
   device key reset <moss|code|host>   ${t("cli.help.deviceKey")}
   plugin validate [<folder>] [--json] [--upgrade]   ${t("cli.help.pluginValidate")}
   plugin list | info | install | wrap | enable | disable | remove | restart | update | pin | unpin | index | review | dev | logs | new
@@ -102,6 +103,7 @@ export async function usageOf(argv: readonly string[], autostart: string): Promi
     case "ping": return (await import("./ping-cli")).PING_USAGE;
     case "plugin": return argv[1] === "claude" ? CLAUDE_PLUGIN_USAGE : (await import("./moss-plugin-cli")).PLUGIN_USAGE;
     case "quarantine": return usageOfCore(QUARANTINE_USAGE);
+    case "reviewer": return (await import("./reviewer-cli")).REVIEWER_USAGE;
     case "routines": return ROUTINES_USAGE;
     case "server": return usageOfCore((await import("./server-install")).SERVER_USAGE);
     case "session": case "bot": case "account": return (await import("./delete-cli")).DELETE_USAGE;

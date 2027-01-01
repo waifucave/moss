@@ -533,7 +533,7 @@ private fun Labelled(label: String?, content: @Composable () -> Unit) {
 private fun Value(name: String, label: String, value: SealedValue, open: Boolean, onOpen: () -> Unit) {
     val c = MossTheme.colors
     when (value) {
-        is SealedValue.Text -> CutText(value.text, TEXT_CHARS, open, onOpen, MossType.body)
+        is SealedValue.Text -> CutText(if (name == "risk") cardWords(value.text) else value.text, TEXT_CHARS, open, onOpen, MossType.body)
         // Words that came as code (a task, instructions) read as words.
         is SealedValue.Code -> if (value.isProse) CutText(value.code, TEXT_CHARS, open, onOpen, MossType.body)
             else CutText(value.code, CODE_CHARS, open, onOpen, MossType.footnote.copy(fontFamily = FontFamily.Monospace))

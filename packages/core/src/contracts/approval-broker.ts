@@ -49,6 +49,7 @@
 //    `{ via: "card" }` raise), which checks it binds exactly its own call: a card answered for one binding never
 //    proves another.
 import type { CardWords } from "../approvals/card-words";
+import { plainOf } from "../approvals/strings";
 import {
   type Card, type CardAnswerProof, type CardFieldName, type CardKind, type CardMeta, type CardOption, type CardOutcome,
   type ChangeSubject, type MossRole, type DeviceKind, type SessionView, type Level, LEVELS, type SealedValue, type SignedCardAnswer,
@@ -324,7 +325,20 @@ export const REVIEWER_SILENT = "The reviewer didn't answer.";
 
 /** The safety reviewer behind "ask for risky actions" (§9.1), injected: lane C's real one picks its model by
  *  the inherited `reviewer.model` rules and answers `unavailable` when no model can run. */
-export type Reviewer = (req: ApprovalRequest) => Promise<"safe" | "risky" | "unavailable">;
+export type Reviewer = (req: ApprovalRequest) => Promise<"safe" | "risky" | "unavailable" | RiskyBecause>;
+/** Risky, with why: `why` is a model's own sentence, or with `own` MOSS's words for the risk that was picked. It is for the card alone, never for a log. */
+export interface RiskyBecause { verdict: "risky"; why: string; own?: true }
+
+/** The longest sentence of a model's a card says. */
+const WHY_MAX = 240;
+/** Why the reviewer has a card asked, as the card says it: MOSS's own line, or a model's sentence between quotes and named as its words. */
+export function whyItAsks(b: RiskyBecause): string | undefined {
+  if (b.own === true) return b.why;
+  // (A quote of its own can't end ours, and no line of its own stands beside MOSS's.)
+  const said = Array.from(plainOf(b.why.replace(/\s+/g, " ")).replace(/[“”]/g, "'").trim());
+  if (said.length === 0) return undefined;
+  return `The reviewer wrote: “${said.length > WHY_MAX ? `${said.slice(0, WHY_MAX - 1).join("")}…` : said.join("")}”`;
+}
 
 /** Checks a device's signature on an answer (§5.5); the broker itself checks the origin, the time and the frame
  *  channels. */

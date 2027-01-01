@@ -1009,6 +1009,24 @@ describe("Settings from the conversation", () => {
     }
     expect(writes).toEqual([["titles.model", "anthropic/claude-x"], ["pins.dream", undefined, "low"], ["reviewer.model", "anthropic/claude-x"], ["reviewer.model", null]]);
   });
+  test("how the command check is asked stands beside its model; a bot's change of it waits for the person's yes", async () => {
+    const { w, set, cards, approve } = conversation();
+    let way: "chat" | "decisions" = "chat";
+    w.sources.jobs = { get: () => ({ model: null, explicit: false, effort: null, efforts: null, permitted: [] }), set: () => {} };
+    w.sources.reviewWay = () => way;
+    w.sources.setReviewWay = async (next) => { way = next; };
+    const rows = (await w.list.list(app, "Studio"))[0]!.entries, at = rows.findIndex(e => e.id === "model.reviewer.way");
+    expect(rows[at - 1]?.id).toBe("model.reviewer.effort");
+    expect(rows[at]).toMatchObject({ section: "models", apps: ["moss", "moss-code"], value: "chat", choices: [{ value: "chat" }, { value: "decisions" }] });
+    expect((await set("model.reviewer.way", "decisions")).isError).toBe(true);
+    expect([cards.length, way]).toEqual([1, "chat"]);
+    approve();
+    expect((await set("model.reviewer.way", "decisions")).isError).toBe(false);
+    expect(way as string).toBe("decisions");
+    await w.list.set(app, { computer: "Studio", id: "model.reviewer.way", value: "chat" });
+    expect(way).toBe("chat");
+    await expect(w.list.set(app, { computer: "Studio", id: "model.reviewer.way", value: "both" })).rejects.toThrow();
+  });
   for (const old of ["read-only", "ask", "accept-edits"] as const) {
     for (const id of ["computer.level", "coding.startLevel"]) test(`${id} judges changes against the saved ${old} level`, async () => {
       const { w, set, cards, approve } = conversation();
