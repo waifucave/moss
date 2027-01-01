@@ -483,15 +483,19 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .error-card { align-self: flex-start; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 10px; box-sizing: border-box; width: 340px; max-width: 100%; margin-top: 10px; padding: 11px 16px; border: 1px solid var(--error-rim); border-radius: 24px; background: var(--error-bg); color: var(--error-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
 .error-card--orange { border-color: var(--warning-rim); background: var(--warning-bg); color: var(--warning-text); }
 .error-card + .error-card { margin-top: 0; }
-/* What a bot sees while it uses the computer: the picture from edge to edge, and under it who does so on the bubble's grey, with OpenSky's logo. */
-.computer-card { align-self: flex-start; flex: none; display: flex; flex-direction: column; box-sizing: border-box; width: 420px; max-width: 100%; margin: 6px 0 2px; padding: 0; overflow: hidden; border: 1px solid var(--card-rim); border-radius: 24px; background: var(--bot-bg); color: var(--text); font: inherit; font-size: var(--moss-font-size-body, 15px); text-align: start; cursor: pointer; }
-/* The picture has the card's corners at its foot too; the bar's grey comes up beside them. */
-.computer-card__view { display: block; box-sizing: border-box; width: calc(100% + 2px); margin: -1px -1px 0; overflow: hidden; position: relative; border-radius: 24px; background: var(--surface); }
+/* While a bot uses the computer its thinking bubble closes round the screen: the line on top with OpenSky's logo at its right, the picture
+   under it from edge to edge, and a rim round both. */
+.status-line[data-screen] { flex: none; box-sizing: border-box; width: 420px; max-width: 100%; overflow: hidden; border-radius: 24px; background: var(--bot-bg); pointer-events: auto; }
+.status-line[data-screen]:hover { background: linear-gradient(var(--hover), var(--hover)), var(--bot-bg); }
+.status-line[data-screen] > .bubble { background: none; max-width: none; padding-right: 48px; }
+.status-line[data-screen]::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--card-rim); border-radius: inherit; corner-shape: inherit; pointer-events: none; }
+.computer-card__logo { position: absolute; top: 9px; right: 12px; }
+/* The picture has the card's corners at its top too; the line's grey comes down beside them. */
+.computer-card__view { display: block; box-sizing: border-box; overflow: hidden; position: relative; border-radius: 24px; background: var(--surface); animation: computer-comes 400ms ease-out; }
+@keyframes computer-comes { from { opacity: 0; } }
 .computer-card__view::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--card-rim); border-radius: inherit; corner-shape: inherit; }
 .computer-card__view img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.computer-card__foot { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; }
-.computer-card__foot > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
-.computer-card__foot > img { flex: none; }
+.computer-card__open { position: absolute; inset: 0; margin: 0; padding: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; }
 /* A secret a bot asks for: a card in the chat with a field. */
 .secret-card { align-self: flex-start; flex: none; display: grid; gap: 12px; box-sizing: border-box; width: 420px; max-width: 100%; margin: 6px 0 2px; padding: 16px; border: 1px solid var(--card-rim); border-radius: 24px; background: var(--bot-bg); color: var(--text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
 .secret-card h2, .secret-card p { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
@@ -512,7 +516,6 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .secret-card__answers button:disabled { cursor: default; }
 .secret-saved { align-self: flex-start; flex: none; margin: 6px 0 2px; }
 .secret-saved .basic-session { --bubble-x: 16px; min-height: 42px; padding-block: 8px; box-shadow: none; cursor: default; }
-.computer-card:hover { background: linear-gradient(var(--hover), var(--hover)), var(--bot-bg); }
 .error-card > [data-moss-icon] { margin-top: 1.5px; }
 .bubble-row { --bubble-y: 9px; --bubble-x: 13px; display: flex; flex-direction: column; gap: 4px; max-width: min(620px, 78%); margin-top: 6px; }
 .bubble-row--user { align-self: flex-end; align-items: flex-end; }
@@ -875,7 +878,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .bubble-row { --bubble-y: 10px; --bubble-x: 16px; max-width: min(571px, 78%); margin-top: 0; }
 .conversation[data-floating] { --moss-bubble-radius: 24px; }
 /* A message's corner, on its files, pictures and cards too: 24, in Apple's continuous shape (corners.ts says how far and how square). */
-.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .computer-card, .computer-card__view, .secret-card, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
+.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .status-line[data-screen], .computer-card__view, .secret-card, .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
 /* A message without a rim has Apple's outline itself (corners.ts), where the browser can draw one. */
 .conversation[data-floating] .bubble:not(:has(> .bubble__rim)) { border-shape: var(--outline, none); }
 .conversation[data-floating] .bubble__rim { corner-shape: inherit; }

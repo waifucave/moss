@@ -7,9 +7,11 @@ import SwiftUI
 struct BotQuestionView: View {
     @State private var run: QuestionRun
     private let asker: String
+    /// Its button comes or goes with the next press.
+    private let onResize: () -> Void
 
-    init(question: AskQuestion, asker: String, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: @escaping (AskQuestion) async -> Bool) {
-        self.asker = asker
+    init(question: AskQuestion, asker: String, onResize: @escaping () -> Void = {}, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: @escaping (AskQuestion) async -> Bool) {
+        self.asker = asker; self.onResize = onResize
         let run = QuestionRun(question, onSubmit: onSubmit, onSkip: onSkip)
         run.cards = true
         _run = State(initialValue: run)
@@ -21,10 +23,10 @@ struct BotQuestionView: View {
             ForEach(run.question.questions.indices, id: \.self) { p in
                 let q = run.question.questions[p], turn = run.turn == p, ended = run.ended.contains(p)
                 QuestionBubble(asker: asker, text: q.text, options: q.options, picked: Set(q.options.indices.filter { run.draft.isPicked($0, in: p) }),
-                               over: run.sending, ended: ended, keys: attached && turn) { run.press($0, in: p) } foot: {
+                               over: run.sending, ended: ended, keys: attached && turn) { if q.multiSelect { onResize() }; run.press($0, in: p) } foot: {
                     if q.multiSelect, !ended, !run.sending {
                         let ready = run.draft.isAnswered(p), ink = Color.primary.opacity(ready ? 1 : 0.4)
-                        Button { run.end(p) } label: {
+                        Button { onResize(); run.end(p) } label: {
                             HStack(spacing: 6) {
                                 Text("Done").font(.body).foregroundStyle(ink)
                                 // With keys attached Return presses it from the empty message box.

@@ -487,14 +487,28 @@ To build: `secretRefuse` in the phones' real client and native core (`secret.sub
 
 "when they ar using computer lets show a pannel in the chat with the rim, (on iphone full width) where we pass the computer use screenshots (it will be screenshots untill user takes over ...), below it still inside the card in a grey border card grey color white text will show "bot using your computer" then on the right side an opensky logo. taping it opens the page to take control" (the owner).
 
-- `ComputerCard` (`-scenario computer`: MOSS with `-open ember`, MOSS Code with `-screen session -open c2`; on the Mac in Luna's chat). It is the last thing in the chat, under the thinking bubble, for as long as the bot or the coding session uses the computer: what is said meanwhile comes in over it. When the bot is done it is gone ("yes card disapears when bot is done, actually make it always sit at the bottom of the screen while active below the thinking phill").
-- The message's corners (24, continuous) and the rim. On top the picture from edge to edge in its own shape, a new one with each step; under it the bar on the bot's bubble grey, and the line between them has the card's curve: the picture has the card's corners at its foot too, with the rim, and the bar's grey comes up beside them ("give it that cornner curve on the subtitle bar to match the card top curve", then "no invert the bottom line rounded cornners"): "Ember is using Studio" in the messages' size (white; black on light), at its right OpenSky's logo (26, Mac 24). iPhone: as wide as the chat; iPad and Mac: 420.
-- The bar names the computer ("ok name the computer"); "your computer" only on that computer itself. A coding session's card names its agent ("MOSS Code is using Studio").
-- Its other states (`-use waiting|browser|held|other`; this session's proposals): not looked yet: the bar alone, the picture comes in over it; a browser of its own, no desktop: "Ember is using a browser"; taken over: "You have control of Studio", on the other devices "Your iPad has control of Studio".
+- Since 2027-01-01 the card is the thinking bubble itself: "remove the line below the screen. Instead make the thinking phill englobe the screen with a rim. Normal thinking pill still won't have rim. Opensky logo still on the right. ... the row will be on top of the screen rather than below" (the owner). Before, a bar under the picture said "Ember is using Studio" and the thinking bubble stood over the card.
+- `AroundScreen` and `ScreenInBubble` (`-scenario computer`: MOSS with `-open ember`, MOSS Code with `-screen session -open c2`; on the Mac in Luna's chat). On top the thinking line as it always is, in its grey with its light and its blur, as high as the bubble alone; at its right OpenSky's logo (26, Mac 24). Under it the picture from edge to edge in its own shape, a new one with each step. Round both the rim and the message's corners (24, continuous); the picture has those corners at its top too, and the line's grey comes down beside them. iPhone: as wide as the chat; iPad and Mac: 420.
+- It is the last thing in the chat for as long as the bot or the coding session uses the computer: what is said meanwhile comes in over it, and the bubble doesn't become that message. While the bot says something the last words stay on the line. When the bot is done it is gone.
+- The bubble grows round the screen when the first picture comes (400 ms), rises with the messages on their spring, and is the plain bubble without a rim before that.
+- Which computer it is isn't written any more; it is read out to VoiceOver ("Ember is using Studio"). A coding session's line is its three dots with the live tool.
+- Another state has words of its own (`-use held|other`): while someone has taken over, the line says "You have control of Studio" or "Your iPad has control of Studio" and the light stands still. `-use browser`, `waiting` and `late` (the picture comes a moment after the bot began) for looking at the rest.
 - On the computer the bot works on there is nothing to take over, the person is there: its Screen page has no button at all ("no stop button", the owner, 2026-12-30).
 - A press opens "Ember's screen" with Take over: on the iPhone, and for a coding session, over the whole page with a cross; on the iPad and the Mac in the right sidebar.
 - The Mac's Screen page now has the iPad's form: headed "Luna's screen", no red "Live", no "From Browser, watch only"; under the picture what the bot does and OpenSky's logo, then "Take over", white with black words (the other way round on light), which becomes "Give back" while the person has it; the mockup shows "Stop", as Luna works on this Mac.
 - To build: the engine's pictures for the card and when a use begins and ends (asked of the controller), `screenNow` for a coding session, `take` on the Mac's take-over port (the bot waits before anything is pressed), MOSS Code on the Mac, Android; tests that look for "Live", "watch only" or "Click the page to take it over".
+
+## What moves when a question is answered (all devices, 2027-01-01)
+
+"you know our bounce animation when sending a message. Check if there's no bug when we answer a question card" (the owner). There were five, mended here:
+
+- Own words written as the answer come out of the message box like any message (phones and Mac; they only appeared).
+- "Done" goes away when several were picked: the card and everything over it go down on the spring (they jumped by the button's height).
+- iPhone and iPad: a question's card moves with the bubbles round it (`QuestionSeat`); it stood outside the spring and jumped while they swung.
+- iPhone and iPad: a picked answer is a message without a bubble. It counted as one, so everything hopped for room nobody took, and the thinking bubble stood too far below the card.
+- iPhone and iPad: the line over the bot's reply that names the question counts too; the chat jumped by its height when the reply came.
+
+To build: the same on Android (`MessageMotion.kt`), not looked at.
 
 ## The thinking line changes in a blur (all devices, 2026-12-29)
 

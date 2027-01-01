@@ -6,6 +6,8 @@ import SwiftUI
     private(set) var on = false
     private(set) var picture: UIImage?
     private(set) var now: BotScreenNow?
+    /// Said just before the screen comes or goes: the bubbles make room for it.
+    @ObservationIgnored var changes: () -> Void = {}
 
     /// One picture after the other for as long as the turn runs; then the card is gone.
     func follow(_ read: () async -> BotScreenNow?) async {
@@ -14,43 +16,72 @@ import SwiftUI
             guard !Task.isCancelled else { return }
             if let now {
                 picture = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)); self.now = now
-                if !on { on = true }
+                // Until it has looked there is the thinking bubble alone.
+                if !on, picture != nil { changes(); on = true }
             } else { ends() }
             try? await Task.sleep(for: .seconds(0.8))
         } while !Task.isCancelled
     }
-    func ends() { if on { on = false }; picture = nil; now = nil }
+    func ends() { if on { changes(); on = false }; picture = nil; now = nil }
 }
 
-/// What it sees while it uses the computer, with who does so under the picture; before it has looked, that bar alone. A press opens the page where the person takes over.
-struct ComputerCard: View {
+/// The screen the thinking bubble closes round while the computer is used, and what a press on it does.
+struct ScreenInBubble {
+    /// Whose it is: a bot's name, or a coding session's agent.
     let name: String
     let computer: ComputerInUse
-    let onOpen: () -> Void
+    let open: () -> Void
+}
+
+/// The ground of a thinking bubble round its row. While the computer is used the bubble closes round the screen too: the row stays on top,
+/// with OpenSky's logo at its right, the picture stands under it, and a rim goes round both. Without a screen it has no rim.
+struct AroundScreen: ViewModifier {
+    let screen: ScreenInBubble?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The phone's whole width; beside a wide page a set one, as the other cards.
     private var wide: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? .infinity : 420 }
-    private var words: String { computer.now?.words(name) ?? "" }
-    var body: some View {
-        Button(action: onOpen) {
-            VStack(spacing: 0) {
-                if let picture = computer.picture {
-                    Image(uiImage: picture).resizable().aspectRatio(picture.size.width / max(1, picture.size.height), contentMode: .fit)
-                        // The card's corners at its foot too; the bar's grey comes up beside them.
-                        .clipShape(BubbleRim.shape).bubbleRim()
-                }
-                HStack(spacing: 12) {
-                    Text(verbatim: words).font(.body).foregroundStyle(.primary).fadesWhenLong(wrapLines: 1).frame(maxWidth: .infinity, alignment: .leading)
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                content.frame(maxWidth: screen == nil ? nil : .infinity, alignment: .leading)
+                if screen != nil {
+                    // The row stays as high as the bubble was.
                     Image("opensky", bundle: .module).resizable().scaledToFit().frame(width: 26, height: 26)
+                        .padding(.vertical, -8).padding(.trailing, 13).transition(.opacity)
                 }
-                .padding(.leading, ChatRhythm.horizontal).padding(.trailing, 13).padding(.vertical, 11)
             }
-            .background(Theme.botBubble).clipShape(BubbleRim.shape).bubbleRim().contentShape(BubbleRim.shape)
+            if let screen { Picture(computer: screen.computer).transition(.opacity) }
         }
-        .buttonStyle(.plain)
-        .frame(maxWidth: wide)
-        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(words): \(computer.now?.title ?? "")")
-        .accessibilityHint("Opens its screen, where you can take over")
-        .accessibilityIdentifier("computer-card")
+        .frame(maxWidth: screen == nil ? nil : wide)
+        .background(Theme.botBubble).clipShape(BubbleRim.shape)
+        // Always there, so it grows with the bubble.
+        .overlay { BubbleRim.line.opacity(screen == nil ? 0 : 1) }
+        .contentShape(BubbleRim.shape).onTapGesture { screen?.open() }
+        .allowsHitTesting(screen != nil)
+        .animation(reduceMotion || Motion.stillForTests ? nil : WrittenStep.animation, value: screen != nil)
+    }
+
+    /// The newest picture, from edge to edge with the card's corners; the row's grey comes down beside the upper ones.
+    private struct Picture: View {
+        let computer: ComputerInUse
+        var body: some View {
+            if let picture = computer.picture {
+                Image(uiImage: picture).resizable().aspectRatio(picture.size.width / max(1, picture.size.height), contentMode: .fit)
+                    .clipShape(BubbleRim.shape).bubbleRim()
+            }
+        }
+    }
+}
+
+extension View {
+    /// How the bubble is read: its step, or with a screen in it the button that opens it.
+    @ViewBuilder func readsAsTurn(_ line: String, screen: ScreenInBubble?, id: String) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(screen.map { "\($0.computer.now?.words($0.name) ?? $0.name). \(line)" } ?? line)
+            .accessibilityHint(screen == nil ? "" : "Opens its screen, where you can take over")
+            .accessibilityAddTraits(screen == nil ? .updatesFrequently : [.updatesFrequently, .isButton])
+            .accessibilityAction { screen?.open() }
+            .accessibilityIdentifier(screen == nil ? id : "computer-card")
     }
 }

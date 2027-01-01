@@ -385,6 +385,8 @@ public actor FakeEngineClient: EngineClient {
             for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
             }
+            // An open question is in its conversation already, as the engine has it.
+            for (session, q) in SampleData.questions where session.hasPrefix("s_") { conversations[session, default: []].append(Self.asked(q, .open, at: conversations[session]?.last?.at ?? clock())) }
             replyFileBytes = SampleData.foundBytes
             for bot in ["juniper", "tansy", "wren", "ember", "fig", "pip"] {
                 for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
@@ -781,9 +783,13 @@ public actor FakeEngineClient: EngineClient {
     public func memory(bot: String) async throws -> [BotMemoryFile] { scenario == .everything ? SampleData.memory(for: bot) : [] }
     public func screenNow(bot: String) async throws -> BotScreenNow? {
         guard scenario == .everything || scenario == .computer, let b = botList.first(where: { $0.id == bot }) else { return nil }
+        if UserDefaults.standard.string(forKey: "use") == "late" {
+            guard let began, Date().timeIntervalSince(began) > 1.2 else { return nil }
+        }
         return Self.used(await MainActor.run { FakeMac.of(bot: b).now })
     }
-    /// `-use waiting|browser|held|other`: the card's other states.
+    private var began: Date?
+    /// `-use waiting|browser|held|other|late`: the card's other states; late: the picture comes a moment after the bot began.
     private static func used(_ now: BotScreenNow) -> BotScreenNow {
         var now = now
         switch UserDefaults.standard.string(forKey: "use") {
@@ -1194,17 +1200,23 @@ public actor FakeEngineClient: EngineClient {
         guard let q = SampleData.questions[session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
     }
+    private static func asked(_ q: AskQuestion, _ state: AskedQuestion.State, at: Int64) -> ChatMessage {
+        ChatMessage(id: q.callId, role: .note, text: "", at: at, question: AskedQuestion(callId: q.callId, parts: q.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: state))
+    }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
         try await maybeFail()
-        answeredQuestions.insert(question.callId)
+        answeredQuestions.insert(question.callId); began = Date()
         questionsAnswered.append((session, answers))
         // A bot's goes on in its conversation: the question as it was asked, the person's answer, and what the bot says to it.
         guard let bot = botList.first(where: { $0.mainSession == session }) else { return }
         let given = QuestionAnswer.shown(asked: question.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false)
         var said = ChatMessage(id: question.callId + "-answer", role: .user, text: QuestionAnswer.words(given), at: clock(), answersQuestion: question.callId)
         said.answers = given; said.answersQuestionText = question.text
-        let asked = ChatMessage(id: question.callId, role: .note, text: "", at: clock(), question: AskedQuestion(callId: question.callId, parts: question.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: .answered))
-        for m in [asked, said] { conversations[session, default: []].append(m); emit(.message(subject: session, m)) }
+        // Asked before in the conversation: that row is settled. Else it comes now, as it was asked.
+        let there = conversations[session]?.firstIndex { $0.question?.callId == question.callId }
+        if let there { conversations[session]![there].question?.state = .answered }
+        if there != nil { emit(.questionResolved(subject: session, callId: question.callId, state: .answered)) }
+        for m in (there == nil ? [Self.asked(question, .answered, at: clock())] : []) + [said] { conversations[session, default: []].append(m); emit(.message(subject: session, m)) }
         emit(.questionChanged(subject: session))
         statusLines[session] = "\(bot.name) is thinking"
         emit(.statusLine(subject: session, line: statusLines[session]!))

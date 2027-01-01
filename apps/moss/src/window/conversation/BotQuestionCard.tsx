@@ -37,9 +37,11 @@ export function optionsIn(q: QuestionView, answer: string | undefined): string[]
 /** The answers to a question when the person wrote `words` instead of picking on. */
 export const answersWith = (q: QuestionState, words: string): Record<string, string> => ({ ...Object.fromEntries(q.questions.map((x) => [x.question, words])), ...picked.get(q.callId) });
 
-export function BotQuestionCard({ question, name, answer }: {
+export function BotQuestionCard({ question, name, onResize, answer }: {
   question: QuestionState;
   name: string;
+  /** Its button comes or goes with what is being changed now. */
+  onResize?: () => void;
   /** The answers by each question's text; rejects when they did not go in. */
   answer: (answers: Record<string, string>) => Promise<unknown>;
 }) {
@@ -53,6 +55,7 @@ export function BotQuestionCard({ question, name, answer }: {
 
   /** A question has its answer: all of them go once no other waits. */
   const end = (i: number, mine: string[]): void => {
+    if (questions[i]!.multiSelect) onResize?.();
     const now = marks.map((m, j) => (j === i ? mine : m)), done = ended.map((d, j) => d || j === i);
     setMarks(now);
     setEnded(done);
@@ -65,6 +68,7 @@ export function BotQuestionCard({ question, name, answer }: {
   };
   const press = (i: number, label: string): void => {
     if (!questions[i]!.multiSelect) return end(i, [label]);
+    if (ended[i]) onResize?.();
     setEnded(ended.map((d, j) => d && j !== i));
     setMarks(marks.map((m, j) => (j !== i ? m : m.includes(label) ? m.filter((l) => l !== label) : questions[i]!.options.map((o) => o.label).filter((l) => l === label || m.includes(l)))));
   };

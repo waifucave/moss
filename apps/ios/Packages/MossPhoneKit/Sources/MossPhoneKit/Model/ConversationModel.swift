@@ -402,6 +402,8 @@ public final class ConversationModel {
 
     @ObservationIgnored private var comings = 0
     @ObservationIgnored private var comingEnded = false
+    /// Something in the chat is about to change its height: the bubbles go along as they do for a message.
+    func makesRoom() { movedAt = Self.uptime() }
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
@@ -531,7 +533,9 @@ public final class ConversationModel {
         // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
         if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
             let taken = draft
-            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
+            // These words leave the field like any others.
+            sending += 1
+            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { sending = max(0, sending - 1); return false }
             if draft == taken { draft = "" } else if draft.hasPrefix(taken) { draft.removeFirst(taken.count) }
             return true
         }

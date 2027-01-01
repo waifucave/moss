@@ -97,7 +97,7 @@ function sizeOf(el: HTMLElement): Size {
   return { w: el.offsetWidth - (right ?? top ?? 0), h: el.offsetHeight - (top ?? 0) };
 }
 
-const lineOf = (scroller: HTMLElement): HTMLElement | null => scroller.querySelector<HTMLElement>(":scope > [data-status-line] > .bubble");
+const lineOf = (scroller: HTMLElement): HTMLElement | null => scroller.querySelector<HTMLElement>(":scope > [data-status-line]:not([data-screen]) > .bubble");
 
 /** The step a thinking bubble says. */
 const stepOf = (line: HTMLElement): string => line.querySelector("[data-step]")?.textContent ?? "";

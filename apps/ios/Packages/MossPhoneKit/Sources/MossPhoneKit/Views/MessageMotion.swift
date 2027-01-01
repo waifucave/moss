@@ -61,8 +61,13 @@ enum MessageMotion {
 /// field are. A bubble's way is the height that came or went beneath it.
 @MainActor @Observable
 final class ChatRoom {
-    static let thinking = "thinking"
+    /// The thinking bubble alone, and with the screen in it.
+    static let thinking = "thinking", thinkingScreen = "thinking/screen"
     static func piece(_ row: String, _ i: Int) -> String { "\(row)/\(i)" }
+    /// The line over a reply that says what it answers.
+    static func quote(_ row: String) -> String { "quote/" + row }
+    /// A question's card: the same one in its own row and at the end, open and answered.
+    static func question(_ call: String) -> String { "question/" + call }
 
     /// The height of each measured bubble, with the gap over it.
     private(set) var heights: [String: CGFloat] = [:]
@@ -162,6 +167,18 @@ struct MakesRoom: ViewModifier {
         guard let room else { return 0 }
         moves.stands(at: place, in: room)
         return moves.way(in: room)
+    }
+}
+
+/// A question's card among the bubbles: its height counts, and it makes room as they do.
+struct QuestionSeat: ViewModifier {
+    let call: String
+    let place: BubblePlace
+    let room: ChatRoom?
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.question(call), $0) }
+            .modifier(MakesRoom(place: place, room: room))
     }
 }
 

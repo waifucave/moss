@@ -280,10 +280,17 @@ struct ConversationRows: View, Equatable {
                         .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))
                 }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
-                    if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
-                        AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
-                    } else {
-                        if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) }.modifier(LeavesForThread(id: m.id, flight: model.flight, line: true)) }
+                    if chat, let q = m.question {
+                        Group {
+                            if let open, q.callId == open.callId { answering(open) } else {
+                                AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
+                            }
+                        }
+                        .modifier(QuestionSeat(call: q.callId, place: places[m.rowID]?.end ?? BubblePlace(), room: room))
+                    } else if let open, m.question?.callId == open.callId { answering(open) } else {
+                        if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) }.modifier(LeavesForThread(id: m.id, flight: model.flight, line: true))
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.quote(m.rowID), $0) } }
+                            .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: chat ? room : nil)) }
                         if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
