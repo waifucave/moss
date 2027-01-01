@@ -584,7 +584,7 @@ export interface IpcHooks {
   /** A sealed button's answer: the app signs it with the answer key over the frame's own channel (§5.5; E-M3), the
    *  computer-use gate first, in the main process (B3). `senderKey` is the sender frame's own key, checked against the
    *  mint's binding (B4). */
-  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[], press?: PressRef, unlock?: { password: string; keep: boolean }): Promise<{ accepted: boolean; reason?: string; /** Why, for the card itself. */ say?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
+  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[], press?: PressRef, unlock?: { password: string; keep: false }): Promise<{ accepted: boolean; reason?: string; /** Why, for the card itself. */ say?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
   /** A sealed frame's page reports its own visibility (IOv2), so the main process can disarm the fallback once all of
    *  a card's buttons show (§5.5's fallback rule). Checked like the answer: the sender must be the sealed frame its
    *  token was served to. */

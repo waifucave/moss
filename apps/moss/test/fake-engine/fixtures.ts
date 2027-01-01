@@ -147,17 +147,17 @@ export function appCardsAt(now: number): Card[] {
   ];
 }
 
-/** A locked Mac that three bots need (engine: approvals/unlock-card.ts): with the password's field, with one kept, and back after a kept one no longer fits. */
+/** A locked Mac that three bots need (engine: approvals/unlock-card.ts): asked for the first time, with a password kept already, and back after the kept one no longer fits. */
 export const UNLOCK_KEPT = "card_kite_unlock";
 export function unlockCardsAt(now: number): Card[] {
   const card = (bot: string, name: string, note?: string): Card => sealedCard({
     id: `card_${bot}_unlock`, kind: "tool", access: "foreground", accessRow: "opensky:unlock-screen", computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
     fields: { ...(note === undefined ? {} : { reason: { type: "text", text: note } }), title: { type: "text", text: "Unlock Delta?" }, computer: { type: "text", text: "Studio" } },
-    options: [{ id: "unlock", kind: "approve", label: "Unlock" }, { id: "no", kind: "deny", label: "Not now" }],
-    say: { ask: "Unlock Delta?", labels: { title: "Request", computer: "Environment" }, said: ["computer", "title"], title: "Unlock Delta?", acts: ["reason"],
+    options: [{ id: "unlock", kind: "approve", label: "Unlock once" }, { id: "always", kind: "approve", label: "Always allow" }, { id: "no", kind: "deny", label: "Not now" }],
+    say: { ask: "Unlock Delta?", labels: { title: "Request", computer: "Environment" }, always: `Always allow counts for ${name} on Delta.`, said: ["computer", "title"], title: "Unlock Delta?", acts: ["reason"],
       line: `${name} needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when ${name} is done.` },
   } as Omit<Card, "hash">);
-  return [card("juniper", "Juniper"), card("kite", "Kite"), card("cobalt", "Cobalt", "That isn't Delta's password. Nothing was typed.")];
+  return [card("juniper", "Juniper"), card("kite", "Kite"), card("cobalt", "Cobalt", "The password kept on Delta is no longer right. Nothing was typed. Enter it again.")];
 }
 
 /** What a bot proposes to connect: two of the person's own apps on a Mac and a service with a sign-in, as the engine words and seals them. */

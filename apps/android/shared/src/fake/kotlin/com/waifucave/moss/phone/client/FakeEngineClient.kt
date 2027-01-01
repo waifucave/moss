@@ -260,6 +260,13 @@ class FakeEngineClient(
                 apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text("http://192.168.1.5:3128"), change = SettingChange.yes),
             SettingsEntry("opensky:connect", "opensky", "Connect Chrome", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("opensky:connect.state", "opensky", "OpenSky for Chrome", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("Connected")),
+            SettingsEntry("opensky:unlock.who", "opensky", "May unlock this Mac",
+                "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("who"), change = SettingChange.yes,
+                choices = listOf("who" to "Juniper, Notes", "bot:juniper" to "Remove Juniper", "session:s_notes" to "Remove Notes").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) }),
+            SettingsEntry("opensky:unlock", "opensky", "Password to unlock this Mac", "Kept on Studio alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("kept"), change = SettingChange.yes,
+                choices = listOf(SettingChoice(SettingValue.Text("kept"), "Kept"), SettingChoice(SettingValue.Text("removed"), "Delete"))),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
@@ -421,7 +428,7 @@ class FakeEngineClient(
             Scenario.unlockScreen, Scenario.unlockKept, Scenario.unlockWrong -> {
                 val card = SampleData.unlockCard
                 cardList = mutableListOf(if (scenario == Scenario.unlockWrong)
-                    card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.wrongPassword))) else card)
+                    card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.changedPassword))) else card)
             }
             Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
             Scenario.connectThere -> {
@@ -1738,13 +1745,13 @@ class FakeEngineClient(
 
     override suspend fun cards(): List<Card> { maybeFail(); return cardList.toList() }
     override suspend fun unlockAbout(card: String): UnlockAbout? =
-        if (card == SampleData.unlockCard.id) SampleData.unlockAbout.copy(field = scenario != Scenario.unlockKept) else null
+        if (card == SampleData.unlockCard.id) SampleData.unlockAbout.copy(kept = scenario == Scenario.unlockKept) else null
 
-    /** Record only the request and its switch. No typed value is retained. */
-    val unlockEntries = mutableListOf<Pair<String, Boolean>>()
-    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? {
+    /** Record only the request. No typed value is retained. */
+    val unlockEntries = mutableListOf<String>()
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? {
         check(about == unlockAbout(card) && about.field)
-        unlockEntries.add(card to keep)
+        unlockEntries.add(card)
         return if (password == "made up for a test") null else SampleData.wrongPassword
     }
 

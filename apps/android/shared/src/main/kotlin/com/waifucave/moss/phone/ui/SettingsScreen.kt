@@ -640,7 +640,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { helpEntry = null },
             title = { Text(phoneText(entry.tabName())) },
-            text = { Text(phoneText(entry.help ?: "")) },
+            text = { Text(if (entry.id in UNLOCK_ROWS) unlockWords(entry.help ?: "") else phoneText(entry.help ?: "")) },
             confirmButton = {
                 TextButton(onClick = { helpEntry = null }) { Text("OK", color = c.text) }
             },
@@ -805,8 +805,8 @@ internal fun SettingEntryRow(
     val editable = model.canEdit(entry)
     val hereLine = if (entry.change == SettingChange.here) entry.hereLine else null
     val errorText = model.error(entry)
-    // The local model's download says where it stands in a sentence: under its label, whole, as large text has it.
-    val largeText = LocalDensity.current.fontScale >= 1.5f || entry.id == "model.localFiles"
+    // The local model's download says where it stands in a sentence, and who may unlock a Mac is a list of names: under its label, whole, as large text has it.
+    val largeText = LocalDensity.current.fontScale >= 1.5f || entry.id == "model.localFiles" || entry.id == "opensky:unlock.who"
 
     Column(
         Modifier
@@ -1116,7 +1116,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
     val c = MossTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (entry.id.startsWith("opensky:")) entry.title else phoneText(entry.title),
+            if (entry.id.startsWith("opensky:") && entry.id !in UNLOCK_ROWS) entry.title else phoneText(entry.title),
             style = MossType.body,
             color = c.text,
             modifier = Modifier.weight(1f, fill = false),
