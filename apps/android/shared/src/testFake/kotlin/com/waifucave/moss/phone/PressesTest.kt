@@ -292,12 +292,14 @@ class PressesTest {
         client.no["goBack"] = "The files changed since you looked."
         tool("Rewind")
         tap("choose-point")
-        waitFor(hasText("Restore files"))
-        tap(words("Restore files").performScrollTo())
+        // (Its page is called so too.)
+        val restore = hasText("Restore files") and hasClickAction()
+        waitFor(restore)
+        tap(compose.onNode(restore).performScrollTo())
         says("The files changed since you looked.")
         words("Change · Toolbar.kt").assertExists()
         client.no.clear()
-        tap(words("Restore files").performScrollTo())
+        tap(compose.onNode(restore).performScrollTo())
         says("Restored 1 files.")
         compose.onNodeWithTag("choose-point").assertExists()
     }

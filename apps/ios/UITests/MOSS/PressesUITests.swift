@@ -47,15 +47,15 @@ final class PressesUITests: XCTestCase {
     }
 
     func testABotIsArchived() {
-        let it = open(["-screen", "conversation", "-open", "luna", "-scenario", "quiet", "-settingsTab", "bot", "-refusesOnce"])
+        let it = open(["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-settingsTab", "bot", "-refusesOnce"])
         XCTAssertTrue(it.app.segmentedControls.buttons["Conversation"].firstMatch.waitForExistence(timeout: 40))
         it.app.segmentedControls.buttons["Conversation"].firstMatch.tap()
         it.press("archive-bot"); it.press("Archive", besides: "archive-bot")
-        it.says("Luna is in the middle of a turn.")
+        it.says("Alpha is in the middle of a turn.")
         it.press("archive-bot"); it.press("Archive", besides: "archive-bot")
         XCTAssertTrue(it.element("archive-bot").waitForNonExistence(timeout: 15))
         XCTAssertTrue(it.element("bot-top-name").waitForExistence(timeout: 15))
-        XCTAssertNotEqual(it.element("bot-top-name").label, "Luna")
+        XCTAssertNotEqual(it.element("bot-top-name").label, "Alpha")
     }
 
     func testATurnIsStopped() {

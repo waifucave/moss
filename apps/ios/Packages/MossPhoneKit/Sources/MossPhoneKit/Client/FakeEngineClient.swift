@@ -312,7 +312,7 @@ public actor FakeEngineClient: EngineClient {
         if Self.refusesOnce, refusedOnce.insert(words).inserted { throw EnvironmentRefused(words: words) }
     }
     private static let hostRefusals = ["main.set": "Laptop runs an older MOSS.", "device.revoke": "Its bots are still moving.", "device.leave": "Nobody could be asked.",
-        "bot.remove": "Luna is in the middle of a turn.", "account.signOut": "A backup is running.", "account.signIn": "No browser opens there.",
+        "bot.remove": "Alpha is in the middle of a turn.", "account.signOut": "A backup is running.", "account.signIn": "No browser opens there.",
         "secret.remove": "The keychain is locked.", "plugin.pin": "An update of it is running.", "session.connectorSignIn": "No browser opens there."]
     public func setFail(_ f: Failure?) { failNext = f }
 

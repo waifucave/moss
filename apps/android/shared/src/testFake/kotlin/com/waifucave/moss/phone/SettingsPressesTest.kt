@@ -38,8 +38,8 @@ class SettingsPressesTest {
     /** The cards' own clock: one that comes takes no press in its first moment. */
     private var clock = 0L
 
-    private fun show(scenario: Scenario, app: PhoneApp = PhoneApp.moss, bot: Bot? = null, left: () -> Unit = {}): Refusing {
-        val client = Refusing(FakeEngineClient(scenario))
+    private fun show(scenario: Scenario, app: PhoneApp = PhoneApp.moss, bot: Bot? = null, prepare: (FakeEngineClient) -> Unit = {}, left: () -> Unit = {}): Refusing {
+        val client = Refusing(FakeEngineClient(scenario).also(prepare))
         val model = SettingsModel(client, "1.0 (1)", app, editingBot = bot)
         val cards = CardsModel(client, app, now = { SampleData.now }, tick = SteadyClock { clock })
         compose.setContent {
@@ -69,8 +69,7 @@ class SettingsPressesTest {
     }
 
     @Test fun anotherEnvironmentIsMadeTheMainOne() {
-        val client = show(Scenario.quiet)
-        client.engine.turnOn("laptop0000000002")
+        val client = show(Scenario.quiet, prepare = { it.turnOn("laptop0000000002") })
         client.no["main.set"] = "Laptop runs an older MOSS."
         press("settings-tab-devices", "settings-device-studio0000000001", "settings-device-transfer", "settings-device-to-laptop0000000002")
         says("Laptop runs an older MOSS.")
@@ -124,21 +123,21 @@ class SettingsPressesTest {
 
     @Test fun aBotIsArchived() {
         var left = false
-        val luna = SampleData.bots.first { it.id == "luna" }
-        val client = show(Scenario.quiet, bot = luna) { left = true }
-        client.no["bot.remove"] = "Luna is in the middle of a turn."
+        val alpha = SampleData.bots.first { it.id == "alpha" }
+        val client = show(Scenario.quiet, bot = alpha) { left = true }
+        client.no["bot.remove"] = "Alpha is in the middle of a turn."
         press("archive-bot")
         compose.onNodeWithText("Bring it back", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("Archive").onLast().performClick()
         compose.waitForIdle()
-        says("Luna is in the middle of a turn.")
+        says("Alpha is in the middle of a turn.")
         assertFalse(left)
         client.no.clear()
         press("archive-bot")
         compose.onAllNodesWithText("Archive").onLast().performClick()
         compose.waitForIdle()
         assertTrue(left)
-        assertTrue(kotlinx.coroutines.runBlocking { client.engine.bots() }.none { it.id == "luna" })
+        assertTrue(kotlinx.coroutines.runBlocking { client.engine.bots() }.none { it.id == "alpha" })
     }
 
     @Test fun theAccountSignsOutAndInAgain() {
