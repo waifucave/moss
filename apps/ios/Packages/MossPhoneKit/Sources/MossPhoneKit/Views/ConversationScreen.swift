@@ -252,9 +252,20 @@ public struct ConversationScreen: View {
                     if model.hasEarlier {
                         Button {
                             Task {
-                                await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
+                                #if DEBUG
+                                PageTimes.shared.asks()
+                                #endif
+                                await model.loadEarlier {
+                                    #if DEBUG
+                                    PageTimes.shared.arrives()
+                                    #endif
+                                    keptPlace.keep(in: edges.top.scrollView)
+                                }
                                 await FrameClock.presented()
                                 keptPlace.settle()
+                                #if DEBUG
+                                PageTimes.shared.stands(of: model.messages.count)
+                                #endif
                             }
                         } label: {
                             // One small line, and 44 points for the finger: only its own free space above and below takes the press too.

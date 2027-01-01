@@ -386,10 +386,12 @@ jobs:
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
-          status=0
-          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -only-testing:MOSSPageUITests/CharacterOnEngineUITests -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/character.xcresult" > "$RUNNER_TEMP/character.log" 2>&1 || status=$?
-          grep -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " "$RUNNER_TEMP/character.log" | cut -c1-400 || true
-          echo "How far she came:"; xcrun simctl spawn "$SIM" log show --style compact --last 50m --predicate 'subsystem == "com.waifucave.moss.ios" AND category == "character"' 2>&1 | cut -c1-200 | tail -120 || true
+          # (Said as it comes: a job cut at its limit still shows how far the rows were.)
+          set +e
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -only-testing:MOSSPageUITests/CharacterOnEngineUITests -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/character.xcresult" 2>&1 | tee "$RUNNER_TEMP/character.log" | grep --line-buffered -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " | grep --line-buffered -oE "^.{1,400}"
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "How far she came:"; xcrun simctl spawn "$SIM" log show --style compact --last 50m --predicate 'subsystem == "com.waifucave.moss.ios" AND (category == "character" OR category == "chat")' 2>&1 | cut -c1-320 | tail -160 || true
           for png in "$(xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios.pagetests.xctrunner data || true)"/tmp/moss-engine-character-*.png; do
             [ -f "$png" ] || continue
             n="$(basename "$png")"; echo "@@BEGIN after $n $(stat -f%z "$png") $(shasum -a 256 "$png" | cut -d' ' -f1)"; base64 -i "$png" | fold -w 200 | sed 's/^/@@D /'; echo "@@END $n"

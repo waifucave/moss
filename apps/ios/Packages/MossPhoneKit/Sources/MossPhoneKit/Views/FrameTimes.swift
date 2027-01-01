@@ -1,5 +1,54 @@
 #if DEBUG
+import OSLog
 import SwiftUI
+
+private let chatLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.waifucave.moss.phone", category: "chat")
+
+/// The frames of a stretch of time: how long each stood, and how many refreshes of the display went by without a new one.
+@MainActor
+final class FrameCount: NSObject {
+    private var link: CADisplayLink?
+    private var before: Double?
+    private(set) var took: [Double] = []
+    private(set) var dropped = 0
+    func start() {
+        link?.invalidate()
+        (before, took, dropped) = (nil, [], 0)
+        let l = CADisplayLink(target: self, selector: #selector(frame))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+    func stop() { link?.invalidate(); link = nil }
+    @objc private func frame(_ l: CADisplayLink) {
+        defer { before = l.timestamp }
+        guard let before, l.duration > 0 else { return }
+        took.append(l.timestamp - before)
+        dropped += max(0, Int(((l.timestamp - before) / l.duration).rounded()) - 1)
+    }
+    var said: String { "\(dropped) of \(took.count + dropped) frames dropped, the longest \(Int((took.max() ?? 0) * 1000)) ms" }
+}
+
+/// What a page of earlier messages takes, in the app's log: from the press until it is read, from there until it stands on the screen, and the frames from the
+/// press until a second after.
+@MainActor
+final class PageTimes {
+    static let shared = PageTimes()
+    private let frames = FrameCount()
+    private var asked = 0.0, came: Double?
+    private var now: Double { ProcessInfo.processInfo.systemUptime }
+    func asks() { asked = now; came = nil; frames.start() }
+    func arrives() { came = now }
+    func stands(of messages: Int) {
+        guard let came else { frames.stop(); return }
+        let stands = now, asked = self.asked
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            guard asked == self.asked else { return }
+            frames.stop()
+            chatLog.notice("earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; \(self.frames.said, privacy: .public)")
+        }
+    }
+}
 
 /// How long the longest frame is when something comes into the open conversation. Off unless the app is launched with `-frameTimes`;
 /// with `-scenario botStepsLong -messages 1000` over a conversation as long as asked. The numbers stand at the top of the
@@ -69,6 +118,8 @@ struct ReadsBack: ViewModifier {
         try? await Task.sleep(for: .seconds(max(8, Self.after)))
         let from = place.shape.y, start = ProcessInfo.processInfo.systemUptime
         var before = start, took: [Double] = [], empties = 0, most: CGFloat = 0
+        let frames = FrameCount()
+        frames.start()
         while before - start < 4, place.shape.y > 1 {
             position.scrollTo(y: max(0, from - CGFloat((before - start) * Self.speed)))
             await FrameClock.presented()
@@ -78,9 +129,11 @@ struct ReadsBack: ViewModifier {
             let empty = sight.empty(above: s.content - s.y - s.height, height: s.height)
             if empty > 1 { empties += 1; most = max(most, empty) }
         }
+        frames.stop()
         let sorted = took.sorted()
         func ms(_ s: Double) -> Int { Int(s * 1000) }
-        said = "went \(Int(from - place.shape.y)) of \(Int(from)) in \(took.count) steps; ms middle \(ms(sorted.isEmpty ? 0 : sorted[sorted.count / 2])) most \(ms(sorted.last ?? 0)) over 50: \(took.filter { $0 > 0.05 }.count); empty in sight \(empties) times, most \(Int(most)) points"
+        said = "went \(Int(from - place.shape.y)) of \(Int(from)) in \(took.count) steps; ms middle \(ms(sorted.isEmpty ? 0 : sorted[sorted.count / 2])) most \(ms(sorted.last ?? 0)) over 50: \(took.filter { $0 > 0.05 }.count); empty in sight \(empties) times, most \(Int(most)) points; \(frames.said)"
+        chatLog.notice("read back: \(said, privacy: .public)")
         print("IW read back at \(Int(Self.speed)): \(said)")
     }
 }
