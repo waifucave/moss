@@ -8,6 +8,7 @@ struct RepositorySection: View {
     @State private var branches: BranchList?
     @State private var points: FilePoints?
     @State private var failed = false
+    @State private var why: String?
     @State private var unlink: RepositoryChanges.Pull?
     @State private var creating = false
     @State private var loadedRevision: Int?
@@ -83,11 +84,11 @@ struct RepositorySection: View {
             Button("Unlink", role: .destructive) {
                 Task {
                     do { try await sessions.repository.repositoryAction(session, .unlinkPR(pull.url)); revision += 1 }
-                    catch { failed = true }
+                    catch { why = (error as? EnvironmentRefused)?.words; failed = true }
                 }
             }
         } message: { _ in Text("The pull request stays open on GitHub.") }
-        .alert("Couldn’t remove the link", isPresented: $failed) { Button("OK") {} }
+        .alert("Couldn’t remove the link", isPresented: $failed) { Button("OK") {} } message: { if let why { Text(why) } }
     }
 
     static func pullLink(_ address: String) -> URL? {

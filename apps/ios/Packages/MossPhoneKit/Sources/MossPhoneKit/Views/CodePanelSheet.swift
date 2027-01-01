@@ -200,6 +200,7 @@ private struct SessionPatch: View {
     @Environment(\.codeAppearance) private var codeAppearance
     @State private var updating = false
     @State private var failed = false
+    @State private var why: String?
 
     var body: some View {
         ScrollView {
@@ -247,7 +248,7 @@ private struct SessionPatch: View {
                         do {
                             try await model.repository.repositoryAction(session, .seen(path: file.path, mark: mark, seen: !was))
                             seen = !was; changed()
-                        } catch { failed = true }
+                        } catch { why = (error as? EnvironmentRefused)?.words; failed = true }
                     }
                 }.disabled(updating)
             }
@@ -258,7 +259,7 @@ private struct SessionPatch: View {
                 } label: { Label(phoneText("Open file"), moss: .file) }
             }
         }
-        .alert("Couldn’t mark these changes", isPresented: $failed) { Button("OK") {} }
+        .alert("Couldn’t mark these changes", isPresented: $failed) { Button("OK") {} } message: { if let why { Text(why) } }
     }
 }
 
