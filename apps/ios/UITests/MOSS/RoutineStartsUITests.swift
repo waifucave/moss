@@ -44,7 +44,7 @@ final class RoutineStartsUITests: XCTestCase {
         from.typeText("anna@example.com")
         app.buttons["Create"].tap()
         XCTAssertTrue(name.waitForNonExistence(timeout: 15))
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'When a mail comes from anna@example.com in Gmail'", typed)).firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND value CONTAINS 'When a mail comes from anna@example.com in Gmail'", typed)).firstMatch.waitForExistence(timeout: 15))
     }
 
     /// What starts it is picked in the system's menu; the bot's sign-in is a switch, in the new one and in the one that is there.

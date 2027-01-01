@@ -46,6 +46,8 @@ class RoutineStartsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private lateinit var fake: FakeEngineClient
 
+    /** What a row isn't written with but read out. */
+    private fun readOut(words: String) = androidx.compose.ui.test.SemanticsMatcher("read out: $words") { words in it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.StateDescription) { "" } }
     private fun there(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     private fun until(tag: String) { compose.waitUntil(20_000) { there(tag) }; compose.waitForIdle() }
     private fun gone(tag: String) { compose.waitUntil(20_000) { !there(tag) }; compose.waitForIdle() }
@@ -96,7 +98,7 @@ class RoutineStartsUiTest {
         gone("routine-name")
         val sent = JSONObject(fake.hostCalls.last { it.first == "routine.create" }.second)
         assertEquals("gmail" to "anna@example.com", sent.getJSONObject("trigger").let { it.getString("type") to it.getJSONObject("fields").getString("from") })
-        compose.waitUntil(20_000) { compose.onAllNodes(hasText("When a mail comes from anna@example.com in Gmail", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodes(readOut("When a mail comes from anna@example.com in Gmail")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun theBotsSignInIsASwitchInANewOneAndInOneThatIsThere() {
