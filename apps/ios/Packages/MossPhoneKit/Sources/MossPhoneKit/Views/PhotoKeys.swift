@@ -98,7 +98,7 @@ struct PhotoPanel: View {
     /// Apple's picker keeps what it found when it is told to look for nothing: after a search another one takes its place.
     @State private var searches = 0
     @State private var ready = false
-    /// It is told its colour, and is a point higher for it.
+    /// It is told its colour, and stands lower for it.
     @State private var told = false
     /// How high the page is without the keys: a search brings them up, and the page's own measure may shrink for them.
     @State private var room: CGFloat = 0
@@ -128,8 +128,8 @@ struct PhotoPanel: View {
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
             .animation(motion, value: ready)
-            // What is found stands over the keys. (Apple's picker hears of its colour only together with a new size: for that it gets one point more for a moment.)
-            .padding(.bottom, max(0, underKeys - Self.gap) + (told ? 0 : 1))
+            // What is found stands over the keys. (Apple's picker takes its colour only together with a new height, and a point is too little: unseen, it stands a good part lower for a moment.)
+            .padding(.bottom, max(0, underKeys - Self.gap) + (told ? 0 : 90))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.cardGround)
             .overlay(alignment: .top) { handle }
