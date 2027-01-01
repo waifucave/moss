@@ -147,7 +147,12 @@ for (const [app, p] of Object.entries(pages)) {
       const body = own();
       expect(body).toMatch(/Alpha wants the answer “Open”\..*Alpha: “I need it to run your command\.”.*class="access-asks".*macOS asks.*“claude” is an app downloaded from the Internet\..*MOSS can then open programs/s);
       expect(body).not.toContain("macOS: ");
-      expect(buttons(body)).toEqual([["b0", "Cancel", true], ["b1", "Open", true], ["always", "Always allow", true], ["no", "Not now", false]]);
+      expect(buttons(body)).toEqual([["b0", "Cancel", true], ["b1", "Open", true], ["always", "Always allow", false], ["no", "Not now", false]]);
+    });
+
+    test("macOS's buttons stand together, and MOSS's own two after them in one quiet look", () => {
+      const groups = own().split('<div class="access-of">').slice(1).map((g) => [...g.matchAll(/class="seal-button"( data-own="yes")?( data-secondary="yes")? data-option="(\w+)"/g)].map((m) => [m[3], m[1] !== undefined]));
+      expect(groups).toEqual([[["b0", false], ["b1", false]], [["always", true], ["no", true]]]);
     });
 
     test("in Japanese MOSS's words are said so; macOS's and the bot's stay as they are, its buttons too", () => {

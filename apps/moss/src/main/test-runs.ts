@@ -1188,10 +1188,12 @@ export const SCENES: readonly Scene[] = [
   { name: "unlock-field", cards: "unlock", go: { bot: "juniper", panel: false, strip: false } },
   { name: "unlock-kept", cards: "unlock", go: { bot: "kite", panel: false, strip: false } },
   { name: "unlock-wrong", cards: "unlock", go: { bot: "cobalt", panel: false, strip: false } },
+  { name: "unlock-routine", cards: "unlock", go: { bot: "fern", panel: false, strip: false } },
   { name: "macos-asks", cards: "macos", go: { bot: "juniper", panel: false, strip: false } },
   { name: "macos-asks-largest", cards: "macos", go: { bot: "juniper", panel: false, strip: false }, zoom: 1.75 },
   { name: "macos-given", cards: "macos", go: { bot: "kite", panel: false, strip: false } },
   { name: "macos-stays", cards: "macos", go: { bot: "cobalt", panel: false, strip: false } },
+  { name: "macos-routine", cards: "macos", go: { bot: "fern", panel: false, strip: false } },
   { name: "app-access-list", cards: "app", go: { page: "settings", section: "opensky", strip: false } },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line

@@ -112,6 +112,9 @@ export interface MossApprovalRequest extends ApprovalRequest {
    *  to use TextEdit?"). `who`: the asker's name where it is no bot; `title`: the whole question, where the card asks something else about that app (browser-choice.ts); `on`: the app's environment, when it isn't the conversation's. Never from a
    *  requester outside the core. */
   access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string; title?: string; };
+  /** Its card comes in a turn the bot began by itself as well (`raiseHeld`): the Mac itself stands in the way, its lock or a question of macOS, and nobody
+   *  would hear of it otherwise (the owner, 2027-01-01: a routine stood before macOS's question, and nobody was asked). */
+  evenUnasked?: true;
 }
 
 /** A bot's name as the user sees it: in the app's language when the name has one, else its English, the usual
@@ -434,8 +437,9 @@ export class MossApprovalBroker implements ApprovalBroker {
    *  ended. Returns the card's id, or undefined once the broker is closed. */
   raiseHeld(req: ApprovalRequest, settled: (d: ApprovalDecision) => void): string | undefined {
     if (this.#closed) return undefined;
-    // An app's own question ("Allow it to use this app?") from a turn the bot began by itself: no answer yet, and the bot asks in words.
-    if ((req as MossApprovalRequest).access !== undefined && req.session !== undefined && this.#unasked?.(req.session) === true) return undefined;
+    // An app's own question ("Allow it to use this app?") from a turn the bot began by itself: no answer yet, and the bot asks in words (the owner,
+    // 2026-12-24: a turn nobody asked for shows no card). The two about the Mac itself are the exception (`evenUnasked`).
+    if ((req as MossApprovalRequest).access !== undefined && (req as MossApprovalRequest).evenUnasked !== true && req.session !== undefined && this.#unasked?.(req.session) === true) return undefined;
     let id: string | undefined;
     void this.#showCard(req, undefined, (cardId) => { id = cardId; }, true).then(settled);
     return id;

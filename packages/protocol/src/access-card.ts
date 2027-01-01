@@ -127,6 +127,10 @@ export const ACCESS_CARD_CSS = `
 .own-access .state:empty { display: none }
 .access-answers { display: grid; grid-template-columns: 1fr auto; align-items: start }
 .access-shown { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; grid-column: 2; grid-row: 1; z-index: 1 }
+/* A question of macOS: its buttons stand together, and MOSS's own answers after them, a little apart where they come under them. */
+.access-shown:has(> .access-of) { gap: 16px 8px }
+.access-of { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0 }
+.own .seal-button[data-own="yes"] { background: var(--seal-control); color: var(--seal-text) }
 /* Beside "More options" two answers stand under each other where a row is too narrow. */
 .access-more ~ .access-shown { max-width: calc(100vw - 154px) }
 .access-more { grid-column: 1 / -1; grid-row: 1; min-width: 0 }
@@ -136,6 +140,13 @@ export const ACCESS_CARD_CSS = `
 .access-more[open] > summary::after { margin-top: 3px; transform: rotate(225deg) }
 .access-rest { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 10px }
 `;
+
+/** The answers in view. Of a question of macOS: macOS's buttons, then MOSS's own ("Always allow", "Not now"), each kind in its own group. */
+export function accessShownHtml<T extends { id: string }>(shown: readonly T[], asks: boolean, button: (o: T) => string): string {
+  if (!asks) return shown.map(button).join("\n");
+  const of = (mac: boolean): string => { const some = shown.filter((o) => QUESTION_BUTTON_ID.test(o.id) === mac); return some.length === 0 ? "" : `<div class="access-of">${some.map(button).join("\n")}</div>`; };
+  return of(true) + of(false);
+}
 
 /** The icons an app's main process holds for such cards: asked for once when a card arrives, so the page is drawn with it at once. An icon is
  *  the same for every card about that app; one the environment doesn't have is asked for again with the next card. */

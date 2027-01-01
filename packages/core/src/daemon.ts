@@ -4411,8 +4411,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const tellOfAccess = (session: string, text: string): void => {
     const host = daemonParts?.bots?.host;
     const view = host?.get(session);
-    // A routine's run is over by the time an answer comes, and nobody reads in it: the answer counts from its next run on.
-    if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
+    // A routine's run that is over by the time an answer comes is told nothing: nobody reads in it, and the answer counts from its next run on.
+    if (host === undefined || view === undefined || (view.kind === "side-thread" && host.turnOrigin(session) === undefined) || view.status === "stopped" || view.status === "failed") return;
     void host.deliver(session, { from: "notice", label: APP_ACCESS_LABEL, text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
   };
   const waitsForApp = (session: string, app: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, app); };
@@ -4509,17 +4509,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     computer: accessComputer, tell: tellOfAccess, always: questionAlways, called: (who) => who.named ?? calledBy(who.session, who.bot) ?? "A bot", log: (line) => console.error(line),
     show: (card, who, answered) => daemonParts?.broker?.raiseHeld(questionRequest(card, { session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), waits: who.waits, named: askerName(who.session, who.bot) }, accessComputer(), accessComputer()),
       (d) => answered(questionAnswerOf(d, card.buttons.length))),
-    withdraw: (cardId) => { daemonParts?.broker?.withdrawHeld({ cardId }); },
+    withdraw: (cardId) => { daemonParts?.broker?.withdrawHeld({ cardId }); }, said: (session) => questionTurn(session)?.said,
   });
   const questionTurn = (session: string): QuestionTurn | undefined => questionTurnOf(daemonParts?.bots?.host, session);
   const questionWho = async (as: Caller, session: string): Promise<QuestionAsker | undefined> => {
     if (as.kind === "peer") return accessLink?.questionAsker(as.device, session);
     const turn = as.kind === "session" ? questionTurn(session) : undefined, who = turn === undefined ? undefined : await accessWho(as, session);
-    return who === undefined || turn === undefined || who.bot !== turn.bot ? undefined : { ...who, ...turn };
+    if (who === undefined || turn === undefined || who.bot !== turn.bot) return undefined;
+    const { main, ...now } = turn;
+    return { ...who, ...now, ...(main === undefined ? {} : { home: { session: main, bot: turn.bot!, waits: false } }) };
   };
   /** macOS and the OpenSky here let an allowed app be looked at behind the lock. */
   const seesWhileLocked = (): boolean => process.platform === "darwin" && pluginMcp?.worksWhileLocked() === true;
   const screenLock = new ScreenLock({
+    turn: async (who) => {
+      const at = who.there === undefined ? undefined : partsOfPeerSession(who.session), kind = daemonParts?.bots?.host.get(who.session)?.kind;
+      return at !== undefined ? accessLink?.questionAsker(at.device, at.session) : questionWho({ kind: "session", sessionId: who.session, ...(kind === undefined ? {} : { sessionKind: kind }), ...(who.bot === undefined ? {} : { bot: who.bot }) } as Caller, who.session);
+    },
+    said: (session) => questionTurn(session)?.said,
     display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock, ...(screenOpener === undefined ? {} : { opener: screenOpener, always: unlockAlways }), cards: unlockCards, called: (who) => calledBy(who.top ?? who.session, who.bot),
     key: async () => { const box = await BoxKey.loadOrCreate(contractSecrets); return { key: box.publicKeyBase64Url, open: (ask, sealed) => openPassword(box, ask, sealed) }; },
     named: (who) => askerName(who.session, who.bot, who.agent), behind: () => seesWhileLocked() && appsWhileLockedFrom(settings), blind: (on) => { botScreens.blind(on); daemonParts?.screen?.host.blind(on); }, log: (line) => console.error(line),

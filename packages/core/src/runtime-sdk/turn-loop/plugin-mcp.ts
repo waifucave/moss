@@ -906,7 +906,11 @@ export class PluginMcp {
           const said = await this.#cards.under(`${key}\0${session}`, () => access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
-          }, request: (method, params) => client.request(method, params, { timeoutMs: 30_000 }) }));
+          }, request: async (method, params) => {
+            // (The server as it is when this is asked: it may have been started anew since, or be another version's.)
+            if (this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin is off");
+            return this.#client(key, plugin, name, type).request(method, params, { timeoutMs: 30_000 });
+          } }));
           if (typeof said === "string" || "accept" in said) return said;
           running.refusals.add(said.refused);
           return "decline";

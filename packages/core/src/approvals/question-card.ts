@@ -1,7 +1,7 @@
 // The card about a question of macOS a bot needs answered ("“claude” is an app downloaded from the Internet. Are you sure you want to open it?"), where the
 // bot's conversation is (approvals/system-question.ts). It shows at every level, Fully automatic too, until "Always allow" for that one bot.
 //
-// * **Whose words are whose.** The title and the sentence are MOSS's own. What the bot says it needs it for stands after its name, in quotes (`reason`); what
+// * **Whose words are whose.** The title and the sentence are MOSS's own. What the bot says it needs it for stands after its name, and the routine's or task's, in quotes (`reason`); what
 //   macOS asks stands after "macOS:" (`detail`), with the buttons as macOS names them, told apart by their ids (`QUESTION_BUTTON_ID`): no client translates
 //   those, and none of them is drawn as the one to press. The bot's wish is named in the sentence and nowhere else.
 // * **One card, one answer.** A button of macOS answers this question alone. "Always allow" is the person's word for this bot (system-question.ts) and no
@@ -27,6 +27,8 @@ export interface QuestionCard {
   buttons: string[];
   wants: string;
   why: string;
+  /** The routine or the task that asks, where it isn't the conversation itself. */
+  by?: string;
   /** "Always allow" was just given: the same question again, for its own answer. */
   given?: true;
   /** This bot has "Always allow" already, and something else began its turn: the card doesn't offer it again. */
@@ -54,10 +56,10 @@ export function questionRequest(q: QuestionCard, who: UnlockAsker, computer: str
   const title = ended?.[0] ?? `Answer macOS on ${place}?`;
   return {
     kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer],
-    effect: "screen", cardAlways: true,
+    effect: "screen", cardAlways: true, evenUnasked: true,
     access: { kind: "foreground", row: accessRowId(APP_ACCESS_QUESTION), name: place, title, on: place },
     fields: {
-      ...(ended === undefined ? { reason: { type: "text", text: `${named}: “${line(q.why)}”` } } : {}), detail: { type: "text", text: `macOS: ${asks}` },
+      ...(ended === undefined ? { reason: { type: "text", text: `${named}${q.by === undefined ? "" : ` · ${line(q.by)}`}: “${line(q.why)}”` } } : {}), detail: { type: "text", text: `macOS: ${asks}` },
       computer: { type: "text", text: plainOf(computer) },
     },
     options: ended !== undefined ? [{ id: "ok", kind: "deny", label: "OK" }] : [

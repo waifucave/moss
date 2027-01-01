@@ -6,8 +6,9 @@ import { AccessLink, type AccessConversation } from "../../src/approvals/app-acc
 import { AppAccess, accessRowId } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { questionAnswerOf, questionRequest } from "../../src/approvals/question-card";
-import { isOwnPermission, questionAskedLine, questionTurnOf, questionWord, QuestionAsked, SystemQuestions, type QuestionAsker, type QuestionDoor, type QuestionTurn } from "../../src/approvals/system-question";
+import { isOwnPermission, questionAskedLine, questionStandsLine, questionTurnOf, questionWord, QuestionAsked, SystemQuestions, type QuestionAsker, type QuestionDoor, type QuestionTurn } from "../../src/approvals/system-question";
 import { UnlockAlways, type UnlockHolder } from "../../src/approvals/unlock-always";
+import type { TurnInput } from "../../src/contracts/session-host";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 
@@ -60,6 +61,8 @@ function environment(name: string, o: { level?: Level; unasked?: boolean } = {})
   };
 }
 const bot: QuestionAsker = { session: "s_alpha", bot: "alpha", waits: false, said: 1 }, beta: QuestionAsker = { session: "s_beta", bot: "beta", waits: false, said: 1 };
+/** A run of Alpha's routine: its card is the bot's own conversation's. */
+const run = (session: string, over: Partial<QuestionAsker> = {}): QuestionAsker => ({ session, bot: "alpha", waits: false, said: 1, quiet: true, alone: true, by: "Look after the game", home: { session: "s_alpha", bot: "alpha", waits: false }, ...over });
 const text = (c: Card, field: string) => (c.fields[field as "reason"] as { text: string } | undefined)?.text;
 const say = (s: string) => ({ say: s });
 
@@ -154,15 +157,82 @@ describe("a question of macOS in a bot's way", () => {
     expect(isOwnPermission({ program: "com.apple.UserNotificationCenter", words: "“Mossy” would like to access the camera." })).toBe(false);
   });
 
-  test("with the conversation its card goes, and a run nobody can be asked from says it in its result", async () => {
+  test("with the conversation its card goes, and a run whose conversation nobody here knows says it in its result", async () => {
     const e = environment("Delta"), mac = new FakeMac();
     await e.questions.ask(asked(), bot, mac);
     e.questions.sessionEnded("s_alpha");
     expect(e.settled).toEqual(["withdrawn"]);
     expect(await e.questions.ask(asked({}, "Open", "s_run"), { ...bot, session: "s_run", quiet: true }, mac)).toEqual(say(expect.stringContaining("Say in your result") as unknown as string));
-    const alone = environment("Delta", { unasked: true });
-    expect(await alone.questions.ask(asked(), bot, mac)).toEqual(say(expect.stringContaining("No card can be shown") as unknown as string));
-    expect([e.cards.length, alone.cards.length, mac.pressed]).toEqual([1, 0, []]);
+    expect([e.cards.length, mac.pressed]).toEqual([1, []]);
+  });
+});
+
+describe("a question in the way of what the bot does by itself", () => {
+  const later = questionAskedLine("Delta", true);
+
+  test("a routine's run brings one card in the bot's conversation, which says which routine asks; the run goes on", async () => {
+    const e = environment("Delta", { unasked: true }), mac = new FakeMac();
+    expect(await e.questions.ask(asked(), run("s_run"), mac)).toEqual(say(later));
+    expect(e.cards).toHaveLength(1);
+    expect(e.cards[0]).toMatchObject({ session: "s_alpha", bot: "alpha", expiresAt: null });
+    expect(text(e.cards[0]!, "reason")).toBe("Alpha · Look after the game: “I need it to run your command.”");
+    expect([e.cards[0]!.options.map((o) => o.id), e.cards[0]!.say?.always]).toEqual([["b0", "b1", "no"], undefined]);
+    expect(mac.pressed).toEqual([]);
+  });
+
+  test("its next run brings no second one, in another window of the same question either; another question has its own card", async () => {
+    const e = environment("Delta"), mac = new FakeMac();
+    await e.questions.ask(asked(), run("s_run1"), mac);
+    e.questions.sessionEnded("s_run1");
+    expect(await e.questions.ask(asked(), run("s_run2"), mac)).toEqual(say(later));
+    expect(await e.questions.ask(asked({ id: 71 }), run("s_run3"), mac)).toEqual(say(later));
+    expect([e.cards.length, e.settled]).toEqual([1, []]);
+    await e.questions.ask(asked({ id: 72, words: "“X” would like to access the camera." }), run("s_run3"), mac);
+    expect(e.cards).toHaveLength(2);
+  });
+
+  test("answered after the run ended, it is pressed once, and the bot's conversation hears it", async () => {
+    const e = environment("Delta"), mac = new FakeMac();
+    await e.questions.ask(asked(), run("s_run"), mac);
+    e.questions.sessionEnded("s_run");
+    expect(e.settled).toEqual([]);
+    await e.answer(e.cards[0]!, "b1");
+    expect(mac.pressed).toEqual(["Open"]);
+    expect(e.told).toEqual([["s_alpha", questionWord({ what: "pressed", words: WORDS, button: "Open", by: "Look after the game" }, "Delta")]]);
+  });
+
+  test("a run that still goes hears it too", async () => {
+    const e = environment("Delta"), mac = new FakeMac();
+    await e.questions.ask(asked(), run("s_run"), mac);
+    await e.answer(e.cards[0]!, "b1");
+    expect(e.told.map((t) => t[0])).toEqual(["s_alpha", "s_run"]);
+  });
+
+  test("a turn the bot began itself brings the card, also where that turn shows no other", async () => {
+    const e = environment("Delta", { unasked: true }), mac = new FakeMac();
+    expect(await e.questions.ask(asked(), { ...bot, alone: true }, mac)).toEqual(say(questionAskedLine("Delta")));
+    expect(e.cards.map((c) => c.options.map((o) => o.id))).toEqual([["b0", "b1", "no"]]);
+    await e.answer(e.cards[0]!, "b1");
+    expect(mac.pressed).toEqual(["Open"]);
+  });
+
+  test("\"Not now\" holds for the later runs, until the person writes to the bot or the question is another one", async () => {
+    const e = environment("Delta"), mac = new FakeMac(), no = questionWord({ what: "declined", words: WORDS }, "Delta");
+    await e.questions.ask(asked(), run("s_run1"), mac);
+    await e.answer(e.cards[0]!, "no");
+    expect(await e.questions.ask(asked({ id: 34 }), run("s_run2"), mac)).toEqual(say(no));
+    expect(e.cards).toHaveLength(1);
+    expect(await e.questions.ask(asked({ id: 35 }), run("s_run3", { said: 2 }), mac)).toEqual(say(later));
+    expect([e.cards.length, mac.pressed]).toEqual([2, []]);
+  });
+
+  test("pressed once and still there: the next run is told that the person has the card, and it isn't pressed again", async () => {
+    const e = environment("Delta"), mac = new FakeMac();
+    mac.end = "stands";
+    await e.questions.ask(asked(), run("s_run1"), mac);
+    await e.answer(e.cards[0]!, "b1");
+    expect(await e.questions.ask(asked(), run("s_run2"), mac)).toEqual(say(questionStandsLine("Delta")));
+    expect([e.cards.length, mac.pressed]).toEqual([2, ["Open"]]);
   });
 });
 
@@ -219,11 +289,12 @@ describe("Always allow for one bot", () => {
 });
 
 test("only a bot's conversation, its routines' runs and its copies at a task may ask; a coding session never, whoever started it", () => {
-  const views: Record<string, { kind: "bot" | "side-thread" | "agent" | "coding"; bot?: string; parent?: string }> = {
-    b_alpha: { kind: "bot", bot: "alpha" }, run: { kind: "side-thread", bot: "alpha", parent: "b_alpha" }, agent: { kind: "agent", bot: "alpha", parent: "b_alpha" }, started: { kind: "coding", bot: "alpha" }, code: { kind: "coding" },
+  const views: Record<string, { kind: "bot" | "side-thread" | "agent" | "coding"; bot?: string; parent?: string; title?: string }> = {
+    b_alpha: { kind: "bot", bot: "alpha" }, run: { kind: "side-thread", bot: "alpha", parent: "b_alpha", title: "Look after the game" }, agent: { kind: "agent", bot: "alpha", parent: "b_alpha" }, started: { kind: "coding", bot: "alpha" }, code: { kind: "coding" },
   };
-  const host = { get: (id: string) => views[id], fromOutside: (id: string) => id === "run", personAt: () => 7 };
-  expect(Object.keys(views).map((id) => questionTurnOf(host, id))).toEqual([{ bot: "alpha", said: 7 }, { bot: "alpha", outside: true, quiet: true, said: 7 }, undefined, undefined, undefined]);
+  const host = { get: (id: string) => views[id], fromOutside: (id: string) => id === "run", personAt: () => 7, turnInputs: (): TurnInput[] => [] };
+  expect(Object.keys(views).map((id) => questionTurnOf(host, id))).toEqual([{ bot: "alpha", said: 7, alone: true }, { bot: "alpha", outside: true, quiet: true, said: 7, main: "b_alpha", by: "Look after the game" }, undefined, undefined, undefined]);
+  expect(questionTurnOf({ ...host, turnInputs: () => [{ from: "user", text: "Open it" }] as unknown as TurnInput[] }, "b_alpha")).toEqual({ bot: "alpha", said: 7 });
   expect(questionTurnOf(undefined, "b_alpha")).toBeUndefined();
 });
 
@@ -239,7 +310,7 @@ describe("a bot whose conversation is on another environment", () => {
       closing.push(() => link.close());
       return { ...e, link };
     };
-    const home = end("dev_beta", { s_alpha: { bot: "alpha", waits: false }, s_code: { bot: "alpha", waits: true } }), delta = end("dev_delta");
+    const home = end("dev_beta", { s_alpha: { bot: "alpha", waits: false }, s_run: { bot: "alpha", waits: false }, s_code: { bot: "alpha", waits: true } }), delta = end("dev_delta");
     return { home, delta, turns, mac: new FakeMac(), who: (session = "s_alpha") => delta.link.questionAsker("dev_beta", session) };
   }
 
@@ -250,6 +321,19 @@ describe("a bot whose conversation is on another environment", () => {
     expect(home.cards[0]!.say?.title).toBe("Answer macOS on Delta?");
     await home.answer(home.cards[0]!, "b1");
     expect([mac.pressed, home.told]).toEqual([["Open"], [["s_alpha", questionWord({ what: "pressed", words: WORDS, button: "Open" }, "Delta")]]]);
+  });
+
+  test("a routine's run there brings one card in the bot's conversation there; answered once the run is over it is pressed here", async () => {
+    const { home, delta, turns, mac, who } = world();
+    turns.s_run = { bot: "alpha", said: 1, quiet: true, alone: true, main: "s_alpha", by: "Look after the game" };
+    expect(await delta.questions.ask(asked(), (await who("s_run"))!, mac)).toEqual(say(questionAskedLine("Delta", true)));
+    home.link.sessionEnded("s_run");
+    await settle();
+    expect(await delta.questions.ask(asked(), (await who("s_run"))!, mac)).toEqual(say(questionAskedLine("Delta", true)));
+    expect([home.cards.map((c) => [c.session, c.options.map((o) => o.id)]), home.settled]).toEqual([[["s_alpha", ["b0", "b1", "no"]]], []]);
+    home.link.sessionEnded("s_run");
+    await home.answer(home.cards[0]!, "b1");
+    expect([mac.pressed, home.told[0]]).toEqual([["Open"], ["s_alpha", questionWord({ what: "pressed", words: WORDS, button: "Open", by: "Look after the game" }, "Delta")]]);
   });
 
   test("Always allow is kept on the Mac it was given for, and goes with the bot", async () => {

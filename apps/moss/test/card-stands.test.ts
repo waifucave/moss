@@ -33,7 +33,8 @@ describe("the card's page in the message box", () => {
     expect(html.indexOf('<div class="own-read">')).toBeGreaterThan(-1);
     expect(html.indexOf("Open it?")).toBeLessThan(foot);
     for (const option of ["b0", "b1", "always", "no"]) expect(html.indexOf(`data-option="${option}"`)).toBeGreaterThan(foot);
-    expect([...html.matchAll(/data-secondary="yes" data-option="(\w+)"/g)].map((m) => m[1])).toEqual(["b0", "b1", "always"]);
+    expect([...html.matchAll(/data-secondary="yes" data-option="(\w+)"/g)].map((m) => m[1])).toEqual(["b0", "b1"]);
+    expect([...html.matchAll(/data-own="yes" data-option="(\w+)"/g)].map((m) => m[1])).toEqual(["always", "no"]);
     expect([900, 468].map(roomForCard)).toEqual([558, 254]);
   });
   test("its words stand in a part that scrolls and its answers outside it, with what it costs beside them; the card in a window of its own keeps its one page", () => {

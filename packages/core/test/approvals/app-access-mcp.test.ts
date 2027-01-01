@@ -33,7 +33,11 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean; ap
   const later: (() => void)[] = [];
   /** Says something of its own accord, on the channel opened last. */
   let say: (m: Record<string, unknown>) => void = () => {};
+  /** Its process ends: the next thing asked of it starts another. */
+  let end = () => {};
   const open = async (): Promise<McpChannel> => {
+    let closed = false;
+    end = () => { closed = true; };
     const out = new Listeners<Record<string, unknown>>();
     // (`apart`: its words come as another process's do, on a pipe read since it was opened, not as part of the call that asked.)
     const pipe: Record<string, unknown>[] = [];
@@ -64,10 +68,10 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean; ap
       },
       onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn),
       close() {},
-      get closed() { return false; },
+      get closed() { return closed; },
     } as unknown as McpChannel;
   };
-  return { open, hellos, cancelled, later, say: (m: Record<string, unknown>) => say(m) };
+  return { open, hellos, cancelled, later, say: (m: Record<string, unknown>) => say(m), end: () => end() };
 }
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
@@ -214,6 +218,16 @@ describe("the question over MCP", () => {
     const w = await world({ confirms: true }), asks = w.asks;
     expect(await w.js("s_alpha")).toContain("told cancel");
     expect(await asks[0]!("opensky/question", { button: "Open" })).toEqual({ heard: "opensky/question", button: "Open" });
+  });
+
+  test("the server ended meanwhile, and the session with it: what is asked later starts it anew, as the person's answer does once a routine's run is over", async () => {
+    const w = await world({ confirms: true });
+    await w.js("s_alpha");
+    w.mcp.sessionEnded("s_alpha");
+    w.sky.end();
+    const before = w.sky.hellos.length;
+    expect(await w.asks[0]!("opensky/question", { button: "Open" })).toEqual({ heard: "opensky/question", button: "Open" });
+    expect(w.sky.hellos.length).toBe(before + 1);
   });
 
   test("a question for a session with no call running there gets no answer and no card", async () => {

@@ -42,6 +42,8 @@ export interface UnlockQuestion {
   always?: true;
   /** It keeps a password: "Always allow" needs none typed. */
   kept?: true;
+  /** The routine or the task that needs it, where it isn't the conversation itself. */
+  by?: string;
 }
 export const newAsk = (): string => randomBytes(12).toString("hex");
 
@@ -67,9 +69,9 @@ export function unlockRequest(q: UnlockQuestion, who: UnlockAsker, computer: str
   const place = plainOf(on), title = `Unlock ${place}?`;
   return {
     kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer],
-    effect: "screen", cardAlways: true,
+    effect: "screen", cardAlways: true, evenUnasked: true,
     access: { kind: "foreground", row: accessRowId(APP_ACCESS_UNLOCK), name: place, title, on: place, ...(who.agent === undefined ? {} : { who: who.agent }) },
-    fields: { ...(q.note === undefined ? {} : { reason: { type: "text", text: UNLOCK_NOTES[q.note](place) } }), computer: { type: "text", text: plainOf(computer) } },
+    fields: { ...(q.note !== undefined ? { reason: { type: "text", text: UNLOCK_NOTES[q.note](place) } } : q.by !== undefined ? { reason: { type: "text", text: `${plainOf(who.named)} · ${plainOf(q.by)}` } } : {}), computer: { type: "text", text: plainOf(computer) } },
     options: [
       { id: "unlock", kind: "approve", label: q.field ? "Unlock once" : "Unlock" }, ...(q.always === true ? [{ id: "always", kind: "approve", label: "Always allow" } as const] : []),
       { id: "no", kind: "deny", label: "Not now" },

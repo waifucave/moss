@@ -259,9 +259,10 @@ extension CardOption {
 
 extension Card {
     /// A button of macOS's own question (`QUESTION_BUTTON_ID` in the engine's protocol) keeps macOS's word for it, in any language.
-    func phoneLabel(of option: CardOption) -> String {
-        accessRow == AccessAbout.questionRow && ["b0", "b1", "b2", "b3", "b4", "b5"].contains(option.id) ? option.label : option.phoneLabel
-    }
+    func phoneLabel(of option: CardOption) -> String { ofMacOS(option) ? option.label : option.phoneLabel }
+
+    /// One of macOS's own buttons, on a card about a question of macOS; the card's other answers are MOSS's.
+    func ofMacOS(_ option: CardOption) -> Bool { accessRow == AccessAbout.questionRow && ["b0", "b1", "b2", "b3", "b4", "b5"].contains(option.id) }
 }
 
 /// The language the app speaks now, for what speaks outside its window (a push).

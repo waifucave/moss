@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -133,6 +135,23 @@ class PermissionBoxTest {
         settle()
         assertEquals(listOf(SampleData.questionCard.id to "b1"), fake.answered)
     }
+
+    /** On a question of macOS only its own buttons are filled; "Always allow" is as quiet as "Not now", and both stand a little apart under them. */
+    private fun ownAnswersAreQuiet(dark: Boolean) {
+        open(SampleData.questionCard, dark = dark)
+        val fill = CardPalette.answer("coral", dark)!!.toArgb()
+        fun ground(answer: String): Int {
+            val img = compose.onNodeWithContentDescription(answer).captureToImage()
+            return IntArray(img.width * img.height).also { img.readPixels(it) }.toList().groupingBy { it }.eachCount().maxBy { it.value }.key
+        }
+        assertEquals(listOf(fill, fill), listOf("Cancel", "Open").map(::ground))
+        assertEquals(ground("Not now"), ground("Always allow"))
+        assertTrue(ground("Always allow") != fill)
+        fun box(answer: String) = compose.onNodeWithContentDescription(answer).getBoundsInRoot()
+        assertTrue(box("Always allow").top - box("Open").bottom > box("Open").top - box("Cancel").bottom + 4.dp)
+    }
+    @Test fun mossAnswersToAQuestionOfMacOSAreQuietOnLight() = ownAnswersAreQuiet(false)
+    @Test fun mossAnswersToAQuestionOfMacOSAreQuietOnDark() = ownAnswersAreQuiet(true)
 
     private fun allowIs(name: String, dark: Boolean) {
         open(first, dark = dark)

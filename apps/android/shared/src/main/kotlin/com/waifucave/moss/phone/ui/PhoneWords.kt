@@ -221,7 +221,10 @@ internal fun cardRowWords(label: String, value: String): Pair<String, String> = 
 }
 
 /** A button of macOS's own question (`QUESTION_BUTTON_ID` in the engine's protocol) keeps macOS's word for it, in any language. */
-internal fun Card.phoneLabelOf(option: CardOption): String = if (accessRow == QUESTION_ROW && Regex("b[0-5]").matches(option.id)) option.label else option.phoneLabel
+internal fun Card.phoneLabelOf(option: CardOption): String = if (ofMacOS(option)) option.label else option.phoneLabel
+
+/** One of macOS's own buttons, on a card about a question of macOS; the card's other answers are MOSS's. */
+internal fun Card.ofMacOS(option: CardOption): Boolean = accessRow == QUESTION_ROW && Regex("b[0-5]").matches(option.id)
 
 /** Only the app's own controls are translated, and only for the corresponding kind of answer. */
 internal val CardOption.phoneLabel: String

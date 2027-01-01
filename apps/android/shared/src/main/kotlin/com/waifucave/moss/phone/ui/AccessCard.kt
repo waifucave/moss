@@ -147,7 +147,9 @@ internal fun AccessCard(
     // A line of the engine's: on a card that asks to unlock a screen, or about a question of macOS, it is said in the phone's language.
     fun line(text: String) = Sealed.visible(if (unlock || about.mark == AppMarkKind.Question) unlockWords(text) else text)
     val button: @Composable (CardOption, Modifier) -> Unit = { option, m ->
-        val quiet = option.kind == CardOption.Kind.deny
+        val refuses = option.kind == CardOption.Kind.deny
+        // On a question of macOS only its own buttons are filled: "Always allow" is MOSS's answer, as quiet as "Not now".
+        val quiet = refuses || (about.mark == AppMarkKind.Question && !card.ofMacOS(option))
         val yes = unlock && option.kind == CardOption.Kind.approve
         val ready = !busy && armed && card.away == null && (!yes || entry?.about != null)
         val press: () -> Unit = {
@@ -163,7 +165,7 @@ internal fun AccessCard(
             }
         }
         val label = Sealed.visible(card.phoneLabelOf(option))
-        val said = Modifier.semantics { contentDescription = if (unlock) label else card.phoneLabelOf(option); stateDescription = if (quiet) phoneText("Refuses this request") else phoneText("Approves this request") }
+        val said = Modifier.semantics { contentDescription = if (unlock) label else card.phoneLabelOf(option); stateDescription = if (refuses) phoneText("Refuses this request") else phoneText("Approves this request") }
         val padding = if (unlock) PaddingValues(horizontal = 16.dp, vertical = 8.dp) else ButtonDefaults.ContentPadding
         FilledTonalButton(press, m.then(said), enabled = ready, colors = answerColours(accent, quiet), contentPadding = padding) { Text(label, style = MossType.chat) }
     }
@@ -218,9 +220,12 @@ internal fun AccessCard(
                 Icon(if (more) MossIcon.ChevronUp.vector else MossIcon.ChevronDown.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
             }
         }
+        // In a column MOSS's own answers stand a little apart from macOS's buttons over them.
+        val own = if (first.any(card::ofMacOS)) first.firstOrNull { !card.ofMacOS(it) } else null
+        val inColumn: @Composable (CardOption) -> Unit = { button(it, Modifier.padding(top = if (it == own) 10.dp else 0.dp).fillMaxWidth()) }
         if (largeText()) {
             toggle()
-            first.forEach { button(it, Modifier.fillMaxWidth()) }
+            first.forEach { inColumn(it) }
         } else if ((unlock || about.asks != null) && first.size > 2 && LocalConfiguration.current.screenHeightDp < SHORT_SCREEN) {
             // On a short screen those that fit beside each other share a row, so "Not now" stays in view too.
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -230,7 +235,7 @@ internal fun AccessCard(
         } else if (first.size > 2 || (first.size > 1 && rest.isNotEmpty())) {
             // Three answers in view, or two and more behind: a row is too narrow for them.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                first.forEach { button(it, Modifier.fillMaxWidth()) }
+                first.forEach { inColumn(it) }
                 toggle()
             }
         } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

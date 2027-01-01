@@ -278,7 +278,7 @@ const BY_ITSELF = [
 ].join(" ");
 /** The person may be away: what needs them is asked in the message, and the engine refuses it here at every level (`unasked.ts`; the owner's coordinator,
  *  2026-12-24 and 26). */
-const ASKS = "The person may be away, so nothing in this moment shows them a card: a call that needs their yes is refused, also when you may otherwise work fully automatically. Do everything that needs no asking, and put the question in your message (\"Shall I send it?\"). Their answer is their word, and you do it then.";
+const ASKS = "The person may be away, so nothing in this moment shows them a card (but for a locked Mac or a question of macOS in your way): a call that needs their yes is refused, also when you may otherwise work fully automatically. Do everything that needs no asking, and put the question in your message (\"Shall I send it?\"). Their answer is their word, and you do it then.";
 
 const NEEDS_A_SERVICE = "If the work plainly needs a service you have no tool for (mail, calendar, messages), you may propose one with Suggest, in one short sentence.";
 

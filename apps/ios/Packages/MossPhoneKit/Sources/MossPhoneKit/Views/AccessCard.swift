@@ -209,14 +209,14 @@ struct AccessCard: View {
                 if several {
                     // Three answers in view, or two and more behind: a row is too narrow for them.
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(shown) { answer($0, wide: true) }
+                        ForEach(shown) { answer($0, wide: true).padding(.top, $0.id == ownFirst ? 10 : 0) }
                         toggle
                     }
                 } else {
                     (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                         toggle
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                        ForEach(shown) { answer($0) }
+                        ForEach(shown) { answer($0).padding(.top, typeSize.isAccessibilitySize && $0.id == ownFirst ? 10 : 0) }
                     }
                 }
                 if more, about.does != nil { small(about.lines) }
@@ -291,9 +291,13 @@ struct AccessCard: View {
         unlock.enter(option, password)
     }
 
-    /// Every answer that says yes stands filled in the bot's own colour; the refusal is grey.
+    /// The first of MOSS's own answers under macOS's buttons: it stands a little apart from them.
+    private var ownFirst: String? { shown.contains(where: card.ofMacOS) ? shown.first { !card.ofMacOS($0) }?.id : nil }
+
+    /// Every answer that says yes stands filled in the bot's own colour; the refusal is grey, and on a question of macOS so is "Always allow": only macOS's
+    /// own buttons are filled there.
     private func answer(_ option: CardOption, wide: Bool = false) -> some View {
-        let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
+        let quiet = option.kind == .deny || (about.mark == .question && !card.ofMacOS(option)), yes = option.kind == .approve && !quiet, rests = busy || moved || card.away != nil || !ready(option)
         return Button { press(option) } label: {
             Text(Sealed.visible(card.phoneLabel(of: option)))
                 .lineLimit(nil).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -303,6 +307,6 @@ struct AccessCard: View {
         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
         .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
         .disabled(rests)
-        .accessibilityHint(quiet ? phoneText("Refuses this request") : phoneText("Approves this request"))
+        .accessibilityHint(option.kind == .deny ? phoneText("Refuses this request") : phoneText("Approves this request"))
     }
 }

@@ -5,7 +5,10 @@
 // * One the person gave "Always allow" (unlock-always.ts) has the screen opened with the kept password and no card, a routine's own run too. One try: when it
 //   doesn't open, the card shows and says why, and nobody's "Always allow" is tried again until the screen was open.
 // * What was opened for an agent is locked again when the last one that used it is done: its turn is over, or it never came back to it.
-// * Where the screen can't be opened for them (Windows, Linux, no MOSS Screen, a routine's own run with no "Always allow", an environment that is older) the act is refused in one
+// * A routine's run and a copy of a bot at a task have the card in the bot's own conversation, where the person looks: one for as long as the screen is locked,
+//   however many runs need it, and it outlives them. A "Not now" holds for them, and for what the bot does by itself, until the person writes to the bot or the
+//   screen was open once.
+// * Where the screen can't be opened for them (Windows, Linux, no MOSS Screen, an environment that is older) the act is refused in one
 //   plain line, as is every act after a "Not now" until the agent's next turn is over.
 // * What macOS itself allows behind its lock goes on where the person leaves that switch on: an app they allowed is looked at (its window's picture, its
 //   menus), a menu item pressed, an app opened. OpenSky marks those questions (`locked`); every other act waits for the unlocking.
@@ -17,6 +20,7 @@ import type { DisplayState } from "../screen/display";
 import type { ScreenOpener, UnlockEnd, UnlockWith } from "../screen/unlock";
 import { AGENT_WAIT_MS, type AccessAsker } from "./app-access";
 import { whileCardWaits } from "./card-waits";
+import type { QuestionAsker } from "./system-question";
 import type { UnlockAlways } from "./unlock-always";
 import { newAsk, unlockRequest, type UnlockAnswer, type UnlockCards, type UnlockNote, type UnlockQuestion } from "./unlock-card";
 
@@ -29,9 +33,11 @@ export const lockedLine = (computer: string, told: boolean, behind = false): str
   `${computer} is locked, and only the person can unlock it. Nothing was done${behind ? "" : ", and none of its apps can be used until then: don't try again"}, and never ask for their password. ${stillOf(behind)} ${
     told ? "Tell the person in one line that you wait for them to unlock it, then do something else or end the turn: a message tells you when it is unlocked." : "Tell the person in one line what you couldn't do."}`;
 /** The card shows, and there is no answer yet. */
-export const askedLine = (computer: string, behind = false): string =>
-  `${computer} is locked. The person has a card that asks them to unlock it and hasn't answered yet. Nothing was done: go on with what you can do without its screen, or end the turn, and never ask for their password. ${stillOf(behind)} A message tells you once it is unlocked, or that they didn't want to.`;
-export const unlockedLine = (computer: string): string => `${computer} is unlocked. Look at it again and go on where you were.`;
+export const askedLine = (computer: string, behind = false, run = false): string =>
+  `${computer} is locked. The person has a card that asks them to unlock it and hasn't answered yet. Nothing was done: go on with what you can do without its screen, or end ${run ? "with your result" : "the turn"}, and never ask for their password. ${stillOf(behind)} ${run ? "Your own conversation with them hears" : "A message tells you"} once it is unlocked, or that they didn't want to.`;
+/** `by`: the routine or task that needed it, for the conversation that hears it in its place. */
+export const unlockedLine = (computer: string, by?: string): string =>
+  by === undefined ? `${computer} is unlocked. Look at it again and go on where you were.` : `${computer} is unlocked. “${by}” needed its screen: look at it again and do what is left of that, if anything is.`;
 export const declinedLine = (computer: string, behind = false): string => `The person didn't unlock ${computer}. Go on without its screen, or tell them what you can't do. ${stillOf(behind)}`;
 
 /** Whether a call's code names the screen itself: OpenSky looks at what is in front there before it asks about it, so the display is woken before the call. */
@@ -51,6 +57,10 @@ export interface ScreenLockOptions {
   /** What opens the screen here; left out where nothing can. */
   opener?: ScreenOpener;
   cards?: UnlockCards;
+  /** More of who asks, read only where the screen is locked: a run's own conversation, and whose turn it is. Nothing for anybody but a bot. */
+  turn?(who: AccessAsker): Promise<LockTurn | undefined>;
+  /** When the person last wrote to the bot of that conversation here. */
+  said?(session: string): number | undefined;
   /** Who needs no card. */
   always?: Pick<UnlockAlways, "has" | "give">;
   /** This environment's own public key, which a password typed elsewhere is sealed to, and what opens it. */
@@ -67,8 +77,17 @@ export interface ScreenLockOptions {
   againMs?: number;
 }
 
+export type LockTurn = Pick<QuestionAsker, "home" | "by" | "alone" | "said">;
+
 interface Waiting {
+  /** The conversation the card shows in: a run's is the bot's own. */
   who: AccessAsker;
+  /** The runs that needed it: each hears it too, while it goes. */
+  runs: Map<string, AccessAsker>;
+  by?: string;
+  said?: number;
+  /** Somebody needed it in a turn of the person's. */
+  asked?: true;
   /** The question whose card shows now. */
   ask?: string;
   question?: UnlockQuestion;
@@ -83,7 +102,8 @@ interface Waiting {
 /** How long an agent that was told may take to use the screen before it is locked again, and how soon after its turn it is. */
 const USE_MS = 3 * 60_000;
 const DONE_MS = 5_000;
-/** Who watches with the display's helper for the screen being open again, through a try without a card and after one that didn't open it: no conversation. */
+/** Who watches with the display's helper for the screen being open again, through a try without a card, after one that didn't open it and after a "Not now" of a
+ *  bot's: no conversation. */
 const WATCH = "unlock:tried";
 const noteOf = (end: Exclude<UnlockEnd, "unlocked" | "open">, kept: boolean): UnlockNote => (end === "none" ? "missing" : end === "wrong" && kept ? "changed" : end);
 
@@ -94,6 +114,8 @@ export class ScreenLock {
   readonly #users = new Map<string, { used: boolean; far: boolean; bot?: string; timer?: ReturnType<typeof setTimeout> }>();
   /** Who was told "Not now": whether a turn of theirs ended since. */
   readonly #declined = new Set<string>();
+  /** The same for what a bot does by itself, its routines' runs with it, by its conversation: when the person had last written to it. */
+  readonly #declinedAlone = new Map<string, number | undefined>();
   #opening: Promise<void> | undefined;
   /** Being locked again: no act goes through until it is. */
   #locking: Promise<void> | undefined;
@@ -123,18 +145,26 @@ export class ScreenLock {
     this.#letGo();
     if (works && behind) return undefined;
     const on = this.#o.computer();
-    if (this.#declined.has(who.session)) return declinedLine(on, behind);
+    const turn = who.bot === undefined ? undefined : await this.#o.turn?.(who), at = turn?.home ?? who, run = turn?.home !== undefined;
+    const refused = (): boolean => this.#declined.has(at.session) || (turn?.alone === true && this.#declinedAlone.has(at.session) && this.#declinedAlone.get(at.session) === turn.said);
+    if (refused()) return declinedLine(on, behind);
     const alone = again ? undefined : await this.#alone(who);
     if (alone === true) return held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works, held, true);
-    const heard = who.quiet !== true && (who.there === undefined || who.there.lock !== undefined);
+    const heard = (who.quiet !== true || run) && (at.there === undefined || at.there.lock !== undefined);
     if (!heard) return lockedLine(on, false, behind);
-    const w = this.#wait(who);
+    const w = this.#wait(at);
+    if (run) { w.runs.set(who.session, who); w.tell = true; }
+    // (The bot's own conversation needs it as well: then it isn't for the routine alone.)
+    if (turn?.by === undefined) delete w.by;
+    else if (w.ask === undefined && w.cardId === undefined) w.by = turn.by;
+    if (turn?.said !== undefined) w.said = turn.said;
+    if (turn?.alone !== true) w.asked = true;
     if (w.cardId === undefined && w.ask === undefined && !(await this.#ask(w, alone))) return lockedLine(on, true, behind);
     // (An environment whose MOSS restarted has its card back.)
-    else if (w.question !== undefined && who.there !== undefined) await who.there.unlock?.(w.question).catch(() => {});
+    else if (w.question !== undefined && at.there !== undefined) await at.there.unlock?.(w.question).catch(() => {});
     // Answered, or unlocked, while the card was being shown.
-    if (this.#waiting.get(who.session) !== w) return this.#declined.has(who.session) ? declinedLine(on, behind) : held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works);
-    if (!who.waits) { w.tell = true; return askedLine(on, behind); }
+    if (this.#waiting.get(at.session) !== w) return refused() ? declinedLine(on, behind) : held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works);
+    if (!who.waits) { w.tell = true; return askedLine(on, behind, run); }
     const word = await this.#answer(w, Math.max(0, until - performance.now()));
     return word === undefined ? askedLine(on, behind) : word === "declined" ? declinedLine(on, behind) : held ? unlockedLine(on) : this.ready(about, who, until - performance.now(), works);
   }
@@ -155,10 +185,10 @@ export class ScreenLock {
   }
 
   /** The person's answer on a card another environment showed; false when the question is over. */
-  answered(session: string, ask: string, how: UnlockAnswer | undefined): boolean {
+  answered(session: string, ask: string, how: UnlockAnswer | undefined, said?: number): boolean {
     const w = this.#waiting.get(session);
     if (w === undefined || w.ask !== ask) return false;
-    this.#heard(w, how);
+    this.#heard(w, how, said);
     return true;
   }
 
@@ -171,6 +201,7 @@ export class ScreenLock {
 
   /** The agent's turn is over. True while the screen was opened for it and it hasn't used it yet: its next turn's end is wanted too. */
   turnEnded(session: string): boolean {
+    for (const w of this.#waiting.values()) w.runs.delete(session);
     const u = this.#users.get(session);
     if (u === undefined) { this.#declined.delete(session); return false; }
     if (!u.used) return true;
@@ -184,6 +215,8 @@ export class ScreenLock {
   sessionEnded(session: string): void {
     this.#byItself.delete(session);
     this.#declined.delete(session);
+    this.#declinedAlone.delete(session);
+    for (const w of this.#waiting.values()) w.runs.delete(session);
     if (this.#waiting.has(session)) { this.#over(session, undefined); this.#o.display.forget(session); }
     if (this.#users.has(session)) this.#leaves(session, 0);
   }
@@ -206,7 +239,7 @@ export class ScreenLock {
     this.#o.display.waitFor(who.session);
     let w = this.#waiting.get(who.session);
     if (w === undefined) {
-      w = { who, calls: new Set(), tell: false };
+      w = { who, runs: new Map(), calls: new Set(), tell: false };
       this.#waiting.set(who.session, w);
       if (who.there === undefined) this.#o.waits(who.session, this.#o.computer());
       else who.there.lock!(true);
@@ -222,7 +255,7 @@ export class ScreenLock {
     const [kept, mine] = await Promise.all([opener.kept(), key()]).catch(() => [undefined, undefined] as const);
     if (this.#waiting.get(session) !== w || w.ask !== ask) return true;
     if (kept === undefined || mine === undefined) { delete w.ask; w.tell = true; return false; }
-    const question: UnlockQuestion = { ask, field: true, key: mine.key, ...(note === undefined ? {} : { note }), ...(this.#o.always === undefined ? {} : { always: true }), ...(kept ? { kept: true } : {}) };
+    const question: UnlockQuestion = { ask, field: true, key: mine.key, ...(note === undefined ? {} : { note }), ...(this.#o.always === undefined ? {} : { always: true }), ...(kept ? { kept: true } : {}), ...(w.by === undefined ? {} : { by: w.by }) };
     w.question = question;
     if (there !== undefined) {
       const shown = await there.unlock!(question).then(() => true, () => false);
@@ -257,7 +290,7 @@ export class ScreenLock {
     return { ok: true };
   }
 
-  #heard(w: Waiting, how: UnlockAnswer | undefined): void {
+  #heard(w: Waiting, how: UnlockAnswer | undefined, said?: number): void {
     const typed = w.typed === true;
     delete w.ask;
     delete w.question;
@@ -266,7 +299,12 @@ export class ScreenLock {
     if (how === "once" || how === "always") { this.#start(w, how, typed); return; }
     // The card ended without an answer (the engine is stopping, its conversation is gone): the person can still unlock it themselves.
     if (how === undefined) { w.tell = true; for (const c of [...w.calls]) c(undefined); return; }
-    this.#declined.add(w.who.session);
+    if (w.who.bot === undefined || w.asked === true) this.#declined.add(w.who.session);
+    if (w.who.bot !== undefined) {
+      this.#declinedAlone.set(w.who.session, said ?? (w.who.there === undefined ? this.#o.said?.(w.who.session) : undefined) ?? w.said);
+      // Until the screen was open once: somebody looks for that.
+      this.#o.display.waitFor(WATCH);
+    }
     this.#over(w.who.session, "declined");
     this.#o.display.forget(w.who.session);
   }
@@ -322,6 +360,7 @@ export class ScreenLock {
   }
   #wasOpen(): void {
     this.#tried = false;
+    this.#declinedAlone.clear();
     this.#o.display.forget(WATCH);
   }
 
@@ -330,7 +369,7 @@ export class ScreenLock {
     this.#ours ||= end === "unlocked";
     if (who !== undefined) { this.#byItself.add(who.session); if (this.#ours) this.#comes(who); void this.#o.display.need(who.session); }
     for (const [session, one] of [...this.#waiting]) {
-      if (this.#ours) this.#comes(one.who);
+      if (this.#ours) for (const who of [one.who, ...one.runs.values()]) this.#comes(who);
       // On until it uses it, so the display doesn't sleep and lock it before that.
       if (one.calls.size === 0) void this.#o.display.need(session);
       this.#over(session, "unlocked");
@@ -349,9 +388,13 @@ export class ScreenLock {
     if (w.ask !== undefined && w.who.there !== undefined) w.who.there.unlockGone?.(w.ask);
     const tell = w.tell ? word : undefined;
     for (const c of [...w.calls]) c(word);
-    if (w.who.there !== undefined) { w.who.there.lock!(false, tell); return; }
-    this.#o.waits(session, undefined);
-    if (tell !== undefined) this.#o.tell(session, (tell === "unlocked" ? unlockedLine : declinedLine)(this.#o.computer()));
+    const say = (to: AccessAsker, by?: string): void => {
+      if (to.there !== undefined) { if (to === w.who || tell !== undefined) to.there.lock!(false, tell, tell === "unlocked" ? by : undefined); return; }
+      if (to === w.who) this.#o.waits(session, undefined);
+      if (tell !== undefined) this.#o.tell(to.session, tell === "unlocked" ? unlockedLine(this.#o.computer(), by) : declinedLine(this.#o.computer()));
+    };
+    say(w.who, w.by);
+    for (const r of w.runs.values()) say(r);
   }
 
   // ---- locked again after

@@ -20,6 +20,7 @@ final class QuestionCardTests: XCTestCase {
         XCTAssertTrue(about.lines.isEmpty)
         XCTAssertEqual(about.mark, .question)
         XCTAssertEqual(card.options.map { card.phoneLabel(of: $0) }, ["Cancel", "Open", "Always allow", "Not now"])
+        XCTAssertEqual(card.options.filter(card.ofMacOS).map(\.id), ["b0", "b1"], "only macOS's own buttons are filled")
     }
 
     func testTheCardAfterwardsHasOnlyItsOK() throws {

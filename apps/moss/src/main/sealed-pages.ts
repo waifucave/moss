@@ -16,7 +16,7 @@ import { cardAsk, cardField, cardLeaves, cardRow, cardSentence, cardWord } from 
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, QUESTION_BUTTON_ID, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, accessShownHtml, QUESTION_BUTTON_ID, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { AnswerColours } from "./card-colours";
@@ -762,8 +762,8 @@ ${pinned ? PINNED_SCRIPT : ""}  addEventListener("DOMContentLoaded", () => { ${p
   // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined && input.notHere === undefined) {
     const entry = input.unlock === undefined ? "" : unlockEntryHtml(input.unlock, { escape: sealedEscape, esc, word: (t) => cardWord(t, input.language) });
-    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="${entry !== "" && o.kind === "approve" ? "submit" : "button"}" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(ofMac(o.id) ? labelOf(o.label) : cardWord(labelOf(o.label), input.language)))}</span>`}</button>`;
-    // A question of macOS: its buttons keep macOS's own words, and none of them is drawn as the one to press.
+    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="${entry !== "" && o.kind === "approve" ? "submit" : "button"}" class="seal-button"${asks && !ofMac(o.id) ? ' data-own="yes"' : quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(ofMac(o.id) ? labelOf(o.label) : cardWord(labelOf(o.label), input.language)))}</span>`}</button>`;
+    // A question of macOS: its buttons keep macOS's own words, and none of them is drawn as the one to press. MOSS's own answers are both quiet, so none is taken for one of macOS's.
     const asks = input.access.mark === "question", ofMac = (id: string): boolean => asks && QUESTION_BUTTON_ID.test(id);
     // (macOS's words can be long: where the window is low they scroll over the answers, as any card's do.)
     const read = asks && pinned;
@@ -771,7 +771,7 @@ ${pinned ? PINNED_SCRIPT : ""}  addEventListener("DOMContentLoaded", () => { ${p
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}${entry === "" ? "" : UNLOCK_ENTRY_CSS}</style>${look}
 <main class="own own-access">
 ${read ? '<div class="own-read"><div class="own-all">' : ""}<header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, word: (t) => cardSentence(t, input.language), ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>${read ? "</div></div>" : ""}
-${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 && behind === "" ? "" : `<details class="access-more"><summary>${esc(cardWord(more.length === 0 ? DETAILS_TEXT : MORE_OPTIONS_TEXT, input.language))}</summary><div class="access-rest">${behind}${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, asks || o !== shown[0])).join("\n")}</div></div>
+${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 && behind === "" ? "" : `<details class="access-more"><summary>${esc(cardWord(more.length === 0 ? DETAILS_TEXT : MORE_OPTIONS_TEXT, input.language))}</summary><div class="access-rest">${behind}${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${accessShownHtml(shown, asks, (o) => button(o, asks || o !== shown[0]))}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>${entry === "" ? "" : "</form>"}
 </main>`, where, true, script);
   }
@@ -816,7 +816,7 @@ export const DETAILS_TEXT = "Details";
 
 /** The answers' colours, over whatever the page gives them otherwise. A Deny stays grey, and an answer that has to wait for something to be read is too. */
 const answersCss = (a: AnswerColours): string => {
-  const of = (f: { fill: string; ink: string }): string => `.own .seal-button[data-kind="approve"]:not(:disabled) { background: ${f.fill}; color: ${f.ink}; border-color: transparent }`;
+  const of = (f: { fill: string; ink: string }): string => `.own .seal-button[data-kind="approve"]:not([data-own], :disabled) { background: ${f.fill}; color: ${f.ink}; border-color: transparent }`;
   return `${of(a.light)}\n@media (prefers-color-scheme: dark) { ${of(a.dark)} }`;
 };
 
@@ -860,7 +860,7 @@ const STANDS_CSS = `
 .own .buttons { display: grid; gap: 6px }
 .own .buttons[data-two] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
 .own .seal-button { min-height: 36px; border-radius: 18px; padding: 6px 16px; font-weight: 400 }
-.own .seal-button[data-kind="deny"] { background: color-mix(in srgb, var(--seal-text) 10%, transparent); color: var(--seal-muted) }
+.own .seal-button[data-kind="deny"], .own .seal-button[data-own="yes"] { background: color-mix(in srgb, var(--seal-text) 10%, transparent); color: var(--seal-muted) }
 .own .state { margin-top: 6px }
 .own .state:empty { display: none }
 `;

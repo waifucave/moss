@@ -102,6 +102,11 @@ export interface AccessAsker {
   there?: AccessThere;
   /** A routine's own run: over by the time a later word comes, and read by nobody. */
   quiet?: true;
+  /** Of a routine's run or a copy of a bot at a task: the bot's own conversation, where the person looks. What asks about this Mac itself (its lock, a
+   *  question of macOS) asks there, and outlives the run. */
+  home?: AccessAsker;
+  /** What asks, where the person knows it by a name: the routine, or the task. */
+  by?: string;
   /** Of a coding session's helper: the session it works for, whose "Always allow" to unlock this environment is its own too (unlock-always.ts). */
   top?: string;
   /** What the person calls its conversation on another environment, and that environment. */
@@ -126,7 +131,7 @@ export interface AccessThere {
   word?(what: BrowserWord, id: string, name: string): void;
   /** The conversation waits for the person to unlock this environment's screen, or no longer, and what it hears then (screen-lock.ts). Left out with an
    *  environment that is older. */
-  lock?(waits: boolean, word?: LockWord): void;
+  lock?(waits: boolean, word?: LockWord, by?: string): void;
   /** The card that asks to unlock this environment's screen shows there, or goes (unlock-card.ts). Left out with an environment that is older. */
   unlock?(q: UnlockQuestion): Promise<void>;
   unlockGone?(ask: string): void;
