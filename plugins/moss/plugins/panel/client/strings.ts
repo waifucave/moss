@@ -90,6 +90,7 @@ export const S = {
   get copyBranch() { return t("moss.panel.copyBranch"); },
   get copied() { return t("moss.panel.copied"); },
   get findBranch() { return t("moss.panel.findBranch"); },
+  get filterMore() { return t("moss.panel.filterMore"); },
   newBranch: (name: string) => t("moss.panel.newBranch", { name }),
   get branchElsewhere() { return t("moss.panel.branchElsewhere"); },
   get branchRemote() { return t("moss.panel.branchRemote"); },

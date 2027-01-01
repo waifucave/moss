@@ -31,7 +31,7 @@ export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch?: string
     onSwitch(name, create).then(() => setOpen(false), (err: unknown) => setProblem(errorWords(err))).finally(() => setBusy(false));
   };
   const word = find.trim();
-  const found = all.filter((b) => b.name !== branch && b.name.toLowerCase().includes(word.toLowerCase())).slice(0, SHOWN);
+  const found = all.filter((b) => b.name !== branch && b.name.toLowerCase().includes(word.toLowerCase()));
   const fresh = word !== "" && !/\s/.test(word) && !all.some((b) => b.name === word);
   return (
     <>
@@ -52,7 +52,7 @@ export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch?: string
             onChange={(e) => setFind(e.target.value)}
           />
           <ul className="cl-session__list cl-session__branch-list">
-            {found.map((b) => (
+            {found.slice(0, SHOWN).map((b) => (
               <li key={b.name}>
                 <button type="button" className="cl-session__row" disabled={busy || b.elsewhere === true} onClick={() => go(b.name, false)}>
                   <span className="cl-session__name">{b.name}</span>
@@ -68,6 +68,7 @@ export function BranchMenu({ branch, read, onSwitch, onCopy }: { branch?: string
               </li>
             )}
           </ul>
+          {found.length > SHOWN && <p className="cl-session__note" role="status">{S.filterMore}</p>}
         </div>
       )}
       {problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{problem}</p>}
