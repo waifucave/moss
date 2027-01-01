@@ -73,6 +73,26 @@ final class PhotoKeysUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 4)
         XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 30))
     }
+    /// The number on the picked photo at this place stands on the bot's colour (a coding session: blue), not on the app's own black or, in the dark, white, where it can't be read.
+    private func numberHasItsColour(_ n: Int, file: StaticString = #filePath, line: UInt = #line) {
+        Thread.sleep(forTimeInterval: 1)
+        let side = card.frame.width / 3, whole = XCUIScreen.main.screenshot().image
+        let at = CGPoint(x: card.frame.minX + CGFloat(n % 3 + 1) * side - 17, y: card.frame.minY + CGFloat(n / 3 + 1) * side - 16)
+        // The ground around the figure, a point a pixel.
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let small = UIGraphicsImageRenderer(size: CGSize(width: 15, height: 15), format: format).image { _ in whole.draw(at: CGPoint(x: 7.5 - at.x, y: 7.5 - at.y)) }
+        var bytes = [UInt8](repeating: 0, count: 15 * 15 * 4)
+        let context = CGContext(data: &bytes, width: 15, height: 15, bitsPerComponent: 8, bytesPerRow: 60, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(small.cgImage!, in: CGRect(x: 0, y: 0, width: 15, height: 15))
+        var colours: [Int] = []
+        for y in 0..<15 { for x in 0..<15 where (4.5...7).contains(hypot(Double(x) - 7, Double(y) - 7)) {
+            let p = bytes[(y * 15 + x) * 4..<(y * 15 + x) * 4 + 3].map(Int.init)
+            colours.append(p.max()! - p.min()!)
+        } }
+        let middle = colours.sorted()[colours.count / 2]
+        print("IW NUMBER \(code ? "code" : "moss") \(n) at \(at): \(middle)")
+        XCTAssertGreaterThan(middle, 80, "the number of photo \(n) stands on a colour", file: file, line: line)
+    }
     /// The photo at this place, three in a row. What Apple's picker says of a photo's place and size counts from its own corner and can be of an earlier moment,
     /// so it is pressed where it is drawn: with five in a row the sixth, and the second one of the second row, would be no photo there.
     private func press(_ n: Int) {
@@ -134,6 +154,7 @@ final class PhotoKeysUITests: XCTestCase {
         press(1)
         holds("and a second") { self.carried == 2 }
         picture("picked")
+        numberHasItsColour(1)
         press(0)
         holds("another press takes one out") { self.carried == 1 }
         // Its cross in the message takes it out of the photos too: pressed there it goes in again.
@@ -242,6 +263,26 @@ final class PhotoKeysUITests: XCTestCase {
     func testAuditDark() throws { try audit(largest: false, dark: true) }
 
     /// For the picture job alone (Scripts/pictures.sh, `photo-keys`).
+    /// Pressed as soon as they show, one right after the other: both go along, and their numbers can be read on the bot's colour, in light and dark.
+    func testPressedAtOnceBothGoAlongAndTheirNumbersHaveTheBotsColour() {
+        launch()
+        openPhotos()
+        answersTheNote()
+        press(0)
+        holds("the note is answered") { self.carried == 1 }
+        for look in ["light", "dark"] {
+            launch(look == "dark" ? ["-dark"] : [])
+            openPhotos()
+            XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 60))
+            XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 60), "the photos have come")
+            press(0)
+            press(1)
+            holds("both are in the message") { self.carried == 2 }
+            picture("numbers-" + look)
+            numberHasItsColour(0)
+            numberHasItsColour(1)
+        }
+    }
     func testPictures() throws {
         let given = ProcessInfo.processInfo.environment
         guard given["MOSS_PHOTO_PICTURES"] == "1" else { return }
@@ -264,6 +305,7 @@ final class PhotoKeysUITests: XCTestCase {
                 try shot(what)
                 for n in 0..<2 { press(n); holds("picked") { self.carried == n + 1 } }
                 try shot(what + "-picked")
+                if what == "usual" { for n in 0..<2 { numberHasItsColour(n) } }
                 app.buttons["Show more photos"].tap()
                 try shot(what + "-up")
                 XCTAssertLessThanOrEqual(field.frame.maxY, card.frame.minY + 1, "the message box keeps its room over them")
