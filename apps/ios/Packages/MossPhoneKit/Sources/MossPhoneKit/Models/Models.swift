@@ -556,8 +556,10 @@ public struct PairedComputer: Hashable, Sendable {
     public var deviceName: String
     /// When the link last carried anything (epoch ms), if it ever has.
     public var lastSeen: Int64?
-    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil) {
-        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen
+    /// `name` as this phone lists it: with what tells it apart, where this phone has two of one name.
+    public var shown: String
+    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil, shown: String? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.shown = shown ?? name
     }
 }
 
@@ -572,7 +574,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var reachable: Bool?
     /// One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one.
     public var joined: Bool
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false) {
+    /// `name`, which its engine goes by, as this phone lists it: with what tells it apart, where this phone has two of one name.
+    public var shown: String
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false, shown: String? = nil) {
+        self.shown = shown ?? name
         self.joined = joined
         self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }

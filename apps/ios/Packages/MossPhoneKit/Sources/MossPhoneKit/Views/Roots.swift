@@ -460,7 +460,7 @@ public struct MossRoot: View {
     private var outside: OutsideDoors.Listed? {
         guard let paired else { return checked ? .unpaired : nil }
         guard bots.loaded, !bots.loadFailed else { return nil }
-        return .items((bots.pinned + bots.others).map { DoorItem(host: paired.id, subject: $0.id, name: $0.bot.name, place: paired.name, at: $0.lastAt) })
+        return .items((bots.pinned + bots.others).map { DoorItem(host: paired.id, subject: $0.id, name: $0.bot.name, place: paired.shown, at: $0.lastAt) })
     }
     private func open(_ door: PhoneDoor) async -> Bool {
         let doors = PhoneDoors.shared
@@ -1228,7 +1228,7 @@ public struct MossCodeRoot: View {
     private var outside: OutsideDoors.Listed? {
         guard let paired else { return checked ? .unpaired : nil }
         guard sessions.loaded, !sessions.loadFailed else { return nil }
-        return .items(listedSessions.map { DoorItem(host: paired.id, subject: $0.id, name: $0.title ?? $0.untitled, place: paired.name, at: $0.updatedAt) })
+        return .items(listedSessions.map { DoorItem(host: paired.id, subject: $0.id, name: $0.title ?? $0.untitled, place: paired.shown, at: $0.updatedAt) })
     }
     private func open(_ door: PhoneDoor) async -> Bool {
         let doors = PhoneDoors.shared

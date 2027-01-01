@@ -660,6 +660,8 @@ data class PairedComputer(
     val lastSeen: Long? = null,
     /** Stable slot id on this phone (`"default"` for a single or upgraded pairing). */
     val id: String = "default",
+    /** [name] as this phone lists it: with what tells it apart, where this phone has two of one name. */
+    val shown: String = name,
 )
 
 /** One host in this phone's list of paired hosts (Settings -> Hosts). Never merged with another host. */
@@ -671,6 +673,8 @@ data class PairedHost(
     val isActive: Boolean = false,
     /** One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one. */
     val joined: Boolean = false,
+    /** [name], which its engine goes by, as this phone lists it: with what tells it apart, where this phone has two of one name. */
+    val shown: String = name,
 )
 
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */

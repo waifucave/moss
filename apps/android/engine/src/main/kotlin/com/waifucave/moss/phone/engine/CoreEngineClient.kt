@@ -949,7 +949,7 @@ class CoreEngineClient(
     override suspend fun pairedComputer(): PairedComputer? = io {
         val c = try { connection() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             // An entry that can't be opened is still this phone's: the screen says what is wrong with it, and it is put right from there.
-            ?: return@io lock.withLock { runCatching { ensureIndexLocked() }.getOrNull()?.let { idx -> idx.activeSlot()?.let { PairedComputer(idx.shownName(it), it.deviceName, lastUp, id = it.id) } } }
+            ?: return@io lock.withLock { runCatching { ensureIndexLocked() }.getOrNull()?.let { idx -> idx.activeSlot()?.let { PairedComputer(it.name, it.deviceName, lastUp, id = it.id, shown = idx.shownName(it)) } } }
         val pc = c.computer()
         val (slotId, deviceName, shown) = lock.withLock {
             val idx = ensureIndexLocked()
@@ -957,7 +957,7 @@ class CoreEngineClient(
             Triple(slot?.id ?: HostIndex.DEFAULT_ID, core?.identity()?.name ?: slot?.deviceName ?: config.deviceName, slot?.let { idx.shownName(it, treeName) })
         }
         if (treeName == null) scope.launch { runCatching { treeName = calls.selfComputerName() } }
-        PairedComputer(shown ?: visibleText(pc.name, true), deviceName, lastUp, id = slotId)
+        (treeName ?: visibleText(pc.name, true)).let { PairedComputer(it, deviceName, lastUp, id = slotId, shown = shown ?: it) }
     }
 
     override suspend fun hosts(): List<PairedHost> = io {
@@ -966,7 +966,8 @@ class CoreEngineClient(
             val active = slot.id == idx.activeId
             PairedHost(
                 id = slot.id,
-                name = idx.shownName(slot, if (active) treeName else null),
+                name = treeName?.takeIf { active } ?: slot.name,
+                shown = idx.shownName(slot, if (active) treeName else null),
                 deviceName = slot.deviceName,
                 lastSeen = if (active) lastUp else null,
                 isActive = active,
@@ -1016,7 +1017,7 @@ class CoreEngineClient(
                     conn = c
                     reader = scope.launch { read(c, gen) }
                 }
-                return@io PairedComputer(idx.shownName(slot, treeName), core!!.identity().name, lastUp, id = slot.id)
+                return@io PairedComputer(treeName ?: slot.name, core!!.identity().name, lastUp, id = slot.id, shown = idx.shownName(slot, treeName))
             }
             disconnectActiveLocked()
             clearActiveState()
@@ -1038,7 +1039,7 @@ class CoreEngineClient(
             val gen = generation
             conn = c
             reader = scope.launch { read(c, gen) }
-            PairedComputer(updated.shownName(slot), opened.identity().name, lastUp, id = slot.id)
+            PairedComputer(slot.name, opened.identity().name, lastUp, id = slot.id, shown = updated.shownName(slot))
         }
         events.tryEmit(EngineEvent.HostChanged(next))
         events.tryEmit(EngineEvent.Connection(state))
@@ -1440,7 +1441,7 @@ class CoreEngineClient(
             val gen = generation
             conn = c
             reader = scope.launch { read(c, gen) }
-            PairedComputer(updated.shownName(slot), deviceName, lastUp, id = slot.id)
+            PairedComputer(slot.name, deviceName, lastUp, id = slot.id, shown = updated.shownName(slot))
         }
         events.tryEmit(EngineEvent.HostChanged(next))
         next

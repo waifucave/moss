@@ -468,7 +468,7 @@ struct HostStrip: View {
                 ForEach(hosts) { host in
                     Button { onSwitch(host) } label: { HostMark(host: host, size: 36) }
                         .buttonStyle(.plain)
-                        .railButton(host.isActive ? phoneText("{0}, in use", host.name) : phoneText("Switch to {0}", host.name), id: "rail-host-\(host.id)", selected: host.isActive)
+                        .railButton(host.isActive ? phoneText("{0}, in use", host.shown) : phoneText("Switch to {0}", host.shown), id: "rail-host-\(host.id)", selected: host.isActive)
                         .accessibilityValue(host.reachable == false ? phoneText("Can't be reached") : "")
                 }
             }

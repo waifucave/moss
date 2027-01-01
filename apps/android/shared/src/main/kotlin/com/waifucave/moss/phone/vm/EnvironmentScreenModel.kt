@@ -35,7 +35,7 @@ class EnvironmentScreenModel(name: String?, private val client: EngineClient, pr
     suspend fun start() {
         if (step != Step.Opening) return
         if (name != null) return open()
-        val names = names(client)
+        val names = listed(client)
         when (names.size) {
             0 -> step = Step.Failed
             1 -> pick(names.first())
@@ -55,10 +55,13 @@ class EnvironmentScreenModel(name: String?, private val client: EngineClient, pr
 
     private suspend fun open() {
         step = Step.Opening
-        val hosts = client.hosts().filter { it.name == name }
+        val all = client.hosts()
+        val hosts = all.filter { it.shown == name }.ifEmpty { all.filter { it.name == name } }
         val host = hosts.firstOrNull { it.isActive } ?: hosts.firstOrNull()
         val one = name
-        if (host?.isActive != true && one != null && known(one)) {
+        // (Of two that have one name the engine's own can't tell which is meant: this phone goes to the one it has.)
+        val alone = all.count { it.name == host?.name } < 2
+        if (host?.isActive != true && alone && one != null && known(one)) {
             try { client.computerDisplays(one); step = Step.Displays(one); return }
             catch (e: CancellationException) { throw e }
             catch (e: ScreenRefused) { if (host == null) { step = if (e.words.isEmpty()) Step.Failed else Step.Refused(e.words); return } }
@@ -77,7 +80,7 @@ class EnvironmentScreenModel(name: String?, private val client: EngineClient, pr
 
     /** Paired from here: that environment is the one in use, and its screen opens. */
     fun paired(next: PairedComputer) {
-        name = next.name
+        name = next.shown
         step = Step.Displays()
         switched(next)
     }
@@ -88,6 +91,12 @@ class EnvironmentScreenModel(name: String?, private val client: EngineClient, pr
             val hosts = client.hosts().sortedByDescending { it.isActive }.map { it.name }
             val others = try { client.codeDirectory().environments.map { it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
             return (hosts + others).distinct()
+        }
+
+        /** The same as a list to choose from, where two that this phone has under one name are told apart. */
+        private suspend fun listed(client: EngineClient): List<String> {
+            val hosts = client.hosts().sortedByDescending { it.isActive }; val known = hosts.map { it.name }.toSet()
+            return hosts.map { it.shown } + names(client).filter { it !in known }
         }
     }
 }

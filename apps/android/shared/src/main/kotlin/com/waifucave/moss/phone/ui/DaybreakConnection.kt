@@ -72,7 +72,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
                     if (steady > 5) break
                     val next = try { client.goToOneThatAnswers() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                     if (next != null) {
-                        moved = phoneText("{0} didn’t answer. You’re on {1} now.", host.name, next.name)
+                        moved = phoneText("{0} didn’t answer. You’re on {1} now.", host.shown, next.shown)
                         destination.change(next)
                         break
                     }
@@ -91,7 +91,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
             if (!entered) Connecting(retry = { attempt++ })
             else Column(Modifier.fillMaxSize()) {
                 moved?.let { Text(it, modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp).testTag("moved-environment"), style = MossType.footnote, color = MossTheme.colors.text) }
-                if (missing) Text(phoneText("Add a model provider in MOSS on {0}.", host.name),
+                if (missing) Text(phoneText("Add a model provider in MOSS on {0}.", host.shown),
                     modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
                     style = MossType.footnote, color = MossTheme.colors.text)
                 Box(Modifier.weight(1f).then(if (moved != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { ZoomsFiles(content) }
@@ -112,7 +112,7 @@ internal fun Connecting(modifier: Modifier = Modifier, compact: Boolean = false,
                         failed: Boolean = false, preview: Daybreak? = null, previewGone: Boolean = false, retry: suspend () -> Unit = {}) {
     val destination = LocalDestination.current
     val app = destination?.app ?: PhoneApp.moss
-    val name = destination?.host?.name ?: phoneText("your environment")
+    val name = destination?.host?.shown ?: phoneText("your environment")
     var attempt by remember { mutableIntStateOf(0) }
     var slow by remember(attempt) { mutableStateOf(false) }
     var expired by remember(attempt) { mutableStateOf(false) }
@@ -248,13 +248,13 @@ private fun Recovery(destination: Destination, trying: Boolean, notPaired: Boole
         StartPill(phoneText("Switch environment")) { show = true }
         DropdownMenu(expanded = show, onDismissRequest = { show = false }) {
             hosts.forEach { host ->
-                DropdownMenuItem(text = { Text(host.name) }, onClick = {
+                DropdownMenuItem(text = { Text(host.shown) }, onClick = {
                     show = false
                     failed = null
                     scope.launch {
                         try { destination.change(client.selectHost(host.id)) }
                         catch (e: CancellationException) { throw e }
-                        catch (e: EntryNotOpened) { failed = e.trouble.title(destination.app, host.name) + "\n" + e.trouble.help(destination.app) }
+                        catch (e: EntryNotOpened) { failed = e.trouble.title(destination.app, host.shown) + "\n" + e.trouble.help(destination.app) }
                         catch (_: Exception) { failed = phoneText("Couldn’t switch environments.") }
                     }
                 })

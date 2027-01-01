@@ -39,7 +39,7 @@ struct DaybreakConnecting: View {
     @State private var switching = false
     @State private var switchFailed: String?
 
-    private var name: String { destination?.host?.name ?? "your environment" }
+    private var name: String { destination?.host?.shown ?? "your environment" }
     private var phase: DaybreakPhase { preview ?? .link(offline: offline, slow: slow, expired: expired || failed) }
     private var notPaired: Bool { phase == .unavailable && (saysNotPaired || previewGone) }
     private var line: String {
@@ -158,14 +158,14 @@ struct DaybreakConnecting: View {
                 }
                 Menu {
                     ForEach(alternatives) { host in
-                        Button(host.name) {
+                        Button(host.shown) {
                             switching = true
                             Task {
                                 defer { switching = false }
                                 switchFailed = nil
                                 do { destination.change(try await destination.client.selectHost(id: host.id)) }
                                 catch let e as EntryNotOpened {
-                                    switchFailed = e.trouble.title(app: destination.app, environment: host.name) + "\n" + e.trouble.help(app: destination.app)
+                                    switchFailed = e.trouble.title(app: destination.app, environment: host.shown) + "\n" + e.trouble.help(app: destination.app)
                                 } catch { switchFailed = phoneText("Couldn’t switch environments.") }
                             }
                         }
@@ -232,7 +232,7 @@ struct DaybreakArrival: ViewModifier {
                 content.safeAreaInset(edge: .top, spacing: 0) {
                     VStack(spacing: 0) {
                         if let moved { line(moved).accessibilityIdentifier("moved-environment") }
-                        if noProvider, let host = destination.host { line(phoneText("Add a model provider in MOSS on {0}.", host.name)) }
+                        if noProvider, let host = destination.host { line(phoneText("Add a model provider in MOSS on {0}.", host.shown)) }
                     }
                 }
             }
@@ -277,7 +277,7 @@ struct DaybreakArrival: ViewModifier {
             steady = await destination.client.connectionState() == .connected ? steady + 1 : 0
             if steady > 5 { return }
             if let next = await destination.client.goToOneThatAnswers(), !Task.isCancelled {
-                moved = phoneText("{0} didn’t answer. You’re on {1} now.", host.name, next.name)
+                moved = phoneText("{0} didn’t answer. You’re on {1} now.", host.shown, next.shown)
                 destination.change(next)
                 return
             }

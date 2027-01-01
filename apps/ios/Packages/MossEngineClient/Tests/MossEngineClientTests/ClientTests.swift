@@ -2183,19 +2183,20 @@ final class ClientTests: XCTestCase {
     func testTwoEnvironmentsOfOneNameAreToldApart() async throws {
         let (c, _, on, shelf) = twoPaired()
         var hosts = await c.hosts()
-        XCTAssertEqual(hosts.map(\.name), ["Delta", "Delta 2"], "until the development copy has said what it is")
+        XCTAssertEqual(hosts.map(\.shown), ["Delta", "Delta 2"], "until the development copy has said what it is")
         on.conn.helloFeatures = ["settings.list", "profile.dev"]
         _ = try await c.selectHost(id: "b")
         on.conn.push(.up)
-        try await eventually { await c.hosts().map(\.name) == ["Delta", "Delta (MOSS Dev)"] }
+        try await eventually { await c.hosts().map(\.shown) == ["Delta", "Delta (MOSS Dev)"] }
         // It keeps that name while it is off.
         let next = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
         hosts = await next.hosts()
-        XCTAssertEqual(hosts.map(\.name), ["Delta", "Delta (MOSS Dev)"])
+        XCTAssertEqual(hosts.map(\.shown), ["Delta", "Delta (MOSS Dev)"])
+        XCTAssertEqual(hosts.map(\.name), ["Delta", "Delta"], "what is asked of an engine goes by the name it has there")
         // Alone, it is its name.
         _ = await next.removeHost(id: "a")
         hosts = await next.hosts()
-        XCTAssertEqual(hosts.map(\.name), ["Delta"])
+        XCTAssertEqual(hosts.map(\.shown), ["Delta"])
     }
 
     /// The one in use doesn't answer, so its link takes seconds to close, and the page asks all the while how its link does: the link that opens
@@ -2374,9 +2375,9 @@ final class ClientTests: XCTestCase {
         let c = CoreEngineClient(factory: shelf.factory(codeOf: "c_b"), app: .moss)
         _ = await c.hosts()
         let added = try await c.confirmPairing(try await c.beginPairing(code: Self.code))
-        XCTAssertEqual(added.name, "Studio 2")
+        XCTAssertEqual(added.shown, "Studio 2")
         let hosts = await c.hosts()
-        XCTAssertEqual(hosts.map(\.name), ["Studio", "Studio 2"])
+        XCTAssertEqual(hosts.map(\.shown), ["Studio", "Studio 2"])
         XCTAssertEqual(shelf.wiped, [], "another environment, whatever its name: nothing of the first goes")
         let first = try await c.selectHost(id: "default")
         XCTAssertEqual(first.name, "Studio")

@@ -1084,7 +1084,7 @@ public actor CoreEngineClient: EngineClient {
                 }
                 computer = c
                 if conn == nil { await connect(activeCore, c) }
-                return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
+                return PairedComputer(id: slot.id, name: slot.name, deviceName: activeCore.deviceName, lastSeen: lastUp, shown: shownName(slot))
             } catch LinkError.storageNotAvailable {
                 // The store can't be read yet: still paired as far as anyone knows; the screens show "can't reach".
                 return PairedComputer(id: hostIndex?.activeId ?? "default", name: computer?.name ?? "your environment", deviceName: "", lastSeen: lastUp)
@@ -1096,7 +1096,7 @@ public actor CoreEngineClient: EngineClient {
         }
     }
     /// An entry that can't be opened is still this phone's: the screen says what is wrong with it, and it is put right from there.
-    private func entry(_ slot: HostIndex.Slot) -> PairedComputer { PairedComputer(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: lastUp) }
+    private func entry(_ slot: HostIndex.Slot) -> PairedComputer { PairedComputer(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: lastUp, shown: shownName(slot)) }
 
     // Only the active slot owns a link. A disconnected inactive slot says nothing
     // about whether that computer is reachable.
@@ -1134,12 +1134,12 @@ public actor CoreEngineClient: EngineClient {
         do {
             let idx = try await ensureIndex()
             return idx.slots.map { slot in
-                PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil, joined: isShared(slot.prefix, in: idx))
+                PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil, joined: isShared(slot.prefix, in: idx), shown: shownName(slot))
             }
         } catch LinkError.storageNotAvailable {
             if let idx = hostIndex, !idx.slots.isEmpty {
                 return idx.slots.map { slot in
-                    PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil, joined: isShared(slot.prefix, in: idx))
+                    PairedHost(id: slot.id, name: slot.name, deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil, joined: isShared(slot.prefix, in: idx), shown: shownName(slot))
                 }
             }
             if let c = computer {
@@ -1157,7 +1157,7 @@ public actor CoreEngineClient: EngineClient {
         guard let slot = idx.slots.first(where: { $0.id == id }) else { throw PairingError.unreachable }
         if idx.activeId == id, let activeCore = core, activePrefix == slot.prefix, let c = computer {
             if conn == nil { await connect(activeCore, c) }
-            return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
+            return PairedComputer(id: slot.id, name: slot.name, deviceName: activeCore.deviceName, lastSeen: lastUp, shown: shownName(slot))
         }
         // One that can't be opened is taken over again, or said; the one in use stays meanwhile.
         do {
@@ -1194,7 +1194,7 @@ public actor CoreEngineClient: EngineClient {
         activePrefix = slot.prefix
         computer = c
         await connect(opened, c)
-        let next = PairedComputer(id: slot.id, name: shownName(slot), deviceName: opened.deviceName, lastSeen: lastUp)
+        let next = PairedComputer(id: slot.id, name: slot.name, deviceName: opened.deviceName, lastSeen: lastUp, shown: shownName(slot))
         emit(.hostChanged(next))
         emit(.connection(conn?.state() == .up ? .connected : .unreachable(since: lastUp)))
         return next
@@ -1255,7 +1255,7 @@ public actor CoreEngineClient: EngineClient {
             activePrefix = nextSlot.prefix
             computer = c
             await connect(opened, c)
-            let next = PairedComputer(id: nextSlot.id, name: shownName(nextSlot), deviceName: opened.deviceName, lastSeen: lastUp)
+            let next = PairedComputer(id: nextSlot.id, name: nextSlot.name, deviceName: opened.deviceName, lastSeen: lastUp, shown: shownName(nextSlot))
             emit(.hostChanged(next))
             emit(.connection(conn?.state() == .up ? .connected : .unreachable(since: lastUp)))
             return next
@@ -1571,7 +1571,7 @@ public actor CoreEngineClient: EngineClient {
         computer = c
         try? shareActivePairing()
         await connect(pending.core, c)
-        let paired = PairedComputer(id: slot.id, name: shownName(slot), deviceName: slot.deviceName)
+        let paired = PairedComputer(id: slot.id, name: slot.name, deviceName: slot.deviceName, shown: shownName(slot))
         emit(.hostChanged(paired))
         return paired
     }

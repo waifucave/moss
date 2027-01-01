@@ -238,7 +238,7 @@ fun MossApp(
             reopenSettings = false
             pairing.retry()
             hostEpoch += 1
-        } else if (next.id != activeHost?.id || next.name != activeHost?.name) {
+        } else if (next.id != activeHost?.id || next.name != activeHost?.name || next.shown != activeHost?.shown) {
             activeHost = next
             paired = true
             reopenSettings = keepSettings
@@ -642,7 +642,7 @@ fun MossCodeApp(
             reopenSettings = false
             pairing.retry()
             hostEpoch += 1
-        } else if (next.id != activeHost?.id || next.name != activeHost?.name) {
+        } else if (next.id != activeHost?.id || next.name != activeHost?.name || next.shown != activeHost?.shown) {
             activeHost = next
             paired = true
             reopenSettings = keepSettings
