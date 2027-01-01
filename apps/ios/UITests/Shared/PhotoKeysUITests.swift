@@ -11,7 +11,12 @@ final class PhotoKeysUITests: XCTestCase {
     private var screen: CGRect { app.windows.firstMatch.frame }
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
     private var bar: XCUIElement { any("chrome-composer") }
-    private var field: XCUIElement { bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch }
+    /// The message's own field, never the photos' search.
+    private var field: XCUIElement {
+        let own = NSPredicate(format: "NOT (label BEGINSWITH 'Search photos') AND NOT (placeholderValue BEGINSWITH 'Search photos')")
+        let high = bar.textViews.matching(own).firstMatch
+        return high.exists ? high : bar.textFields.matching(own).firstMatch
+    }
     private var card: XCUIElement { any("photo-panel") }
     private var tabs: XCUIElement { app.otherElements["phone-tabs"] }
     private var keys: XCUIElement { app.keyboards.firstMatch }
@@ -48,6 +53,14 @@ final class PhotoKeysUITests: XCTestCase {
         let ok = card.buttons["OK"].exists ? card.buttons["OK"] : app.buttons["OK"]
         if ok.waitForExistence(timeout: 6) { ok.tap(); _ = ok.waitForNonExistence(timeout: 5) }
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        Thread.sleep(forTimeInterval: 1.5)
+        print("IW photos \(code ? "code" : "moss") \(columns) in a row, card \(card.frame)")
+    }
+    /// How many stand in a row. (What Apple's picker says of a photo's place counts from the picker's own corner, and can't be pressed by name.)
+    private var columns: Int { max(1, Int((card.frame.width / max(1, photos.firstMatch.frame.width)).rounded())) }
+    private func press(_ n: Int) {
+        let side = card.frame.width / CGFloat(columns), at = CGPoint(x: card.frame.minX + (CGFloat(n % columns) + 0.5) * side, y: card.frame.minY + (CGFloat(n / columns) + 0.62) * side)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.x, dy: at.y)).tap()
     }
     private func holds(_ what: String, _ done: () -> Bool) {
         for _ in 0..<60 where !done() { Thread.sleep(forTimeInterval: 0.25) }
@@ -99,18 +112,18 @@ final class PhotoKeysUITests: XCTestCase {
         launch(["-draft", "Look"])
         openPhotos()
         answersTheNote()
-        photos.element(boundBy: 0).tap()
+        press(0)
         holds("one is in the message") { self.carried == 1 }
-        photos.element(boundBy: 1).tap()
+        press(1)
         holds("and a second") { self.carried == 2 }
         picture("picked")
-        photos.element(boundBy: 0).tap()
+        press(0)
         holds("another press takes one out") { self.carried == 1 }
         // Its cross in the message takes it out of the photos too: pressed there it goes in again.
         app.buttons.matching(NSPredicate(format: "label == 'Remove picture'")).firstMatch.tap()
         holds("none is left") { self.carried == 0 }
         Thread.sleep(forTimeInterval: 1)
-        photos.element(boundBy: 1).tap()
+        press(1)
         holds("it can be picked again") { self.carried == 1 }
         // Closed and opened again, it is still picked: a press takes it out.
         app.buttons["Close photos"].tap()
@@ -118,10 +131,13 @@ final class PhotoKeysUITests: XCTestCase {
         XCTAssertEqual(carried, 1)
         openPhotos()
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20))
-        Thread.sleep(forTimeInterval: 1.5)
-        photos.element(boundBy: 1).tap()
+        Thread.sleep(forTimeInterval: 2)
+        print("IW photos \(code ? "code" : "moss") again \(columns) in a row")
+        XCTAssertEqual(columns, 3, "three in a row, the second time too")
+        picture("again")
+        press(1)
         holds("it was known as picked") { self.carried == 0 }
-        photos.element(boundBy: 0).tap()
+        press(0)
         holds("one goes along") { self.carried == 1 }
         app.buttons["Send"].firstMatch.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "sending puts the photos away")
@@ -135,10 +151,10 @@ final class PhotoKeysUITests: XCTestCase {
         openPhotos()
         answersTheNote()
         XCTAssertGreaterThanOrEqual(photos.count, 6)
-        for n in 0..<5 { photos.element(boundBy: n).tap(); holds("\(n + 4) are there") { self.carried >= min(n + 4, 5) } }
+        for n in 0..<5 { press(n); holds("\(n + 4) are there") { self.carried >= min(n + 4, 5) } }
         Thread.sleep(forTimeInterval: 2)
         XCTAssertFalse(app.staticTexts["A message can carry 8 pictures."].exists)
-        photos.element(boundBy: 5).tap()
+        press(5)
         XCTAssertTrue(app.staticTexts["A message can carry 8 pictures."].waitForExistence(timeout: 10))
         picture("full")
     }
@@ -155,20 +171,27 @@ final class PhotoKeysUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         XCTAssertGreaterThan(card.frame.height, low + 60, "the photos take the room over the keys")
         XCTAssertLessThanOrEqual(words.frame.maxY, keys.frame.minY + 1, "what is looked for stands over the keys")
-        XCTAssertLessThan(field.frame.maxY, card.frame.minY + 1)
+        print("IW photos \(code ? "code" : "moss") search card \(card.frame) box \(field.frame) words \(words.frame) keys \(keys.frame)")
+        holds("the message box stands on them") { self.field.frame.maxY <= self.card.frame.minY + 1 }
         words.typeText("flower")
         Thread.sleep(forTimeInterval: 2)
         picture("search")
         app.buttons["End search"].tap()
         XCTAssertTrue(keys.waitForNonExistence(timeout: 5))
-        holds("they are as high as before") { abs(self.card.frame.height - low) < 2 }
+        // (As high as the keyboard, which has now stood here: before it was its usual height.)
+        holds("they are as low as before") { abs(self.card.frame.height - low) < 24 }
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), "all photos are there again")
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(columns, 3)
+        picture("searched")
+        let after = card.frame.height
         XCTAssertFalse(tabs.exists)
         // Pulled up, and down again.
         app.buttons["Show more photos"].tap()
         holds("they stand higher") { self.card.frame.height > low + 60 }
         picture("up")
         app.buttons["Show fewer photos"].tap()
-        holds("and low again") { abs(self.card.frame.height - low) < 2 }
+        holds("and low again") { abs(self.card.frame.height - after) < 2 }
     }
 
     private func audit(largest: Bool, dark: Bool = false) throws {
@@ -203,7 +226,7 @@ final class PhotoKeysUITests: XCTestCase {
                 if what == "usual", look == "light" { try shot("note") }
                 answersTheNote()
                 try shot(what)
-                for n in 0..<2 { photos.element(boundBy: n).tap(); holds("picked") { self.carried == n + 1 } }
+                for n in 0..<2 { press(n); holds("picked") { self.carried == n + 1 } }
                 try shot(what + "-picked")
                 app.buttons["Show more photos"].tap()
                 try shot(what + "-up")

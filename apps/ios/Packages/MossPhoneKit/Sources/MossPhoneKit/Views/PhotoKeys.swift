@@ -83,6 +83,10 @@ struct PhotoPanel: View {
     /// As high as it goes: pulled up, or for as long as there is a search, whose keys take the lower part.
     private var tall: Bool { pulled || search != nil }
     @FocusState private var writing: Bool
+    /// The words that are looked for, where there are any.
+    private var words: String? { search.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } }
+    /// Apple's picker keeps what it found when it is told to look for nothing: after a search another one takes its place.
+    @State private var searches = 0
     @State private var ready = false
     /// How high the page is without the keys: a search brings them up, and the page's own measure may shrink for them.
     @State private var room: CGFloat = 0
@@ -101,7 +105,8 @@ struct PhotoPanel: View {
     private var height: CGFloat { min(highest, max(keys.height * 0.5, (tall ? highest : keys.height) + pull)) }
 
     var body: some View {
-        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: UIColor(tint), tall: tall, search: search.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 })
+        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: UIColor(tint), tall: tall, search: words, again: searches > 0)
+            .id(searches)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
             .animation(motion, value: ready)
             // What is found stands over the keys.
@@ -116,6 +121,7 @@ struct PhotoPanel: View {
             .padding(.horizontal, Self.gap).padding(.bottom, Self.gap)
             .frame(height: height)
             .onChange(of: bounds.size, initial: true) { was, now in if was.width != now.width || now.height > room { room = now.height } }
+            .onChange(of: words) { was, now in if was != nil, now == nil { ready = false; searches += 1 } }
             // The chat's end goes along with the card's top.
             .onChange(of: tall) { NotificationCenter.default.post(name: PhotoKeys.resized, object: nil) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
@@ -187,6 +193,8 @@ private struct SystemPhotos: UIViewControllerRepresentable {
     /// Pulled up. Back at the keyboard's height it sets five in a row again.
     let tall: Bool
     let search: String?
+    /// It comes after a search, while the card may still be on its way down.
+    let again: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIViewController(context: Context) -> PHPickerViewController {
@@ -204,6 +212,9 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         p.view.tintColor = tint
         context.coordinator.opens(p)
         return p
+    }
+    static func dismantleUIViewController(_ p: PHPickerViewController, coordinator: Coordinator) {
+        if coordinator.view.ready { UserDefaults.standard.set(true, forKey: Coordinator.used) }
     }
     func updateUIViewController(_ p: PHPickerViewController, context: Context) {
         let c = context.coordinator
@@ -233,7 +244,7 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         var tall = false
         var most: Int
         /// At a keyboard's height the picker sets five small photos in a row; once closer it is three. It hears that only when it has come
-        /// up, and its view is empty until then. Until Apple's note about private access was answered it has three by itself. After that, or after five seconds whatever it did, it is shown.
+        /// up, and its view is empty until then. The first time it has three by itself, once Apple's note about private access is answered. After that, or after five seconds whatever it did, it is shown.
         func opens(_ p: PHPickerViewController) {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }
@@ -242,7 +253,7 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                     guard let p else { return }
                     if deep(p.view) > 2 { break }
                 }
-                try? await Task.sleep(for: .milliseconds(250))
+                try? await Task.sleep(for: .milliseconds(view.again ? 450 : 250))
                 if UserDefaults.standard.bool(forKey: Self.used) {
                     p?.zoomIn()
                     try? await Task.sleep(for: .milliseconds(350))
@@ -250,12 +261,11 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 view.ready = true
             }
         }
-        /// A photo was picked here once, so the note was answered.
-        private static let used = "photos.used"
+        /// It stood here once before, so the note was answered.
+        static let used = "photos.used"
         init(_ view: SystemPhotos) { self.view = view; most = view.most }
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             let now = results.compactMap { r in r.assetIdentifier.map { view.photo($0, r.itemProvider) } }
-            if !now.isEmpty { UserDefaults.standard.set(true, forKey: Self.used) }
             sent = now.map(\.id)
             let taken = Set(view.pick(now).map(\.id)), refused = sent.filter { !taken.contains($0) }
             if !refused.isEmpty { sent.removeAll { refused.contains($0) }; picker.deselectAssets(withIdentifiers: refused) }
