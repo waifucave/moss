@@ -1,0 +1,116 @@
+import XCTest
+
+/// What stands under the person's last word, as far down as a reply does, and what happens when a question is answered: the thinking bubble stands where the bot's next
+/// message then comes.
+@MainActor
+final class AnsweredQuestionUITests: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+    private static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    private static let folder = "Which folder should I keep this week's receipts in?", seats = "Which seats do you want?"
+    private var said: XCUIElement { element("You: Yes, and keep") }
+    private var bubble: XCUIElement { app.descendants(matching: .any)["bot-turn-dots"].firstMatch }
+    private func element(_ begins: String) -> XCUIElement { app.scrollViews["conversation-transcript"].descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", begins)).firstMatch }
+    private func question(_ text: String) -> XCUIElement { app.otherElements[text].firstMatch }
+
+    private func open(_ bot: String, _ more: [String] = []) {
+        app.launchArguments = ["-screen", "conversation", "-scenario", "asking", "-open", bot, "-moss.phone.language", "en"] + more
+        app.launch()
+        XCTAssertTrue(said.waitForExistence(timeout: 60), app.debugDescription)
+    }
+    /// Where a thing is once it stands.
+    private func stands(_ what: XCUIElement, _ why: String = "") -> CGRect {
+        XCTAssertTrue(what.waitForExistence(timeout: 30), "\(why): \(app.debugDescription)")
+        var was = CGRect.null, now = what.frame
+        for _ in 0..<30 where now != was { was = now; Thread.sleep(forTimeInterval: 0.4); now = what.frame }
+        return now
+    }
+
+    /// The receipt is in the message's own frame: 19 of the 24 a reply stands under the bubble.
+    func testWhatTheBotDoesNextStandsUnderTheSeenMessageAsAReply() {
+        for size in [[], Self.largest] {
+            for (bot, more, next) in [("ember", [], bubble), ("luna", [], question(Self.folder)), ("luna", ["-asked", "end"], question(Self.folder))] as [(String, [String], XCUIElement)] {
+                open(bot, ["-stillMotion"] + size + more)
+                let under = stands(next, bot), gap = under.minY - said.frame.maxY
+                print("IW under Seen: \(bot) \(more) \(size.isEmpty ? "usual" : "largest"): \(gap)")
+                XCTAssertTrue(said.label.hasSuffix(". Seen"), said.label)
+                XCTAssertEqual(gap, 5, accuracy: 1, "\(bot) \(more) \(size)")
+            }
+        }
+    }
+
+    /// A picked answer is the person's word: the bubble and the message that takes its place both stand 16 under the card, and the message (or the line over it that names
+    /// the question) comes exactly where the bubble was.
+    func testAfterAPickedAnswerTheBubbleAndTheNextMessageStandInTheSamePlace() {
+        for more in [[], ["-stillMotion"], ["-stillMotion"] + Self.largest] {
+            open("luna", more)
+            _ = stands(question(Self.folder))
+            app.buttons["Taxes"].firstMatch.tap()
+            let thinks = stands(bubble, "no thinking bubble"), card = question(Self.folder).frame
+            print("IW answered \(more): the bubble \(thinks.minY - card.maxY)")
+            XCTAssertEqual(thinks.minY - card.maxY, 16, accuracy: 1, "\(more)")
+            let reply = stands(element("Luna: Got it"), "no reply"), line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.folder)).firstMatch
+            let after = question(Self.folder).frame, top = line.exists ? line.frame.minY : reply.minY
+            print("IW answered \(more): the message \(reply.minY - after.maxY), the line over it \(line.exists ? "\(line.frame)" : "none")")
+            XCTAssertEqual(top - after.maxY, 16, accuracy: 1, "\(more)")
+            XCTAssertFalse(bubble.exists)
+        }
+    }
+
+    func testSeveralPicksAndDoneAndOwnWordsGoOnTheSameWay() {
+        open("juniper", ["-stillMotion"])
+        answerSeveral()
+        XCTAssertEqual(stands(bubble, "no thinking bubble").minY - question(Self.seats).frame.maxY, 16, accuracy: 1)
+        open("luna", ["-stillMotion"])
+        answerInOwnWords()
+        let own = stands(element("You: Keep them"), "the person's own words are no message")
+        XCTAssertGreaterThan(own.minY, question(Self.folder).frame.maxY)
+        XCTAssertEqual(stands(bubble, "no thinking bubble").minY - own.maxY, 16, accuracy: 1)
+    }
+    private func answerSeveral() {
+        _ = stands(question(Self.seats))
+        for option in ["Friday", "Window", "Table"] { app.buttons[option].firstMatch.tap() }
+        app.buttons["Done"].firstMatch.tap()
+    }
+    private func answerInOwnWords() {
+        _ = stands(question(Self.folder))
+        let bar = app.descendants(matching: .any)["chrome-composer"], field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        field.tap()
+        field.typeText("Keep them with last month's")
+        bar.buttons["Send"].tap()
+    }
+
+    /// For the picture job alone (Scripts/pictures.sh, `answer-film`): it films while the file `answer-film` names the film.
+    func testFilms() throws {
+        guard ProcessInfo.processInfo.environment["MOSS_ANSWER_FILMS"] == "1" else { return }
+        continueAfterFailure = true
+        let device = ProcessInfo.processInfo.environment["MOSS_ANSWER_DEVICE"] ?? "iphone", folder = FileManager.default.temporaryDirectory, flag = folder.appendingPathComponent("answer-film")
+        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        for look in ["light", "dark"] {
+            for (what, bot, act) in [("picked", "luna", { self.app.buttons["Taxes"].firstMatch.tap() }), ("several", "juniper", answerSeveral), ("own", "luna", answerInOwnWords)] as [(String, String, () -> Void)] {
+                open(bot, look == "dark" ? ["-dark"] : [])
+                Thread.sleep(forTimeInterval: 1.5)
+                try Data("\(device)-\(what)-\(look)".utf8).write(to: flag)
+                Thread.sleep(forTimeInterval: 2.5)
+                act()
+                XCTAssertTrue(bubble.waitForExistence(timeout: 20))
+                try XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent("moss-answer-\(device)-\(what)-thinks-\(look).png"))
+                XCTAssertTrue(element("\(bot == "luna" ? "Luna" : "Juniper"): Got it").waitForExistence(timeout: 20))
+                Thread.sleep(forTimeInterval: 1.5)
+                try XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent("moss-answer-\(device)-\(what)-said-\(look).png"))
+                try FileManager.default.removeItem(at: flag)
+                Thread.sleep(forTimeInterval: 2)
+            }
+            // The thinking bubble closes round the screen when its first picture comes.
+            app.launchArguments = ["-screen", "conversation", "-scenario", "computer", "-open", "ember", "-use", "late", "-moss.phone.language", "en"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            let card = app.buttons["computer-card"].firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 60))
+            try Data("\(device)-screen-\(look)".utf8).write(to: flag)
+            for _ in 0..<60 where card.frame.height < 200 { Thread.sleep(forTimeInterval: 0.5) }
+            Thread.sleep(forTimeInterval: 1.5)
+            try FileManager.default.removeItem(at: flag)
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+}

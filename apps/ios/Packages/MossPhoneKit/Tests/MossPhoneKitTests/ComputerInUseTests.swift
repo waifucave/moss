@@ -40,6 +40,20 @@ import UIKit
         #expect(!old.uses)
     }
 
+    /// The chat hears of it before the screen comes or goes or somebody takes it, and not of a step or a next picture.
+    @Test func itSaysWhenTheBubbleChangesItsHeight() {
+        let m = ComputerInUse(worker: me, client: FakeEngineClient(scenario: .quiet)), plain = ScreenWork(worker: me, computer: "Studio")
+        var said: [String] = []
+        m.changes = { said.append("uses \(m.uses), held \(m.held)") }
+        m.changed(me, computer: "Studio", plain)
+        m.changed(me, computer: "Studio", ScreenWork(worker: me, computer: "Studio", doing: "Reading"))
+        m.changed(me, computer: "Studio", ScreenWork(worker: me, computer: "Studio", taken: .init(mine: true)))
+        #expect(m.held)
+        m.changed(me, computer: "Studio", nil)
+        #expect(said == ["uses false, held false", "uses true, held false", "uses true, held true"])
+        #expect(!m.held && !m.uses)
+    }
+
     /// At work on two environments: the one that is shown stays until it ends there.
     @Test func theOneThatIsShownStaysUntilItEndsThenTheNext() {
         let m = ComputerInUse(worker: me, client: FakeEngineClient(scenario: .quiet))

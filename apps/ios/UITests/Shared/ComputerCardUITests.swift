@@ -1,6 +1,7 @@
 import XCTest
 
-/// The card of a computer in use, in both apps: it is the last thing in the chat, it says who uses what, and a press opens the page where the person takes over.
+/// The screen of a computer in use, in both apps: the thinking bubble closes round it once there is a picture, last in the chat, it is read out with who uses what,
+/// and a press opens the page where the person takes over.
 @MainActor
 final class ComputerCardUITests: XCTestCase {
     private var code: Bool { Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode") }
@@ -23,9 +24,9 @@ final class ComputerCardUITests: XCTestCase {
     func testTheCardIsLastInTheChatAndOpensThePageWithTakeOver() {
         open()
         says("\(who) is using Studio")
-        let thinking = app.descendants(matching: .any)[code ? "session-turn-dots" : "bot-turn-dots"].firstMatch
-        XCTAssertTrue(thinking.waitForExistence(timeout: 20))
-        XCTAssertGreaterThanOrEqual(card.frame.minY, thinking.frame.maxY - 1, "under the thinking bubble")
+        for _ in 0..<40 where card.frame.height < 200 { Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertGreaterThan(card.frame.height, 200, "its picture is under the line")
+        XCTAssertFalse(app.descendants(matching: .any)[code ? "session-turn-dots" : "bot-turn-dots"].firstMatch.exists, "it is the thinking bubble itself, not a second thing beside it")
         if !pad { XCTAssertGreaterThan(card.frame.width, app.frame.width - 60, "as wide as the chat") } else { XCTAssertLessThanOrEqual(card.frame.width, 421) }
         card.tap()
         XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
@@ -34,6 +35,22 @@ final class ComputerCardUITests: XCTestCase {
         guard code || !pad else { return }
         app.buttons["bot-screen-done"].firstMatch.tap()
         XCTAssertTrue(card.waitForExistence(timeout: 20))
+    }
+
+    /// Before the first picture it is the thinking bubble as it always is, which opens the page all the same; the picture comes in under the line, which stays where it was.
+    func testWithoutAPictureItIsThePlainBubbleAndThenItClosesRoundTheScreen() {
+        for more in [[], ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]] {
+            open(["-use", "waiting"] + more)
+            XCTAssertLessThan(card.frame.height, more.isEmpty ? 60 : 420, "one bubble of words: \(card.frame)")
+            card.tap()
+            XCTAssertTrue(app.buttons["screen-take-over"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        }
+        open(["-use", "late"])
+        let plain = card.frame
+        XCTAssertLessThan(plain.height, 60)
+        for _ in 0..<60 where card.frame.height < 200 { Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertGreaterThan(card.frame.height, 200)
+        XCTAssertEqual(card.frame.minX, plain.minX, accuracy: 1)
     }
 
     func testTheCardsOtherStatesSaySo() {

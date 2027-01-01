@@ -72,15 +72,15 @@ class ComputerCardTest {
         val c = open { setWork(work.copy(picture = null)) }
         compose.runOnIdle { c.step("s_ember", "Choosing the seats") }
         card("Ember is using Studio")
-        // (At the middle of its leading edge, and well inside it.)
-        fun edge(): Pair<Int, Int> = compose.onNodeWithTag("computer-card").captureToImage().asAndroidBitmap().let { it.getPixel(0, 48) to it.getPixel(16, 48) }
+        // How far the middle of its leading edge is from its ground, well inside it. (An edge that is drawn soft is a step or two off by itself.)
+        fun edge(): Int = compose.onNodeWithTag("computer-card").captureToImage().asAndroidBitmap().let { kotlin.math.abs((it.getPixel(0, 48) and 0xff) - (it.getPixel(16, 48) and 0xff)) }
         val plain = compose.onNodeWithTag("computer-card").getUnclippedBoundsInRoot()
         assertFalse(has(hasTestTag("computer-card-picture")))
         assertTrue("as wide as its words", plain.right - plain.left < 300.dp)
-        edge().let { (rim, ground) -> assertEquals("no rim", ground, rim) }
+        assertTrue("no rim: ${edge()}", edge() <= 3)
         compose.runOnIdle { c.setWork(work, (FakeScreenSamples.pieces(1440, 900)[1] as TabPiece.Frame).data) }
         compose.waitUntil(15_000) { compose.waitForIdle(); has(hasTestTag("computer-card-picture")) }
-        edge().let { (rim, ground) -> assertNotEquals("a rim", ground, rim) }
+        assertTrue("a rim: ${edge()}", edge() >= 8)
         val line = compose.onNodeWithTag("thinking-bubble", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals("the line is as high as the bubble alone", (plain.bottom - plain.top).value, (line.bottom - line.top).value, 1f)
     }

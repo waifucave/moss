@@ -42,13 +42,14 @@ class AnswerSpacingTest(private val largest: Boolean) {
     }
     private fun wait(m: SemanticsMatcher) = compose.waitUntil(15_000) { compose.waitForIdle(); compose.onAllNodes(m, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
     private fun top(m: SemanticsMatcher, inside: Float = 0f): Float { wait(m); return compose.onAllNodes(m, useUnmergedTree = true).onLast().fetchSemanticsNode().boundsInRoot.top - inside }
-    private fun foot(m: SemanticsMatcher): Float { wait(m); return compose.onAllNodes(m, useUnmergedTree = true).onLast().fetchSemanticsNode().boundsInRoot.bottom }
+    private fun foot(m: SemanticsMatcher, inside: Float = 0f): Float { wait(m); return compose.onAllNodes(m, useUnmergedTree = true).onLast().fetchSemanticsNode().boundsInRoot.bottom + inside }
     private val seen = hasTestTag("transcript-u")
+    /** What is in its card, which goes on 12 over it and 16 under it. */
     private val question = hasTestTag("bot-question")
 
     @Test fun underSeenEachStandsAsAReplyDoes() {
         val c = open()
-        compose.onNodeWithText("Seen", useUnmergedTree = true).assertExists()
+        wait(hasText("Seen"))
         compose.runOnIdle { c.startTurn(s) }
         assertEquals("the thinking bubble", 16f, top(hasTestTag("thinking-bubble")) - foot(seen), 1f)
         val at = (FakeScreenSamples.pieces(1440, 900)[1] as TabPiece.Frame).data
@@ -61,11 +62,11 @@ class AnswerSpacingTest(private val largest: Boolean) {
     @Test fun aQuestionStandsThereToo() {
         val c = open()
         compose.runOnIdle { c.askQuestion(s, day) }
-        assertEquals(16f, top(question) - foot(seen), 1f)
+        assertEquals(16f, top(question, 12f) - foot(seen), 1f)
     }
     @Test fun aQuestionWhoseMessageIsntLoadedStandsThereToo() {
         open { askQuestion(s, day); setConversation(s, listOf(ChatMessage("u", MessageRole.user, "Book the train", System.currentTimeMillis() - 60_000, delivery = Delivery.Taken))) }
-        assertEquals(16f, top(question) - foot(seen), 1f)
+        assertEquals(16f, top(question, 12f) - foot(seen), 1f)
     }
     @Test fun theSecretCardStandsThereToo() {
         val c = open()
@@ -80,8 +81,8 @@ class AnswerSpacingTest(private val largest: Boolean) {
         compose.onNodeWithText("Saturday").performClick()
         compose.waitForIdle()
         compose.runOnIdle { c.startTurn(s) }
-        assertEquals("the thinking bubble", 16f, top(hasTestTag("thinking-bubble")) - foot(question), 1f)
+        assertEquals("the thinking bubble", 16f, top(hasTestTag("thinking-bubble")) - foot(question, 16f), 1f)
         compose.runOnIdle { c.finishTurn(s, "It is booked.") }
-        assertEquals("the reply, with the line over it", 16f, top(hasContentDescription("Reply to: Which day?")) - foot(question), 1f)
+        assertEquals("the reply, with the line over it", 16f, top(hasContentDescription("Reply to: Which day?")) - foot(question, 16f), 1f)
     }
 }
