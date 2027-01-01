@@ -109,6 +109,7 @@ function SessionDiff({ props }: { props: DiffEntryProps }) {
         (d) => {
           if (!live) return;
           setRefused(undefined);
+          setUnkept(undefined);
           setDiff({ ...d, files: d.files as DiffFile[], ...(ask !== undefined ? { asked: ask.n } : {}) });
         },
         (err: unknown) => {

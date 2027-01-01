@@ -2133,8 +2133,16 @@ export class MossEngine {
     return (await this.act("ui.set", { patch: { appearance: theme } }, windowText("moss.bots.actions.lookChange"))).ok;
   }
 
-  async setLevel(computer: string, level: string): Promise<boolean> {
-    return this.took("computer.setLevel", { name: computer, level });
+  /** Another environment's raise is answered only once the person has answered its card here, so it is waited for as long as a card may stand. */
+  async setLevel(computer: string, level: string): Promise<{ ok: boolean; why?: string }> {
+    const client = this.client;
+    if (client === undefined) return { ok: false, why: windowText("moss.bots.engine.disconnected") };
+    return client.request("computer.setLevel", { name: computer, level }, 30 * 60_000).then(() => ({ ok: client === this.client }), (err: unknown) => {
+      this.notTaken("computer.setLevel", err);
+      const said = err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? err.message.trim().slice(0, 300) : "";
+      // The engine's own sentence; what it says for its log stays there.
+      return { ok: false, ...(/^\p{Lu}.*\.$/u.test(said) ? { why: saidWords(said) } : {}) };
+    });
   }
 
   async setPermission(server: string, tool: string, permission: "allow" | "ask" | "deny"): Promise<boolean> {

@@ -89,6 +89,62 @@ test("a bot that changed, went or came back moves the window's count of bots, an
   expect([engine.view().pieces.bots, await engine.editBot("juniper", { name: "June" }), engine.view().pieces.bots]).toEqual(["ready", false, "ready"]);
 });
 
+test("an environment's level: a raise whose card is open keeps the old level and says nothing, its yes shows the new one, a refusal says the engine's reason, and a page left at once changes nothing of it", async () => {
+  let level = "ask-risky";
+  const card = Promise.withResolvers<{ ok: boolean; why?: string }>(), asked: string[][] = [];
+  let answer: () => Promise<{ ok: boolean; why?: string }> = () => card.promise;
+  const entry = () => ({ id: "computer.level", title: "Laptop's level", kind: "choice", change: "confirm", value: level, choices: [{ value: "ask-risky", title: "Ask if risky" }, { value: "automatic", title: "Fully automatic" }] });
+  bridge({
+    settings: async () => ({ account: { signedIn: false }, signIns: [], computers: [{ name: "Laptop", level: "ask-risky", self: false }], devices: [] }),
+    settingsCall: async (method: string) => (method === "settings.list" ? { ok: true, value: { computers: [{ computer: "Laptop", self: false, online: true, entries: [entry()] }] } } : { ok: false }),
+    setLevel: (...to: string[]) => { asked.push(to); return answer(); },
+  });
+  const page = (settingsRev: number) => h(SettingsPage, { bots: [], section: "levels", settingsRev });
+  const r = render(page(1));
+  await settle();
+  const at = (word: string) => [...r.container.querySelectorAll(`[role=radiogroup][aria-label="Laptop's level"] [role=radio]`)].find((b) => b.textContent === word);
+  const now = () => [at("Ask if risky")?.getAttribute("aria-checked"), at("Fully automatic")?.getAttribute("aria-checked"), r.container.querySelector("[role=alert]")?.textContent];
+  await click(at("Fully automatic"));
+  expect([asked, now()]).toEqual([[["Laptop", "automatic"]], ["true", "false", undefined]]);
+  level = "automatic";
+  card.resolve({ ok: true });
+  r.rerender(page(2));
+  await settle();
+  expect(now()).toEqual(["false", "true", undefined]);
+  answer = async () => ({ ok: false, why: "Laptop can't be reached now." });
+  await click(at("Ask if risky"));
+  expect(now()).toEqual(["false", "true", "Laptop can't be reached now."]);
+  const later = Promise.withResolvers<{ ok: boolean }>();
+  answer = () => later.promise;
+  await click(at("Ask if risky"));
+  expect(now()[2]).toBeUndefined();
+  r.unmount();
+  later.resolve({ ok: true });
+  await settle();
+  expect(asked).toEqual([["Laptop", "automatic"], ["Laptop", "ask-risky"], ["Laptop", "ask-risky"]]);
+});
+
+test("a level's answer is waited for as long as its card may stand, and a refusal comes back in the engine's own sentence", async () => {
+  const { RpcCallError, CLIENT_ERR } = await import("../src/main/client");
+  const engine = new MossEngine(new SealedFrames("moss")), waits: unknown[] = [];
+  let refusal: Error | undefined;
+  const client = { request: async (method: string, params: unknown, ms?: number) => {
+    if (method !== "computer.setLevel") return ({ "bot.records": { bots: [] }, "bot.summaries": { summaries: [] }, "activity.list": { activity: [] }, "card.placement": { placements: [] } } as Record<string, unknown>)[method] ?? {};
+    waits.push([params, ms! >= 10 * 60_000]);
+    if (refusal !== undefined) throw refusal;
+    return { applied: false, card: "k1" };
+  } };
+  expect((await engine.setLevel("Laptop", "automatic")).ok).toBe(false);
+  engine.setConnection("connected");
+  await engine.attach(client as never);
+  expect(await engine.setLevel("Laptop", "automatic")).toEqual({ ok: true });
+  for (const [err, why] of [[new RpcCallError(1, "Laptop can't be reached now."), "Laptop can't be reached now."], [new RpcCallError(1, "raising Laptop's level takes the user's answer"), undefined], [new RpcCallError(CLIENT_ERR.CLOSED, "Closed."), undefined]] as const) {
+    refusal = err;
+    expect(await engine.setLevel("Laptop", "automatic")).toEqual({ ok: false, ...(why === undefined ? {} : { why }) });
+  }
+  expect(waits[0]).toEqual([{ name: "Laptop", level: "automatic" }, true]);
+});
+
 test("the archive shows a bot that was archived elsewhere, and lets go of one once its deletion went through", async () => {
   let bots = [{ id: "nova", name: "Nova" }];
   bridge({ settings: async () => ({ account: { signedIn: false }, signIns: [], computers: [], devices: [] }), archivedBots: async () => bots, deleteBot: async () => true });

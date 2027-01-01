@@ -157,6 +157,23 @@ test("what is attached to one bot's message is there again after a look at anoth
   expect([sent, names()]).toEqual([[["p"], ["p"]], []]);
 });
 
+test("files on one bot's message and on another's are both there on going from one to the other and back", async () => {
+  const c = await chat(), released: string[] = [];
+  let at = "a";
+  c.api.releaseAttachments = (ids) => { released.push(...ids); };
+  c.api.pickAttachments = async () => Array.from({ length: 6 }, (_, i) => ({ id: at + i, name: `${at}${i}.txt`, kind: "file" as const }));
+  const pick = () => act(async () => { fireEvent.click(c.r.container.querySelector('[aria-label="Attach files"]')!); });
+  const names = () => [...c.r.container.querySelectorAll(".staged__item")].map((x) => x.getAttribute("title")![0]).join("");
+  await pick();
+  await c.change(fern);
+  at = "b";
+  await pick();
+  await c.change(kite);
+  expect([names(), released]).toEqual(["aaaaaa", []]);
+  await c.change(fern);
+  expect([names(), released]).toEqual(["bbbbbb", []]);
+});
+
 test("more attached to other bots' messages than MOSS holds: the longest left gives its own back and says so there", async () => {
   const c = await chat(), released: string[] = [];
   let at = "a";

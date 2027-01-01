@@ -1230,19 +1230,19 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
   useEffect(() => {
     const bot = props.bot.id, back = kept.current.get(bot);
     kept.current.delete(bot);
+    // Main holds so many at once (attachments.ts): beyond one message's files for the other bots, the longest left gives its own back, and says so there.
+    for (const [of, k] of [...kept.current]) {
+      const all = [...kept.current.values()];
+      if (all.reduce((n, x) => n + x.files.length, 0) <= 10 && all.reduce((n, x) => n + x.images.length, 0) <= 2 * USER_SEND_PICTURES_MAX) break;
+      const ids = [...k.images, ...k.files].map((x) => x.id);
+      if (ids.length === 0) continue;
+      bridge().releaseAttachments(ids);
+      kept.current.set(of, { images: [], files: [], why: windowText("moss.bots.engine.attachmentsGone") });
+    }
     if (back !== undefined) { held.current = { images: back.images, files: back.files }; setImages(back.images); setFiles(back.files); setWhy(back.why); }
     return () => {
       const { images, files } = held.current;
       if (images.length + files.length > 0) kept.current.set(bot, { images, files });
-      // Main holds so many at once (attachments.ts): beyond one message's more, the longest left gives its own back, and says so there.
-      for (const [of, k] of [...kept.current]) {
-        const all = [...kept.current.values()];
-        if (all.reduce((n, x) => n + x.files.length, 0) <= 10 && all.reduce((n, x) => n + x.images.length, 0) <= 2 * USER_SEND_PICTURES_MAX) break;
-        const ids = [...k.images, ...k.files].map((x) => x.id);
-        if (of === bot || ids.length === 0) continue;
-        bridge().releaseAttachments(ids);
-        kept.current.set(of, { images: [], files: [], why: windowText("moss.bots.engine.attachmentsGone") });
-      }
       held.current = { images: [], files: [] };
       setImages([]); setFiles([]);
     };

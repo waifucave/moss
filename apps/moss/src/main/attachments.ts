@@ -16,6 +16,10 @@ import { jpegTurn, rasterType, USER_SEND_PICTURES_MAX, type RasterType } from "@
 import { UNREADABLE, type Dropped } from "./dropped";
 import { windowText } from "../shared/window-words";
 
+/** What is held in all: a message's files and the next batch, with ten more kept for other bots' messages (the window's own bound); pictures likewise,
+ *  with two messages' of them. */
+export const HELD_FILES_MAX = 40;
+export const HELD_IMAGES_MAX = 3 * USER_SEND_PICTURES_MAX + 20;
 /** The most one picture may weigh: what the engine's door takes in one request. */
 export const PICTURE_MAX_BYTES = STAGE_IMAGE_MAX_BYTES;
 
@@ -81,14 +85,14 @@ export class PickedAttachments {
     }
     const id = randomUUID();
     this.files.set(id, { name, path });
-    while (this.files.size > STORE_FILES_MAX) this.files.delete(this.files.keys().next().value!);
+    while (this.files.size > HELD_FILES_MAX) this.files.delete(this.files.keys().next().value!);
     return { id, name, kind: "file", ...(note === undefined ? {} : { note }) };
   }
 
   private keepImage(image: PickedImage): Taken {
     const id = randomUUID();
     this.images.set(id, image);
-    while (this.images.size > STORE_IMAGES_MAX) this.images.delete(this.images.keys().next().value!);
+    while (this.images.size > HELD_IMAGES_MAX) this.images.delete(this.images.keys().next().value!);
     return { id, name: image.name, kind: "image" };
   }
 

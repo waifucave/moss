@@ -340,7 +340,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       onOpenLink={(url) => void bridge().openLink(url)}
       {...(s !== undefined && s.account !== "waiting" && s.account.signedIn ? { onDeleteAccount: () => void bridge().deleteAccount().then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeTheAsk")); }) } : {})}
       onEraseEverything={() => void bridge().eraseEverything().then((ok) => { if (!ok) setFailure(windowText("moss.bots.eraseFailed")); })}
-      onRequestLevel={(computer, level) => void bridge().setLevel(computer, level).then((ok) => { if (!ok) setFailure(windowText("moss.bots.theEngineDidnTTakeTheChange")); load(); })}
+      onRequestLevel={(computer, level) => { setFailure(undefined); void bridge().setLevel(computer, level).then((r) => { if (!r.ok) setFailure(r.why ?? windowText("moss.bots.theEngineDidnTTakeTheChange")); load(); }); }}
       {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})}
       sandboxCall={sandboxCall}
       terminalCall={terminalCall}

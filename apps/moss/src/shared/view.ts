@@ -772,7 +772,7 @@ export interface MossBridge {
   /** A person's flip of one switch; main takes it only right after their own press. The engine's why when it isn't kept. */
   setNotification(key: NotificationKey | `push.${string}`, on: boolean): Promise<{ ok: true } | { ok: false; why: string }>;
   /** A computer's approval level: the engine raises a sealed card (a sensitive change), which the router places here. */
-  setLevel(computer: string, level: string): Promise<boolean>;
+  setLevel(computer: string, level: string): Promise<{ ok: boolean; why?: string }>;
   /** One of Settings' own engine calls (main/settings-calls.ts names them all): a change only right after the person's press.
    *  Absent on an older main process. */
   settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false; why?: string }>;

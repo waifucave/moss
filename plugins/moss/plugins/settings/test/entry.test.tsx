@@ -736,6 +736,30 @@ describe("settings on the runtime", () => {
     expect(document.querySelector("[role=alert]")).toBeNull();
   });
 
+  test("a raise whose question is open keeps the old level; its yes shows the new one, and leaving the page meanwhile neither loses nor repeats it", async () => {
+    const { core } = await mount({ section: "levels" });
+    const answer = Promise.withResolvers<unknown>(), sent: unknown[] = [];
+    let level = "ask-risky";
+    const call = core.call.bind(core);
+    core.call = (async (m: string, p: unknown) => {
+      if (m === "settings.set") { sent.push(p); return answer.promise; }
+      const got = await call(m as never, p as never) as { computers?: { entries: { id: string; value: unknown }[] }[] };
+      if (m === "settings.list") for (const c of got.computers ?? []) for (const e of c.entries) if (e.id === "computer.level") e.value = level;
+      return got;
+    }) as never;
+    const shown = () => screen.getByRole("button", { name: /^Studio's level/ }).textContent;
+    const go = (title: string) => act(async () => { fireEvent.click([...document.querySelectorAll("button.cl-settings__section")].find((b) => b.textContent === title)!); await settle(); });
+    const was = shown();
+    fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    await go("Appearance");
+    await go("Approval level");
+    expect(shown()).toBe(was);
+    await act(async () => { level = "automatic"; answer.resolve({ applied: true }); core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" }); await settle(); });
+    expect(shown()).toContain("Fully automatic");
+    expect([sent, document.querySelector("[role=alert]")]).toEqual([[{ computer: "Studio", id: "computer.level", value: "automatic" }], null]);
+  });
+
   test("Devices: a pairing with an environment that was removed says what happens next, whether the engine refuses it or it ends", async () => {
     // (That they are the engine's own sentences: apps/moss/test/ma2-pages.test.tsx.)
     const { core } = await mount({ section: "devices" });
