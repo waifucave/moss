@@ -736,7 +736,7 @@ class SettingsModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hostError = "Couldn't switch environment."
+            hostError = com.waifucave.moss.phone.ui.switchTrouble(e, id, client, app)
             null
         } finally {
             switchingHost = false

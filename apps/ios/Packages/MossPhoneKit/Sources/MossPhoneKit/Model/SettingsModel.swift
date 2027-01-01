@@ -239,7 +239,7 @@ public final class SettingsModel {
             await load()
             return next
         } catch {
-            hostError = "Couldn't switch environment."
+            hostError = await HostSwitch.words(for: error, to: id, client, app: app)
             return nil
         }
     }

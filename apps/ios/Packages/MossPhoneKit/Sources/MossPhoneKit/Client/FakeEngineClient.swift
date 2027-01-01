@@ -3173,9 +3173,13 @@ public actor FakeEngineClient: EngineClient {
         }
     }
 
+    /// What this phone kept of the other environments can't be used.
+    public func setEntryTrouble(_ trouble: EntryTrouble?) { entryTrouble = trouble }
+    private var entryTrouble: EntryTrouble?
     public func selectHost(id: String) async throws -> PairedComputer {
         if ProcessInfo.processInfo.arguments.contains("-choiceRefused") { throw Failure("unreachable") }
         guard hostRecords[id] != nil else { throw PairingError.unreachable }
+        if let entryTrouble { throw EntryNotOpened(trouble: entryTrouble) }
         if activeHostID == id, let paired { return paired }
         saveActiveToRecord()
         loadRecord(id)

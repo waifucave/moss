@@ -3,6 +3,8 @@ import Foundation
 /// Why something asked for from outside was not done, in words Siri says.
 public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResourceConvertible {
     case noWords, notPaired, unreachable(String), forgotten(String), hostGone, botGone, noBots, notSent, notAgreed
+    /// The bot's environment is paired, and this phone couldn't open it: why.
+    case notOpened(String)
 
     public var words: String {
         switch self {
@@ -11,6 +13,7 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
         case .unreachable(let name): phoneText("Can't reach {0}. Is it on?", name)
         case .forgotten(let name): phoneText("{0} isn't paired with this phone any more. Open MOSS to pair it again.", name)
         case .hostGone: "That bot's environment isn't paired with this phone any more."
+        case .notOpened(let why): why
         case .botGone: "That bot isn't there any more."
         case .noBots: "There are no bots yet. Open MOSS to make one."
         case .notSent: "Your message wasn't sent. Try it in MOSS."
@@ -63,8 +66,10 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
         guard agreed else { throw DoorRefusal.notAgreed }
         guard let client, var host = await paired(client) else { throw DoorRefusal.notPaired }
         if let bot, bot.host != host.id {
-            guard let other = try? await client.selectHost(id: bot.host) else { throw DoorRefusal.hostGone }
-            host = other
+            do { host = try await client.selectHost(id: bot.host) } catch {
+                guard await client.hosts().contains(where: { $0.id == bot.host }) else { throw DoorRefusal.hostGone }
+                throw DoorRefusal.notOpened(await HostSwitch.words(for: error, to: bot.host, client, app: .moss))
+            }
         }
         // The app slept: its link may be gone without having said so.
         if wake { await client.networkChanged() }
