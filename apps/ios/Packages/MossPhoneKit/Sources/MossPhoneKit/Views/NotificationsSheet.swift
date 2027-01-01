@@ -23,7 +23,7 @@ struct NotificationsSheet: View {
                     // In the order they came: a new one never moves the list under the person's finger.
                     ForEach(cards.cards) { card in
                         let whose = bot(card), id = "card-" + card.id
-                        NotificationRow(title: Sealed.visible(card.about?.question ?? card.heading), whose: whose?.name ?? (card.bot == nil && card.session == nil ? cards.place(of: card) ?? "MOSS" : phoneText("A bot")), isOpen: open == id, onPress: { press(id) },
+                        NotificationRow(title: Sealed.visible(card.about?.question ?? cardWords(card.heading)), whose: whose?.name ?? (card.bot == nil && card.session == nil ? cards.place(of: card) ?? "MOSS" : phoneText("A bot")), isOpen: open == id, onPress: { press(id) },
                                         titled: { cards.sighted(card, on: $0) }, seenKey: card.hash) {
                             if let whose { BotPicture(bot: whose, size: 30) } else { NotificationSign(.hand) }
                         } more: {
@@ -92,7 +92,7 @@ struct LooseCardLine: ViewModifier {
                     HStack(spacing: 12) {
                         NotificationSign(.hand)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: Sealed.visible(card.about?.question ?? card.heading)).font(.subheadline.weight(.medium)).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
+                            Text(verbatim: Sealed.visible(card.about?.question ?? cardWords(card.heading))).font(.subheadline.weight(.medium)).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
                             Text(loose.count > 1 ? phoneText("Needs you ({0})", loose.count) : phoneText("Needs your answer")).font(.footnote).foregroundStyle(Theme.subtle)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

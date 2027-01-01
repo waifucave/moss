@@ -89,6 +89,7 @@ class FakeEngineClient(
         looseCard,
         /** Paired; the one card waiting is the engine's with no internet. */
         noInternet,
+        pictureCard,
         /** Paired; Alpha asks to start a coding agent on another environment, as an older engine sends that card. */
         startAgentOld,
         /** The same, from an engine that says the card in words. */
@@ -417,6 +418,7 @@ class FakeEngineClient(
             Scenario.providerConsent -> cardList = mutableListOf(SampleData.providerConsentCard)
             Scenario.looseCard -> cardList = mutableListOf(SampleData.looseCard)
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
+            Scenario.pictureCard -> cardList = mutableListOf(SampleData.pictureCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
             Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)

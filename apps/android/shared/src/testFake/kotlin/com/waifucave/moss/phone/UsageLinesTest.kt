@@ -108,6 +108,8 @@ class UsageLinesTest {
         assertEquals(listOf("Nov 2: Free of charge", "Nov 3: Not priced", "Nov 4: $0", "Nov 5: $1.20"), days(to - 3 * day, UsageMeasure.Cost).map { it.words })
         assertEquals(listOf(10.0, 10.0, 0.0, 1500.0), days(to - 3 * day, UsageMeasure.Tokens).map { it.value })
         assertEquals("Nov 5: 1.5k tokens", days(to, UsageMeasure.Tokens).single().words)
+        // Money spent with no token counted and no sum known (a picture): not zero.
+        assertEquals("Nov 5: Not priced", listOf(of("2026-11-05", 0, 0, null)).days(to, to, UsageMeasure.Cost, java.time.ZoneOffset.UTC).single().words)
         // All time: the latest sixty.
         assertEquals(60 to "2026-09-07", days(0, UsageMeasure.Cost).let { it.size to it.first().key })
         // The person's own days, over the change of the clocks too.

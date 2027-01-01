@@ -7,6 +7,7 @@
 // agent that acts without asking starts read-only when its computer's level is unknown). Their hooks (K's
 // `AgentManager.sessionHooks()`) feed `ListAgents`' agent rows, `session.setModel` for agents and coding sessions,
 // and the reattaching of a restart's dormant sessions; `close` ends their processes when the daemon shuts down.
+import { pricingAt } from "@waifucave/clover-provider-catalog";
 import type { ConnectorTasks } from "../runtime-sdk/turn-loop/connector-tasks";
 import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
@@ -252,6 +253,8 @@ export interface BotSide {
   questions: BotQuestions;
   /** Whether a session's running turn is one the bot began by itself (unasked.ts). */
   unasked(sessionId: string): boolean;
+  /** Whether it may spend nothing of the person's (the same). */
+  spendsNothing(sessionId: string): boolean;
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
@@ -644,7 +647,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const routineTool = routines === undefined || o.routines === undefined ? undefined : {
     routines, ...(o.routines.userTimeZone ? { timeZone: o.routines.userTimeZone } : {}), level: computerLevel, ...(o.routines?.elsewhere === undefined ? {} : { elsewhere: o.routines.elsewhere }),
     copyCost: (bot: string, spec: WhenSpec) => {
-      const mine = bots.effective(bot).model, p = rowForTag(mine)?.pricing?.value;
+      const mine = bots.effective(bot).model, stated = rowForTag(mine)?.pricing?.value, p = stated && pricingAt(stated);
       return copyCostLine({
         chat: compaction.contextOf(bots.mainSession(bot)), spec, lifeMs: cacheLifeMs(mine),
         ...(p?.inputPerMTokUsd === undefined || p.cacheReadPerMTokUsd === undefined ? {} : { prices: { input: p.inputPerMTokUsd, output: p.outputPerMTokUsd ?? 0, cacheRead: p.cacheReadPerMTokUsd, ...(p.cacheWritePerMTokUsd === undefined ? {} : { cacheWrite: p.cacheWritePerMTokUsd }) } }),
@@ -679,7 +682,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     tools: (sessionId) => {
       const defs = botToolDefs({ host, bots, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }), ...(o.contacts === undefined ? {} : { contacts: o.contacts }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
-      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => host.unasked(sessionId) }));
+      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => host.spendsNothing(sessionId) }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
       if (bot !== undefined && (host.get(sessionId)?.kind === "bot" || bots.isCopy(sessionId))) defs.push(forkToolDef(bots, sessionId));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.
@@ -766,6 +769,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     },
     modelsChanged: () => ownWork?.modelsChanged(),
     unasked: (id) => host.unasked(id),
+    spendsNothing: (id) => host.spendsNothing(id),
     start: async (restored) => {
       // Private chats never outlive the engine they were written in, and what the person deleted stays deleted.
       await clearUnwanted();

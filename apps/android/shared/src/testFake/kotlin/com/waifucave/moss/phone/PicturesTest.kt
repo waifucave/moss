@@ -407,6 +407,8 @@ val PICTURES = listOf(
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
     moss("61-loose-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.looseCard, openID = "alpha")),
     code("61-loose-card", FakeLaunch.of(Screen.home, scenario = Scenario.looseCard)),
+    moss("picture-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.pictureCard, openID = "alpha")),
+    moss("picture-card-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.pictureCard, openID = "alpha")),
     moss("48-no-internet", FakeLaunch.of(Screen.conversation, scenario = Scenario.noInternet, openID = "alpha")),
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
@@ -1144,7 +1146,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
-        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("code-closing-card-ja", "moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja") || picture.name.startsWith("moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
+        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("code-closing-card-ja", "moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-picture-card-ja") || picture.name.startsWith("moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-tab") compose.waitUntil(10_000) { compose.onAllNodesWithText("Take over").fetchSemanticsNodes().isNotEmpty() }

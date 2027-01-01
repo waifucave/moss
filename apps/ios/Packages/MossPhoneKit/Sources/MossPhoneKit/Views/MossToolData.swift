@@ -3,7 +3,7 @@ import Foundation
 
 enum MossToolData {
     static let local: Set<String> = ["moss", "builtin", "core", "moss_core"]
-    static let passthrough: Set<String> = ["office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor", "officeoffice", "creativecreative", "mochimakereditor"]
+    static let passthrough: Set<String> = ["office", "alpha", "alphastage", "environments", "computers", "sessions", "creative", "editor", "officeoffice", "creativecreative", "mochimakereditor", "pictures"]
     static func server(_ name: String) -> MossIcon? {
         switch name {
         case "computer", "computeruse", "computerv2", "opensky", "mossopensky", "browser", "mossbrowser", "mosscomputer", "mosscomputeruse", "playwright": return .computerUse

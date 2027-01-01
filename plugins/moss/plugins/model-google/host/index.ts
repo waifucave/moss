@@ -4,8 +4,8 @@
 // `listModels`, `validateCredential`, `countTokens` (provider-runtime's `modelAdapterHandlers`). The adapter is built
 // from this folder's own manifest entry and catalog file, so it serves exactly the rows this plugin carries.
 import type { ModelEntry } from "@waifucave/clover-provider-catalog";
-import { familyModelAdapter, modelAdapterHandlers, speechConversationHandlers, speechListenerHandlers, speechSpeakerHandlers } from "@waifucave/clover-provider-runtime";
-import { heedingOwnAddress } from "@waifucave/moss-plugin-sdk/own-address";
+import { familyModelAdapter, imagePluginHandlers, modelAdapterHandlers, speechConversationHandlers, speechListenerHandlers, speechSpeakerHandlers } from "@waifucave/clover-provider-runtime";
+import { heedingOwnAddress, imagesHeedingOwnAddress } from "@waifucave/moss-plugin-sdk/own-address";
 import catalogFile from "../catalog.json" with { type: "json" };
 import manifest from "../moss.json" with { type: "json" };
 
@@ -28,3 +28,6 @@ export const { speak, voices } = speechSpeakerHandlers({ models: ["google/gemini
 
 /** Holds a talk with a bot or a session (`moss.voice.conversations`), once the person opens one and it is what they talk through. */
 export const { talk } = speechConversationHandlers({ models: ["google/gemini-live-1"], auth: "api-key", name: "Google" });
+
+/** Google's image models for MOSS Pictures (`moss.image.providers`), with the same key; used when a bot or a session makes a picture. */
+export const { ready: imageReady, models: imageModels, quote: imageQuote, draw: imageDraw } = imagesHeedingOwnAddress("Google", imagePluginHandlers({ provider: "google", auth: "api-key", name: "Google" }));

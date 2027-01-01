@@ -3384,6 +3384,10 @@
                   "unasked": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3423,6 +3427,10 @@
                   "unasked": {
                     "type": "boolean",
                     "const": true
+                  },
+                  "outside": {
+                    "type": "boolean",
+                    "const": true
                   }
                 },
                 "required": [
@@ -3460,6 +3468,10 @@
                     "maxLength": 120
                   },
                   "unasked": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "outside": {
                     "type": "boolean",
                     "const": true
                   }
@@ -3703,6 +3715,10 @@
                     "maxLength": 4096
                   },
                   "unasked": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "outside": {
                     "type": "boolean",
                     "const": true
                   },

@@ -5980,6 +5980,7 @@ async function computersRun(): Promise<void> {
       const going = folderCall("echo started > crash-marker.txt && sleep 60 && echo late");
       await until("the long command running in Beta's folder", 120_000, () => (existsSync(join(project, "crash-marker.txt")) ? true : undefined));
       if (added("A").length === 0 || record() < 1) fail(`the long command's folder carried no grant or no record while it ran (record ${record()})`);
+      const recorded = ((): string => { try { return readFileSync(join(betaHome, "run", "peer-roots.json"), "utf8").replace(/\s+/g, " ").slice(0, 400); } catch (e) { return why(e); } })();
       betaProc.kill("SIGKILL");
       await until("Beta's engine gone after the kill", 30_000, () => (alive(betaProc) ? undefined : true));
       const standing = added("A").length;
@@ -5990,9 +5991,10 @@ async function computersRun(): Promise<void> {
       await until("the next start's forget after the crash", 180_000, () => (added("A").length === 0 && record() === 0 ? true : undefined))
         .catch((e: unknown) => fail(`${why(e)}: allows still added ${added("A").join("") || "none"}; record ${record()}`));
       const tookMs = Date.now() - t0;
-      const logText = beta === undefined ? "" : readFileSync(beta.log, "utf8");
-      const forgotLine = logText.split(/\r?\n/).find((l) => l.includes("[peer-folder] the grant another environment's commands had on") && l.toLowerCase().includes(project.toLowerCase()));
-      if (forgotLine === undefined) fail("Beta's restarted engine logged no forget of the folder's grant");
+      // The engine writes the line right after the record, and its log comes here through a pipe: the record can be read empty before the line is in the file.
+      const forgotLine = await until("the restarted engine's line about it", 15_000, () => (beta === undefined ? "" : readFileSync(beta.log, "utf8")).split(/\r?\n/)
+        .find((l) => l.includes("[peer-folder] the grant another environment's commands had on") && l.toLowerCase().includes(project.toLowerCase())))
+        .catch(() => fail(`Beta's restarted engine logged no forget of the folder's grant (${standing} allow entries stood after the kill; the record before it: ${recorded})`));
       const leftDenies = added("D");
       const crash = `crash: Beta killed mid-command with ${standing} allow entr${standing === 1 ? "y" : "ies"} standing on the folder; restarted, the grant was taken back ${Math.round(tookMs / 1000)} s after the start, before any call ("${forgotLine!.trim().slice(0, 160)}"), the record empty${leftDenies.length > 0 ? `; the killed launcher's deny entries left for lane WA's heal: ${leftDenies.join("")}` : ""}`;
       // The graceful half needs a grant again: a command from Alpha writes the folder once more, with Beta back.

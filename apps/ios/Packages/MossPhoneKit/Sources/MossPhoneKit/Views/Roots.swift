@@ -115,6 +115,7 @@ public struct AppLaunch {
             case "looseCard": l.scenario = .looseCard
             case "noInternet": l.scenario = .noInternet
             case "modelRefused": l.scenario = .modelRefused
+            case "pictureCard": l.scenario = .pictureCard
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK

@@ -329,6 +329,37 @@ test("the superseded card's WITHDRAWAL is emitted BEFORE the replacement request
   ]);
 });
 
+test("a call that costs money, asked again after or while the person answers its card, has that answer and no second card", async () => {
+  for (const [approved, behavior] of [[true, "allow"], [false, "deny"]] as const) {
+    let asks = 0;
+    const h = harness({ pluginSays: () => ({ costs: true, ask: async (signal) => {
+      // The first price comes at once; the next would take longer than the person.
+      if (++asks > 1) await new Promise((_r, no) => signal!.addEventListener("abort", () => no(new Error("ended")), { once: true }));
+      return [{ label: "Price", text: "About $0.03" }];
+    } }) });
+    const cards = () => h.events.filter((e) => (e as { type: string }).type === "approval_requested").length;
+    const ask = (requestId: string, prompt = "a boat") => h.canUse("mcp__moss__GenerateImage", { prompt }, requestCtx({ requestId }));
+    const first = ask("r1");
+    for (let i = 0; i < 100 && cards() === 0; i++) await Bun.sleep(1);
+    const meanwhile = ask("r2");
+    h.approvals.resolve(SESSION, "tu1", approved, "user");
+    expect([(await first)!.behavior, (await meanwhile)!.behavior, (await ask("r3"))!.behavior, cards(), asks]).toEqual([behavior, behavior, behavior, 1, 2]);
+  }
+});
+
+test("a call that costs money whose card nobody answered is asked for again, with its new price", async () => {
+  let usd = 0;
+  const h = harness({ pluginSays: () => ({ costs: true, ask: async () => [{ label: "Price", text: `About $${++usd}` }] }) });
+  const said = () => h.events.filter((e) => (e as { type: string }).type === "approval_requested").map((e) => (e as { summary: string }).summary.split("\n").at(-1));
+  const first = h.canUse("mcp__moss__GenerateImage", { prompt: "a boat" }, requestCtx({ requestId: "r1" }));
+  for (let i = 0; i < 100 && said().length < 1; i++) await Bun.sleep(1);
+  const second = h.canUse("mcp__moss__GenerateImage", { prompt: "a boat" }, requestCtx({ requestId: "r2" }));
+  expect((await first)!.behavior).toBe("deny");
+  expect(said()).toEqual(["Price: About $1", "Price: About $2"]);
+  h.approvals.resolve(SESSION, "tu1", true, "user");
+  expect((await second)!.behavior).toBe("allow");
+});
+
 test("a rejecting broker denies AND withdraws — no card is ever left uncloseable", async () => {
   const stub = {
     wait: () => Promise.reject(new Error("broker exploded")),

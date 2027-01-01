@@ -869,6 +869,8 @@
     "moss.settings.list.avatar.overFullScreenHelp": "The figure on the screen also stands over an app in full screen.",
     "moss.settings.list.avatar.inPictures": "In screen pictures and recordings",
     "moss.settings.list.avatar.inPicturesHelp": "The figure on the screen also shows in pictures, recordings and shares of your screen. Off, MOSS's own pictures leave it out on a Mac and on Windows; on a Mac other programs may still show it, and on Linux it always shows.",
-    "moss.settings.said.phoneAlertsForName": "Phone alerts for {name}"
+    "moss.settings.said.phoneAlertsForName": "Phone alerts for {name}",
+    "moss.settings.list.imageModel": "Image model",
+    "moss.settings.list.imageModelHelp": "What makes a picture when none is named. None chosen: the cheapest one that is ready."
   }
 }

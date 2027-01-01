@@ -64,7 +64,7 @@ internal fun LooseCardLine(cards: CardsModel, covered: Boolean, modifier: Modifi
     val card = loose.firstOrNull()
     Column(modifier.fillMaxSize().background(c.background)) {
         if (card != null) {
-            val title = Sealed.visible(card.about()?.question ?: card.heading())
+            val title = Sealed.visible(card.about()?.question ?: cardWords(card.heading()))
             val under = if (loose.size > 1) phoneText("Needs you ({0})", loose.size) else phoneText("Needs your answer")
             Row(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).notificationGround().clickable(role = Role.Button) { open(card) }
                 .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 10.dp).testTag("loose-card"), verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +110,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
             // In the order they came: a new one never moves the list under the person's finger.
             items(cards.cards, key = { "card-" + it.id }) { card ->
                 val id = "card-" + card.id; val whose = bot(card)
-                NotificationLine(id, Sealed.visible(card.about()?.question ?: card.heading()), whose?.name ?: if (card.bot == null && card.session == null) cards.place(card) ?: "MOSS" else who(card), open == id, still, { open = if (open == id) null else id },
+                NotificationLine(id, Sealed.visible(card.about()?.question ?: cardWords(card.heading())), whose?.name ?: if (card.bot == null && card.session == null) cards.place(card) ?: "MOSS" else who(card), open == id, still, { open = if (open == id) null else id },
                     sign = { if (whose != null) BotPicture(whose, size = 30.dp) else NotificationSign(MossIcon.Hand) }) {
                     CardView(card, card.id in cards.answering, cards.note(card),
                         onAnswer = { o -> scope.launch { cards.answer(card, o) } },

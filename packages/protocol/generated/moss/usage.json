@@ -153,6 +153,10 @@
                   "type": "number",
                   "minimum": 0
                 },
+                "estimate": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "reportedUsd": {
                   "type": "number",
                   "minimum": 0

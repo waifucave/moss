@@ -1,0 +1,20 @@
+{
+  "name": "@waifucave/moss-plugin-pictures",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "moss/pictures: mcp__pictures__GenerateImage, and the point image models fill (moss.image.providers).",
+  "type": "module",
+  "exports": {
+    ".": "./host/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "@waifucave/moss-plugin-sdk": "workspace:*",
+    "typescript": "5.9.3"
+  }
+}

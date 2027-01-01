@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ReplyFile, SessionView } from "@waifucave/moss-protocol";
+import { holdFile, placeHeld } from "../../../computers/held-files";
 import { filesInWords, messageWithFiles } from "../../../bots/file-forms";
 import { ContractError } from "../../../contracts/common";
 import { FILE_IDS, filesNamedLine, getFileTool, givenTo } from "../../get-file-tool";
@@ -248,4 +249,16 @@ test("the Library page: a kept file opens with its source off, stays when its co
   library.keptChanged();
   expect((await items()).map((i) => i.name)).toEqual(["mine.md"]);
   expect(existsSync(join(laptop.userHome, "kept.md"))).toBe(true); // the original isn't touched
+});
+
+test("a picture shown while it waited for room opens in the conversation after it was moved", async () => {
+  const { laptop } = world(), at = join(laptop.mossHome, "run", "plugin-tmp", "moss");
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "x.png"), "the picture");
+  const held = await holdFile(join(at, "x.png"), "s1", "c-0-boat.png");
+  // The library had no room for it either: the entry has a path alone.
+  const seq = laptop.say("s1", { type: "driver", event: { type: "reply_files", files: [{ n: 1, written: held, name: "c-0-boat.png", kind: "picture", state: "ok", size: 11 }] } }).seq;
+  expect(await read(laptop.files(), "s1", seq)).toBe("the picture");
+  expect([await placeHeld(laptop.mossHome), existsSync(held)]).toEqual([1, false]);
+  expect(await read(laptop.files(), "s1", seq)).toBe("the picture");
 });

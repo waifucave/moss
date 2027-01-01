@@ -143,6 +143,59 @@ func choiceWords(_ setting: String, _ said: String) -> String {
     return phoneText(said)
 }
 
+/// What the engine writes on a card about a tool, with names in it: each line is known by its fixed parts (`packages/app-release/src/card-language.ts` says
+/// the same on the desktop).
+private let cardLines = [
+    "{0} wants to spend money with {1} from {2} on {3}.", "{0} wants to spend money with {1} from {2}.",
+    "{0} wants to use {1} from {2} on {3}.", "{0} wants to use {1} from {2}.",
+    "Always: {0} may use {1} from {2} on {3}, whatever it is given", "Always: {0} may use {1} from {2}, whatever it is given",
+    "One of your pictures goes to {0}.", "{0} of your pictures go to {1}.", "Use {0}?", "About ${0}", "From about ${0}",
+]
+private let quoteParts = ["1 picture", "billed by tokens", "{0} pictures", "about ${0}", "from about ${0}", "{0} from {1}"]
+private let counted = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+private let askers: Set<String> = ["A session of yours", "A coding agent", "your own sessions"]
+
+/// The names in `said` where it is `line`, each between fixed parts that stand in it once: a name that holds one of them can't be told from the line.
+private func namesIn(_ line: String, _ said: String) -> [String]? {
+    var fixed: [String] = [], from = line.startIndex
+    for slot in line.matches(of: #/\{[0-9]\}/#) { fixed.append(String(line[from..<slot.range.lowerBound])); from = slot.range.upperBound }
+    fixed.append(String(line[from...]))
+    if fixed.count == 1 { return said == line ? [] : nil }
+    guard let first = fixed.first, let last = fixed.last, said.count >= first.count + last.count, said.hasPrefix(first), said.hasSuffix(last) else { return nil }
+    var rest = String(said.dropFirst(first.count).dropLast(last.count)), names: [String] = []
+    for part in fixed.dropFirst().dropLast() {
+        let pieces = rest.components(separatedBy: part)
+        guard pieces.count == 2 else { return nil }
+        names.append(pieces[0]); rest = pieces[1]
+    }
+    names.append(rest)
+    return names.contains("") ? nil : names
+}
+private func saidAs(_ lines: [String], _ said: String) -> String? {
+    for line in lines {
+        guard let names = namesIn(line, said) else { continue }
+        return PhoneWords.current.text(line, names.map { n -> Any in
+            if line.hasPrefix("{0} of your"), let count = counted.firstIndex(of: n) { return count + 1 }
+            return askers.contains(n) ? phoneText(n) : n
+        })
+    }
+    return nil
+}
+
+/// A sentence the engine wrote for a card, as this phone says it; one it doesn't know stays as it came.
+func cardWords(_ said: String) -> String {
+    PhoneWords.current.language == "ja" ? saidAs(cardLines, said) ?? said : said
+}
+
+/// A row of what a call costs: the engine's price, and what MOSS Pictures says of it, piece by piece. Any other row is as it came.
+func cardRowWords(_ label: String, _ value: String) -> (label: String, value: String) {
+    guard PhoneWords.current.language == "ja" else { return (label, value) }
+    if label == "Price" { return (phoneText(label), saidAs(cardLines, value) ?? phoneText(value)) }
+    guard label.hasSuffix(" says") else { return (label, value) }
+    return (phoneText("{0} says", String(label.dropLast(5))),
+            label == "MOSS Pictures says" ? value.components(separatedBy: " · ").map { saidAs(quoteParts, $0) ?? $0 }.joined(separator: " · ") : value)
+}
+
 /// Why an environment doesn't keep a coding routine (`code-routines/service.ts`). Any other line stays as it is said.
 func routineWords(_ said: String) -> String {
     if let m = said.wholeMatch(of: #/There is a routine named (.+) on (.+) already\./#) { return phoneText("There is a routine named {0} on {1} already.", String(m.1), String(m.2)) }

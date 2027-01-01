@@ -522,6 +522,17 @@ public enum SampleData {
              issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "f", count: 64),
              fields: ["title": .text("No internet. Use the local model instead?"), "what": .text("LFM3-VL 2B answers until the connection is back.")],
              options: [CardOption(id: "wait", kind: .deny, label: "Wait"), CardOption(id: "allow", kind: .approve, label: "Allow")])
+    /// A picture that costs money, as the engine makes its card: what it is given, whose pictures go where, and the price.
+    public static let pictureCard = Card(id: "card_draw0001", kind: "tool", computer: computerName, session: "s_alpha", bot: "alpha", origin: "bot",
+             issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "7", count: 64),
+             fields: ["title": .text("Use a tool"), "what": .text("mcp__moss__GenerateImage"), "computer": .text(computerName),
+                      "detail": .code("{\n  \"prompt\": \"A red boat at dawn, soft light on the water\",\n  \"images\": [\n    \"file_harbour\"\n  ]\n}", language: "json"),
+                      "host": .list(["One of your pictures goes to Google."]),
+                      "source": .rows([.init(label: "Price", value: "About $0.134"), .init(label: "MOSS Pictures says", value: "Gemini 3 Pro Image from Google · 1 picture · about $0.134")])],
+             options: [CardOption(id: "allow", kind: .approve, label: "Allow once"), CardOption(id: "always", kind: .approve, label: "Always allow", rememberAlways: true), CardOption(id: "deny", kind: .deny, label: "Deny")],
+             say: .init(ask: "Alpha wants to spend money", labels: ["detail": "What it is given", "host": "Leaves your environment", "source": "What it costs", "what": "Tool", "computer": "Environment", "title": "What"],
+                        always: "Always: Alpha may use Generate image from moss on \(computerName), whatever it is given", said: ["title", "what", "computer"], title: "Use MOSS Pictures?",
+                        line: "Alpha wants to spend money with Generate image from moss on \(computerName).", acts: ["detail", "host", "source"]))
     /// Claude Opus 5.6 refused for want of data retention, as the engine makes it (core/src/model-retention.ts).
     public static let modelRefusedCard = Card(id: "card_ret0001", kind: "change", session: "s_alpha", bot: "alpha", origin: "user",
              issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "e", count: 64),

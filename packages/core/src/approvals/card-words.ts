@@ -72,7 +72,7 @@ const FIXED_TITLES: ReadonlySet<string> = new Set([...Object.values(TOOL_TITLES)
 const ACTS: Record<ActionEffect, readonly [one: string, many: string]> = {
   read: ["read a file", "read files"], search: ["search", "search files"], think: ["plan", "plan"], fetch: ["read a web page", "read web pages"],
   edit: ["change a file", "change files"], move: ["move a file", "move files"], delete: ["delete a file", "delete files"],
-  execute: ["run a command", "run a command"], screen: ["use the screen", "use the screen"], purchase: ["buy something", "buy something"], other: ["use a tool", "use a tool"],
+  execute: ["run a command", "run a command"], screen: ["use the screen", "use the screen"], purchase: ["spend money", "spend money"], other: ["use a tool", "use a tool"],
 };
 
 /** A bot's tool card and an agent's as a short question, by what the call does: for one file, and for more. */
@@ -195,7 +195,7 @@ function twoLines(i: CardWordsInput): Pick<CardSay, "title" | "line" | "acts" | 
     const wire = wireTool(what);
     const thing = has("command") || has("paths");
     if (i.effect === "other" && !thing && wire === undefined && f.what?.type === "code") open.add("what");
-    line = wants(`${wire !== undefined && !thing ? `use ${wire}` : thing || i.effect === "fetch" || i.effect === "think" ? DOES[i.effect][many] : ACTS[i.effect][1]}${on}`);
+    line = wants(`${wire !== undefined && !thing ? `${i.effect === "purchase" ? "spend money with" : "use"} ${wire}` : thing || i.effect === "fetch" || i.effect === "think" ? DOES[i.effect][many] : ACTS[i.effect][1]}${on}`);
   } else {
     // A card this file has no words for: its own sentence, and everything it carries in view.
     line = what ?? textOf(f.title) ?? "MOSS needs your answer.";
