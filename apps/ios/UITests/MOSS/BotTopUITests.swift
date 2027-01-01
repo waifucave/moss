@@ -404,6 +404,9 @@ final class BotTopUITests: XCTestCase {
         // Its words are no element of their own in the conversation (the side panel's list says a bot's state in words of its own).
         let own = app.scrollViews["conversation-transcript"].staticTexts["Thinking"].firstMatch
         XCTAssertFalse(own.exists, own.exists ? "said twice, at \(own.frame), id '\(own.identifier)'" : "")
+        // And the bubble is one element, with the bot's name.
+        let said = app.scrollViews["conversation-transcript"].descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Alpha: Thinking")).allElementsBoundByIndex
+        XCTAssertEqual(said.count, 1, said.map { "\($0.elementType.rawValue) '\($0.identifier)' \($0.frame)" }.joined(separator: "; "))
     }
 
     /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the
