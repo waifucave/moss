@@ -2,7 +2,7 @@
 // (`engineSidecars`: plugin Bun, link sidecar, on macOS the process holder) and the bundled tree, staged, checked and swapped
 // so a half-placed set is never what runs. Temp homes and stand-in files only; no engine is started.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -64,6 +64,18 @@ describe("the set a copy places", () => {
       expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0", build: "20261120100000" });
       expect(leftovers(home)).toEqual([]);
     }
+  });
+
+  test("Windows, one disk: the home's files are second names of the app's, no room is asked, and replacing an app file leaves the home's", () => {
+    const home = homeOf(), dir = bundle("1.0.0", "one", "win32");
+    const src = locateEngineIn(dir, "win32")!;
+    placeEngine(home, { ...src, root: dir }, { release: "1.0.0", from: dir }, "win32", undefined, undefined, { rename: renameSync, remove: (p: string) => rmSync(p, { recursive: true, force: true }), free: () => 0 });
+    const app = join(src.tree, "x", "a.txt"), kept = join(home, "bin", "plugins", "x", "a.txt");
+    expect([statSync(kept).ino === statSync(app).ino, statSync(engineBinaryPath(home, "win32")).ino === statSync(src.binary).ino]).toEqual([true, true]);
+    // As the installers do: the name goes, then a new file is made under it.
+    rmSync(app);
+    writeFileSync(app, "two");
+    expect(read(kept)).toBe("one");
   });
 
   test("a disk with too little room refuses the copy before a byte is written, saying how much is missing; a disk that clones isn't asked", () => {

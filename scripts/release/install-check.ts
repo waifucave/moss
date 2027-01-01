@@ -392,6 +392,12 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     if (!up) for (const file of [said, join(home, "logs", "moss-app.log"), join(home, "logs", "daemon.log")]) console.log(tailOf(file, 80));
     must("MOSS started while the step ran is up", app.exitCode === null, `exit ${app.exitCode}`);
     must("and the engine it put under the home answers", up);
+    // Linked from the app's folder while the step was working on it: the home's files, and both apps', are still one.
+    const one = ["", "code"].map((other) => join(other === "" ? dirs.moss : dirs.code, "resources", "plugins", "moss", "bin", "deno", "deno.exe")).concat(join(home, "bin", "plugins", "moss", "bin", "deno", "deno.exe")).map((file) => lstatSync(file, { bigint: true }).ino);
+    must("MOSS, MOSS Code and the home have one deno", new Set(one).size === 1, one.join(", "));
+    const shared = secondNames(join(home, "bin"));
+    console.log(`install-check: one copy, the home's engine placed while the step ran: ${shared} files have a second name`);
+    must("the engine it put under its home takes next to no room", shared > ONE_COPY_MOST, `${shared}`);
     const line = stepLines().at(-1)!, kept = Number(/"kept":(\d+),/.exec(line)?.[1] ?? Number.NaN), second = secondNames(dirs.moss);
     must("the step beside it ended without an error", /"linked":\d+,"bytes":\d+,"kept":\d+/.test(line), line);
     console.log(`install-check: one copy, with MOSS started beside it: ${line.slice(line.indexOf("{"))}; ${second} of ${full} files have a second name, ${kept} were in use and stay copies`);
@@ -441,6 +447,57 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   } else console.log("install-check: one copy: this computer has no drive D:, so the other-drive row did not run");
   install("moss");
   once("MOSS installed after MOSS Code once more", "moss");
+
+  // The engine an app puts under the home. On the app's disk its files are second names of the app's: they take no room, the
+  // app is updated or removed while that engine runs, and the home's copy stays whole.
+  const place = (home: string) => {
+    const r = run([engine("moss"), "engine", "install", "--app", dirs.moss], { ...USAGE_INERT_ENV, MOSS_HOME: home });
+    must("the app puts its engine under the home", r.status === 0 && r.out.includes('"installed":true'), r.out);
+    const { second, bytes, whole } = holds(join(home, "bin"));
+    console.log(`install-check: one copy, the home's engine: ${second} files have a second name (${(bytes / 1e6).toFixed(0)} MB of ${(whole / 1e6).toFixed(0)} MB)`);
+    return second;
+  };
+  const tempHome = mkdtempSync(join(tmpdir(), "moss-home-"));
+  must("on the app's disk the home's engine is kept as second names of the app's files", place(tempHome) > ONE_COPY_MOST);
+  const placed = join(tempHome, "bin", "daemon", engineFile("win"));
+  const heard = join(tempHome, "run.out"), out = openSync(heard, "a");
+  const running = Bun.spawn([placed, "daemon", "run"], { cwd: tempHome, env: { ...process.env, ...USAGE_INERT_ENV, MOSS_HOME: tempHome, MOSS_NO_AUTOLAUNCH: "1" }, stdout: out, stderr: out });
+  const stays = async () => (await engineUp(placed, tempHome, version, 30)) && running.exitCode === null;
+  try {
+    must("the home's engine runs and answers", await engineUp(placed, tempHome, version, 90), tailOf(heard));
+    // Other bytes into a shared file through the home's name (the app's file holds them too): a setup that wrote into it would
+    // change the home's, one that replaces it leaves them.
+    const inApp = join(dirs.moss, "resources", "plugins", "moss", "bin", "deno", "deno.exe"), inHome = join(tempHome, "bin", "plugins", "moss", "bin", "deno", "deno.exe");
+    const was = sha(inApp);
+    must("the app's and the home's deno are one file", lstatSync(inApp).ino === lstatSync(inHome).ino && sha(inHome) === was);
+    const fd = openSync(inHome, "r+");
+    writeSync(fd, "changed by the one-copy row", 0);
+    closeSync(fd);
+    const before = holds(join(tempHome, "bin", "plugins")).digest;
+    install("moss");
+    must("set up over, the app has the installer's own file again", sha(inApp) === was);
+    must("the app is installed over while the home's engine runs, and that engine stays", await stays(), tailOf(heard));
+    must("and the home keeps what it had, the changed bytes included", holds(join(tempHome, "bin", "plugins")).digest === before);
+    remove("moss");
+    must("the app is removed while the home's engine runs, and that engine stays", await stays(), tailOf(heard));
+    must("and its plugins are still whole", holds(join(tempHome, "bin", "plugins")).digest === before);
+    // The changed bytes are the row's own and in the plugin program alone: every plugin the engine takes by its list is as placed.
+    refusesNothing("the home's engine, running from files with two names,", tempHome);
+    engineSays(placed, version);
+  } finally {
+    running.kill();
+    await running.exited;
+    closeSync(out);
+    await Bun.sleep(3_000);
+    rmSync(tempHome, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  }
+  install("moss");
+  if (existsSync("D:\\")) {
+    const elsewhere = "D:\\moss-home-one-copy";
+    must("a home on another drive gets its own copy of every file", place(elsewhere) === 0);
+    engineSays(join(elsewhere, "bin", "daemon", engineFile("win")), version);
+    rmSync(elsewhere, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } else console.log("install-check: one copy: this computer has no drive D:, so the home-on-another-drive row did not run");
 }
 
 export async function checkWin(dist: string, version: string): Promise<void> {
