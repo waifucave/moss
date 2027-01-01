@@ -122,6 +122,7 @@ final class CodePanelsAudits: XCTestCase {
         }
     }
 
+    func testDefaultSize_pageAsAPhones() throws { try pageAsAPhones("light") }
     func testDark_pageAsAPhones() throws { try pageAsAPhones("dark") }
     func testLargestAccessibilitySize_pageAsAPhones() throws { try pageAsAPhones("largest") }
     private func pageAsAPhones(_ look: String) throws {
@@ -130,18 +131,25 @@ final class CodePanelsAudits: XCTestCase {
 
     func testDefaultSize_pageSize() throws { try pageSize("light") }
     func testDark_pageSize() throws { try pageSize("dark") }
+    func testLargestAccessibilitySize_pageSize() throws { try pageSize("largest") }
     private func pageSize(_ look: String) throws {
         try audit("pageSize", CodePanels.session, look) { panels in
             panels.pageAsAPhones()
             panels.app.buttons["page-device"].firstMatch.tap()
             let size = panels.app.buttons["Size"].firstMatch
+            // The menu opens upward from the foot, Size at its top: where it is taller than the room, that end is scrolled to by a pull downward.
+            XCTAssertTrue(panels.app.buttons["Rotate"].firstMatch.waitForExistence(timeout: 10))
+            for _ in 0..<2 where !size.waitForExistence(timeout: 3) { panels.app.buttons["Rotate"].firstMatch.swipeDown() }
             XCTAssertTrue(size.waitForExistence(timeout: 10)); size.tap()
             XCTAssertTrue(panels.app.textFields["Width"].firstMatch.waitForExistence(timeout: 10))
             // A pull on the page puts the keys away.
             let keys = panels.app.keyboards.firstMatch, corner = panels.app.coordinate(withNormalizedOffset: .zero)
             XCTAssertTrue(keys.waitForExistence(timeout: 10))
             for _ in 0..<3 where keys.exists {
-                corner.withOffset(CGVector(dx: 30, dy: 480)).press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: 30, dy: 360)), withVelocity: .slow, thenHoldForDuration: 0.3)
+                // On an iPad the sheet stands in the middle of the screen: the pull is on it, under its fields.
+                let pad = UIDevice.current.userInterfaceIdiom == .pad
+                let from = pad ? panels.app.textFields["Width"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 180)) : corner.withOffset(CGVector(dx: 30, dy: 480))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -120)), withVelocity: .slow, thenHoldForDuration: 0.3)
                 _ = keys.waitForNonExistence(timeout: 3)
             }
             XCTAssertFalse(keys.exists, "the keys are put away")
