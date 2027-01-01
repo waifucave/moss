@@ -19,12 +19,6 @@ enum SoundRun {
         open(first, ["tone", "440", me, "helper", "620", "window"])
         open(second, ["tone", "1000", me])
         open(page, ["web-tone", "1400", me])
-        let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app"), hasChrome = FileManager.default.fileExists(atPath: chrome.path)
-        if hasChrome {
-            let html = Fixture.folder.appendingPathComponent("tone.html")
-            try? Fixture.page(1800).write(to: html, atomically: true, encoding: .utf8)
-            open(chrome, ["--user-data-dir=\(Fixture.folder.path)/chrome", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--use-mock-keychain", html.absoluteString])
-        }
         usleep(6_000_000)
 
         let v: Viewer
@@ -47,7 +41,7 @@ enum SoundRun {
         check("everything", all.isSuperset(of: ["first", "firsts_helper", "second"]), "\(all.sorted())")
         let plays = all
 
-        for (n, id, own) in [(2, "com.example.first-tone", ["first", "firsts_helper"]), (3, "com.example.second-tone", ["second"]), (4, "com.example.page-tone", ["webkit"]), (5, "com.google.Chrome", ["chrome"])] as [(Int, String, [String])] {
+        for (n, id, own) in [(2, "com.example.first-tone", ["first", "firsts_helper"]), (3, "com.example.second-tone", ["second"]), (4, "com.example.page-tone", ["webkit"])] as [(Int, String, [String])] {
             want([["n": n, "kbps": 96, "from": "app", "app": id]])
             let h = ear.hears(n, after: 2.5), others = h.subtracting(own)
             check("only_\(id.split(separator: ".").last!)", others.isEmpty && h == Set(own).intersection(plays), "\(h.sorted()); of everything \(plays.sorted())")
@@ -73,8 +67,25 @@ enum SoundRun {
         open(second, ["tone", "1000", me])
         let again = ear.hears(9, after: 4)
         check("opened_again_it_is_heard_again", again == ["second"], "\(again.sorted()), not open: \(said("soundGone") ?? "?")")
+
+        // A browser whose sound is a helper's. Started as it is, for macOS would ask about opening a downloaded app, and nothing else opens behind that question.
+        let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), browser = Process()
+        let html = Fixture.folder.appendingPathComponent("tone.html")
+        try? Fixture.page(1800).write(to: html, atomically: true, encoding: .utf8)
+        browser.executableURL = chrome
+        browser.arguments = ["--user-data-dir=\(Fixture.folder.path)/chrome", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--use-mock-keychain", html.absoluteString]
+        browser.standardError = FileHandle.nullDevice
+        if (try? browser.run()) != nil {
+            want([["n": 10, "kbps": 96, "from": "all"], ["n": 11, "kbps": 96, "from": "app", "app": "com.google.Chrome"]])
+            var everything = Set<String>()
+            for _ in 0..<15 where !everything.contains("chrome") { everything = ear.hears(10, after: 1) }
+            let h = ear.hears(11, after: 2)
+            row("chrome_plays", "\(everything.sorted()), listed \(names())")
+            if everything.contains("chrome") { check("only_chrome", h == ["chrome"] && names().contains("Google Chrome"), "\(h.sorted()); of everything \(everything.sorted())") }
+            browser.terminate()
+        } else { row("chrome_plays", "no Chrome here") }
         want([])
-        let none = ear.hears(9, after: 1.5)
+        let none = ear.hears(9, after: 1.5).union(ear.last(11))
         check("none", none.isEmpty, "\(none.sorted())")
         // macOS's own question for a permission would be a window of one of these.
         row("questions_on_the_screen", questions())
@@ -82,7 +93,7 @@ enum SoundRun {
         v.send(["op": "stop"])
         _ = v.wait("stopped", seconds: 8)
         _ = v.finish()
-        for id in ["com.example.first-tone", "com.example.second-tone", "com.example.page-tone"] + (hasChrome ? ["com.google.Chrome"] : []) { end(id) }
+        for id in ["com.example.first-tone", "com.example.second-tone", "com.example.page-tone"] { end(id) }
         Watchdog.disarm()
         row("as_it_should_be", !failed)
         if failed { exit(1) }
