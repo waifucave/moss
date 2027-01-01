@@ -83,7 +83,7 @@ export const start = (api) => {
 ```
 
 It needs the capability `conversation.post`. The first argument is a session's id, or a bot's id for its conversation, of the device your plugin runs on. The message joins a turn that runs, or
-starts one. The session is told that your plugin brought it and who `sender` is. It is never the person's word, and it answers no approval. With an `id` it
+starts one. The session is told that your plugin brought it and who `sender` is. It is never the person's word, and it answers no approval. The session may answer it and do what is harmless in it by itself. With an `id` it
 arrives once, however often you send it, also after a restart.
 
 `send` is refused, with why in one line, for a session or bot that doesn't have your plugin: the person turned it off there, or `scope` or `onlyBackends`
