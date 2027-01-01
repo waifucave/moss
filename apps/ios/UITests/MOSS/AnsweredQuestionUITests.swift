@@ -22,7 +22,7 @@ final class AnsweredQuestionUITests: XCTestCase {
     }
     /// Where a thing is once it stands.
     private func stands(_ what: XCUIElement, _ why: String = "") -> CGRect {
-        XCTAssertTrue(what.waitForExistence(timeout: 30), "\(why): \(app.debugDescription)")
+        XCTAssertTrue(what.waitForExistence(timeout: 90), "\(why): \(app.debugDescription)")
         var was = CGRect.null, now = what.frame
         for _ in 0..<30 where now != was { was = now; Thread.sleep(forTimeInterval: 0.4); now = what.frame }
         return now
@@ -45,7 +45,8 @@ final class AnsweredQuestionUITests: XCTestCase {
     /// the question) comes exactly where the bubble was.
     func testAfterAPickedAnswerTheBubbleAndTheNextMessageStandInTheSamePlace() {
         for more in [[], ["-stillMotion"], ["-stillMotion"] + Self.largest] {
-            open("luna", ["-thinks", "15"] + more)
+            // (While the light runs through the words each look at the app takes seconds.)
+            open("luna", ["-thinks", more.isEmpty ? "60" : "15"] + more)
             _ = stands(asks)
             app.buttons["Taxes"].firstMatch.tap()
             let thinks = stands(bubble, "no thinking bubble"), card = foot()
