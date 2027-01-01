@@ -149,12 +149,12 @@ struct SessionsSidebar: View {
                 }
                 .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} } message: { if let refusal { Text(verbatim: refusal) } }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    if !MenuPlace.at("noback") { ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarLeading) {
                         Button {
                             if archived { archived = false; query = "" } else { onClose() }
                         } label: { Label(phoneText("Back"), moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
-                    } }
+                    }
                     if !plans.isEmpty && !searching {
                         ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }.sharedBackgroundVisibility(.hidden)
                     }
@@ -195,13 +195,7 @@ struct SessionsSidebar: View {
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: {
-                            if MenuPlace.at("icon") { Label(phoneText("Session list actions"), moss: .more, mark: .more).labelStyle(.iconOnly) }
-                            else if MenuPlace.at("image") { Image(uiImage: MossIcon.more.template(side: CodeMark.barSide, zoom: CodeMark.more.zoom, weight: CodeMark.more.weight)).renderingMode(.template).accessibilityLabel(phoneText("Session list actions")) }
-                            else if MenuPlace.at("drawn") { MossGlyph(.more, size: 22, weight: CodeMark.more.weight).dynamicTypeSize(.large).accessibilityLabel(phoneText("Session list actions")) }
-                            else if MenuPlace.at("plain") { Label(phoneText("Session list actions"), moss: .more) }
-                            else { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
-                        }
+                        } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }

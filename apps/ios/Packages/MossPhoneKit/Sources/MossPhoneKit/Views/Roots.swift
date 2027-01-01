@@ -1050,12 +1050,10 @@ public struct MossCodeRoot: View {
     }
 
     private func pairedBody(_ paired: PairedComputer) -> some View {
-        IWDrawer(open: $sidebarOpen) {
-            if MenuPlace.at("bare") { EmptyMenuPage() }
-            else if MenuPlace.at("drawer") { EmptyMenuPage().phoneTabs($tab, items: CodeTab.icons, codeHome: .home) }
-            else { sessionsList(paired) }
+        SideDrawer(open: $sidebarOpen, fullWidth: true) {
+            sessionsList(paired)
         } content: {
-            if MenuPlace.at("alone") { Color.clear } else { ZStack {
+            ZStack {
                 switch tab {
                 case .home:
                     home(paired)
@@ -1084,7 +1082,6 @@ public struct MossCodeRoot: View {
             }
             .phoneTabs($tab, items: CodeTab.icons, codeHome: .home)
             .modifier(PanelColumn(pages: pages, shown: tab == .home))
-            }
         }
         .id(paired.id)
         .task(id: "\(sidebarOpen)\(paired.id)") { await hostsRail.follow(whileOpen: sidebarOpen) }
@@ -1401,7 +1398,7 @@ public struct MossCodeRoot: View {
 
     public var body: some View {
         Group {
-            if MenuPlace.at("root") { EmptyMenuPage() } else if paired != nil, asksFirst {
+            if paired != nil, asksFirst {
                 WhereMessagesGoPage(app: .code) { asksFirst = false }
             } else if let paired {
                 living(pairedBody(paired), paired)
@@ -1629,15 +1626,5 @@ private struct OpensSetUp: ViewModifier {
             if part.count == 3, part[0] == "there" { there = SetUpPlace(plugin: part[2], there: part[1]) }
         }
         #endif
-    }
-}
-
-/// Temporary: the drawer, or the list alone in its place.
-private struct IWDrawer<A: View, B: View>: View {
-    @Binding var open: Bool
-    @ViewBuilder let side: () -> A
-    @ViewBuilder let content: () -> B
-    var body: some View {
-        if MenuPlace.at("nodrawer") { side() } else { SideDrawer(open: $open, fullWidth: true, sidebar: side, content: content) }
     }
 }
