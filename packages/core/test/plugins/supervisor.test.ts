@@ -885,6 +885,14 @@ describe("sweepOrphans", () => {
     expect(existsSync(join(dir, "plugins", "now-disabled.pid"))).toBe(false);
   });
 
+  test("a start time recorded in another region's order is the same process -> terminated", () => {
+    const signals: number[] = [];
+    const { supervisor, dir } = makeSupervisor({ isAlivePid: (pid) => pid === 424_242, signalPid: (pid) => signals.push(pid), processStartedAt: () => "Fri Jan  1 02:21:33 2027" });
+    writeOrphanPidFile(dir, "now-disabled", 424_242, "Fri  1 Jan 02:21:33 2027");
+    supervisor.sweepOrphans([]);
+    expect(signals).toEqual([424_242]);
+  });
+
   test("live PID but MISMATCHED start time (PID reuse suspected) -> fail-safe NO-KILL, file still cleaned up", () => {
     const signals: Array<{ pid: number; sig: string }> = [];
     const { supervisor, dir } = makeSupervisor({
