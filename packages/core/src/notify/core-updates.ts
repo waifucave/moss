@@ -39,8 +39,8 @@ import { NOTE_MAX, NOTES_PER_HOUR, type PhoneStanding } from "./note";
 import { notifyLine } from "./service";
 
 export interface CoreNoticeSink {
-  /** `failed`: how what it tells of ended (a session's turn, an answer to the person). */
-  core(update: { kind: Exclude<NotifierUpdate["kind"], "notification">; bot?: string; session?: string; sessionKind?: SessionKind; failed?: boolean }): void;
+  /** `failed`: how what it tells of ended (a session's turn, an answer to the person). `card`: a card that is no bot's and no session's, by its id. */
+  core(update: { kind: Exclude<NotifierUpdate["kind"], "notification">; bot?: string; session?: string; sessionKind?: SessionKind; failed?: boolean; card?: string }): void;
   /** The user caught up: `key` is the bot's id for a bot's conversation, the session's id for a coding session or an agent. */
   answered(key: string): void;
 }

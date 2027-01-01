@@ -722,25 +722,34 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
-  test("while a bot uses a computer its card is the last thing in the chat, under the thinking bubble and under what is said meanwhile; a press opens the bot's screen", async () => {
+  test("while a bot uses a computer its thinking bubble closes round the screen and is the last thing in the chat, under what is said meanwhile; a press opens the bot's screen", async () => {
     viewTo = []; messageTo = [];
     const thinking = view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", step: "Reading notes.txt", unread: false }] });
     const page = { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "the fares?", at: Date.now() }] };
-    const now = { bot: "juniper", computer: "Studio", on: "app", app: "Notes" } as const;
-    const hears = new Set<(e: { bot?: string; computer: string; now: typeof now | null }) => void>();
+    const now = { bot: "juniper", computer: "Studio", on: "app", app: "Notes" } as const, looked = { ...now, picture: 1 } as const;
+    type Use = typeof now | typeof looked | (typeof looked & { taken: { by: string } }) | null;
+    const hears = new Set<(e: { bot?: string; computer: string; now: Use }) => void>(), says = (to: Use) => act(async () => { for (const f of hears) f({ bot: "juniper", computer: "Studio", now: to }); await Promise.resolve(); });
     (window as unknown as { moss: unknown }).moss = Object.assign(stub(thinking, page), {
-      work: { works: async () => [now], picture: async () => undefined, changed: (fn: never) => { hears.add(fn); return () => hears.delete(fn); }, take: async () => false, giveBack: async () => false },
+      work: { works: async () => [now], picture: async () => ({ number: 1, width: 1440, height: 900, url: "data:image/jpeg;base64,AAA=" }), changed: (fn: never) => { hears.add(fn); return () => hears.delete(fn); }, take: async () => false, giveBack: async () => false },
     });
     const r = render(h(App));
     await later(60);
     const card = () => r.container.querySelector<HTMLElement>("[data-computer-card]");
     const after = (a: Element, b: Element): boolean => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    expect(card()?.textContent).toBe("Juniper is using Studio");
+    const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line]"), line = () => bubble()?.querySelector(".bubble > .step, .status-line__held")?.textContent;
+    // Before the first picture: the thinking bubble as it always is, which can be pressed. No environment is written on it, only read out.
+    expect([bubble()!.contains(card()), card()!.getAttribute("aria-label"), line(), bubble()!.classList.contains("cl-use-bubble")]).toEqual([true, "Juniper is using Studio. Open its screen", "Reading notes.txt", false]);
     await act(async () => { viewTo.at(-1)!(view({ ...thinking, language: "ja" })); });
-    expect(card()?.textContent).toBe("JuniperがStudioを使っています");
+    expect(card()!.getAttribute("aria-label")).toContain("JuniperがStudioを使っています");
     await act(async () => { viewTo.at(-1)!(view({ ...thinking, language: "en" })); });
-    expect(after(r.container.querySelector("[data-status-line]")!, card()!)).toBe(true);
+    await says(looked);
+    expect([bubble()!.classList.contains("cl-use-bubble"), bubble()!.querySelectorAll(".cl-use-bubble__view img").length, line()]).toEqual([true, 1, "Reading notes.txt"]);
     await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", at: Date.now(), text: "One moment." } as never); });
+    // It stays with the words before while the bot says something, and says who while somebody has control.
+    expect(line()).toBe("Reading notes.txt");
+    await says({ ...looked, taken: { by: "iPad" } });
+    expect(line()).toBe("Your iPad has control of Studio");
+    await says(looked);
     expect([...r.container.querySelectorAll("[data-bubble=bot]")].every((b) => after(b, card()!))).toBe(true);
     await act(async () => { fireEvent.click(card()!); });
     expect(r.container.querySelector(".side__page h2")?.textContent).toBe("Juniper's screen");

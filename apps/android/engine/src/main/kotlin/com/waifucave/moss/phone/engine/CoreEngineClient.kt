@@ -382,15 +382,170 @@ class CoreEngineClient(
     /** The connection to the active paired host, started on first use; `null` when unpaired. */
     private suspend fun connection(): Connection? = lock.withLock {
         conn?.let { return it }
+        try { openLocked().also { if (it != null) { trouble = null; troubleSaid = null } } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { cantOpen(e); throw e }
+    }
+
+    /** Why the entry in use can't be opened, and the line the log has of it (said once, never with a key or an address). */
+    @Volatile private var trouble: EntryTrouble? = null
+    private var troubleSaid: String? = null
+    private fun cantOpen(why: EntryTrouble, line: String) {
+        trouble = why
+        if (line == troubleSaid) return
+        troubleSaid = line
+        Log.i(tag, "link: the entry in use can't be opened: $line")
+    }
+    private fun cantOpen(e: Exception) = when (Entries.troubleOf(e)) {
+        EntryTrouble.Locked -> cantOpen(EntryTrouble.Locked, "the phone hasn't been unlocked since it was started")
+        EntryTrouble.Network -> cantOpen(EntryTrouble.Network, "the phone gave the app no network to dial on")
+        EntryTrouble.Gone -> cantOpen(EntryTrouble.Gone, "its keys can't be read")
+        // Nothing is known of the entry by that: it only doesn't answer.
+        null -> { trouble = null; Log.i(tag, "link: the entry in use didn't open"); Unit }
+    }
+
+    private suspend fun openLocked(): Connection? {
         val (slot, activeCore) = activeSlotAndCoreLocked() ?: return null
-        val mine = recordOf(slot, activeCore) ?: return null
+        val mine = recordOf(slot, activeCore) ?: run { cantOpen(EntryTrouble.Gone, "nothing of its pairing is here"); return null }
         val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
         val c = activeCore.connect(mine.id, ConnectOptions(config.clientName, areas, config.callTimeoutMs.toULong()))
         generation += 1L
         val gen = generation
         conn = c
         reader = scope.launch { read(c, gen) }
-        c
+        return c
+    }
+
+    // An entry taken over again from the phone's other app
+
+    @Volatile private var takingOver: String? = null
+    /** When a pairing was last asked for anew, by environment. */
+    private val takenAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** When one was last taken over, by environment. */
+    private val tookAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val taking = Mutex()
+
+    /** An entry that is no use, where the other app on this phone left an introduction: the pairing is taken over again by itself. Until that is done an
+     *  entry that can't be used anyway is "being tried"; one that only doesn't answer is what it is. */
+    private fun mending(reach: LinkReach): LinkReach {
+        val slot = hostIndex?.activeSlot() ?: return reach
+        val id = slot.environmentId ?: return reach
+        val useless = Entries.anew(app, reach) ?: return reach
+        if (takingOver == id) return if (useless) LinkReach.Trying else reach
+        if (!inView || !mayTakeOver(id, false)) return reach
+        takenAt[id] = android.os.SystemClock.elapsedRealtime()
+        takingOver = id
+        scope.launch { takeOver(slot) }
+        return if (useless) LinkReach.Trying else reach
+    }
+
+    private fun mayTakeOver(id: String, atOnce: Boolean): Boolean {
+        if (synchronized(this) { pairings.isNotEmpty() || asking.isNotEmpty() }) return false
+        if (!atOnce && takenAt[id]?.let { android.os.SystemClock.elapsedRealtime() - it < 60_000 } == true) return false
+        return unlisted(id) != null || runCatching { id in invitations.environments() }.getOrDefault(false)
+    }
+
+    /** The stores a pairing taken over is made in: the one that isn't an entry's. */
+    private fun storesFor(id: String) = listOf("shared-$id", "again-$id").map(HostIndex::prefixFor)
+    /** A pairing that was made, whose app ended before its list said so. */
+    private fun unlisted(id: String): String? = storesFor(id).firstOrNull { p -> hostIndex?.slots.orEmpty().none { it.prefix == p } && (p + "computers") in store.itemNames() }
+
+    /**
+     * Pairs anew by the other app's introduction, in a store of its own, and puts that in the entry's place. Until the list says so the entry is as it
+     * was: whatever fails before leaves it. Whether it was done.
+     */
+    private suspend fun takeOver(slot: HostSlot): Boolean = taking.withLock {
+        withContext(Dispatchers.IO + NonCancellable) {
+            val id = slot.environmentId ?: return@withContext false
+            takenAt[id] = android.os.SystemClock.elapsedRealtime()
+            takingOver = id
+            try {
+                // Done meanwhile, by another that asked for it.
+                if (lock.withLock { hostIndex?.slots?.firstOrNull { it.id == slot.id }?.let { it.prefix != slot.prefix } } == true) return@withContext true
+                val made = unlisted(id)
+                val prefix = made ?: storesFor(id).firstOrNull { p -> hostIndex?.slots.orEmpty().none { it.prefix == p } } ?: return@withContext false
+                // What a try that came to nothing left: a key the environment may know already.
+                if (made == null) store.deletePrefix(prefix)
+                val opened = openCore(prefix)
+                var inUse = false
+                try {
+                    val record = opened.pairedComputers().firstOrNull { it.id == id && it.app == coreApp } ?: opened.joinPhonePairing(id, coreApp, invitations.storage(id))
+                    check(record.id == id && record.app == coreApp)
+                    lock.withLock {
+                        val updated = ensureIndexLocked().takenOver(slot, prefix, opened.identity().name) ?: error("the entry went")
+                        HostIndex.save(store, updated)
+                        val active = updated.activeSlot()
+                        if (active?.prefix == prefix) {
+                            disconnectActiveLocked()
+                            core = opened
+                            activePrefix = prefix
+                            inUse = true
+                        }
+                        hostIndex = updated
+                        runCatching { store.deletePrefix(slot.prefix) }
+                    }
+                    tookAt[id] = android.os.SystemClock.elapsedRealtime()
+                    Log.i(tag, "link: the pairing was taken over again from the other app")
+                    if (inUse) runCatching { connection() }
+                    events.tryEmit(EngineEvent.HostsChanged)
+                    true
+                } catch (_: Exception) {
+                    Log.i(tag, "link: the pairing couldn't be taken over again from the other app")
+                    if (!inUse && runCatching { opened.pairedComputers().isEmpty() }.getOrDefault(false)) store.deletePrefix(prefix)
+                    false
+                } finally { if (!inUse) { runCatching { opened.shutdown() }; opened.destroy() } }
+            } catch (_: Exception) { false } finally { takingOver = null }
+        }
+    }
+
+    /** The environment says this key is out. Where that is because the pairing was just taken over again, the entry has its new one. */
+    private suspend fun wasReplaced(slot: HostSlot): Boolean {
+        val id = slot.environmentId ?: return false
+        if (takingOver == null && !mayTakeOver(id, atOnce = true)) return false
+        // Out again so soon after it came in anew: something else is at it, and the two would go on in turns.
+        if (takingOver == null && lock.withLock { hostIndex?.slots?.firstOrNull { it.id == slot.id }?.prefix } == slot.prefix &&
+            tookAt[id]?.let { android.os.SystemClock.elapsedRealtime() - it < 60_000 } == true) return false
+        return takeOver(slot)
+    }
+
+    // Another environment that answers
+
+    private val looking = Mutex()
+    private var lookedAt = 0L
+
+    override suspend fun goToOneThatAnswers(): PairedComputer? = io {
+        if (!looking.tryLock()) return@io null
+        try {
+            val idx = hostIndex ?: return@io null
+            val from = idx.activeSlot()?.id
+            if (idx.slots.size < 2 || synchronized(this) { pairings.isNotEmpty() || asking.isNotEmpty() } ||
+                lookedAt > 0 && android.os.SystemClock.elapsedRealtime() - lookedAt < 20_000 || !inUseIsSilent()) return@io null
+            try {
+                for (slot in idx.slots) {
+                    if (slot.id == from || !answers(slot)) continue
+                    // Another one was chosen meanwhile, or this one is being tried again.
+                    if (hostIndex?.activeSlot()?.id != from || !inUseIsSilent()) return@io null
+                    return@io runCatching { selectHost(slot.id) }.getOrNull()
+                }
+                null
+            } finally { lookedAt = android.os.SystemClock.elapsedRealtime() }
+        } finally { looking.unlock() }
+    }
+
+    private suspend fun inUseIsSilent(): Boolean = linkReach().let { it != LinkReach.Up && it != LinkReach.Trying }
+
+    /** Whether an environment that isn't in use answers now. */
+    private suspend fun answers(slot: HostSlot): Boolean {
+        val up = try {
+            withCoreOf(slot.prefix) { other ->
+                val mine = recordOf(slot, other) ?: return@withCoreOf null
+                val link = other.connect(mine.id, ConnectOptions(config.clientName, emptyList(), 15_000uL))
+                try { withTimeoutOrNull(8_000) { comesUp(link) } ?: false } finally { link.disconnect() }
+            }
+        } catch (e: CancellationException) { throw e }
+            // (A locked phone, or one with no network to dial on: it doesn't answer, and its entry stays.)
+            catch (e: Exception) { if (Entries.troubleOf(e) == EntryTrouble.Gone) null else false }
+        return up ?: (slot.environmentId?.let { mayTakeOver(it, false) } == true && takeOver(slot))
     }
 
     private suspend fun read(c: Connection, gen: Long) = kotlinx.coroutines.supervisorScope {
@@ -443,6 +598,7 @@ class CoreEngineClient(
             is ConnEvent.Up -> {
                 voiceConnection = Any()
                 lastUp = System.currentTimeMillis()
+                scope.launch { noteWhichMoss(gen) }
                 setState(ConnectionState.Connected)
                 firstUp.complete(Unit)
                 scope.launch {
@@ -465,6 +621,14 @@ class CoreEngineClient(
             is ConnEvent.Revoked -> {
                 setState(ConnectionState.Unreachable(lastUp))
                 scope.launch {
+                    lock.withLock {
+                        if (gen != generation) return@launch
+                        val idx = hostIndex ?: return@launch
+                        idx.activeSlot() ?: return@launch
+                    }.let { slot ->
+                        // Out as the key that another one replaced, where this app ended before its list said so; a phone that was removed is refused.
+                        if (!leaves() && wasReplaced(slot)) return@launch
+                    }
                     val (slot, others) = lock.withLock {
                         if (gen != generation) return@launch
                         val idx = hostIndex ?: return@launch
@@ -787,7 +951,9 @@ class CoreEngineClient(
     // Pairing and hosts
 
     override suspend fun pairedComputer(): PairedComputer? = io {
-        val c = connection() ?: return@io null
+        val c = try { connection() } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            // An entry that can't be opened is still this phone's: the screen says what is wrong with it, and it is put right from there.
+            ?: return@io lock.withLock { runCatching { ensureIndexLocked() }.getOrNull()?.let { idx -> idx.activeSlot()?.let { PairedComputer(it.name, it.deviceName, lastUp, id = it.id, shown = idx.shownName(it)) } } }
         val pc = c.computer()
         val (slotId, deviceName, shown) = lock.withLock {
             val idx = ensureIndexLocked()
@@ -795,7 +961,7 @@ class CoreEngineClient(
             Triple(slot?.id ?: HostIndex.DEFAULT_ID, core?.identity()?.name ?: slot?.deviceName ?: config.deviceName, slot?.let { idx.shownName(it, treeName) })
         }
         if (treeName == null) scope.launch { runCatching { treeName = calls.selfComputerName() } }
-        PairedComputer(shown ?: visibleText(pc.name, true), deviceName, lastUp, id = slotId)
+        (treeName ?: visibleText(pc.name, true)).let { PairedComputer(it, deviceName, lastUp, id = slotId, shown = shown ?: it) }
     }
 
     override suspend fun hosts(): List<PairedHost> = io {
@@ -804,7 +970,8 @@ class CoreEngineClient(
             val active = slot.id == idx.activeId
             PairedHost(
                 id = slot.id,
-                name = idx.shownName(slot, if (active) treeName else null),
+                name = treeName?.takeIf { active } ?: slot.name,
+                shown = idx.shownName(slot, if (active) treeName else null),
                 deviceName = slot.deviceName,
                 lastSeen = if (active) lastUp else null,
                 isActive = active,
@@ -813,7 +980,33 @@ class CoreEngineClient(
         }
     }
 
+    /** The engine is up: whether it is a development copy's is kept, for the lists that name it while it is off. */
+    private suspend fun noteWhichMoss(gen: Long) {
+        val changed = lock.withLock {
+            if (gen != generation) return
+            val dev = "profile.dev" in (conn ?: return).features()
+            val idx = hostIndex ?: return
+            val said = idx.said(idx.activeSlot()?.id, dev) ?: return
+            hostIndex = said
+            withContext(Dispatchers.IO) { runCatching { HostIndex.save(store, said) } }
+            true
+        }
+        if (changed) events.tryEmit(EngineEvent.HostsChanged)
+    }
+
+    /** One that can't be opened is taken over again, or said; the one in use stays meanwhile. */
+    private suspend fun mustOpen(id: String) {
+        val slot = lock.withLock { ensureIndexLocked().takeIf { it.activeId != id || conn == null }?.slots?.firstOrNull { it.id == id } } ?: return
+        val why = try { if (lock.withLock { withCoreOf(slot.prefix) { recordOf(slot, it) } } == null) EntryTrouble.Gone else null }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Entries.troubleOf(e) ?: throw e }
+        if (why == null || why == EntryTrouble.Gone && slot.environmentId?.let { mayTakeOver(it, atOnce = true) } == true && takeOver(slot)) return
+        Log.i(tag, "link: the entry that was chosen can't be opened")
+        throw EntryNotOpened(why)
+    }
+
     override suspend fun selectHost(id: String): PairedComputer = io {
+        mustOpen(id)
         val next = lock.withLock {
             val idx = ensureIndexLocked()
             val slot = idx.slots.firstOrNull { it.id == id } ?: throw PairingException(PairingError.unreachable)
@@ -828,7 +1021,7 @@ class CoreEngineClient(
                     conn = c
                     reader = scope.launch { read(c, gen) }
                 }
-                return@io PairedComputer(idx.shownName(slot, treeName), core!!.identity().name, lastUp, id = slot.id)
+                return@io PairedComputer(treeName ?: slot.name, core!!.identity().name, lastUp, id = slot.id, shown = idx.shownName(slot, treeName))
             }
             disconnectActiveLocked()
             clearActiveState()
@@ -850,7 +1043,7 @@ class CoreEngineClient(
             val gen = generation
             conn = c
             reader = scope.launch { read(c, gen) }
-            PairedComputer(updated.shownName(slot), opened.identity().name, lastUp, id = slot.id)
+            PairedComputer(slot.name, opened.identity().name, lastUp, id = slot.id, shown = updated.shownName(slot))
         }
         events.tryEmit(EngineEvent.HostChanged(next))
         events.tryEmit(EngineEvent.Connection(state))
@@ -986,6 +1179,8 @@ class CoreEngineClient(
                 runCatching { link.sayReplaced() }
                 val now = try { link.readEnvironments() } catch (_: CoreException) { return }
                 take(now, prefix)
+                // Should the other app's entry break, it is paired again with this, in place of the key it has there.
+                now.otherApp?.let { other -> lock.withLock { runCatching { link.computer().id.let { core?.takeIf { activePrefix == prefix }?.sharePhonePairingAgain(it, other, outgoing.storage(it)) } } } }
                 saySamePhone(now, link, prefix)
                 synchronized(this) { if (!learnsAgain) return; learnsAgain = false }
             }
@@ -993,7 +1188,10 @@ class CoreEngineClient(
     }
 
     private suspend fun take(now: GroupChange, prefix: String) {
-        if (now.selfOut) return leaveAll(prefix)
+        if (now.selfOut) {
+            hostIndex?.activeSlot()?.takeIf { it.prefix == prefix }?.let { if (wasReplaced(it)) return }
+            return leaveAll(prefix)
+        }
         val mine = now.environments.filter { it.app == coreApp }.map { it.id to visibleText(it.name, true) }
         val learned = lock.withLock {
             val was = hostIndex ?: return
@@ -1059,7 +1257,7 @@ class CoreEngineClient(
             }
             for (id in invited.distinct().sorted()) {
                 if (id in known) continue
-                val prefix = HostIndex.prefixFor("shared-$id")
+                val prefix = unlisted(id) ?: HostIndex.prefixFor("shared-$id")
                 val opened = openCore(prefix)
                 try {
                     val record = opened.pairedComputers().firstOrNull { it.id == id && it.app == coreApp }
@@ -1247,7 +1445,7 @@ class CoreEngineClient(
             val gen = generation
             conn = c
             reader = scope.launch { read(c, gen) }
-            PairedComputer(updated.shownName(slot), deviceName, lastUp, id = slot.id)
+            PairedComputer(slot.name, deviceName, lastUp, id = slot.id, shown = updated.shownName(slot))
         }
         events.tryEmit(EngineEvent.HostChanged(next))
         next
@@ -1839,13 +2037,19 @@ class CoreEngineClient(
     override suspend fun linkReach(): LinkReach = io {
         val c = runCatching { connection() }.getOrNull()
         keepLog()
-        when (c?.reach()) {
+        mending(when (c?.reach()) {
             Reach.UP -> LinkReach.Up
             Reach.TRYING -> LinkReach.Trying
             Reach.NOT_PAIRED, Reach.REMOVED -> LinkReach.NotPaired
-            // Not even opened (its store can't be read): nothing is being tried.
-            Reach.CANT_REACH, null -> LinkReach.CantReach
-        }
+            Reach.CANT_REACH -> LinkReach.CantReach
+            // Not even opened: nothing is being tried.
+            null -> when (trouble) {
+                EntryTrouble.Gone -> LinkReach.CantOpenGone
+                EntryTrouble.Locked -> LinkReach.CantOpenLocked
+                EntryTrouble.Network -> LinkReach.CantOpenNetwork
+                null -> LinkReach.CantReach
+            }
+        })
     }
 
     override suspend fun tryAgain(): Unit = io { runCatching { connection() }.getOrNull()?.tryAgain(); Unit }

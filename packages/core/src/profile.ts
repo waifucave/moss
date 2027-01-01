@@ -1,3 +1,4 @@
+import { DEV_COPY_FEATURE } from "@waifucave/moss-protocol";
 import { isDefaultMossHome } from "./moss-dir";
 
 /** The dev/distribution profile. Everything identity-shaped that MOSS_HOME does not already
@@ -11,6 +12,9 @@ export type MossProfile = "dist" | "dev";
 export function resolveMossProfile(env: NodeJS.ProcessEnv = process.env): MossProfile {
   return env.MOSS_PROFILE === "dev" ? "dev" : "dist";
 }
+
+/** What the engine's hello says of its profile (`DEV_COPY_FEATURE`): nothing for an ordinary one, as an older engine. */
+export const profileFeatures = (profile: MossProfile = resolveMossProfile()): string[] => (profile === "dev" ? [DEV_COPY_FEATURE] : []);
 
 /** The overrides `keychainService` has already reported, so each is said once per process. */
 const overrideWarned = new Set<string>();

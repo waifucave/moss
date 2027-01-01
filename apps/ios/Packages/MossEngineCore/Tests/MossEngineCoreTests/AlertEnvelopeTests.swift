@@ -40,6 +40,10 @@ final class AlertEnvelopeTests: XCTestCase {
         ]
         XCTAssertEqual(AlertEnvelope.over(shown, host: said.0, waits: try XCTUnwrap(said.1.waits)), ["b", "c"])
         XCTAssertEqual(AlertEnvelope.over(shown, host: "one", waits: []), ["a", "b", "c"])
+        // A card of no chat goes by its own name.
+        let loose = [(id: "e", host: "one", text: AlertText(title: "Allow a plugin?", body: "Needs your OK", bot: nil, session: nil, card: "card_1"))]
+        XCTAssertEqual(AlertEnvelope.over(loose, host: "one", waits: ["card:card_1"]), [])
+        XCTAssertEqual(AlertEnvelope.over(loose, host: "one", waits: ["luna"]), ["e"])
         // A new one takes the place of its own thing's alone.
         XCTAssertEqual(AlertEnvelope.earlier(shown, host: "one", than: AlertText(title: "Harbour", body: "Is done", bot: nil, session: "s_1")), ["c"])
         XCTAssertEqual(AlertEnvelope.earlier(shown, host: "one", than: AlertText(title: "MOSS", body: "Ready", bot: nil, session: nil)), [])

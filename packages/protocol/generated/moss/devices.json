@@ -1030,6 +1030,10 @@
               "same"
             ],
             "additionalProperties": false
+          },
+          "otherApp": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{16,64}$"
           }
         },
         "required": [

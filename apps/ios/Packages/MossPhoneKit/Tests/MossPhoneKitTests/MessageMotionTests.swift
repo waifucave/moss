@@ -391,6 +391,43 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(model.messages.filter { $0.id.hasPrefix("u") }.map(\.sent), [true, false])
     }
 
+    /// An answer in the person's own words leaves the field as a message does, and the chat makes room for what a pick changes as well.
+    @MainActor func testAnAnswerMovesAsAMessageDoes() async throws {
+        let client = FakeEngineClient(scenario: .asking)
+        func luna() async throws -> ConversationModel {
+            let model = ConversationModel(source: .bot(SampleData.bots.first { $0.id == "luna" }!), client: client)
+            await model.load()
+            await model.refreshQuestion()
+            return model
+        }
+        let model = try await luna(), s = "s_luna", asked = try XCTUnwrap(model.question)
+        model.draft = "With last month's"
+        let went = await model.send()
+        XCTAssertTrue(went)
+        // The card has the answer before it comes back as a message: nothing that was picked goes out for a moment.
+        XCTAssertEqual(RowBlocks.read(model.messages.filter { $0.answersQuestion == nil }).given[asked.callId]?.first?.answer, "With last month's")
+        model.apply(.message(subject: s, ChatMessage(id: "own", role: .user, text: "With last month's", at: 5, answersQuestion: asked.callId)))
+        XCTAssertEqual(model.messages.first { $0.id == "own" }?.sent, true)
+        let before = model.movedAt
+        try await Task.sleep(for: .milliseconds(20))
+        model.apply(.questionResolved(subject: s, callId: asked.callId, state: .answered, given: []))
+        XCTAssertGreaterThan(model.movedAt, before)
+    }
+
+    /// A card of several picks says so just before it loses its button, or has it again; one of single picks keeps its height.
+    @MainActor func testACardSaysWhenItsHeightChanges() {
+        func said(_ several: Bool) -> Int {
+            var times = 0
+            let run = QuestionRun(AskQuestion(callId: "ask_\(several)", header: "", text: "Which?", options: [.init(label: "A"), .init(label: "B")], multiSelect: several), onSubmit: { _, _ in true }, onSkip: nil)
+            run.onResize = { times += 1 }
+            run.press(0, in: 0)
+            if several { run.end(0) }
+            return times
+        }
+        XCTAssertEqual(said(false), 0)
+        XCTAssertGreaterThan(said(true), 0)
+    }
+
     /// A coding session has none of it.
     @MainActor func testACodingSessionStaysAsItIs() {
         let session = SampleData.sessions[0]

@@ -9,9 +9,11 @@ import Observation
         public let host: String
         public let bot: String?
         public let session: String?
+        /// A card that is neither's.
+        public let card: String?
     }
     public var route: Route?
-    public func open(host: String, bot: String?, session: String?) {
-        route = Route(host: host, bot: bot, session: session)
+    public func open(host: String, bot: String?, session: String?, card: String? = nil) {
+        route = Route(host: host, bot: bot, session: session, card: card)
     }
 }

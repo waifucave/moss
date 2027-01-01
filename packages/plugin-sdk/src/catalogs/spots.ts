@@ -138,7 +138,7 @@ export const SPOTS: readonly SpotInfo[] = [
     doc: "A tool's result, keyed by tool name (`mcp__blender__*`); `item` is the one call." },
   { name: "conversation.end", shape: "list", declaredBy: "conversation", botsOffer: false, needs: ["sessions.read"], fields: none,
     props: z.object({ session: z.string(), agent: z.string().optional() }),
-    doc: "The last thing in a conversation, under the line that says the agent works: for what is there only while it works (MOSS's own card of a computer in use). An entry with nothing to say draws nothing. `agent` is the agent's name, as the conversation shows it." },
+    doc: "The last thing in a conversation, under the line that says the agent works: for what is there only while it works (the screen of a computer in use, in MOSS's own). An entry with nothing to say draws nothing. One whose element carries `data-closes-round` takes that line in: the two stand in one box, the line on top. `agent` is the agent's name, as the conversation shows it." },
   { name: "file.preview", shape: "keyed", declaredBy: "file-view", botsOffer: true, fields: none,
     props: z.object({ path: z.string(), mediaType: z.string() }),
     doc: "A file's preview wherever one shows, keyed by media type (`image/*`); in a bot's plugin, only inside its tab." },

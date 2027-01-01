@@ -475,6 +475,10 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             always = "Always: Alpha may use Generate image from moss on $computerName, whatever it is given", said = setOf("title", "what", "computer"), title = "Use MOSS Pictures?",
             line = "Alpha wants to spend money with Generate image from moss on $computerName.", acts = listOf("detail", "host", "source")))
     /** The card with no internet, as the engine makes it (`local-model/card.ts`): its title, one sentence, Wait and Allow. */
+    val looseCard = Card("card_loose0001", "plugin-ok", computer = computerName, origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "e".repeat(64),
+        fields = linkedMapOf("title" to SealedValue.Text("Allow the plugin Harbour?"), "source" to SealedValue.Code("~/plugins/harbour")),
+        options = listOf(CardOption("approve", CardOption.Kind.approve, "Allow"), CardOption("deny", CardOption.Kind.deny, "Deny")))
+
     val noInternetCard = Card("card_0ff1e001", "change", session = "s_alpha", bot = "alpha", origin = "user",
         issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "f".repeat(64),
         fields = linkedMapOf(

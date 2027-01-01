@@ -668,6 +668,9 @@
 "Close the thread" = "スレッドを閉じる";
 "Close this terminal and end its shell?" = "ターミナルを閉じてシェルを終了しますか？";
 "Close thread" = "スレッドを閉じる";
+"Close {0} and open it again." = "{0}を終了して、もう一度開いてください。";
+"Close %@ and open it again." = "%1$@を終了して、もう一度開いてください。";
+"Close %lld and open it again." = "%1$lldを終了して、もう一度開いてください。";
 "Closed" = "閉じています";
 "Closing deletes the chat and its files. The same happens if the phone stays disconnected for a minute." = "閉じるとチャットとファイルが削除されます。接続が1分間切れた場合も同様です。";
 "Code" = "コード";
@@ -2303,6 +2306,9 @@
 "Open {0} in your environment, choose Show a code, then scan it here." = "環境側で{0}を開き、「コードを表示」を選んでから、ここで読み取ってください。";
 "Open %@ in your environment, choose Show a code, then scan it here." = "環境側で%1$@を開き、「コードを表示」を選んでから、ここで読み取ってください。";
 "Open %lld in your environment, choose Show a code, then scan it here." = "環境側で%1$lldを開き、「コードを表示」を選んでから、ここで読み取ってください。";
+"Open {0} on this phone for a moment, then try again. Or pair it again with its code." = "このスマートフォンで{0}を少しの間開いてから、もう一度試してください。または、コードでもう一度ペアリングしてください。";
+"Open %@ on this phone for a moment, then try again. Or pair it again with its code." = "このスマートフォンで%1$@を少しの間開いてから、もう一度試してください。または、コードでもう一度ペアリングしてください。";
+"Open %lld on this phone for a moment, then try again. Or pair it again with its code." = "このスマートフォンで%1$lldを少しの間開いてから、もう一度試してください。または、コードでもう一度ペアリングしてください。";
 "OpenSky" = "OpenSky";
 "Opened in MOSS's window: tick the boxes there." = "MOSSのウィンドウで開きました。そこで項目を選んでください。";
 "Opening" = "開いています";
@@ -3660,6 +3666,7 @@
 "Unlink pull request?" = "プルリクエストのリンクを解除しますか？";
 "Unlock" = "ロックを解除";
 "Unlock once" = "今回だけ解除";
+"Unlock this phone, then try again." = "このスマートフォンのロックを解除してから、もう一度試してください。";
 "Unlock {0}?" = "{0}のロックを解除しますか？";
 "Unlock %@?" = "%1$@のロックを解除しますか？";
 "Unlock %lld?" = "%1$lldのロックを解除しますか？";
@@ -4345,6 +4352,14 @@
 "{0} can’t be reached now. You can answer once it is back." = "現在{0}に接続できません。再接続すると回答できます。";
 "%@ can’t be reached now. You can answer once it is back." = "現在%1$@に接続できません。再接続すると回答できます。";
 "%lld can’t be reached now. You can answer once it is back." = "現在%1$lldに接続できません。再接続すると回答できます。";
+"{0} can’t read its keys yet" = "{0}はまだ鍵を読み取れません";
+"%@ can’t read its keys yet" = "%1$@はまだ鍵を読み取れません";
+"%lld can’t read its keys yet" = "%1$lldはまだ鍵を読み取れません";
+"{0} can’t use its pairing with {1}" = "{0}は{1}とのペアリングを使えません";
+"%@ can’t use its pairing with %@" = "%1$@は%2$@とのペアリングを使えません";
+"%@ can’t use its pairing with %lld" = "%1$@は%2$lldとのペアリングを使えません";
+"%lld can’t use its pairing with %@" = "%1$lldは%2$@とのペアリングを使えません";
+"%lld can’t use its pairing with %lld" = "%1$lldは%2$lldとのペアリングを使えません";
 "{0} climbs out of a folder (..), so it names no one place, and a bot is not held to it." = "{0}は「..」で上のフォルダに出るため場所が1つに決まらず、ボットには適用されません。";
 "%@ climbs out of a folder (..), so it names no one place, and a bot is not held to it." = "%1$@は「..」で上のフォルダに出るため場所が1つに決まらず、ボットには適用されません。";
 "%lld climbs out of a folder (..), so it names no one place, and a bot is not held to it." = "%1$lldは「..」で上のフォルダに出るため場所が1つに決まらず、ボットには適用されません。";
@@ -4384,6 +4399,11 @@
 "{0} didn't get your message. Try it in MOSS." = "{0}にメッセージが届きませんでした。MOSSで試してください。";
 "%@ didn't get your message. Try it in MOSS." = "%1$@にメッセージが届きませんでした。MOSSで試してください。";
 "%lld didn't get your message. Try it in MOSS." = "%1$lldにメッセージが届きませんでした。MOSSで試してください。";
+"{0} didn’t answer. You’re on {1} now." = "{0}から応答がなかったため、{1}に切り替えました。";
+"%@ didn’t answer. You’re on %@ now." = "%1$@から応答がなかったため、%2$@に切り替えました。";
+"%@ didn’t answer. You’re on %lld now." = "%1$@から応答がなかったため、%2$lldに切り替えました。";
+"%lld didn’t answer. You’re on %@ now." = "%1$lldから応答がなかったため、%2$@に切り替えました。";
+"%lld didn’t answer. You’re on %lld now." = "%1$lldから応答がなかったため、%2$lldに切り替えました。";
 "{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0}はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
 "%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@はどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
 "%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lldはどのツールが読み取り専用かを示していないため、すべて「確認」から始まります。";
@@ -4465,6 +4485,9 @@
 "%@ has ended. %lld answers from now on." = "%1$@の提供が終了しました。今後は%2$lldが答えます。";
 "%lld has ended. %@ answers from now on." = "%1$lldの提供が終了しました。今後は%2$@が答えます。";
 "%lld has ended. %lld answers from now on." = "%1$lldの提供が終了しました。今後は%2$lldが答えます。";
+"{0} has no network to connect with" = "{0}が接続に使えるネットワークがありません";
+"%@ has no network to connect with" = "%1$@が接続に使えるネットワークがありません";
+"%lld has no network to connect with" = "%1$lldが接続に使えるネットワークがありません";
 "{0} hasn't done anything by itself yet." = "{0}はまだ自分で作業を始めていません。";
 "%@ hasn't done anything by itself yet." = "%1$@はまだ自分で作業を始めていません。";
 "%lld hasn't done anything by itself yet." = "%1$lldはまだ自分で作業を始めていません。";

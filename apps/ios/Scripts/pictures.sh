@@ -607,6 +607,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you -screen cards
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS loose-card -screen conversation -open alpha -scenario looseCard
+  shoot $AP code $CODE loose-card -screen home -scenario looseCard
   shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
   shoot $AP moss $MOSS model-refused -screen conversation -open alpha -scenario modelRefused
   shoot $AP moss $MOSS picture-card -screen conversation -open alpha -scenario pictureCard
@@ -1373,7 +1375,44 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *bot-screen* ]]; then
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
-# The card of a computer in use (UITests/Shared/ComputerCardUITests.swift), in both apps, on the phone and on an iPad.
+# What moves when a question is answered, and the thinking bubble closing round a computer's first picture (UITests/MOSS/AnsweredQuestionUITests.swift): filmed on the phone and on
+# an iPad while the test says so, with a picture of the bubble and of the message in its place.
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *answer-film* ]]; then
+  TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  before="$SIM"
+  for on in "iphone:$SIM" "ipad:$TABLET"; do
+    device="${on%%:*}"; udid="${on#*:}"
+    [ "$udid" = "$before" ] || { alone "$before" "$udid"; before="$udid"; }
+    xcrun simctl ui "$udid" appearance light
+    log="$DD/answer-film-$device.log"
+    TEST_RUNNER_MOSS_ANSWER_FILMS=1 TEST_RUNNER_MOSS_ANSWER_DEVICE="$device" xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$udid" \
+      -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO -only-testing:MOSSUITests/AnsweredQuestionUITests/testFilms > "$log" 2>&1 &
+    test_pid=$!
+    while kill -0 "$test_pid" 2>/dev/null; do
+      container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"; flag="$container/tmp/answer-film"
+      if [ -n "$container" ] && [ -f "$flag" ]; then
+        name="$(tr -cd 'a-z-' < "$flag")"
+        xcrun simctl io "$udid" recordVideo --codec=h264 --force "$OUT/moss-answer-film-$name.mp4" >/dev/null 2>&1 &
+        video_pid=$!
+        for i in $(seq 1 240); do [ -f "$flag" ] && kill -0 "$test_pid" 2>/dev/null || break; sleep 0.25; done
+        kill -INT "$video_pid" 2>/dev/null || true
+        wait "$video_pid" || true
+        # A third of its size: a film goes into the log whole.
+        small="$DD/answer-film-$name.mp4"
+        avconvert --preset Preset960x540 --source "$OUT/moss-answer-film-$name.mp4" --output "$small" --replace >/dev/null 2>&1 && [ -s "$small" ] && mv "$small" "$OUT/moss-answer-film-$name.mp4"
+        [ -s "$OUT/moss-answer-film-$name.mp4" ] || { picture_failure=1; echo "@@FAIL the film $name"; }
+      fi
+      sleep 0.3
+    done
+    wait "$test_pid" || { picture_failure=1; echo "@@FAIL the answers' films on $device"; }
+    grep -E "Test Case|error:|Executed" "$log" | cut -c1-600 | tail -20
+    container="$(xcrun simctl get_app_container "$udid" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-answer-"$device"-*.png "$OUT/" || picture_failure=1
+    print_new
+  done
+  [ "$before" = "$SIM" ] || alone "$before" "$SIM"
+fi
+
+# The screen of a computer in use (UITests/Shared/ComputerCardUITests.swift), in both apps, on the phone and on an iPad.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *computer-card* ]]; then
   xcrun simctl ui "$SIM" appearance light
   TABLET="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"

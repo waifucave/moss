@@ -7,8 +7,13 @@ final class NewBotUITests: XCTestCase {
     /// What a new bot should do is written while making it, and is there afterwards on the Instructions tab of its settings.
     func testANewBotIsToldWhatItShouldDoAndTheWordsAreInItsSettings() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "home", "-scenario", "quiet", "-newBot", "-stillMotion"]
+        app.launchArguments = ["-screen", "home", "-scenario", "quiet", "-stillMotion"]
         app.launch()
+        // Opened as a person opens it: a form that is up already as the app starts is now and then closed again by iOS (10 of 40 starts).
+        let drawer = app.buttons["drawer-open"].firstMatch
+        XCTAssertTrue(drawer.waitForExistence(timeout: 20)); drawer.tap()
+        let plus = app.buttons["New bot"].firstMatch
+        XCTAssertTrue(plus.waitForExistence(timeout: 10)); plus.tap()
         let name = app.textFields["Name"].firstMatch
         XCTAssertTrue(name.waitForExistence(timeout: 20))
         name.tap(); name.typeText("Cook")

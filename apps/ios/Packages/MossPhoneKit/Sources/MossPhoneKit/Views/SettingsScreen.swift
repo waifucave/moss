@@ -123,7 +123,7 @@ public struct SettingsScreen: View {
             guard before != nil, now == nil else { return }
             Task { await model.cardSettled() }
         }
-        .confirmationDialog(model.leavesAll ? phoneText("Leave your devices?") : phoneText("Unpair from {0}?", model.computer?.name ?? phoneText("this environment")), isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
+        .confirmationDialog(model.leavesAll ? phoneText("Leave your devices?") : phoneText("Unpair from {0}?", model.computer?.shown ?? phoneText("this environment")), isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
             Button(model.leavesAll ? phoneText("Leave") : phoneText("Unpair"), role: .destructive) {
                 let removedID = model.computer?.id
                 Task {
@@ -197,9 +197,9 @@ public struct SettingsScreen: View {
             phoneText(model.pendingConfirmation?.entry.title ?? ""),
             isPresented: Binding(get: { model.pendingConfirmation != nil }, set: { if !$0 { model.cancelConfirmation() } }),
             presenting: model.pendingConfirmation
-        ) { _ in
+        ) { pending in
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
-            Button("Confirm") { Task { await model.confirmPending() } }
+            Button("Confirm") { Task { await model.confirm(pending) } }
         } message: { pending in
             if let bytes = pending.entry.downloadBytes, pending.choice.confirm {
                 Text(phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
@@ -439,7 +439,7 @@ public struct SettingsScreen: View {
             Section {
                 if model.leavesAll { Button("Leave your devices", role: .destructive) { Task { await model.leave() } }.accessibilityIdentifier("settings-leave") }
                 else {
-                    Button(phoneText("Unpair {0}", model.computer?.name ?? phoneText("environment")), role: .destructive) { model.confirmingUnpair = true }
+                    Button(phoneText("Unpair {0}", model.computer?.shown ?? phoneText("environment")), role: .destructive) { model.confirmingUnpair = true }
                         .disabled(model.computer == nil)
                 }
             } footer: { Text(model.leavesAll ? phoneText("This phone leaves all of your environments. To use {0} here again, pair it with any one of them.", appName) : phoneText("This phone forgets the environment. To use {0} again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.", appName)).foregroundStyle(Theme.subtle).cardNote() }
@@ -542,7 +542,7 @@ public struct SettingsScreen: View {
         } label: {
             HStack(spacing: 8) {
                 HostMark(host: host, size: 32).accessibilityHidden(true)
-                Text(host.name).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                Text(host.shown).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
                 Spacer(minLength: 8)
                 if host.isActive { MossGlyph(.check, size: 18).accessibilityHidden(true) }
             }
@@ -551,7 +551,7 @@ public struct SettingsScreen: View {
         }
         .buttonStyle(.plain)
         .disabled(model.switchingHost)
-        .accessibilityLabel(host.name)
+        .accessibilityLabel(host.shown)
         .accessibilityValue([host.isActive ? phoneText("Active") : nil, host.reachable == false ? phoneText("Can't be reached") : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(host.isActive ? .isSelected : [])
         .accessibilityIdentifier("settings-host-" + host.id)

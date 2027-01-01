@@ -301,6 +301,9 @@ interface EngineClient {
      */
     suspend fun networkChanged() {}
 
+    /** When the environment in use doesn't answer, or can't be used, and another one of this phone's does: the app goes to that one, which is returned.
+     *  Null: nothing changed. One that is still being tried, as after a choice by hand, is left alone. */
+    suspend fun goToOneThatAnswers(): PairedComputer? = null
     /** How it stands with reaching the environment now. A client that can't tell more says only whether it is connected. */
     suspend fun linkReach(): LinkReach = if (connectionState() == ConnectionState.Connected) LinkReach.Up else LinkReach.CantReach
 

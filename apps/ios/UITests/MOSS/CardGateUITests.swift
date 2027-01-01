@@ -220,6 +220,27 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A card that is no bot's shows itself over the chat; a press opens it, and answered it is gone.
+    func testACardOfNoChatShowsItselfAndOpens() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "looseCard", "-open", "alpha"])
+        let line = app.buttons["loose-card"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "the card shows itself over the chat")
+        // On a page with the system's bar the bar moves down with it: its button stays in sight.
+        let library = app.otherElements["phone-tabs"].buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        library.tap()
+        let panel = app.buttons["sidebar-open"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        XCTAssertTrue(panel.isHittable)
+        XCTAssertGreaterThanOrEqual(panel.frame.minY, line.frame.maxY - 1)
+        line.tap()
+        let deny = app.buttons["Deny"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 10), "the press opens it")
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        app.terminate()
+    }
+
     func testTheProviderConsentCardDrawsItsProvider() throws {
         let app = launch(["-screen", "cards", "-scenario", "providerConsent"])
         openLine(app, "Use your stored key for Alpha?")
@@ -378,6 +399,19 @@ final class CardGateUITests: XCTestCase {
             XCTAssertTrue(once.isEnabled && always.isEnabled)
             app.terminate()
         }
+    }
+
+    /// In the largest letters the answers would leave the words a slit: the card scrolls as one there, and a yes still waits for the last line.
+    func testInTheLargestLettersACardScrollsAsOne() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let allow = app.buttons["Allow"].firstMatch, title = app.staticTexts["Run this command?"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        sleep(4)
+        XCTAssertTrue(title.isHittable, "it stands from its heading")
+        XCTAssertFalse(app.scrollViews["card-words"].exists, "nothing scrolls inside the card")
+        XCTAssertFalse(allow.isEnabled, "its words go on below")
+        scroll(app, up: true, until: { allow.isEnabled && allow.isHittable })
+        XCTAssertTrue(allow.isEnabled && allow.isHittable, "read to its end, with the answers under it")
     }
 
     /// The same with a card higher than the room it has: it stands from its heading, its answers under it, and a yes is taken once its words were read to their end.

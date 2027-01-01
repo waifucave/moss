@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { cliCommandName, keychainService, profileDisplayName, resolveMossProfile } from "../src/profile";
+import { cliCommandName, keychainService, profileDisplayName, profileFeatures, resolveMossProfile } from "../src/profile";
 
 describe("profile", () => {
   test("cliCommandName: the command a hint names — moss-dev on the dev profile (the wrapper's), else moss", () => {
@@ -13,6 +13,11 @@ describe("profile", () => {
     expect(resolveMossProfile({ MOSS_PROFILE: "dev" } as NodeJS.ProcessEnv)).toBe("dev");
     expect(resolveMossProfile({ MOSS_PROFILE: "prod" } as NodeJS.ProcessEnv)).toBe("dist");
     expect(resolveMossProfile({ MOSS_PROFILE: "" } as NodeJS.ProcessEnv)).toBe("dist");
+  });
+
+  test("profileFeatures: a development copy says so in its hello, an ordinary engine says nothing", () => {
+    expect(profileFeatures("dev")).toEqual(["profile.dev"]);
+    expect(profileFeatures("dist")).toEqual([]);
   });
 
   test("keychainService: dist literal unchanged, dev suffixed", () => {

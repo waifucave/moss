@@ -254,7 +254,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 if (examples == null && q.isEmpty() && model.there == null) NewerVersionRow(model)
                 if (q.isEmpty()) SettingsGroup {
-                    TabLink("", phoneText("This phone"), model.computer?.let { phoneText("Paired with {0}", it.name) } ?: phoneText("Not paired")) { page = "" }
+                    TabLink("", phoneText("This phone"), model.computer?.let { phoneText("Paired with {0}", it.shown) } ?: phoneText("Not paired")) { page = "" }
                     if (examples == null && model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
                     if (!model.olderMoss && model.environments.size > 1) { RowLine(60.dp); EnvironmentPicker(model) }
                 } else {
@@ -515,7 +515,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(22.dp))
                 SettingsGroup {
                     Text(
-                        if (model.leavesAll) phoneText("Leave your devices") else phoneText("Unpair {0}", model.computer?.name ?: phoneText("environment")),
+                        if (model.leavesAll) phoneText("Leave your devices") else phoneText("Unpair {0}", model.computer?.shown ?: phoneText("environment")),
                         style = MossType.body,
                         color = if (model.computer != null) c.destructive else c.secondary,
                         modifier = Modifier
@@ -566,7 +566,7 @@ fun SettingsScreen(
         val asked = model.computer
         AlertDialog(
             onDismissRequest = { model.confirmingUnpair = false },
-            title = { Text(if (model.leavesAll) phoneText("Leave your devices?") else phoneText("Unpair from {0}?", asked?.name ?: phoneText("this environment"))) },
+            title = { Text(if (model.leavesAll) phoneText("Leave your devices?") else phoneText("Unpair from {0}?", asked?.shown ?: phoneText("this environment"))) },
             text = { Text(if (model.leavesAll) phoneText("This phone forgets all of your environments. Remove it there too, in Settings, Devices.") else phoneText("You will have to scan the code on your environment again.")) },
             confirmButton = {
                 TextButton(onClick = {
@@ -734,7 +734,7 @@ private fun HostRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FadingText(
-            host.name,
+            host.shown,
             MossType.body,
             c.text,
             maxLines = 2,
@@ -755,7 +755,7 @@ private fun HostRow(
         ) {
             Icon(
                 MossIcon.Trash.vector,
-                contentDescription = phoneText("Remove {0}", host.name),
+                contentDescription = phoneText("Remove {0}", host.shown),
                 tint = c.secondary,
                 modifier = Modifier.size(20.dp),
             )

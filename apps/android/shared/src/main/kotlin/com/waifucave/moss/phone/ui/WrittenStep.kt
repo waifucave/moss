@@ -45,6 +45,8 @@ internal class StepWords {
     /** Where the light is: 0 before the words, 1 past them; NaN: there is none. */
     val light = mutableFloatStateOf(Float.NaN)
     var step: String? = null
+    /** The newest step the bot said, for when it says something while it uses the computer. */
+    var said: String? = null
     /** The words before, while they go. */
     var before by mutableStateOf<String?>(null)
     /** How wide the bubble was drawn when the change began (px). */

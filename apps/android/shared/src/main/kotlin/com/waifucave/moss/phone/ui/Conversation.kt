@@ -124,8 +124,6 @@ private sealed class Item {
     /** Its card is answered on that environment. */
     data class There(val environment: String) : Item()
     data object Status : Item()
-    /** What it sees on the computer it uses. */
-    data object Computer : Item()
     /** A bot's open question whose message isn't among the loaded ones. */
     data class Question(val asked: AskQuestion) : Item()
     /** Before the first thing that came since the person last saw the session's end. */
@@ -139,7 +137,6 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
-    Item.Computer -> "computer"
     is Item.Question -> "question-" + item.asked.callId
     Item.New -> "new-line"
     is Item.There -> "there"
@@ -161,6 +158,19 @@ private class KeptPlace {
         val index = rows.indexOfFirst { rowKey(it) == key }
         if (index >= 0) list.requestScrollToItem(index + before, -offset)
     }
+}
+
+/**
+ * How far under [prev] the next thing in a bot's chat stands, beside the list's own 4. [m]: none is the bot's next, whatever it is (its bubble, a question, what it
+ * asks for). A question answered in its card had the person's last word: the bubble and the bot's message after it stand as under a message of theirs.
+ */
+private fun gapUnder(prev: ChatMessage?, m: ChatMessage?, bot: Boolean): Dp = when {
+    prev == null -> 0.dp
+    bot && (m == null || m.isCard || m.role == MessageRole.bot || m.question != null) && prev.leftToBot -> 12.dp
+    bot && m?.isCard == true && prev.isCard -> 0.dp
+    prev.role == MessageRole.note || m?.role == MessageRole.note -> 4.dp
+    (prev.role == MessageRole.user) != (m?.role == MessageRole.user) -> 12.dp
+    else -> 0.dp
 }
 
 /** Whether a card with live buttons is on screen. */
@@ -316,25 +326,19 @@ fun ConversationScreen(
             val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, if (bot != null) TimeText.chatDivider(m.at, now) else TimeText.divider(m.at, now)))
             if (m.rowId == firstNew) add(Item.New)
-            val gap = when {
-                prev == null -> 0.dp
-                bot != null && m.isCard && prev.role == MessageRole.user -> 12.dp
-                bot != null && m.isCard && prev.isCard -> 0.dp
-                prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
-                (prev.role == MessageRole.user) != (m.role == MessageRole.user) -> 12.dp
-                else -> 0.dp
-            }
             val mark = m.delivery?.visible(model.kind, m.id == newestUser)
-            add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
+            add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gapUnder(prev, m, bot != null)))
         }
         drawn.cards.forEach { add(Item.CardItem(it)) }
         there?.let { add(Item.There(it)) }
-        if (writing) add(Item.Status)
         drawn.private.forEach { add(Item.Private(it)) }
         if (bot != null && !model.gone) drawn.question?.takeIf { q -> visible.none { it.question?.callId == q.callId } }?.let { add(Item.Question(it)) }
-        // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
-        if (usesComputer) add(Item.Computer)
+        // The last thing in the chat. While the computer is used it stays and closes round the screen: what is said meanwhile comes in over it.
+        if (writing || model.computer.stays) add(Item.Status)
     }
+    // How far under the last message the bot's next stands: its bubble, its question, what it asks for; only the first of them.
+    val next = gapUnder(visible.lastOrNull(), null, true)
+    val firstAtEnd = rows.firstOrNull { it is Item.Private || it is Item.Question || it == Item.Status }
     // How many bubbles stand between each row and the end.
     val below = remember(rows) {
         var n = 0
@@ -352,6 +356,9 @@ fun ConversationScreen(
         initialFirstVisibleItemIndex = if (openAtCard) itemCount - 1 else 0,
         initialFirstVisibleItemScrollOffset = if (openAtCard) 1_000_000 else 0,
     )
+    // Its pictures only while the end of the conversation, where the bubble stands, is in sight.
+    val endSeen by remember(list) { derivedStateOf { list.layoutInfo.run { visibleItemsInfo.lastOrNull()?.index == totalItemsCount - 1 } } }
+    if (usesComputer && endSeen && !showsScreen && inFront()) LaunchedEffect(model) { model.computer.look() }
     // A long exchange can push the original line out of the lazy list. Bring it back before its focus request.
     LaunchedEffect(model, threadOpen) {
         val target = returnLine ?: return@LaunchedEffect
@@ -458,7 +465,7 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded, if (usesComputer) model.computer.shape else null) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, newestUser, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states, unfolded, if (usesComputer) Triple(model.computer.stays, model.computer.held, model.computer.shape) else null, if (bot != null) model.movedRevision else 0) {
         val incoming = codeSend?.changed(newestUser) == true
         val opened = openingSteps
         openingSteps = null
@@ -795,7 +802,12 @@ fun ConversationScreen(
                                             returnLine = null
                                         }
                                     }
-                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer { this.alpha = alpha }
+                                    // (A new one comes up from behind its message, and shows on the way.)
+                                    val came = remember { item.m.cameAt }
+                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer {
+                                        room?.now
+                                        this.alpha = alpha * if (room == null || came == null) 1f else ((Uptime.now() - came) / 300f).coerceIn(0f, 1f)
+                                    }
                                         .focusRequester(line).focusProperties { canFocus = !threadOpen },
                                         open = if (item.m.message == null) null else ({
                                             scope.launch {
@@ -830,26 +842,30 @@ fun ConversationScreen(
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
                                 model = cards, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
-                                PrivateEntryCard(item.prompt, replyAccent, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
+                                Box(Modifier.padding(top = if (item == firstAtEnd) next else 0.dp)) { PrivateEntryCard(item.prompt, replyAccent, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null) }
                             }
                             Item.New -> NewLine()
-                            is Item.Question -> Box(Modifier.padding(top = 12.dp).moves(room, after, comes = room?.makes == true)) {
+                            is Item.Question -> Box(Modifier.padding(top = if (item == firstAtEnd) next else 0.dp).moves(room, after, comes = room?.makes == true)) {
                                 val run = model.runOf(item.asked)
                                 BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } }
                             }
                             is Item.There -> CardLine(MossIcon.Hand, phoneText("Answer this on {0}.", item.environment), "answer-there", Modifier.padding(vertical = 8.dp))
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
-                                if (bot != null) ThinkingBubble(model.stepLine ?: phoneText("Thinking"), room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
+                                // While the computer is used the bubble closes round its screen; a press opens that.
+                                val screen = if (usesComputer) ScreenInBubble(speaker, bot?.face, model.computer) { showsScreen = true } else null
+                                if (bot != null) ThinkingBubble(model.stepLine ?: if (model.computer.stays) null else phoneText("Thinking"), room,
+                                    Modifier.padding(top = if (item == firstAtEnd) next else 0.dp).moves(room, 0, comes = room?.makes == true), screen)
                                 else {
                                     val again = model.retry?.takeIf { waitingCards.isEmpty() && !model.reconnecting }
-                                    TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, again, model.turnBegan)
-                                    // While a request is tried again, the working line says how long the turn has run.
-                                    TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null },
-                                        groupShown = group != null)
+                                    // While a request is tried again, the working line says how long the turn has run. Under a screen nothing stands.
+                                    val progress = @Composable { TurnProgress(model.turnInfo, work, drawn.messages.lastOrNull { it.role == MessageRole.user }?.at?.takeIf { again == null || model.turnBegan == null },
+                                        groupShown = group != null) }
+                                    if (writing && model.computer.stays) progress()
+                                    TurnBubble(model.turnLine ?: phoneText("Session is {0}", mood.name), afterUser, again, model.turnBegan, screen)
+                                    if (writing && !model.computer.stays) progress()
                                 }
                             }
-                            Item.Computer -> ComputerCard(speaker, bot?.face, model.computer, !showsScreen, Modifier.padding(top = if (!writing && visible.lastOrNull()?.role == MessageRole.user) 12.dp else 0.dp).moves(room, 0)) { showsScreen = true }
                         }
                     }
                 }

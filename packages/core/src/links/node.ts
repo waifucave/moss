@@ -217,6 +217,12 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     home: o.home, key, seal: new DeviceListSeal(key, o.store), clock: o.clock, self: o.self, log: (line) => (o.log ?? console.error)(line), rotationItems: () => rotationItems({ contract: o.store }),
   });
   registry.setBoxKey(key.id, boxKey.publicKeyBase64Url);
+  // A phone's app was being paired again when this engine ended. Not written down whole, the new key never came in, and the earlier one stays.
+  const cutShort = registry.cutExchange();
+  if (cutShort?.whole === false) {
+    await registry.revokeAlone(cutShort.now, "the pairing wasn't finished").catch(() => undefined);
+    registry.clearRemoved(cutShort.now);
+  }
   o.onRegistry?.(registry);
   const signedIn = o.account ? (await o.account.accountId()) !== null : false;
   // Who the account says was removed is out here before the link process lets anybody in. Without an answer in time (no internet, a slow one) the links start as they
@@ -638,6 +644,11 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       one.signRemoved(removedFirst!);
       one.tellAll();
     }
+  }
+  // (Written down whole: the earlier one goes out now.)
+  if (cutShort?.whole === true) {
+    void (one ? one.replacesPhone(cutShort.old, cutShort.now) : registry.revokeAlone(cutShort.old, "the app was paired again"))
+      .catch((e: unknown) => (o.log ?? console.error)(`[links] a phone's app was paired again, and its earlier key couldn't be taken out: ${e instanceof Error ? e.message : String(e)}`));
   }
   removedFirst = undefined;
   const cut = cutFirst;

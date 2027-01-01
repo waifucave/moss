@@ -26,7 +26,8 @@ import { startFakeEngine } from "../test/fake-engine/engine";
 import { sampleStarts } from "../test/fake-engine/routine-starts";
 import { README_QUESTION, sealedCard } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, COMPUTER_FILE, LEASE_FILE, LOCAL_FAILURES, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFailure, LONG_MODELS_FILE, REPLIES_FILE, TURN_FILE } from "../src/main/render-marker";
+import { BLOCK } from "../src/window/conversation/rowBlocks";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, COMPUTER_FILE, LEASE_FILE, LOCAL_FAILURES, LOCAL_FILES, LOCAL_FILES_FILE, type LocalFailure, LONG_MODELS_FILE, REPLIES_FILE, TALK_FILE, type TalkScene, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -161,6 +162,10 @@ let usedUpSaid = false;
 let turnMarker = "";
 /** Cobalt's conversation as it was before a scene showed replies in it. */
 let cobaltBefore: ReturnType<typeof engine.talkOf> | undefined;
+/** The same for Juniper's, while a scene has one of its own, and the question she waits on in it. */
+let juniperBefore: ReturnType<typeof engine.talkOf> | undefined;
+let talkMarker = "";
+let asked: { callId: string; heard: boolean } | undefined;
 let leaseMarker = "";
 let localFilesMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -176,6 +181,24 @@ const cardSetWatch = setInterval(() => {
   const replies = existsSync(join(resolve(out), REPLIES_FILE));
   if (replies && cobaltBefore === undefined) { cobaltBefore = engine.talkOf("cobalt"); if (readFileSync(join(resolve(out), REPLIES_FILE), "utf8") === "report") showReport(); else showReplies(); }
   else if (!replies && cobaltBefore !== undefined) { engine.setTalk("cobalt", cobaltBefore); cobaltBefore = undefined; }
+  let talkNow = "";
+  try { talkNow = readFileSync(join(resolve(out), TALK_FILE), "utf8"); } catch { /* as she stood */ }
+  if (talkNow !== talkMarker) {
+    talkMarker = talkNow;
+    juniperBefore ??= engine.talkOf("juniper");
+    if (talkNow === "") { engine.setTalk("juniper", juniperBefore); juniperIs("working"); } else showTalk(talkNow.split(" ")[0] as TalkScene);
+  }
+  if (asked !== undefined && !asked.heard && engine.talkOf("juniper").some((e) => e.type === "question_resolved" && e.callId === asked!.callId)) {
+    asked.heard = true;
+    const callId = asked.callId;
+    juniperIs("thinking");
+    setTimeout(() => {
+      if (asked?.callId !== callId) return;
+      // (As the engine does: her answer, and then that she is done.)
+      engine.say("juniper", { type: "assistant_message", text: "Good, I'll book it that way." });
+      juniperIs("idle");
+    }, 2_500);
+  }
   // Who runs the bots moved: the window hears it from the engine, as it does for a person.
   let leaseNow = "";
   try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
@@ -286,6 +309,24 @@ function showReport(): void {
   say({ type: "assistant_message", text: "The old site stays up until Friday, so nobody notices anything." }, 3);
   say({ type: "user_message", text: yes, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: { by: "bot", text: report }, on: { piece: "3", words: "Can you sign in there today?" } } }, 4);
   say({ type: "assistant_message", text: "Good. I'll remind you at eight.", replyTo: { message: id(4), thread: id(2), said: { by: "person", text: yes } } }, 5);
+}
+function juniperIs(state: "working" | "thinking" | "idle" | "asking"): void {
+  engine.feed.set({ subject: { kind: "bots", id: "juniper" }, state, name: "Juniper", ...(state === "working" ? { tool: "mcp__moss__Browser" } : {}), since: Date.now() });
+}
+/** What a scene shows under the person's last message, and her question for them to answer (`TalkScene`). */
+function showTalk(what: TalkScene): void {
+  engine.setTalk("juniper", []);
+  asked = undefined;
+  // Enough before it that the person's message ends a block, and the question begins the next one.
+  const edge = what.endsWith("-edge"), before = edge ? BLOCK - 2 : 3;
+  for (let i = 0; i < before; i++) engine.say("juniper", i % 2 === (edge ? 0 : 1) ? { type: "user_message", text: longText(i), clientName: "MOSS" } : { type: "assistant_message", text: longText(i) });
+  if (edge) engine.say("juniper", { type: "assistant_message", text: "Anything else for the trip?" });
+  engine.say("juniper", { type: "user_message", text: "Book the hotel too, please.", clientName: "MOSS" });
+  if (what === "thinks") return juniperIs("thinking");
+  asked = { callId: `call_talk_${Date.now()}`, heard: false };
+  const options = ["Near the station", "By the sea", "In the old town"].map((label) => ({ label, description: "" }));
+  engine.say("juniper", { type: "question_asked", callId: asked.callId, questions: [{ question: what === "several" ? "Which parts of Lisbon would suit you?" : "Where should the hotel be?", header: "Hotel", multiSelect: what === "several", options }] });
+  juniperIs("asking");
 }
 /** Replies, reactions, a corrected message and one the bot took back: Cobalt's conversation while a scene shows them. */
 function showReplies(): void {

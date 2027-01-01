@@ -37,6 +37,8 @@ public actor FakeEngineClient: EngineClient {
         case readme, readmeCard
         case paleRail
         case seenSpacing
+        /// Paired; under a message that was seen Luna asks one thing, Juniper two (several may be picked), and Ember thinks. `-asked end`: the questions' own messages aren't loaded.
+        case asking
         /// The same conversation as its newest message's turn begins; its request goes out a while later.
         case seenLater
         case headerFade
@@ -68,6 +70,8 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// A plugin was installed from a terminal: its card is no bot's and no session's.
+        case looseCard
         /// Paired; the one card waiting is the engine's with no internet.
         case noInternet
         /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
@@ -358,6 +362,18 @@ public actor FakeEngineClient: EngineClient {
                 if copy.role == .bot { copy.role = .agent }
                 return copy
             }
+        case .asking:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            self.clock = Self.wall
+            let now = Self.wall(), talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh."),
+                                                                   (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?"), (.user, "Yes, and keep the week's papers in order")]
+            for bot in ["luna", "juniper", "ember"] {
+                conversations["s_" + bot] = talk.enumerated().map { i, t in ChatMessage(id: "asking-\(i)", role: t.0, text: t.1, at: now - Int64(60 - i * 10) * 1000, delivery: t.0 == .user ? .taken : nil) }
+                if let q = SampleData.questions["s_" + bot], UserDefaults.standard.string(forKey: "asked") != "end" { conversations["s_" + bot]!.append(Self.asked(q, .open, at: now - 5_000)) }
+            }
+            statusLines["s_ember"] = "Ember is thinking"
+            if let i = botList.firstIndex(where: { $0.id == "ember" }) { botList[i].state = .thinking }
         case .bottomEdge:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -626,6 +642,9 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .looseCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.looseCard]
         case .noInternet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.noInternetCard]
@@ -1269,6 +1288,7 @@ public actor FakeEngineClient: EngineClient {
         guard let work = works.first(where: { $0.worker == worker && (on == nil || $0.computer == on) }) else { return nil }
         return (work, work.picture.flatMap { n in n == after ? nil : workPictures[n].map { ScreenPicture(number: n, jpeg: $0) } })
     }
+    private var began: ContinuousClock.Instant?
     private func sampleWork(_ worker: ScreenWorker) async -> (now: ScreenWork, picture: ScreenPicture?)? {
         guard [.bot("ember"), .session("c2")].contains(worker) else { return nil }
         let name = switch worker { case .bot(let id): botList.first { $0.id == id }?.name ?? id; case .session(let id): sessionList.first { $0.id == id }.map { AgentLook.of($0.backend).name } ?? id }
@@ -1276,6 +1296,10 @@ public actor FakeEngineClient: EngineClient {
         var work = ScreenWork(worker: worker, computer: SampleData.computerName, app: now.app, doing: now.doing, picture: now.number, pointer: now.pointer, taken: now.taken ? .init(mine: true) : nil)
         switch UserDefaults.standard.string(forKey: "use") {
         case "waiting": work.picture = nil; work.pointer = nil; return (work, nil)
+        // The picture comes a while after the bot began.
+        case "late":
+            if began == nil { began = .now }
+            if began!.duration(to: .now) < .seconds(11) { work.picture = nil; work.pointer = nil; return (work, nil) }
         case "browser": work.on = .browser
         case "held": work.taken = .init(mine: true); work.pointer = nil
         case "other": work.taken = .init(by: "iPad"); work.pointer = nil
@@ -2494,6 +2518,9 @@ public actor FakeEngineClient: EngineClient {
         guard let q = SampleData.questions[asksNow && Self.spokenIn.contains(session) ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
     }
+    private static func asked(_ q: AskQuestion, _ state: AskedQuestion.State, at: Int64) -> ChatMessage {
+        ChatMessage(id: q.callId, role: .question, text: q.text, at: at, question: AskedQuestion(callId: q.callId, parts: q.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: state))
+    }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
         try await maybeFail()
         answeredQuestions.insert(question.callId)
@@ -2503,18 +2530,25 @@ public actor FakeEngineClient: EngineClient {
         let given = QuestionAnswer.shown(asked: question.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false)
         var said = ChatMessage(id: question.callId + "-answer", role: .user, text: QuestionAnswer.words(given), at: clock(), answersQuestion: question.callId)
         said.answers = given; said.answersQuestionText = question.text
-        let asked = ChatMessage(id: question.callId, role: .note, text: "", at: clock(), question: AskedQuestion(callId: question.callId, parts: question.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: .answered))
-        for m in [asked, said] { conversations[session, default: []].append(m); emit(.message(subject: session, m)) }
+        // Asked before in the conversation: that row is settled. Else it comes now, as it was asked.
+        if let there = conversations[session]?.firstIndex(where: { $0.question?.callId == question.callId }) {
+            conversations[session]![there].question?.state = .answered
+            emit(.questionResolved(subject: session, callId: question.callId, state: .answered, given: given))
+        } else { let asked = Self.asked(question, .answered, at: clock()); conversations[session, default: []].append(asked); emit(.message(subject: session, asked)) }
+        conversations[session, default: []].append(said); emit(.message(subject: session, said))
         emit(.questionChanged(subject: session))
         statusLines[session] = "\(bot.name) is thinking"
         emit(.statusLine(subject: session, line: statusLines[session]!))
         Task {
-            try? await Task.sleep(for: .seconds(2.5))
+            // (`-thinks 15`: so long that a test can look at the bubble.)
+            let thinks = UserDefaults.standard.double(forKey: "thinks")
+            try? await Task.sleep(for: .seconds(thinks > 0 ? thinks : 2.5))
             let reply = ChatMessage(id: question.callId + "-reply", role: .bot, text: "Got it, I'll take care of it now.", at: clock())
             conversations[session, default: []].append(reply)
+            // (As the engine does: the answer, and then that the turn is over.)
             statusLines[session] = nil
-            emit(.statusLine(subject: session, line: nil))
             emit(.message(subject: session, reply))
+            emit(.statusLine(subject: session, line: nil))
         }
     }
     /// The second question takes the first one's place, and the stream says so.
@@ -2596,8 +2630,8 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func shows(_ card: Card, in app: PhoneApp) async -> Bool {
-        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
-        guard otherAppInstalled, hostCards[card.id] == nil else { return true }
+        // One that is neither a bot's nor a session's: both apps show it, as the real client does.
+        guard otherAppInstalled, hostCards[card.id] == nil, card.bot != nil || card.session != nil else { return true }
         return (card.bot != nil) == (app == .moss)
     }
     /// Whether the other phone app is on this phone; when it is not, each app shows every pending card.
@@ -2701,6 +2735,14 @@ public actor FakeEngineClient: EngineClient {
     public func linkReach() async -> LinkReach {
         if let reach { return reach }
         return await connectionState() == .connected ? .up : .cantReach
+    }
+    /// The environment that answers when the one in use doesn't (`goToOneThatAnswers`), when a test sets it: asked for once.
+    private var answering: PairedComputer?
+    public func setAnswering(_ c: PairedComputer?) { answering = c }
+    public func goToOneThatAnswers() async -> PairedComputer? {
+        switch await linkReach() { case .up, .trying: return nil; default: break }
+        defer { answering = nil }
+        return answering
     }
     private var seqs: [String: Int] = [:]
     private var followedSeq: [String: Int] = [:]
