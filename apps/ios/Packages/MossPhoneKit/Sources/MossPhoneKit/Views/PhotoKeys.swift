@@ -56,6 +56,11 @@ final class PhotoKeys {
     }
 }
 
+extension EnvironmentValues {
+    /// Where the bar over the conversation ends, on the screen.
+    @Entry var chatHead: CGFloat = 0
+}
+
 /// Apple's own photo picker in the keyboard's place: a card with a message's corners at its top and the phone's own at its foot. A press puts a photo in the message box, another
 /// takes it out. Pulled up at its handle it shows more, pulled down it goes.
 struct PhotoPanel: View {
@@ -74,6 +79,8 @@ struct PhotoPanel: View {
     let close: () -> Void
 
     @Environment(\.pageBounds) private var bounds
+    @Environment(\.chatHead) private var head
+    @Environment(\.dynamicTypeSize) private var letters
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var pulled = false
     /// How far the handle is pulled up now.
@@ -101,8 +108,13 @@ struct PhotoPanel: View {
     private var motion: Animation? { still || Motion.stillForTests ? nil : .smooth(duration: 0.3) }
 
     /// Up to under the message box, which stands under the conversation's own bar.
-    private var highest: CGFloat { max(keys.height, (room > 0 ? room : 760) - 96 - box) }
-    private var height: CGFloat { min(highest, max(keys.height * 0.5, (tall ? highest : keys.height) + pull)) }
+    private var free: CGFloat { (room > 0 ? room : 760) - (letters.isAccessibilitySize ? max(96, head - bounds.minY) : 96) - box }
+    /// As high as the keyboard. Where large letters leave less room the photos give way, never the message box.
+    private var low: CGFloat { min(keys.height, max(Self.least, free)) }
+    private static let least: CGFloat = 200
+    /// While a word is written there is always a strip of photos and the word's field over the keys.
+    private var highest: CGFloat { max(low, free, writing ? underKeys + 80 : 0) }
+    private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
         SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: UIColor(tint), tall: tall, search: words, again: searches > 0)

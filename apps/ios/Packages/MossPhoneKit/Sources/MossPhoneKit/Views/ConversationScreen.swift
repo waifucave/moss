@@ -606,7 +606,7 @@ public struct ConversationScreen: View {
                         #endif
                     }
                 }
-                .environment(\.transcriptEdges, edges)
+                .environment(\.transcriptEdges, edges).environment(\.chatHead, head)
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
           // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.

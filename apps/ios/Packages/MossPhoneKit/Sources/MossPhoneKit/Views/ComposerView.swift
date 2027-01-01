@@ -125,6 +125,7 @@ struct ComposerView: View {
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.pageBounds) private var bounds
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.personalShard) private var design
@@ -137,6 +138,8 @@ struct ComposerView: View {
     private var wide: Bool { focused || typing || keyboardUp || photosUp || (twoRow && hasOpenPanel) }
     /// Only a coding session's composer grows taller when open (its second row). A bot keeps its row and width.
     private var tall: Bool { wide && twoRow }
+    /// Past the size where the row's controls stop growing the model's name has a row of its own over them.
+    private var largest: Bool { textSize > ComposerMetrics.fieldCap }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     /// The model's own name as the engine lists it (its speed is chosen in the sheet, not spelled in the label).
     private var modelName: String? {
@@ -451,15 +454,13 @@ struct ComposerView: View {
             .padding(.leading, tall ? 16 : (hasRows ? (twoRow ? 1 : 6) : 18))
             .padding(.trailing, tall ? 16 : (twoRow ? 1 : 2))
 
+            if tall, largest, let name = modelName { modelLabel(name, own: true).padding(.horizontal, 14) }
             if tall {
                 // A coding session's second row: the plus, the model and effort as one label; then the approval level, the
                 // microphone and, once there is something to send, the send button (Stop while a turn runs).
                 HStack(spacing: 0) {
                     if hasRows { attachmentMenu(slot: 44) }
-                    if let name = modelName {
-                        ModelEffortLabel(model: name, effort: offers.effort) { openControls() }
-                            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
-                    }
+                    if !largest, let name = modelName { modelLabel(name) }
                     Spacer(minLength: 4)
                     if let board, let fraction = model.box?.used, fraction.isFinite, (0...1).contains(fraction) {
                         Button { letGoOfKeyboard(); board.showing = .controls } label: {
@@ -479,6 +480,11 @@ struct ComposerView: View {
                 .padding(.bottom, 2)
             }
         }
+    }
+
+    private func modelLabel(_ name: String, own: Bool = false) -> some View {
+        ModelEffortLabel(model: name, effort: offers.effort, own: own) { openControls() }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
     }
 
     /// The effort slider over the screen (one stop per level the model has); a model with one level or none goes straight to the
@@ -526,7 +532,8 @@ struct ComposerView: View {
                 TextField("", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.body)
-                    .lineLimit(1...(tall || spoken ? 5 : grows ? lines : 1))
+                    // (At the largest sizes more lines of an open coding session's box would leave the keys no room.)
+                    .lineLimit(1...(tall && largest ? (bounds.height < 700 ? 2 : 3) : tall || spoken ? 5 : grows ? lines : 1))
                     // As tall as its lines at the width it has now: it is measured again when the box widens with the keys.
                     .fixedSize(horizontal: false, vertical: grows)
                     .focused($focused)

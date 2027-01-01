@@ -222,6 +222,9 @@ final class PhotoKeysUITests: XCTestCase {
             }
             for (what, more) in [("usual", []), ("largest", largest)] as [(String, [String])] {
                 launch(["-draft", "Look at these"] + dark + more)
+                field.tap()
+                XCTAssertTrue(keys.waitForExistence(timeout: 10))
+                try shot(what + "-keys")
                 openPhotos()
                 if what == "usual", look == "light" { try shot("note") }
                 answersTheNote()

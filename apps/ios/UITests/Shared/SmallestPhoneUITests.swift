@@ -253,6 +253,34 @@ final class SmallestPhoneUITests: XCTestCase {
         try reach(typing ? "plus-keys" : "plus", holds: "Photos", ends: ["Photos", code ? "Plan" : "Plugins"])
     }
 
+    /// The open message box, with the keys up and with the photos in their place: all it holds stands on the screen over them and takes a press.
+    func testTheOpenBoxOverTheKeysAndThePhotos() throws {
+        open((code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-draft", "A short note"])
+        let bar = item("chrome-composer")
+        XCTAssertTrue(bar.waitForExistence(timeout: 40))
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        func stands(_ on: XCUIElement, _ what: String) {
+            Thread.sleep(forTimeInterval: 1.5)
+            AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-box-\(what)", header: nil)
+            for (name, one) in [("the field", field), ("the plus", app.buttons["Add to message"].firstMatch), ("Send", app.buttons["Send"].firstMatch)] + (code ? [("the model", app.buttons["composer-model"].firstMatch)] : []) {
+                print("IW BOX \(what) \(name) \(one.frame) over \(on.frame)")
+                XCTAssertTrue(one.exists && one.isHittable, "\(name) takes a press over the \(what)")
+                XCTAssertGreaterThanOrEqual(one.frame.minY, screen.minY, "\(name) over the \(what)"); XCTAssertLessThanOrEqual(one.frame.maxY, on.frame.minY + 1, "\(name) over the \(what)")
+            }
+        }
+        field.tap()
+        let keys = app.keyboards.firstMatch
+        XCTAssertTrue(keys.waitForExistence(timeout: 10))
+        stands(keys, "keys")
+        app.terminate()
+        open((code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-draft", "A short note", "-controls", "photos"])
+        let photos = item("photo-panel")
+        XCTAssertTrue(photos.waitForExistence(timeout: 40))
+        stands(photos, "photos")
+        XCTAssertGreaterThan(photos.frame.height, 180)
+        XCTAssertTrue(app.buttons["Close photos"].isHittable && app.buttons["Search photos"].isHittable)
+    }
+
     func testTheLibrarysFilter() throws {
         open(code ? ["-screen", "sessions", "-scenario", "keptFiles", "-everyPlace"] : ["-screen", "conversation", "-open", "alpha", "-scenario", "keptFiles"])
         press(code ? app.buttons["open-library"].firstMatch : app.buttons["Library"].firstMatch)
