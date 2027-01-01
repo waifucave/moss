@@ -441,7 +441,7 @@ class CoreEngineClient(
 
     private fun mayTakeOver(id: String, atOnce: Boolean): Boolean {
         if (synchronized(this) { pairings.isNotEmpty() || asking.isNotEmpty() }) return false
-        if (!atOnce && takenAt[id]?.let { android.os.SystemClock.elapsedRealtime() - it < 60_000 } == true) return false
+        if (!atOnce && Entries.recent(takenAt[id], android.os.SystemClock.elapsedRealtime())) return false
         return unlisted(id) != null || runCatching { id in invitations.environments() }.getOrDefault(false)
     }
 
@@ -504,7 +504,7 @@ class CoreEngineClient(
         if (takingOver == null && !mayTakeOver(id, atOnce = true)) return false
         // Out again so soon after it came in anew: something else is at it, and the two would go on in turns.
         if (takingOver == null && lock.withLock { hostIndex?.slots?.firstOrNull { it.id == slot.id }?.prefix } == slot.prefix &&
-            tookAt[id]?.let { android.os.SystemClock.elapsedRealtime() - it < 60_000 } == true) return false
+            Entries.recent(tookAt[id], android.os.SystemClock.elapsedRealtime())) return false
         return takeOver(slot)
     }
 
