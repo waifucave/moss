@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false,
+    /** The card that is open as the sheet comes up, by its id. */ at: String? = null,
     /** A coding agent's session, to show from its card. */ session: suspend (String) -> ConversationModel? = { null }, onDone: () -> Unit) {
     val sheet = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
@@ -46,10 +47,39 @@ internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (
     ModalBottomSheet(onDismissRequest = onDone, sheetState = sheet, containerColor = drawerColor()) {
         SheetOverFaces()
         CompositionLocalProvider(LocalOpenCardSession provides openLinked) {
-            NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { onDone() }
+            NotificationsPage(cards, notices, bot, who, accent, opens, at, opened = { scope.launch { sheet.expand() } }) { onDone() }
         }
     }
     LinkedSession(linked, cards) { linked = null }
+}
+
+/**
+ * A card that belongs to no conversation shows itself, in a line over whatever page is open: a press opens it. It goes once the card is answered, here or
+ * anywhere. Of several, the one that came first stands here, with how many there are. [covered]: its page is open already.
+ */
+@Composable
+internal fun LooseCardLine(cards: CardsModel, covered: Boolean, modifier: Modifier = Modifier, open: (Card) -> Unit, page: @Composable () -> Unit) {
+    val c = MossTheme.colors
+    val loose = if (covered) emptyList() else cards.loose
+    val card = loose.firstOrNull()
+    Column(modifier.fillMaxSize()) {
+        if (card != null) {
+            val title = Sealed.visible(card.about()?.question ?: card.heading())
+            val under = if (loose.size > 1) phoneText("Needs you ({0})", loose.size) else phoneText("Needs your answer")
+            Row(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).notificationGround().clickable(role = Role.Button) { open(card) }
+                .heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 10.dp).testTag("loose-card"), verticalAlignment = Alignment.CenterVertically) {
+                NotificationSign(MossIcon.Hand)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    if (largeText()) Text(title, style = MossType.chat, color = c.text) else FadingText(title, MossType.chat, c.text)
+                    Text(under, style = MossType.footnote, color = c.quiet)
+                }
+                Spacer(Modifier.width(12.dp))
+                Icon(MossIcon.ChevronRight.vector, null, Modifier.size(18.dp), tint = c.quiet)
+            }
+        }
+        Box(Modifier.weight(1f).then(if (card != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) { page() }
+    }
 }
 
 /**
@@ -57,11 +87,11 @@ internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (
  * what it is about, and its answers. One is open at a time.
  */
 @Composable
-internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false, opened: () -> Unit = {}, onDone: () -> Unit) {
+internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false, at: String? = null, opened: () -> Unit = {}, onDone: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val still = LocalStill.current || animationsOff()
-    var open by remember { mutableStateOf<String?>(null) }
+    var open by remember { mutableStateOf(at?.let { "card-$it" }) }
     LaunchedEffect(cards) { cards.run() }
     // Opening the list marks what MOSS says as seen, also what comes while it is open.
     LaunchedEffect(notices, notices.notices.size) { notices.openedList() }
@@ -80,7 +110,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
             // In the order they came: a new one never moves the list under the person's finger.
             items(cards.cards, key = { "card-" + it.id }) { card ->
                 val id = "card-" + card.id; val whose = bot(card)
-                NotificationLine(id, Sealed.visible(card.about()?.question ?: card.heading()), whose?.name ?: who(card), open == id, still, { open = if (open == id) null else id },
+                NotificationLine(id, Sealed.visible(card.about()?.question ?: card.heading()), whose?.name ?: if (card.bot == null && card.session == null) cards.place(card) ?: "MOSS" else who(card), open == id, still, { open = if (open == id) null else id },
                     sign = { if (whose != null) BotPicture(whose, size = 30.dp) else NotificationSign(MossIcon.Hand) }) {
                     CardView(card, card.id in cards.answering, cards.note(card),
                         onAnswer = { o -> scope.launch { cards.answer(card, o) } },

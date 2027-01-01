@@ -292,6 +292,9 @@ public final class CardsModel {
     /// Cards still waiting for an answer (not expired, not answered elsewhere).
     public var waitingCount: Int { cards.filter { note(for: $0) == nil }.count }
 
+    /// The cards that wait and are no bot's and no session's (a plugin to allow, a setting, a device): no conversation shows them.
+    public var loose: [Card] { cards.filter { $0.bot == nil && $0.session == nil && note(for: $0) == nil } }
+
     /// The state a card is in: a note when it can't be answered.
     public func note(for card: Card) -> CardNote? {
         if let n = notes[card.id] { return n }

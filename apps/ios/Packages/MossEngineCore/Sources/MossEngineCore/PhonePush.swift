@@ -136,7 +136,7 @@ private actor PushStore: PhonePushBridge {
 
     nonisolated public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         if let (host, text) = AlertEnvelope.decode(response.notification.request.content.userInfo) {
-            Task { @MainActor in AlertDestination.shared.open(host: host, bot: text.bot, session: text.session) }
+            Task { @MainActor in AlertDestination.shared.open(host: host, bot: text.bot, session: text.session, card: text.card) }
         }
         done()
     }

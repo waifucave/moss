@@ -13,9 +13,13 @@ struct AlertText: Decodable {
     let body: String
     let bot: String?
     let session: String?
+    /// A card that is no bot's and no session's.
+    var card: String? = nil
+    /// What it is about: what a quiet push names it by.
+    var about: String? { bot ?? session ?? card.map { "card:" + $0 } }
 }
 
-/// What still waits for the person, by what it is about (a bot's id, else a session's): all a quiet push says. Without it there is too much to name.
+/// What still waits for the person, by what it is about (a bot's id, else a session's, else `card:` and the card's): all a quiet push says. Without it there is too much to name.
 struct AlertWaits: Decodable {
     let waits: [String]?
 }
@@ -30,13 +34,13 @@ enum AlertEnvelope {
 
     /// The notifications shown that are over: this environment's, about nothing that still waits.
     static func over(_ shown: [(id: String, host: String, text: AlertText)], host: String, waits: [String]) -> [String] {
-        shown.filter { one in one.host == host && !waits.contains { $0 == one.text.bot ?? one.text.session } }.map(\.id)
+        shown.filter { one in one.host == host && !waits.contains { $0 == one.text.about } }.map(\.id)
     }
 
     /// The notifications shown about the same bot or session: the one that comes now takes their place, and hides nothing of another's.
     static func earlier(_ shown: [(id: String, host: String, text: AlertText)], host: String, than text: AlertText) -> [String] {
-        guard let about = text.bot ?? text.session else { return [] }
-        return shown.filter { one in one.host == host && about == one.text.bot ?? one.text.session }.map(\.id)
+        guard let about = text.about else { return [] }
+        return shown.filter { one in one.host == host && about == one.text.about }.map(\.id)
     }
 
     static func shown(_ all: [UNNotification]) -> [(id: String, host: String, text: AlertText)] {

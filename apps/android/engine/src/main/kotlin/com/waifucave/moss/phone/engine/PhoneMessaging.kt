@@ -110,12 +110,15 @@ internal object PhonePush {
             .setContentTitle(alert.text.getString("title"))
             .setContentText(alert.text.getString("body")).setContentIntent(tap)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
-        val about = alert.text.optString("bot").ifEmpty { alert.text.optString("session") }
+        val about = about(alert.text.optString("bot"), alert.text.optString("session"), alert.text.optString("card"))
         manager.notify(tag(alert.host, about), place(about, id), notification)
     }
 
     /** A bot or a session has one notification in the tray, its newest: the next takes its place. One about neither has its own. */
     fun place(about: String, own: Int): Int = if (about.isEmpty()) own else 0
+
+    /** What a notification is about, as the engine names what still waits: a bot's id, else a session's, else a card's that is neither's. */
+    fun about(bot: String, session: String, card: String): String = bot.ifEmpty { session }.ifEmpty { if (card.isEmpty()) "" else "card:$card" }
 
     private fun tag(host: String, about: String) = "moss-alert\n$host\n$about"
 
@@ -156,7 +159,7 @@ class OpenAlert : Activity() {
         super.onCreate(savedInstanceState)
         val data = listOf("kid", "nonce", "ciphertext").associateWith { intent.getStringExtra(it).orEmpty() }
         PhonePush.open(this, data)?.let {
-            AlertDestination.route = AlertDestination.Route(it.host, it.text.optString("bot"), it.text.optString("session"))
+            AlertDestination.route = AlertDestination.Route(it.host, it.text.optString("bot"), it.text.optString("session"), it.text.optString("card").ifEmpty { null })
             packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
                 startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }

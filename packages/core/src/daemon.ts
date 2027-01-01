@@ -237,6 +237,7 @@ import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
 import { phoneSpeakers, planSender, simulatorOffer } from "./plugin-host/offers";
 import { uiLanguage, uiSettingsMethods } from "./plugin-host/ui-settings";
+import { LooseCards } from "./notify/loose-cards";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices, mayTellPerson } from "./notify/core-updates";
@@ -4952,6 +4953,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let notifyService: NotifyService | undefined;
   /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
   let coreNotices: CoreNotices | undefined;
+  let looseCards: LooseCards | undefined;
   /** What this computer's desktop tells the person of coding sessions, made with them. */
   let deskNotices: DeskNotices | undefined;
   /** Whether this desktop tells the person of their bots now, while they are at it. */
@@ -5619,7 +5621,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
     store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
     device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
-    desk: async () => deskNotices?.telling(), bots: async () => (await botsTold?.()) === true, waiting: () => coreNotices?.waiting(),
+    desk: async () => deskNotices?.telling(), bots: async () => (await botsTold?.()) === true, mayTell: (card, phone) => looseCards?.tells(card, phone) ?? true,
+    waiting: () => { const talks = coreNotices?.waiting(); return talks && [...talks, ...(looseCards?.waiting() ?? [])]; },
   });
   let stopPresence: (() => void) | undefined;
   mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
@@ -8169,7 +8172,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const server = mossServer;
           server.pendingCards = (device) => broker.cards().filter((c) => broker.answerableBy(c.id, device));
           const unroute = routeBrokerCards(broker, server.surfaces.router);
-          return () => { unroute(); server.pendingCards = undefined; };
+          const loose = looseCards = new LooseCards(broker, { phone: (u, how) => void phoneAlerts.notify(u, "", how).catch(() => {}), over: () => phoneAlerts.settle() });
+          return () => { unroute(); loose.close(); server.pendingCards = undefined; };
         },
         log: (line) => console.error(line),
       });

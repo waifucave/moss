@@ -308,6 +308,8 @@ public struct MossRoot: View {
     @State private var lookBot: Bot?
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
+    /// The card of no conversation that the notifications open at.
+    @State private var looseCard: String?
     @State private var showNewBot = false
     /// An environment's screen, opened from Files; it stays while the phone switches hosts.
     @State private var environmentScreen: EnvironmentScreenModel?
@@ -688,7 +690,8 @@ public struct MossRoot: View {
                 }
                 .sheet(isPresented: $showCards) {
                     NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } },
-                                       session: { await ConversationModel.ofSession($0, client: client, hostID: paired.id, draftStore: drafts) }, onDone: { showCards = false })
+                                       session: { await ConversationModel.ofSession($0, client: client, hostID: paired.id, draftStore: drafts) }, onDone: { showCards = false }, opens: looseCard)
+                        .onDisappear { looseCard = nil }
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
@@ -709,6 +712,7 @@ public struct MossRoot: View {
         #if DEBUG
         .modifier(AuditBox(page: real ? nil : launch.settingsTab))
         #endif
+        .modifier(LooseCardLine(cards: cards, covered: showCards || paired == nil) { looseCard = $0.id; showCards = true })
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
@@ -790,6 +794,7 @@ public struct MossRoot: View {
                 showNewBot = false
                 select(bot, on: host)
             }
+            if let card = route.card, !Task.isCancelled { looseCard = card; showCards = true }
             if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
         }
         .task(id: launch.screen) {
@@ -889,6 +894,8 @@ public struct MossCodeRoot: View {
     @State private var hostsRail: HostsRailModel
     @State private var tab = CodeTab.home
     @State private var showCards = false
+    /// The card of no conversation that the notifications open at.
+    @State private var looseCard: String?
     @State private var checked: Bool
     /// The tab bar, its sheets, and the grace the app asks for when it is put away.
     @State private var bar: TabBarModel
@@ -1463,6 +1470,7 @@ public struct MossCodeRoot: View {
                 PairingScreen(model: pairing, appName: "MOSS Code", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
+        .modifier(LooseCardLine(cards: cards, covered: showCards || paired == nil) { looseCard = $0.id; showCards = true })
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .code, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
@@ -1547,6 +1555,7 @@ public struct MossCodeRoot: View {
                     if let main = sessions.sessions.first(where: { $0.id == of }) { openRow(main); sessions.openingSideChat = row.id }
                 } else { openRow(row) }
             }
+            if let card = route.card, !Task.isCancelled { looseCard = card; showCards = true }
             if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
         }
         .task(id: launch.screen) {

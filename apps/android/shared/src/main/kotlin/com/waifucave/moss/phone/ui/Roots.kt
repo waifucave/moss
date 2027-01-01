@@ -352,6 +352,8 @@ fun MossApp(
                 /** The list behind the bell lies over the page. */
                 val startsAtBell = !reopenSettings && hostEpoch == 0 && (launch.screen == AppLaunch.Screen.cards || launch.screen == AppLaunch.Screen.notices)
                 var bell by remember { mutableStateOf(startsAtBell) }
+                /** The card of no conversation that the list opens at. */
+                var looseCard by remember { mutableStateOf<String?>(null) }
                 val recent = remember { RecentConversation(context, "bots", hostID, sample == null) }
                 LaunchedEffect(bots) { bots.run() }
                 var opened by remember { mutableStateOf(hostEpoch == 0 && launch.screen != AppLaunch.Screen.home && !bell) }
@@ -367,6 +369,7 @@ fun MossApp(
                 }
                 LaunchedEffect(alert, hostID, bots.rows) {
                     if (sample == null && alert != null && alert.host == hostID) {
+                        if (alert.card != null) { looseCard = alert.card; bell = true; AlertDestination.route = null; return@LaunchedEffect }
                         val row = bots.rows.firstOrNull { it.id == alert.bot } ?: return@LaunchedEffect
                         openBot(row.bot)
                         AlertDestination.route = null
@@ -444,7 +447,7 @@ fun MossApp(
                 }
 
                 CompositionLocalProvider(LocalLanding provides landing, LocalPrivateRequests provides privateRequests, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
-                    BackStack(stack) { dest ->
+                    LooseCardLine(cards, covered = bell, open = { looseCard = it.id; bell = true }) { BackStack(stack) { dest ->
                         when (dest) {
                             MossDest.Home, MossDest.Search -> {
                                 fun pick(bot: Bot, target: String?) {
@@ -537,10 +540,10 @@ fun MossApp(
                                 ScreenFlow(client, computerName) { stack.leave(dest) }
                             }
                         }
-                    }
+                    } }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { bell = false; stack.add(MossDest.SetUp(it)) } }
                     if (bell) NotificationsSheet(cards, notices, { card -> card.bot?.let { id -> bots.rows.firstOrNull { it.id == id }?.bot } }, owners::of, owners::accent,
-                        opens = launch.screen == AppLaunch.Screen.cards, session = { sessionConversation(it, client, hostID, draftStore) }) { bell = false }
+                        opens = launch.screen == AppLaunch.Screen.cards, at = looseCard, session = { sessionConversation(it, client, hostID, draftStore) }) { bell = false; looseCard = null }
                     if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
                         showNewBot = false
                         newBot.name = ""
@@ -846,6 +849,11 @@ fun MossCodeApp(
                 }
                 LaunchedEffect(alert, hostID, sessions.sessions) {
                     if (sample == null && alert != null && alert.host == hostID) {
+                        if (alert.card != null) {
+                            if (stack.last() != CodeDest.NeedsYou) stack.add(CodeDest.NeedsYou)
+                            AlertDestination.route = null
+                            return@LaunchedEffect
+                        }
                         // A side chat opens over the session it stands beside.
                         val of = alert.session?.let(sessions.beside::sessionOf)
                         val row = sessions.sessions.firstOrNull { it.id == (of ?: alert.session) } ?: return@LaunchedEffect
@@ -988,7 +996,7 @@ fun MossCodeApp(
                 val design = remember(shardText) { readShard(shardText) }
                 val codeLook = remember(settings.environments) { codeAppearance(settings.environments.firstOrNull { it.isSelf }) }
                 CompositionLocalProvider(LocalCodeAppearance provides codeLook, LocalLanding provides landing, LocalShard provides design, LocalLinkedEnvironment provides activeHost?.name.orEmpty().ifEmpty { computerName }.ifEmpty { null }, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
-                    WithPanelColumn { PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
+                    LooseCardLine(cards, covered = top == CodeDest.NeedsYou, open = { stack.add(CodeDest.NeedsYou) }) { WithPanelColumn { PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
                             BackStack(stack) { dest ->
                                 when (dest) {
                                     CodeDest.Home, is CodeDest.Session -> {
@@ -1067,7 +1075,7 @@ fun MossCodeApp(
                                     }
                                 }
                             }
-                    } }
+                    } } }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { stack.add(CodeDest.SetUp(it)) } }
                     if (landing.choosing) PlaceSheet(phoneText("Share with"), listed.take(40).map { DoorPlace(it.id, it.title ?: phoneText(it.untitled), "${it.place} · ${it.computer}") },
                         none = phoneText("No sessions yet. Start one, then share again."), here = landing.aim, close = landing::closeChoice) { id ->

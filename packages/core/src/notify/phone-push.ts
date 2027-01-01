@@ -20,9 +20,9 @@ const path = (id: string) => "/v1/targets/phone/" + id;
 
 /** The most things a quiet push or an answer names: past it the phone hears the number alone and leaves its notifications as they are. */
 const WAITS_MAX = 40;
-const about = (n: Notice): string => n.bot ?? n.session ?? "";
+const about = (n: Notice): string => n.bot ?? n.session ?? (n.card === undefined ? "" : `card:${n.card}`);
 
-/** What waits for the person in one app: how many things, and what they are about (a bot's id, else a session's). */
+/** What waits for the person in one app: how many things, and what they are about (a bot's id, else a session's, else `card:` and a card's). */
 interface Stand { badge: number; waits?: string[] }
 
 function sealed(pair: Pair, content: object) {
@@ -41,7 +41,7 @@ function alertOf(pair: Pair, notice: Notice, preview: string, by = "") {
   const title = notifyLine(by, 120) || (pair.app === "moss" ? "MOSS" : "MOSS Code");
   const fallback = notice.failed === true ? (notice.kind === "message" ? "Couldn't answer" : "Failed") : WORDS[notice.kind] ?? "Has something for you";
   const body = Array.from(preview.trim()).slice(0, 240).join("") || fallback;
-  return { title, body, bot: notice.bot, session: notice.session };
+  return { title, body, bot: notice.bot, session: notice.session, ...(notice.card === undefined ? {} : { card: notice.card }) };
 }
 
 interface Options {
@@ -60,6 +60,8 @@ interface Options {
   bots?: () => Promise<boolean>;
   /** Everything that waits for the person now, one entry for each thing (`CoreNotices.waiting`); undefined until the sessions are known. */
   waiting?: () => readonly Notice[] | undefined;
+  /** Whether a paired phone may be told of a card that is no bot's and no session's (`LooseCards.tells`). */
+  mayTell?: (card: string, phone: string) => boolean;
   /** How long several things that end together are taken as one. */
   settleMs?: number;
 }
@@ -272,6 +274,19 @@ export class PhoneAlerts {
     return live.includes("all") ? "all" : live.includes("needs") ? "needs" : undefined;
   }
 
+  /** The app a notice goes to. A card that belongs to no conversation shows itself in both; it is pushed to MOSS, and to MOSS Code where the person has
+   *  no MOSS on a phone. */
+  private appOf(notice: Notice): PhoneApp | undefined {
+    const app = appForPush(notice);
+    if (app !== undefined || notice.card === undefined) return app;
+    return [...this.registered].some((id) => this.paired(id)?.app === "moss") ? "moss" : "code";
+  }
+
+  /** Whether the person has the app in front that would show `notice`. */
+  private seenNow(notice: Notice, app: PhoneApp): boolean {
+    return this.inFront(app) || (notice.card !== undefined && this.inFront(app === "moss" ? "code" : "moss"));
+  }
+
   private local(app: PhoneApp) {
     if (this.o.front(app)) return true;
     for (const [id, until] of this.fronts) if (until > this.now() && this.paired(id)?.app === app) return true;
@@ -288,14 +303,14 @@ export class PhoneAlerts {
   /** Whether `notice` would reach a phone now, by the same rules `notify` sends by. */
   standing(notice: Notice): PhoneStanding {
     if (!this.wanted(notice)) return "off";
-    const app = appForPush(notice);
-    if (app && this.inFront(app)) return "front";
+    const app = this.appOf(notice);
+    if (app && this.seenNow(notice, app)) return "front";
     return [...this.registered].some((id) => this.paired(id)?.app === app) ? "ready" : "none";
   }
 
   /** What waits in `app` now, less what the person's switches keep quiet; `also`: what is being told of just now. */
   private stand(app: PhoneApp, also?: Notice): Stand {
-    const items = (this.o.waiting?.() ?? []).filter((n) => appForPush(n) === app && this.wanted(n));
+    const items = (this.o.waiting?.() ?? []).filter((n) => this.appOf(n) === app && this.wanted(n));
     if (also !== undefined && !items.some((n) => about(n) === about(also))) items.push(also);
     const waits = [...new Set(items.map(about))].filter((x) => x !== "");
     return { badge: items.length, ...(waits.length > WAITS_MAX ? {} : { waits }) };
@@ -339,8 +354,8 @@ export class PhoneAlerts {
    *  reaches, so it goes only to one that none of the others does. */
   async notify(notice: Notice, preview = "", { title, copied }: Pick<PhoneHow, "title" | "copied"> = {}): Promise<void> {
     if (!this.wanted(notice)) return;
-    const app = appForPush(notice);
-    if (!app || this.inFront(app)) return;
+    const app = this.appOf(notice);
+    if (!app || this.seenNow(notice, app)) return;
     // A quick switch away and back should not wake the phone. Recheck
     // presence after the grace so a person who really left gets the reply.
     const left = this.leftAt.get(app);
@@ -354,8 +369,8 @@ export class PhoneAlerts {
     }
     const account = await this.o.account()?.accountId();
     if (!account) return;
-    const blobs = await this.sealedFor(account, app, (pair) => alertOf(pair, notice, preview, title), (id) => copied !== true || !this.live().some((report) => report.phones?.includes(id))), ids = Object.keys(blobs);
-    if (ids.length === 0 || this.inFront(app)) return;
+    const blobs = await this.sealedFor(account, app, (pair) => alertOf(pair, notice, preview, title), (id) => (notice.card === undefined || this.o.mayTell?.(notice.card, id) !== false) && (copied !== true || !this.live().some((report) => report.phones?.includes(id)))), ids = Object.keys(blobs);
+    if (ids.length === 0 || this.seenNow(notice, app)) return;
     const stand = this.stand(app, notice);
     if (await this.request(account, "POST", "/v1/notify", { badge: stand.badge, sealed: blobs })) for (const id of ids) this.told.set(id, JSON.stringify(stand));
   }

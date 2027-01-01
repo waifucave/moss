@@ -122,6 +122,9 @@ class CardsModel(
     /** Cards still waiting for an answer (not expired, not answered elsewhere). */
     val waitingCount: Int get() = cards.count { note(it) == null }
 
+    /** The cards that wait and are no bot's and no session's (a plugin to allow, a setting, a device): no conversation shows them. */
+    val loose: List<Card> get() = cards.filter { it.bot == null && it.session == null && note(it) == null }
+
     /** The state a card is in: a note when it can't be answered. */
     fun note(card: Card): CardNote? {
         notes[card.id]?.let { return it }
