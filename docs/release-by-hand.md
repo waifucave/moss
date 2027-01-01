@@ -81,9 +81,10 @@ gh workflow run real-update.yml --ref <branch>
    ```sh
    scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs" --create-draft
    ```
-6. **The Android files,** signed in the owner's terminal ([how](#android-the-apk-on-the-website)), into the same draft:
+6. **The Android files,** signed in the owner's terminal ([how](#android-the-apk-on-the-website)), into the same draft. They come after the name scan of step 4, so they get their own first:
 
    ```sh
+   scripts/pinned-bun -e 'import { runNameScan } from "./scripts/release/name-scan"; console.log(runNameScan(process.argv[1], { required: true }))' <the signed folder>
    gh release upload v1.111.1 <the signed folder>/MOSS-1.111.1-android.apk <the signed folder>/MOSS-Code-1.111.1-android.apk <the signed folder>/SHA256SUMS-android.txt
    ```
 7. **Public.** The owner presses **Publish release** on GitHub, with **Set as a pre-release** ticked. From then on a push of other tags doesn't hide it from the apps.
@@ -176,7 +177,7 @@ Use a Mac with Xcode 27 selected, the Apple Developer account signed in to Xcode
 
 Use a JDK with `keytool`, recent Android SDK Build Tools with `apksigner` and `zipalign` on PATH or under `ANDROID_HOME/build-tools`, a password manager and a second safe place. Keep the signing key and downloaded files outside the checkout.
 
-1. Make the one key for both apps, once: `keytool -genkeypair -v -keystore ~/moss-android.keystore -alias moss -keyalg RSA -keysize 4096 -validity 10950`. It asks for a password and a name; the name is public in every copy of the app.
+1. Make the one key for both apps, once: `keytool -genkeypair -v -keystore ~/moss-android.keystore -alias moss -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=MOSS"`. It asks for a password. What stands behind `CN=` is public in every copy of the app, so no person's name goes there.
 2. Put the keystore and its password in two safe places before anything is signed. Without it no installed copy can ever be updated.
 3. In GitHub Actions choose **Android release** → **Run workflow** on `main` with `key` set to `none`. Confirm the run’s commit matches your checkout. Download `moss-android-unsigned` from that run and unpack it to a new directory. Its `unsigned/` holds `moss-unsigned.apk` and `moss-code-unsigned.apk`. Keep the two unsigned `.aab` files in `bundles/` for Google Play.
 4. From the repository root, set `input` to the unpacked directory and `out` to a new empty directory. Run the following in a terminal. The script asks for the password, aligns and verifies both APKs, checks that their certificates match and prints the certificate fingerprint.
