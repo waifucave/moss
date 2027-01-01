@@ -12,6 +12,13 @@ export const COMPUTER_FILE = ".computer";
 /** `waiting`: no picture yet; `looked`: with one; `here`: on this computer itself; `browser`: a browser of its own; `held`: the person has it here; `other`: on their iPad. */
 export type ComputerScene = "waiting" | "looked" | "here" | "browser" | "held" | "other";
 
+/** The marker a scene of a question answered, or of what stands under the person's last message, writes in the render folder while it is drawn: what Juniper's
+ *  conversation is then (`TalkScene`), written afresh each time. Once her question is answered she thinks, and says the next thing. */
+export const TALK_FILE = ".talk";
+/** `thinks`: after a message of the person's; `asks-edge`: that message is the last of a full block, and her question the first of the next one;
+ *  `pick`, `several`: a question with one pick, or as many as they like; `own`: one they answer in their own words. */
+export type TalkScene = "thinks" | "asks-edge" | "pick" | "several" | "own";
+
 /** The marker a scene with its own set of waiting cards writes in the render folder (`CardSet`); the render script watches it and has the fake
  *  engine raise and resolve cards to match (so every scene draws the same way in a run of one scene and in a full run). */
 export const CARD_SET_FILE = ".card-set";

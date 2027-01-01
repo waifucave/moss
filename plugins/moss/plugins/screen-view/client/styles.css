@@ -245,87 +245,172 @@
   list-style: none;
 }
 
-/* ---- A computer in use: the card at the end of the chat, and its page (both apps; an app sets `--cl-use-rim` and `--cl-use-bar` to its own) ---- */
+/* ---- A computer in use: the thinking bubble that closes round its screen, and its page (both apps; an app sets `--cl-use-rim` and `--cl-use-bar` to its own) ---- */
 
-.cl-use-end {
-  flex: none;
-}
-
-.cl-use-card {
+/* The line on top with OpenSky's logo at its right, the picture under it from edge to edge, and a rim round both. */
+.cl-use-bubble,
+.cl-conv-end:has([data-closes-round="rim"]) {
+  position: relative;
   box-sizing: border-box;
-  display: flex;
   flex: none;
-  flex-direction: column;
   align-self: flex-start;
   width: 420px;
   max-width: 100%;
-  margin: 6px 0 2px;
-  padding: 0;
   overflow: hidden;
-  border: 1px solid var(--cl-use-rim, var(--moss-color-hairline));
   border-radius: 24px;
   background: var(--cl-use-bar, var(--moss-color-raised));
-  color: var(--moss-color-text);
-  font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-body);
-  text-align: start;
-  cursor: pointer;
 }
 
-.cl-use-card:hover {
+.cl-use-bubble:has(> .cl-use-bubble__open:hover),
+.cl-conv-end:has([data-closes-round="rim"] > .cl-use-bubble__open:hover) {
   background: linear-gradient(var(--moss-color-hover), var(--moss-color-hover)), var(--cl-use-bar, var(--moss-color-raised));
 }
 
-.cl-use-card:focus-visible,
-.cl-use-screen__take:focus-visible,
-.cl-use-page__close:focus-visible {
-  outline: 2px solid var(--moss-color-text);
-  outline-offset: 2px;
-}
-
-/* The picture has the card's corners at its foot too; the bar's grey comes up beside them. */
-.cl-use-card__view {
-  position: relative;
-  box-sizing: border-box;
-  display: block;
-  width: calc(100% + 2px);
-  margin: -1px -1px 0;
-  overflow: hidden;
-  border-radius: 24px;
-  background: var(--moss-color-surface);
-}
-
-.cl-use-card__view::after {
+.cl-use-bubble::after,
+.cl-conv-end:has([data-closes-round="rim"])::after,
+.cl-use-bubble__view::after {
   content: "";
   position: absolute;
   inset: 0;
   border: 1px solid var(--cl-use-rim, var(--moss-color-hairline));
   border-radius: inherit;
   corner-shape: inherit;
+  pointer-events: none;
 }
 
-.cl-use-card__view img {
+.cl-use-bubble__logo {
+  position: absolute;
+  top: 9px;
+  right: 12px;
+}
+
+/* The picture has the card's corners at its top too; the line's grey comes down beside them. */
+.cl-use-bubble__view {
+  position: relative;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--moss-color-surface);
+  animation: cl-use-comes 0.4s ease-out;
+}
+
+@keyframes cl-use-comes {
+  from { opacity: 0; }
+}
+
+.cl-use-bubble__view img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.cl-use-card__foot {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px 10px 16px;
+/* All of it can be pressed; what stands on its line and is pressed itself lies over this. */
+.cl-use-bubble__open {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
 }
 
-/* Words too long for one line go on in the next: none of them may be lost at the largest text. */
-.cl-use-card__foot > span {
-  flex: 1;
-  min-width: 0;
+.cl-use-bubble__open:focus-visible,
+.cl-use-screen__take:focus-visible,
+.cl-use-page__close:focus-visible {
+  outline: 2px solid var(--moss-color-text);
+  outline-offset: 2px;
+}
+
+.cl-use-bubble__open:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-use-bubble__view {
+    animation: none;
+  }
+}
+
+/* MOSS Code: the conversation's working line is the bubble's (its box is `.cl-conv-end`). */
+.cl-use-end {
+  flex: none;
+  color: var(--moss-color-text-muted);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-conv-end:has([data-closes-round="plain"]) {
+  position: relative;
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+/* As high as a bubble of one line, and clear of the logo. */
+.cl-conv-end:has([data-closes-round="rim"]) > .cl-conv-working,
+[data-closes-round="rim"] > .cl-use-end__line {
+  box-sizing: border-box;
+  min-height: 42px;
+  margin: 0;
+  padding: 9px 48px 9px 16px;
+}
+
+/* (Words too long for one line go on in the next: none of them may be lost at the largest text.) */
+.cl-use-end__line {
+  display: block;
+  line-height: 24px;
   overflow-wrap: anywhere;
 }
 
-.cl-use-card__foot > img,
+[data-closes-round="plain"] > .cl-use-end__line {
+  padding-inline: var(--cl-text-inset, 0px);
+}
+
+/* One line: who has control in the working line's place, and the dots only where there is none. */
+.cl-conv-end:has([data-says]) > .cl-conv-working,
+.cl-conv-working ~ .cl-use-end > .cl-use-end__dots,
+.cl-conv-working ~ * .cl-use-end__dots {
+  display: none;
+}
+
+.cl-conv-end:has([data-closes-round]) > .cl-conv-working button {
+  position: relative;
+  z-index: 1;
+}
+
+.cl-use-end__dots {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cl-use-end__dots > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cl-person-line, var(--moss-color-text));
+  animation: cl-use-dot 1.08s infinite;
+}
+
+.cl-use-end__dots > i:nth-child(2) { animation-delay: 0.18s; }
+.cl-use-end__dots > i:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes cl-use-dot {
+  0% { opacity: 0.4; transform: none; animation-timing-function: steps(4, end); }
+  33.33% { opacity: 1; transform: translateY(-2px); animation-timing-function: steps(4, end); }
+  66.67%, 100% { opacity: 0.4; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-use-end__dots > i {
+    animation: none;
+  }
+}
+
 .cl-use-screen__foot > img {
   flex: none;
 }

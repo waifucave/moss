@@ -2032,7 +2032,7 @@
       "needs": [
         "sessions.read"
       ],
-      "doc": "The last thing in a conversation, under the line that says the agent works: for what is there only while it works (MOSS's own card of a computer in use). An entry with nothing to say draws nothing. `agent` is the agent's name, as the conversation shows it.",
+      "doc": "The last thing in a conversation, under the line that says the agent works: for what is there only while it works (the screen of a computer in use, in MOSS's own). An entry with nothing to say draws nothing. One whose element carries `data-closes-round` takes that line in: the two stand in one box, the line on top. `agent` is the agent's name, as the conversation shows it.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",

@@ -978,6 +978,8 @@ export function ConversationView(props: ConversationViewProps) {
               {S.showLater}
             </button>
           )}
+          {/* The working line and what stands last, in one box: an entry may take the line in (`data-closes-round`). */}
+          <div className="cl-conv-end">
           {asks && (
             <div className="cl-conv-working" data-phase="asks">
               <span className="cl-conv-needs__dot" aria-hidden="true" />
@@ -1001,6 +1003,7 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase="background">{besideShown}</div>
           )}
           {props.end}
+          </div>
         </div>
         {/* Every waiting card, in order, in one stack at the conversation's end, after the step that waits ("Waiting to run a command"): each card is
             drawn once, here. Read back further up, the stack stays at the view's lower edge, so a card's buttons are always in view (a card whose

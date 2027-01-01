@@ -1,5 +1,5 @@
-// MOSS Code: the card at the end of a session's conversation while its agent uses a computer (the spot `conversation.end`), and the page it opens over the window, with
-// a cross. Everything a person sees is the two apps' own (`ComputerCard`, `AgentScreen`).
+// MOSS Code: the screen a session's working line closes round while its agent uses a computer (the spot `conversation.end`, whose `data-closes-round` takes the line in),
+// and the page it opens over the window, with a cross. Everything a person sees is the two apps' own (`ScreenInBubble`, `AgentScreen`).
 import { MossIcon, useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -8,9 +8,9 @@ import { startSession } from "../session";
 import type { Environment } from "../types";
 import { windowText } from "../window-text";
 import { AgentScreen } from "./AgentScreen";
-import { ComputerCard } from "./ComputerCard";
+import { ScreenInBubble } from "./ComputerCard";
 import { workPort } from "./port";
-import { useWork, useWorkPicture, type WorkPort } from "./work";
+import { useWork, useWorkPicture, workWords, type WorkPort } from "./work";
 
 export function ComputerInUse({ props }: { props?: { session?: string; agent?: string } }) {
   const api = usePluginApi(), core = useCore();
@@ -34,13 +34,16 @@ export function SessionAtComputer({ port, sources, session, name, open: first = 
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => { setOpen(first); }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
   const over = work === undefined;
-  // The agent is done: the card goes, and the page with it.
+  // The agent is done: the bubble is its line again, and the page goes.
   useEffect(() => { if (over && !first) setOpen(false); }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
   if (work === undefined || port === undefined) return null;
   const close = (): void => { setOpen(false); card.current?.querySelector<HTMLElement>("button")?.focus(); };
   return (
-    <div ref={card} className="cl-use-end">
-      <ComputerCard name={name} work={work} picture={picture} onOpen={() => setOpen(true)} />
+    <div ref={card} className="cl-use-end" data-closes-round={picture === undefined ? "plain" : "rim"} {...(work.taken !== undefined ? { "data-says": "" } : {})}>
+      {/* While somebody has control the line says who; else it is the conversation's own, and the dots alone where that has none (a step that runs has them). */}
+      {work.taken !== undefined ? <span className="cl-use-end__line">{workWords(name, work)}</span>
+        : picture !== undefined ? <span className="cl-use-end__line cl-use-end__dots" aria-hidden="true"><i /><i /><i /></span> : null}
+      <ScreenInBubble name={name} work={work} picture={picture} onOpen={() => setOpen(true)} />
       {open ? createPortal(<ScreenPage name={name} onClose={close}><AgentScreen name={name} work={work} picture={picture} port={port} {...(sources === undefined ? {} : { sources })} /></ScreenPage>, document.querySelector<HTMLElement>(".cl-window") ?? document.body) : null}
     </div>
   );

@@ -910,6 +910,7 @@
     "moss.bots.pages.newFor": "New routine for {name}",
     "moss.bots.pages.next": "Next {time}",
     "moss.bots.pages.editName": "Edit {name}",
+    "moss.bots.pages.usingComputer": "Using the computer",
     "moss.bots.pages.hello": "Say hello to {name}.",
     "moss.bots.pages.onEnvironment": "on {on}",
     "moss.bots.pages.example": "For example, {example}",

@@ -50,10 +50,12 @@ export function optionsIn(q: QuestionView, answer: string | undefined): string[]
 /** The answers to a question when the person wrote `words` instead of picking on. */
 export const answersWith = (q: QuestionState, words: string, bot: string): Record<string, string> => ({ ...Object.fromEntries(q.questions.map((x) => [x.question, words])), ...picked.get(pickKey(bot, q.callId))?.said });
 
-export function BotQuestionCard({ question, bot, name, answer }: {
+export function BotQuestionCard({ question, bot, name, onResize, answer }: {
   question: QuestionState;
   bot: string;
   name: string;
+  /** Said with a change that makes it lose its button, or have it again. */
+  onResize?: () => void;
   /** The answers by each question's text; rejects when they did not go in. */
   answer: (answers: Record<string, string>) => Promise<unknown>;
 }) {
@@ -68,6 +70,7 @@ export function BotQuestionCard({ question, bot, name, answer }: {
 
   /** A question has its answer: all of them go once no other waits. */
   const end = (i: number, mine: string[]): void => {
+    if (questions.some((q) => q.multiSelect)) onResize?.();
     const now = marks.map((m, j) => (j === i ? mine : m)), done = ended.map((d, j) => d || j === i);
     setMarks(now);
     setEnded(done);
@@ -76,10 +79,11 @@ export function BotQuestionCard({ question, bot, name, answer }: {
     // Whoever pressed with the keyboard writes on in the message box.
     if (card.current?.contains(document.activeElement)) card.current.closest(".conversation")?.querySelector<HTMLElement>(".composer textarea")?.focus();
     setSent(true);
-    answer(said).then(() => void picked.delete(key), () => setSent(false));
+    answer(said).then(() => void picked.delete(key), () => { onResize?.(); setSent(false); });
   };
   const press = (i: number, label: string): void => {
     if (!questions[i]!.multiSelect) return end(i, [label]);
+    if (ended[i]) onResize?.();
     const done = ended.map((d, j) => d && j !== i);
     const now = marks.map((m, j) => (j !== i ? m : m.includes(label) ? m.filter((l) => l !== label) : questions[i]!.options.map((o) => o.label).filter((l) => l === label || m.includes(l))));
     setEnded(done);

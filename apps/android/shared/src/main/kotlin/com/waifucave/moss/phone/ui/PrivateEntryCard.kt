@@ -168,7 +168,7 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: Eng
     val width = if (LocalConfiguration.current.smallestScreenWidthDp >= 600) 420.dp else androidx.compose.ui.unit.Dp.Infinity
     val fill = CardPalette.answer(accent, c.dark) ?: c.text
     val title = if (prompt.replacing) phoneText("Replace {0}?", prompt.name) else phoneText("Save {0}?", prompt.name)
-    Column(Modifier.widthIn(max = width).fillMaxWidth().padding(vertical = 6.dp).bubbleRim()
+    Column(Modifier.widthIn(max = width).fillMaxWidth().bubbleRim()
         .background(c.botBubble, BUBBLE_SHAPE).padding(16.dp).testTag("private-entry-card"),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

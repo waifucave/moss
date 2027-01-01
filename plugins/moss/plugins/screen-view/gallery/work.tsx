@@ -1,4 +1,4 @@
-// A coding session at a computer, for the base theme's gallery: the card at the end of its conversation in every state a person sees, and the page a press opens.
+// A coding session at a computer, for the base theme's gallery: the working line round its screen in every state a person sees, and the page a press opens.
 import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import css from "../client/styles.css" with { type: "text" };
 import type { ScreenSources } from "../client/ScreenView";
@@ -21,7 +21,7 @@ function still(): string { const c = document.createElement("canvas"); c.width =
 const NOTES: Work = { session: "s_1", computer: "Studio", on: "app", app: "Preview", doing: "Checking the tide table's page", picture: 1 };
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
 
-/** The chat the card stands at the end of: the conversation's own part, which the gallery that shows several parts together puts in (`end`: what stands last in it). */
+/** The chat the bubble stands at the end of: the conversation's own part, which the gallery that shows several parts together puts in (`end`: what stands last in it). */
 export interface Chat { Part: ComponentType<{ end: ReactNode }>; /** Its Japanese words, beside this part's own. */ ja: Readonly<Record<string, unknown>> }
 
 function story(Chat: Chat, id: string, title: string, work: Partial<Work>, o: { theme: string; width?: number; open?: boolean; held?: boolean; japanese?: boolean; large?: boolean }): ScreenStory {
@@ -46,9 +46,17 @@ function story(Chat: Chat, id: string, title: string, work: Partial<Work>, o: { 
     ready: async () => {
       const need = async (selector: string): Promise<HTMLElement> => { for (let i = 0; i < 60; i++) { const e = document.querySelector<HTMLElement>(selector); if (e !== null) return e; await frame(); } throw new Error(`${selector} isn't drawn`); };
       const card = await need("[data-computer-card]");
-      if (now.picture !== undefined) { const img = await need(".cl-use-card__view img") as HTMLImageElement; await img.decode(); }
-      const end = card.getBoundingClientRect(), line = document.querySelector(".cl-conv-working")?.getBoundingClientRect();
-      if (line === undefined || end.top < line.bottom) throw new Error("the card isn't under the working line");
+      const box = document.querySelector<HTMLElement>(".cl-conv-end")!, line = box.querySelector<HTMLElement>(now.taken === undefined ? ".cl-conv-working" : ".cl-use-end__line")!;
+      if (line.getClientRects().length === 0 || (now.taken !== undefined) !== (box.querySelector<HTMLElement>(".cl-conv-working")!.getClientRects().length === 0)) throw new Error("not one line");
+      const rim = getComputedStyle(box, "::after").borderTopWidth === "1px";
+      if (now.picture !== undefined) {
+        const img = await need(".cl-use-bubble__view img") as HTMLImageElement;
+        await img.decode();
+        const round = box.getBoundingClientRect(), top = line.getBoundingClientRect(), view = box.querySelector(".cl-use-bubble__view")!.getBoundingClientRect(), over = card.getBoundingClientRect();
+        // The line on top, the picture under it to the foot, one rim round both, and all of it is the button.
+        if (Math.abs(top.top - round.top) > 1 || Math.abs(view.top - top.bottom) > 1 || Math.abs(view.bottom - round.bottom) > 1 || view.width !== round.width) throw new Error(`the line and the screen aren't one: ${JSON.stringify({ round, top, view })}`);
+        if (!rim || over.width !== round.width || over.height !== round.height) throw new Error("no rim round both, or not all of it can be pressed");
+      } else if (rim) throw new Error("a rim without a picture");
       if (!o.open) return;
       card.click();
       const page = await need("[data-computer-page]"), title = page.querySelector("h2")!.getBoundingClientRect();
@@ -71,8 +79,8 @@ export const workStories = (Chat: Chat): ScreenStory[] => [
   ...LOOKS.flatMap((look): ScreenStory[] => {
     const theme = `base-${look}`;
     return [
-      story(Chat, `work-looked-${look}`, "A session at a computer: the card at the end of the chat, with the newest picture", {}, { theme }),
-      story(Chat, `work-waiting-${look}`, "It hasn't looked yet: the bar alone", { picture: undefined } as Partial<Work>, { theme }),
+      story(Chat, `work-looked-${look}`, "A session at a computer: its line round the newest picture, last in the chat", {}, { theme }),
+      story(Chat, `work-waiting-${look}`, "It hasn't looked yet: the line alone, without a rim", { picture: undefined } as Partial<Work>, { theme }),
       story(Chat, `work-here-${look}`, "On the computer the window is on", { here: true }, { theme }),
       story(Chat, `work-browser-${look}`, "In a browser of its own", { on: "browser" }, { theme }),
       story(Chat, `work-held-${look}`, "The person has it, from here", { taken: { mine: true, by: "Mac" } }, { theme }),
