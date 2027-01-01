@@ -412,6 +412,30 @@ async fn two_apps_have_independent_links_and_one_removal_on_each_computer() {
             assert_eq!(group.environments.iter().map(|e| e.id.clone()).collect::<Vec<_>>(), [host.id.clone()]);
             assert!(group.added.is_empty() && group.gone.is_empty() && !group.self_out);
         }
+        // The other app's entry is broken (its store is new): with an introduction that names its key it is paired again, in that one's place, and the
+        // link of the app that introduced it goes on.
+        let was = code.identity().device_id;
+        assert_eq!(a.read_environments().await.unwrap().other_app.as_ref(), Some(&was));
+        assert_eq!(b.read_environments().await.unwrap().other_app, Some(moss.identity().device_id));
+        moss.share_phone_pairing_again(host.id.clone(), was.clone(), shared.clone()).unwrap();
+        let left = shared.0.lock().unwrap().clone();
+        moss.share_phone_pairing_again(host.id.clone(), was.clone(), shared.clone()).unwrap();
+        assert_eq!(*shared.0.lock().unwrap(), left, "one that stands is left as it is");
+        let anew = phone(Arc::new(MemStorage::default()));
+        let again = anew.clone().join_phone_pairing(host.id.clone(), PhoneApp::Code, shared.clone()).await.unwrap();
+        assert_eq!((&again.id, shared.0.lock().unwrap().is_empty()), (&host.id, true));
+        until_event(&b, "the earlier key's link ended", |e| matches!(e, ConnEvent::Revoked)).await;
+        assert_eq!(a.read_environments().await.unwrap().other_app, Some(anew.identity().device_id));
+        // Used once, it is worth nothing.
+        *shared.0.lock().unwrap() = left;
+        assert!(phone(Arc::new(MemStorage::default())).join_phone_pairing(host.id.clone(), PhoneApp::Code, shared.clone()).await.is_err());
+        let devices = engine.ok(json!({ "cmd": "devices" })).await;
+        let phones: Vec<_> = devices["devices"].as_array().unwrap().iter().filter(|d| d["kind"] == "phone").collect();
+        assert_eq!((phones.len(), &phones[0]["apps"]), (1, &json!(["moss", "code"])));
+        code.shutdown().await;
+        let code = anew;
+        let b = code.clone().connect(host.id.clone(), opts()).await.unwrap();
+        until_event(&b, "the app paired again is connected", |e| matches!(e, ConnEvent::Up)).await;
         engine.ok(json!({ "cmd": "revoke", "device": moss.identity().device_id })).await;
         for link in [&a, &b] {
             until_event(link, "both apps revoked", |e| matches!(e, ConnEvent::Revoked)).await;
