@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import android.net.ConnectivityManager
 import android.net.Network
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -89,7 +90,7 @@ internal fun DaybreakHost(dark: Boolean, destination: Destination, content: @Com
             }
             StartLink(host.id, entered)
             if (!entered) Connecting(retry = { attempt++ })
-            else Column(Modifier.fillMaxSize()) {
+            else Column(Modifier.fillMaxSize().background(MossTheme.colors.background)) {
                 moved?.let { Text(it, modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp).testTag("moved-environment"), style = MossType.footnote, color = MossTheme.colors.text) }
                 if (missing) Text(phoneText("Add a model provider in MOSS on {0}.", host.shown),
                     modifier = Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),

@@ -62,7 +62,7 @@ internal fun LooseCardLine(cards: CardsModel, covered: Boolean, modifier: Modifi
     val c = MossTheme.colors
     val loose = if (covered) emptyList() else cards.loose
     val card = loose.firstOrNull()
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().background(c.background)) {
         if (card != null) {
             val title = Sealed.visible(card.about()?.question ?: card.heading())
             val under = if (loose.size > 1) phoneText("Needs you ({0})", loose.size) else phoneText("Needs your answer")
