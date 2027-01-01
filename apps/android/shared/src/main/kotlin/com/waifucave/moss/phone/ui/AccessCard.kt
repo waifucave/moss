@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -82,6 +83,9 @@ fun Card.about(): AccessAbout? {
         does = line ?: words("what"), open = acts.mapNotNull(::words) + listOfNotNull(if (locked) say?.always?.ifBlank { null } else null))
 }
 
+/** In dp: a phone lower than this hasn't the room for the password and three answers under each other. */
+private const val SHORT_SCREEN = 740
+
 /** The app's own icon, or its letter; the mouse and keyboard and the person's own browser have their marks. */
 @Composable
 fun AppMark(icon: ByteArray?, mark: AppMarkKind, letter: String, size: Dp = 40.dp) {
@@ -105,6 +109,7 @@ fun AppMark(icon: ByteArray?, mark: AppMarkKind, letter: String, size: Dp = 40.d
 private fun BrowserMark(size: Dp) = Icon(MossIcon.Window.vector, null, tint = MossTheme.colors.text, modifier = Modifier.size(size * 0.56f))
 
 /** The small card: the icon, one question, "Always allow", and the other answers behind "More options". */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AccessCard(
     card: Card, about: AccessAbout, model: CardsModel?, busy: Boolean, note: CardNote?, onAnswer: (CardOption) -> Unit, onSettle: () -> Unit, modifier: Modifier,
@@ -195,6 +200,12 @@ internal fun AccessCard(
         if (largeText()) {
             toggle()
             first.forEach { button(it, Modifier.fillMaxWidth()) }
+        } else if (unlock && first.size > 2 && LocalConfiguration.current.screenHeightDp < SHORT_SCREEN) {
+            // On a short screen those that fit beside each other share a row, so "Not now" stays in view too.
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // (By the whole label's width: a row that counts its longest word would break it.)
+                first.forEach { button(it, Modifier.weight(1f).width(IntrinsicSize.Max)) }
+            }
         } else if (first.size > 2 || (first.size > 1 && rest.isNotEmpty())) {
             // Three answers in view, or two and more behind: a row is too narrow for them.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
