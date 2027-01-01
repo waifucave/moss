@@ -40,6 +40,9 @@ These are open to a paired phone today and were not changed by the later doors:
 - Change the main computer (`main.set`): a call from outside the terminal raises a card for it, which the same phone can answer.
 - Rename devices (`device.rename`) and revoke them (`device.revoke`), its own and any other paired device's but this computer's own: a revoke
   from outside the terminal raises a card for it, applied when the card is approved (`devices/rpc.ts`), which the same phone (never another phone), or a computer, can answer.
+- Bring in the phone's other app, and pair it again in place of the key it has: the paired app signs for it and nobody is asked. A lost phone could hold both apps anyway, and
+  removing the phone ends both, with every introduction either of them signed. `device.environments` tells each app the other one's id (`otherApp`), which the second form names
+  ([a phone's two apps](claude/devices-and-environments.md)).
 
 ## What was added for phones
 
