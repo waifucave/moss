@@ -679,6 +679,8 @@ export function botApprovalCheck(
     levelOf?: (computer: string) => Level | undefined;
     /** Whether the session's running turn is one the bot began by itself (`bots/unasked.ts`). */
     unasked?: (session: string) => boolean;
+    /** Whether that turn may spend nothing of the person's, since nobody of theirs asked for it (the same). */
+    spendsNothing?: (session: string) => boolean;
     /** A bot's commands always ask on a card (no level, rule or reviewer answers them) while its Bash sandbox isn't
      *  drawn from this computer's fence (#353's S3; lane C's `sandboxSettingsOf`, #356, wires it). */
     commandsAlwaysCard?: boolean;
@@ -1160,8 +1162,9 @@ export function botApprovalCheck(
       const set = opts.toolSetting?.(ctx, tool);
       if (set?.setting === "deny") return { behavior: "deny", message: set.message };
       const perApp = opts.askedPerApp?.(ctx, tool, input, req.level ?? opts.levelOf?.(ctx.computer)) === true;
-      // (Money is asked for in a turn nobody asked for, whatever the setting: it was set for what the person asks for.)
-      if (set?.setting === "allow" && !(says?.costs === true && opts.unasked?.(ctx.sessionId) === true)) {
+      // At every level and whatever the setting: both were set for what the person asks for.
+      if (says?.costs === true && opts.spendsNothing?.(ctx.sessionId) === true) return { behavior: "deny", message: `The tool was refused: ${ASK_IN_WORDS}.` };
+      if (set?.setting === "allow") {
         // The person's own setting for this tool runs a PAGE's call with no card too; so it is never invisible, one plain line.
         if (page !== undefined) opts.log?.(`mcp-apps: a page shown by ${plainOf(page.plugin).slice(0, 100)} ran ${plainOf(tool).slice(0, 200)} with no card (the tool is set to always allow in Settings)`);
         return { behavior: "allow", updatedInput: input };

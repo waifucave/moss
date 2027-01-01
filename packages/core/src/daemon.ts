@@ -7161,7 +7161,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
           readRulesHeld: () => { try { return personReads().held.length > 0; } catch { return false; } },
-          hostTools: ownTools, unasked,
+          hostTools: ownTools, unasked, spendsNothing: (session) => side()?.spendsNothing(session) === true,
           // The file tools' paths: one builder, shared with the tests of `botPathsJudge` (lane XC's C). Its run-later place
           // (the coordinator's ruling): what the session's sandbox write-denies (the runtime refuses it to the file tools
           // too), or, at every level and wherever it is, a run-later name, a `.git`, a git directory or a PATH folder.

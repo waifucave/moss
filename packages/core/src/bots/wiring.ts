@@ -253,6 +253,8 @@ export interface BotSide {
   questions: BotQuestions;
   /** Whether a session's running turn is one the bot began by itself (unasked.ts). */
   unasked(sessionId: string): boolean;
+  /** Whether it may spend nothing of the person's (the same). */
+  spendsNothing(sessionId: string): boolean;
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
@@ -767,6 +769,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     },
     modelsChanged: () => ownWork?.modelsChanged(),
     unasked: (id) => host.unasked(id),
+    spendsNothing: (id) => host.spendsNothing(id),
     start: async (restored) => {
       // Private chats never outlive the engine they were written in, and what the person deleted stays deleted.
       await clearUnwanted();

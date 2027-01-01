@@ -307,17 +307,18 @@ describe("a plugin tool's marks", () => {
 
 describe("a tool that costs money asks as any spending does", () => {
   const TOOL = "mcp__moss__GenerateImage";
-  const world = (level: "ask-risky" | "automatic" | "accept-edits" | "read-only", o: { unasked?: boolean; rows?: () => Promise<{ field: "source"; label: string; text: string }[] | { refused: string }> } = {}) => {
+  const world = (level: "ask-risky" | "automatic" | "accept-edits" | "read-only", o: { unasked?: boolean; outside?: boolean; always?: boolean; rows?: () => Promise<{ field: "source"; label: string; text: string }[] | { refused: string }> } = {}) => {
     const read: string[] = [], pricing: boolean[] = [];
     // A reviewer that would let everything through: money isn't its to give.
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", reviewer: async (r) => { read.push(r.effect); return "safe"; } });
     if (o.unasked === true) broker.setUnasked(() => true);
     const check = botApprovalCheck(broker, {
-      localComputer: "Studio", unasked: () => o.unasked === true, pricing: (_s, _c, on) => void pricing.push(on),
+      localComputer: "Studio", unasked: () => o.unasked === true, spendsNothing: () => o.unasked === true || o.outside === true, ...(o.always === true ? { toolSetting: () => ({ setting: "allow" as const }) as never } : {}), pricing: (_s, _c, on) => void pricing.push(on),
       pluginSays: (_ctx, tool) => (tool !== TOOL ? undefined : { first: false, costs: true, ask: o.rows ?? (async () => [{ field: "source", label: "Price", text: "About $0.03" }]) }),
-    })({ kind: "bot", botId: "luna", sessionId: "s1", computer: "Studio", caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, paths: { scratch: temp(), root: temp() } } as never, () => (o.unasked === true ? "routine" : "user"));
+    })({ kind: "bot", botId: "luna", sessionId: "s1", computer: "Studio", caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, paths: { scratch: temp(), root: temp() } } as never, () => (o.unasked === true ? "routine" : o.outside === true ? "plugin" : "user"));
+    const harmless = () => check("mcp__moss__Look", {}, { signal: new AbortController().signal, toolUseID: "c2" } as never) as Promise<{ behavior: string }>;
     const ask = () => check(TOOL, { prompt: "a boat" }, { signal: new AbortController().signal, toolUseID: "c1" } as never) as Promise<{ behavior: string; message?: string }>;
-    return { broker, ask, read, pricing };
+    return { broker, ask, harmless, read, pricing };
   };
   const card = async (w: ReturnType<typeof world>): Promise<Card> => { for (let i = 0; i < 200 && w.broker.cards().length === 0; i++) await Bun.sleep(1); return w.broker.cards()[0]!; };
 
@@ -344,6 +345,18 @@ describe("a tool that costs money asks as any spending does", () => {
       expect([r.behavior, r.message, alone.broker.cards().length]).toEqual(["deny", expect.stringContaining("nobody asked for this turn"), 0]);
     }
     expect((await world("read-only").ask()).behavior).toBe("deny");
+  });
+
+  test("a turn that a message from outside began doesn't spend at any level, \"Always allow\" or not; a harmless call in it goes as before, and so does spending once the person writes in it", async () => {
+    for (const level of ["ask-risky", "accept-edits", "automatic", "read-only"] as const) for (const always of [false, true]) {
+      const w = world(level, { outside: true, always }), r = await w.ask();
+      expect([level, r.behavior, r.message, w.broker.cards().length, w.pricing]).toEqual([level, "deny", expect.stringContaining("nobody asked for this turn"), 0, []]);
+    }
+    for (const level of ["ask-risky", "automatic"] as const) expect([(await world(level, { outside: true }).harmless()).behavior, (await world(level).harmless()).behavior]).toEqual(["allow", "allow"]);
+    const o = { outside: true, always: false }, w = world("automatic", o);
+    expect((await w.ask()).behavior).toBe("deny");
+    o.outside = false;
+    expect((await w.ask()).behavior).toBe("allow");
   });
 
   test("the card waits for a slow price; one that never comes is said to be unknown, and with nothing ready no card comes", async () => {

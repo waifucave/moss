@@ -100,7 +100,7 @@ import { readJson, readJsonOrWhy, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
-import { goesBackToABot, unaskedTurn } from "../bots/unasked";
+import { goesBackOutside, goesBackToABot, spendsNothing, unaskedTurn } from "../bots/unasked";
 import { sentOffNow } from "../approvals/sent-off";
 import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
 import { endsAnswer, MODEL_LOADS_EVENT, type LiveEvent } from "../sync/live-turns";
@@ -1949,14 +1949,17 @@ export class DurableSessionHost implements SessionHost {
 
   /** Whether the session's turn goes back to its bot alone (`bots/unasked.ts`). */
   unasked(id: string): boolean { return unaskedTurn(this, id, sentOffNow(id)); }
+  /** Whether it goes back to a message from outside (the same), and whether it may spend nothing of the person's. */
+  fromOutside(id: string): boolean { return goesBackOutside(this, id, sentOffNow(id)); }
+  spendsNothing(id: string): boolean { return spendsNothing(this, id, sentOffNow(id)); }
 
   /** A message of a session that runs here leaves with who began the turn it comes from (`bots/unasked.ts`). One that came over a link has it from there. */
   #begunAlone(input: DeliveredInput): DeliveredInput {
     const from = input.from === "bot" || input.from === "session" ? input.session : input.from === "agent" || input.from === "task-notification" ? input.agent : undefined;
     const sender = from === undefined ? undefined : this.#sessions.get(from);
     if (sender === undefined || this.#elsewhere(sender)) return input;
-    const { unasked: _u, ...rest } = input as DeliveredInput & { unasked?: true };
-    return (goesBackToABot(this, from!, sentOffNow(from!)) ? { ...rest, unasked: true } : rest) as DeliveredInput;
+    const { unasked: _u, outside: _o, ...rest } = input as DeliveredInput & { unasked?: true; outside?: true };
+    return { ...rest, ...(goesBackToABot(this, from!, sentOffNow(from!)) ? { unasked: true } : {}), ...(goesBackOutside(this, from!, sentOffNow(from!)) ? { outside: true } : {}) } as DeliveredInput;
   }
 
   /** Whether the person has written into the session themselves (their window, phone or command line), ever: no message of a bot, another session, a
