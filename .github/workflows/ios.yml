@@ -420,8 +420,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - *xcode
-      - name: Temporary, on an iPad
-        run: echo "SIM=$(Scripts/pick-sim.sh 'iPad Pro 13-inch (M5)')" >> "$GITHUB_ENV"
       - *fetch
       - *unpack
       - *boot
@@ -466,7 +464,7 @@ jobs:
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
             set +e
-            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES |t = .*(idle|nimation|Tap |Wait|Synthesize|snapshot)/ { print substr($0, 1, 400); fflush() }'
+            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
             local rc=$?
             set -e
             if [ "$rc" -ne 0 ]; then return "$rc"; fi
@@ -478,7 +476,6 @@ jobs:
           python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
           BUSY=$!
           trap 'kill "$BUSY" 2>/dev/null || true' EXIT
-          ( while sleep 20; do pid=$(pgrep -n -x "MOSS Code" || true); [ -n "$pid" ] || continue; echo "IWS == $(date -u +%T) pid $pid $(ps -o %cpu= -p $pid)"; { sample "$pid" 2 -mayDie 2>/dev/null | awk '/Call graph/{on=1} /Total number/{on=0} on && ++n<=60 {print "IWS " substr($0,1,220)}'; } || true; done ) &
           rc=0
           if [ "${#moss_args[@]}" -gt 0 ]; then
             run_scheme MOSS "$RUNNER_TEMP/ui-quick-moss.log" "$RUNNER_TEMP/quick-moss.xcresult" "${moss_args[@]}" || rc=1

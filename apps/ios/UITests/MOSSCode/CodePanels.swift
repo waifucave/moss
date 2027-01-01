@@ -159,9 +159,6 @@ final class CodePanelsAudits: XCTestCase {
     func testDefaultSize_codeRoutine() throws { try codeRoutine("light") }
     func testDark_codeRoutine() throws { try codeRoutine("dark") }
     func testLargestAccessibilitySize_codeRoutine() throws { try codeRoutine("largest") }
-    func testIWFormN() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=N"], "largest") { $0.newRoutine() } }
-    func testIWFormL() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=L"], "largest") { $0.newRoutine() } }
-    func testIWFormM() throws { try audit("codeRoutine", CodePanels.list + ["-iwForm=M"], "largest") { $0.newRoutine() } }
     private func codeRoutine(_ look: String) throws {
         try audit("codeRoutine", CodePanels.list, look) { $0.newRoutine() }
     }
