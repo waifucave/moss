@@ -106,7 +106,10 @@ struct PrivateEntryCard: View {
     @State private var tellsWhere = false
 
     private var saving: Bool { entries.sending.contains(prompt.id) }
+    /// Nobody can take an answer now: what is typed stays in its field until the link is back.
+    private var away: Bool { !entries.reached && !saving }
     private var note: String? {
+        if away { return phoneText("Your environment can’t be reached right now.") }
         if input.tooLong { return phoneText("Enter a value up to 8,192 characters.") }
         return entries.failed.contains(prompt.id) ? phoneText("Couldn’t confirm your answer. Try again.") : nil
     }
@@ -144,9 +147,12 @@ struct PrivateEntryCard: View {
                 .background(Color(uiColor: .label).opacity(scheme == .dark ? 0.15 : 0.08), in: RoundedRectangle(cornerRadius: OptionStyle.radius, style: .continuous))
                 .contentShape(Rectangle()).onTapGesture { input.field?.becomeFirstResponder() }
                 .disabled(saving)
-            if let note { Label(note, moss: .alert).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
+            if let note {
+                Label(note, moss: .alert).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("private-entry-note")
+            }
             (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
-                let waits = saving || !input.filled
+                let waits = saving || away || !input.filled
                 Button(action: save) {
                     Text(verbatim: saving ? phoneText("Saving") : phoneText("Save")).frame(maxWidth: .infinity).foregroundStyle(waits ? Theme.subtle : CardPalette.answer(accent, .ink))
                 }
@@ -154,7 +160,7 @@ struct PrivateEntryCard: View {
                 Button { input.clear(); Task { await entries.refuse(prompt) } } label: {
                     Text(verbatim: phoneText("Not now")).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle)
                 }
-                .modifier(CardButtonLook(filled: false)).tint(Theme.subtle).disabled(saving)
+                .modifier(CardButtonLook(filled: false)).tint(Theme.subtle).disabled(saving || away)
             }
         }
         .padding(16)
@@ -170,7 +176,7 @@ struct PrivateEntryCard: View {
 
     private func save() {
         guard phase == .active, !covered, !drawer else { input.clear(); return }
-        guard !saving, let value = input.take() else { return }
+        guard !saving, !away, let value = input.take() else { return }
         Task { await entries.submit(prompt, value: value) }
     }
 }

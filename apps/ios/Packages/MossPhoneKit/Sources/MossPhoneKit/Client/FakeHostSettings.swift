@@ -83,6 +83,8 @@ struct FakeHostSettings {
 
     /// Who is signed in there, by name.
     var account: String? = "Sam"
+    /// The plugins whose version is kept.
+    var held: Set<String> = []
     var settingsText = """
     {
       "schemaVersion": 3,
@@ -190,7 +192,7 @@ struct FakeHostSettings {
             ],
             devices: [
                 Device(id: "studio0000000001", name: name, kind: "desktop", isThis: true, isMain: true, online: true),
-                Device(id: "laptop0000000002", name: "Laptop", kind: "desktop", lastSeenAt: now - 7_200_000),
+                Device(id: "laptop0000000002", name: "Laptop", kind: "desktop", online: FakeEngineClient.refusesOnce, lastSeenAt: now - 7_200_000),
                 Device(id: "phone00000000003", name: "My phone", kind: "phone", apps: ["moss", "code"], online: true, isCaller: true),
             ],
             rules: ["Read(~/Private/**)", "Read(~/Documents/taxes.pdf)"],
@@ -241,7 +243,11 @@ struct FakeHostSettings {
         case "plugin.get":
             guard let plugin = plugins.first(where: { $0.id == id }) else { throw Refused(words: "Unknown plugin") }
             let lines = p["logTail"] as? Bool == true ? ["Started " + plugin.name, "Ready"] : []
-            return .json(json(["plugin": ["id": id, "name": plugin.name, "version": "1.0", "source": plugin.source, "scope": "both", "enabled": plugin.enabled, "pinned": false, "logTail": lines]]))
+            return .json(json(["plugin": ["id": id, "name": plugin.name, "version": "1.0", "source": plugin.source, "scope": "both", "enabled": plugin.enabled, "pinned": held.contains(id), "logTail": lines]]))
+        case "plugin.pin":
+            if p["pinned"] as? Bool == true { held.insert(id) } else { held.remove(id) }
+            return .json(done)
+        case "session.connectorSignIn": return .json(done)
         case "plugin.index.list": return .json(json(["indexes": [["url": "https://example.com/index"]]]))
         case "plugin.index.add": return .card(["title": .text("Add this plugin index?"), "detail": .list([p["url"] as? String ?? ""])])
         case "plugin.index.search": return .json(json(["entries": [["id": "notes", "name": "Notes", "index": "https://example.com/index", "versions": [["version": "1.0.0"]]]]]))

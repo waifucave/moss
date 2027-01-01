@@ -146,7 +146,7 @@ final class WorkBoard {
         if !Task.isCancelled, let got { pins = got.pins }
     }
     /// What the alert says: why it wasn't done, where the environment says it. Nothing of a refusal before.
-    func fails(_ error: (any Error)?) { refusal = (error as? EnvironmentRefused)?.words; failed = true }
+    func fails(_ error: (any Error)?) { refusal = (error as? EnvironmentRefused)?.words ?? (error as? SettingsRefused)?.words; failed = true }
     func change(_ perform: @escaping () async throws -> Void) {
         guard !busy else { return }
         busy = true

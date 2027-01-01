@@ -157,7 +157,7 @@ private struct RepositoryPicker: View {
                         Button("Stop clone", role: .destructive) {
                             Task {
                                 do { try await client.stopClone(on: computer, id: cloning); retry += 1 }
-                                catch { errorText = phoneText("Couldn’t stop the clone.") }
+                                catch { errorText = (error as? EnvironmentRefused).map { Sealed.visible($0.words) } ?? phoneText("Couldn’t stop the clone.") }
                             }
                         }
                     }

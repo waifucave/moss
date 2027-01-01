@@ -1606,6 +1606,6 @@ public final class ConversationModel {
     public func stop() async {
         isInterrupting = true
         defer { isInterrupting = false }
-        do { try await client.stop(session: sessionID) } catch { errorText = "That didn't work." }
+        do { try await client.stop(session: sessionID) } catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
 }

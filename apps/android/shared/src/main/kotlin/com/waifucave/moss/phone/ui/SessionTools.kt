@@ -159,7 +159,7 @@ internal fun SessionTools(page: CodePage, row: SessionRow, model: ConversationMo
                         CodeNote(item.name + if (item.on) phoneText(" · On") else phoneText(" · Off"))
                         SessionPageLinks(item, id, model.engine)
                         if (item.signIn && "plugins" in features) TextButton(enabled = !action.busy, onClick = {
-                            action.run(phoneText("Finish sign-in on {0}.", row.computer)) {
+                            action.run {
                                 code.connectorSignIn(id, item.id)
                                 action.notice = phoneText("Finish sign-in on {0}.", row.computer)
                             }

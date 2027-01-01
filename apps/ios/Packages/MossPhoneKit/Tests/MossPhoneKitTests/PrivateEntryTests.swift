@@ -27,11 +27,57 @@ final class PrivateEntryTests: XCTestCase {
         await cards.apply(.secretPromptsChanged)
         for _ in 0..<100 where cards.privateEntries.prompts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(cards.privateEntries.prompts, [prompt])
-        await cards.apply(.connection(.unreachable(since: nil)))
+        // Another environment's requests are not this one's.
+        await cards.apply(.hostChanged(nil))
         XCTAssertTrue(cards.privateEntries.prompts.isEmpty)
         let code = CardsModel(client: client, app: .code)
         await code.apply(.secretPromptsChanged)
         XCTAssertTrue(code.privateEntries.prompts.isEmpty)
+    }
+
+    /// The link goes while the person types: the card stays, sends nothing, and takes the answer once the link is back. One that is over by then goes.
+    func testARequestStaysWhileTheLinkIsDown() async throws {
+        let client = FakeEngineClient(scenario: .privateEntry)
+        let cards = CardsModel(client: client, app: .moss)
+        let entries = cards.privateEntries
+        func settle(_ done: () -> Bool) async throws { for _ in 0..<300 where !done() { try await Task.sleep(for: .milliseconds(10)) } }
+        await entries.load()
+        let prompt = try XCTUnwrap(entries.prompts.first)
+        XCTAssertTrue(entries.reached)
+        await client.setConnection(.unreachable(since: nil))
+        await cards.apply(.connection(.unreachable(since: nil)))
+        XCTAssertFalse(entries.reached)
+        XCTAssertEqual(entries.prompts, [prompt])
+        let value = UUID().uuidString
+        await entries.submit(prompt, value: value)
+        await entries.refuse(prompt)
+        XCTAssertEqual(entries.prompts, [prompt], "nothing was answered")
+        XCTAssertTrue(entries.failed.isEmpty)
+        // Asked again meanwhile, nobody answers: it stays.
+        await entries.load()
+        XCTAssertEqual(entries.prompts, [prompt])
+        await client.setConnection(.connected)
+        await cards.apply(.connection(.connected))
+        try await settle { entries.reached }
+        XCTAssertEqual(entries.prompts, [prompt])
+        await entries.submit(prompt, value: value)
+        XCTAssertTrue(entries.prompts.isEmpty)
+        let page = try await client.conversation(bot: prompt.bot, before: nil, limit: 20)
+        XCTAssertEqual(page.messages.compactMap(\.savedSecret), ["CALENDAR_KEY", prompt.name])
+        XCTAssertFalse(page.messages.contains { $0.text.contains(value) })
+
+        let next = PrivatePrompt(request: "next", bot: prompt.bot, name: "Forecast", purpose: "Weather", replacing: false)
+        await client.setPrivatePrompts([next])
+        await entries.load()
+        XCTAssertEqual(entries.prompts, [next])
+        await client.setConnection(.unreachable(since: nil))
+        await cards.apply(.connection(.unreachable(since: nil)))
+        await client.setPrivatePrompts([])
+        XCTAssertEqual(entries.prompts, [next])
+        await client.setConnection(.connected)
+        await cards.apply(.connection(.connected))
+        try await settle { entries.prompts.isEmpty }
+        XCTAssertTrue(entries.prompts.isEmpty)
     }
 
     func testNotNowEndsTheRequestEverywhereWithoutAReceipt() async throws {

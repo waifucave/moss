@@ -16,6 +16,7 @@ struct SessionBrowser: View {
     @State private var servers: ServedPages?
     @State private var tabs: [ViewableTab] = []
     @State private var failed = false
+    @State private var why: String?
     @State private var busy = false
     @State private var there: String?
 
@@ -69,7 +70,7 @@ struct SessionBrowser: View {
             // What was pointed at is in the message: the panel over it goes too.
             NavigationStack { TabWatchScreen(model: tab, added: { page = nil; board.showing = nil }) }
         }
-        .alert("Couldn’t open this page", isPresented: $failed) { Button("OK") {} }
+        .alert("Couldn’t open this page", isPresented: $failed) { Button("OK") {} } message: { if let why { Text(verbatim: Sealed.visible(why)) } }
     }
 
     private func load() async {
@@ -90,7 +91,7 @@ struct SessionBrowser: View {
                 there = linked == row.computer ? nil : row.computer
                 watch(tab)
                 await board.conversation?.refreshBrowser()
-            } catch { failed = true }
+            } catch { why = (error as? EnvironmentRefused)?.words; failed = true }
         }
     }
 }
