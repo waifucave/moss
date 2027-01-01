@@ -98,7 +98,7 @@ internal fun ShardCreator(model: SettingsModel, close: () -> Unit) {
                     !model.loadedSettings || saving -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     !model.canSaveShard -> Text(phoneText("Connect to an environment that allows shard changes."), color = c.secondary)
                     conflict -> OutlinedButton(onClick = { reset() }) { Text(phoneText("Load the newer shard")) }
-                    failed -> Text(phoneText("Couldn’t save the shard. Try again."), color = c.destructive, modifier = Modifier.testTag("shard-error"))
+                    failed -> Text(model.shardRefusal ?: phoneText("Couldn’t save the shard. Try again."), color = c.destructive, modifier = Modifier.testTag("shard-error"))
                 }
                 CompositionLocalProvider(LocalStill provides true) {
                     if (recent.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

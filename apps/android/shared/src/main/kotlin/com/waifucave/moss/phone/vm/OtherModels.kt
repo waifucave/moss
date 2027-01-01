@@ -578,7 +578,10 @@ class SettingsModel(
     val shardText: String? get() = (shardEntry?.value as? SettingValue.Text)?.value
     val canSaveShard: Boolean get() = shardOwner?.let { it.online && !it.older } == true && shardEntry?.change == SettingChange.yes
 
+    var shardRefusal by mutableStateOf<String?>(null)
+        private set
     internal suspend fun saveShard(design: ShardDesign, expected: ShardDesign): Boolean {
+        shardRefusal = null
         val owner = shardOwner ?: return false
         if (!canSaveShard || readShard(shardText) != expected) return false
         val wire = design.wire() ?: return false
@@ -588,7 +591,11 @@ class SettingsModel(
             if (shardOwner?.device != owner.device || !isShard(saved) || readShard(text) != design) return false
             replace(saved, owner.computer)
             true
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+        } catch (e: CancellationException) { throw e }
+        catch (e: SettingsRefused) {
+            if (shardOwner?.device == owner.device) shardRefusal = e.words
+            false
+        } catch (_: Exception) { false }
     }
 
     val appSections: List<SettingsSectionGroup>
@@ -648,6 +655,7 @@ class SettingsModel(
 
     private fun resetHostSettings() {
         readNumber++
+        shardRefusal = null
         listRefusal = null
         host.reset()
         listFailed = false

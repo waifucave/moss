@@ -3079,6 +3079,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        if id == ShardDesign.setting, ProcessInfo.processInfo.arguments.contains("-shardRefused") { throw SettingsRefused(words: "That design is unavailable.") }
         if let act = beforeSetting { beforeSetting = nil; await act() }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
