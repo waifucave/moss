@@ -52,7 +52,7 @@ export function MediaPanel({ aside, tab, privateChat, closing, app, documentId, 
   useTabTitle(view.name ?? (view.editor === "ready" ? app.untitled : undefined));
   const [away, setAway] = useState(false);
   useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
-  useHoldAwake(view.dirty && !away, { kept: view.kept === undefined ? false : view.kept === "older" ? view.kept : true });
+  useHoldAwake(view.dirty && !away, { kept: view.kept === undefined || view.kept === "older" ? "older" : true });
   const target = view.target?.kind === "path" ? view.target.path : view.target?.token;
   useEffect(() => { if (target) onFile?.(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
 

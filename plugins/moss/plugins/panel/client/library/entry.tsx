@@ -314,7 +314,8 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   const listed = draft?.placed === true ? renamedItems.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
   const view = edited !== undefined ? host.part("file.edit", edited.entry, { id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), ...(going ? { closing: true } : {}), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number; kept?: boolean | "older" }) => {
-    copied.current = s.kept !== undefined;
+    // (What a save came to says nothing of the copy.)
+    if (s.saved === undefined || !s.dirty) copied.current = s.kept !== undefined;
     setDirty(s.dirty);
     if (going && !s.dirty) return leaving?.();
     if (!s.dirty) setSaved((n) => n + 1);
