@@ -113,6 +113,9 @@ export function stampAll(v: string): string[] {
     pkg.version = twin;
     put(path, JSON.stringify(pkg, null, 2) + "\n");
   }
+  // And in bun's lock file, which names them too: the next install would write it, and a release is built from a clean checkout only.
+  const lock = join(ROOT, "bun.lock");
+  put(lock, stampBunLock(readFileSync(lock, "utf8"), twin));
 
   // 3. apple: project.yml is the XcodeGen source of truth; the Info.plists are the
   //    git-tracked generated mirrors that builds actually read (INFOPLIST_FILE) until the
@@ -128,6 +131,15 @@ export function stampAll(v: string): string[] {
   }
   files.push(...syncHelperVersion());
   return files;
+}
+
+/** The stamped packages' own versions in bun.lock's workspaces. */
+export function stampBunLock(lock: string, twin: string): string {
+  return [...PKGS.map((p) => `packages/${p}`), ...OTHER_PKG_DIRS].reduce((text, dir) => {
+    const entry = new RegExp(`(\\n    "${dir}": \\{\\n      "name": "[^"]+",\\n      "version": ")[^"]+(")`);
+    if (!entry.test(text)) throw new Error(`bun.lock names no version for ${dir}`);
+    return text.replace(entry, (_, before: string, after: string) => `${before}${twin}${after}`);
+  }, lock);
 }
 
 /** Every MOSS `CFBundleShortVersionString:` / `CFBundleVersion:` in project.yml, not just the first — all but
