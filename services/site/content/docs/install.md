@@ -13,7 +13,7 @@ Each app has its own installer for each system. Install MOSS, MOSS Code, or both
 
 {{release-files}}
 
-`<version>` is the release's version number. The `.yml` files and the macOS `.zip` on the release page are for the apps' own updater; you don't need them.
+Each file is about 1 GB; the download page has the exact sizes. `<version>` is the release's version number. The `.yml` files and the macOS `.zip` on the release page are for the apps' own updater; you don't need them.
 
 ## macOS
 
