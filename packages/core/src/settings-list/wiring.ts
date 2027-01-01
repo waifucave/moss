@@ -84,7 +84,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "zone" | "jobs" | "telemetry" | "browserProxy" | "setBrowserProxy" | "botLan" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "unlockWho" | "takeUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "zone" | "jobs" | "reviewWay" | "setReviewWay" | "telemetry" | "browserProxy" | "setBrowserProxy" | "botLan" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "unlockWho" | "takeUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -196,6 +196,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     attachedPointer: o.attachedPointer, setAttachedPointer: o.setAttachedPointer, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),
     ...(o.zone ? { zone: o.zone } : {}),
     ...(o.jobs ? { jobs: o.jobs } : {}),
+    ...(o.reviewWay && o.setReviewWay ? { reviewWay: o.reviewWay, setReviewWay: o.setReviewWay } : {}),
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),
     ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),

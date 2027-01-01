@@ -354,7 +354,7 @@ import { movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { fullestWindow, planSourceOf } from "./agents/many-agents";
 import { personZone, pinZone, reportZone } from "./routines/person-zone";
-import { explicitInternalRolePin, internalRoleEffectiveTag, roleEffortFor, modelRoleInfo, setModelRole, clearProviderModel, attachedPointerFrom, browserProxyAddressFrom, browserProxyFrom, agentsPerBotFrom, helperLimitFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { explicitInternalRolePin, internalRoleEffectiveTag, roleEffortFor, modelRoleInfo, setModelRole, clearProviderModel, attachedPointerFrom, browserProxyAddressFrom, browserProxyFrom, agentsPerBotFrom, helperLimitFrom, reviewWayFrom, statusLabelsFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, appsWhileLockedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -448,6 +448,8 @@ import { ensurePluginRunFiles, lockPluginRunFolder, pluginBun, verifyPluginBun, 
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
 import { BashReviewer } from "./agent/reviewer";
+import { reviewerMethods } from "./approvals/reviewer-methods";
+import { UsagePricer } from "./usage/pricing";
 import { AuditLog } from "./peripheral/audit";
 import { PeripheralBroker, type PeripheralClass } from "./peripheral/broker";
 import { ProviderLink } from "./peripheral/provider-link";
@@ -2774,6 +2776,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   // The effort half, exactly as `titlesEffort` above (same getter shape, same fall-through rule).
   const reviewerEffort = (): string | undefined => internalRoleEffortFor(settings, "reviewer.model", settings?.reviewer?.model, boundSelection());
+  let reviewPricer: UsagePricer | undefined;
   const bashReviewer = internalRouter === null
     ? undefined
     : new BashReviewer({
@@ -2782,6 +2785,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // default rule's answer and RUNS — `providers/internal-router.ts`'s `ResolveOptions` has the full
         // argument, including why the other three internal roles deliberately do NOT do this.
         source: () => internalRouter!.resolve("reviewer.model", settings, { fallbackToDefault: true }),
+        // A command can be asked of the same provider's decision model first (`settings.reviewer.way`), read at every review.
+        way: () => reviewWayFrom(settings),
+        decisions: async (call) => internalRouter!.decisionsOf?.(call, settings),
+        price: (tag, used) => (reviewPricer ??= new UsagePricer()).price(undefined, tag, { input: used.input, output: used.output, cacheRead: 0, cacheWrite: 0 })?.costUsd,
         refreshCredentials: () => internalRouter!.view.refreshSoon(),
         model: reviewerModel, effort: reviewerEffort,
         boundProviderId: boundProviderIdForRoles, roleHealth,
@@ -4754,6 +4761,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     agentsPerBot: () => agentsPerBotFrom(settings),
     helperLimit: () => helperLimitFrom(settings),
+    reviewWay: () => reviewWayFrom(settings),
+    setReviewWay: async (way) => writeSettings((s) => ({ ...s, reviewer: { ...s.reviewer, way } })),
     setHelperLimit: async (helpers) => writeSettings((s) => ({ ...s, botAgents: { ...s.botAgents, helpers } })),
     talks: () => settings?.talks?.enabled === true, setTalks,
     // (On Wayland no agent has the screen, so there is nothing to switch.)
@@ -5304,6 +5313,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
     acting: () => computerUse?.anyActing() ?? false,
   }), laneMethodHandlers(agentCalls));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(reviewerMethods(() => bashReviewer)));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
   const movesThere = movedThere(moving);
   // (What the environment that shows a page or a screen can't see: how the phone is linked to this one.)

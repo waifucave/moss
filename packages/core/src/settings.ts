@@ -448,6 +448,9 @@ export const Settings = z.object({
   reviewer: z.object({
     enabled: z.boolean().optional(),
     model: ModelTagSchemaCore.optional(),
+    /** How it is asked about a command: its chat model, or the decision model of the same provider first. Absent, or a word this build doesn't know: the chat
+     *  model. Typed loosely, so that a later build's word never rolls the file back. */
+    way: z.string().optional(),
     allow: z.array(z.string()).optional(),
     // Phase 5e T4: per-class on/off, subordinate to `enabled` — an `enabled:false` reviewer
     // never runs regardless of what's set here (engine.ts ANDs reviewerEnabled with
@@ -957,7 +960,8 @@ export type Settings = z.infer<typeof Settings>;
  *   with them: without it a synced value would read as a "new tool" and fall back to Ask. `mcp.toolsOwner` stays local: it
  *   tracks which plugin installed on THIS computer gave a server's tools, and is cleared when that plugin goes. So does `mcp.toolsListed`:
  *   the engine writes it by itself, and two environments doing that would conflict over what nobody changed.
- * - `reviewer.allow` stays local: it is the reviewer's saved allow rules.
+ * - `reviewer.allow` stays local: it is the reviewer's saved allow rules. So does `reviewer.way`: whether a key can ask a decision model is this
+ *   environment's own.
  * - `toolSearch`, `worktree.baseRef`, `webSearch`, `workflows`, `cleaner.enabled`, `setup.dismissed`: plain preferences.
  * Local on purpose: `permissions` (levels, saved rules, development folders), `plugins` (trust consents, supervisor tuning; the
  * plugin list is lane KS3's), `mcpServers`/`outputStyle`/`memory` (moved to the runtime home), `computerUse` (app grants and
@@ -1599,6 +1603,11 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
 /** The stored `computers.mode`, as written (undefined: not set). The ONE reader; `newSessionShellMode` (tree/route.ts) turns it into
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
+
+/** How the command reviewer is asked (`reviewer.way`). */
+export function reviewWayFrom(s: Settings | null | undefined): "chat" | "decisions" {
+  return s?.reviewer?.way === "decisions" ? "decisions" : "chat";
+}
 
 /** Helpers in all coding sessions and chats on this environment. */
 export function helperLimitFrom(s: Settings | null | undefined): number {

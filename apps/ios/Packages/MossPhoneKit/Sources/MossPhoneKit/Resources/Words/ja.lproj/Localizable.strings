@@ -90,6 +90,7 @@
 "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。従来のデプロイ（APIバージョンを入力したもの）では使われません。";
 "A copy of another routine" = "他のルーチンのコピー";
 "A copy of it" = "ボットのコピー";
+"A decision model picks safe or one named risk, and is faster. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides." = "判断モデルは「安全」か、決められたリスクのどれか1つを選び、応答も速くなります。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。確信が持てないときは、チャットモデルが判断します。";
 "A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作ります。";
 "A message" = "メッセージ";
 "A message that was taken back" = "取り消されたメッセージ";
@@ -561,6 +562,7 @@
 "Channel or person" = "チャンネルまたは相手";
 "Chart" = "グラフ";
 "Chat" = "チャット";
+"Chat model" = "チャットモデル";
 "Chat or folder" = "チャットまたはフォルダ";
 "Chat shortened. Send a message to continue." = "チャットを要約しました。続けるにはメッセージを送信してください。";
 "Chats" = "チャット";
@@ -691,6 +693,7 @@
 "Command failed" = "コマンドが失敗しました";
 "Command safety check" = "コマンドの安全性チェック";
 "Command safety check effort" = "コマンドの安全性チェックの推論量";
+"Command safety check uses" = "コマンドの安全性チェックに使うモデル";
 "Command, as a skill" = "コマンドをスキルとして追加";
 "Commands" = "コマンド";
 "Compact" = "コンパクト";
@@ -948,6 +951,7 @@
 "Day" = "曜日";
 "Day and time" = "曜日と時刻";
 "Days" = "日";
+"Decision model" = "判断モデル";
 "Declined" = "拒否済み";
 "Default" = "デフォルト";
 "Default effort" = "既定の推論量";
@@ -1484,7 +1488,18 @@
 "It can’t be read right now." = "現在読み取れません。";
 "It changed since you looked. Look again." = "確認後に変更されました。もう一度探してください。";
 "It changes one of OpenCode's own agents." = "OpenCodeの標準エージェントを変更するものです。";
+"It could act through your other apps or the system." = "ほかのアプリやシステムを通じて操作が行われる可能性があります。";
+"It could change files outside the project." = "プロジェクトの外のファイルが変更される可能性があります。";
+"It could change the system or its safety settings." = "システムやその安全設定が変更される可能性があります。";
+"It could change what MOSS may do by itself." = "MOSSが確認なしでできることが変更される可能性があります。";
+"It could change which commands git runs." = "gitが実行するコマンドが変更される可能性があります。";
+"It could delete or overwrite your files for good." = "ファイルが元に戻せない形で削除または上書きされる可能性があります。";
 "It could not be sent. Try again." = "送信できませんでした。もう一度お試しください。";
+"It could read or change keys, passwords or sign-ins." = "キー、パスワード、サインイン情報が読み取られるか変更される可能性があります。";
+"It could run a program nobody has checked, or leave one running unseen." = "確認されていないプログラムが実行されるか、見えないところで動き続ける可能性があります。";
+"It could send something of yours to others." = "あなたの情報がほかの人に送られる可能性があります。";
+"It could spend money." = "お金が使われる可能性があります。";
+"It could stop programs that are running." = "実行中のプログラムが停止される可能性があります。";
 "It couldn’t be opened. It may have been moved, or your environment can’t be reached." = "開けませんでした。移動されたか、環境に接続できない可能性があります。";
 "It depends on the folder Claude Code runs in. Name the place under Private files." = "Claude Codeを実行するフォルダによって変わります。「非公開ファイル」で場所を指定してください。";
 "It doesn’t run any more. What its runs did stays." = "今後は実行しません。これまでの実行結果は残ります。";
@@ -1505,6 +1520,7 @@
 "It is on %@ now." = "%1$@に移動しました。";
 "It is on %lld now." = "%1$lldに移動しました。";
 "It is turned off there." = "元のエージェントでオフになっています。";
+"It isn't clear what it would do." = "何をするコマンドなのかはっきりしません。";
 "It keeps its own tools and is asked to hand out the work." = "独自のツールを使い、指示に応じて作業を割り振ります。";
 "It may have been moved, or your environment can’t be reached." = "移動されたか、環境に接続できない可能性があります。";
 "It may use some tools there only in part. Here it couldn't be kept to that." = "元のエージェントでは一部のツールの使い方が限られています。MOSSではその制限を適用できません。";
@@ -1526,6 +1542,7 @@
 "It will lie on %lld in %@." = "%1$lldの%2$@に置きます。";
 "It will lie on %lld in %lld." = "%1$lldの%2$lldに置きます。";
 "It works in a mode of its own there. Here it wouldn't." = "元のエージェントでは専用のモードで動作します。MOSSでは適用されません。";
+"It would run a script whose content can't be seen here." = "ここでは内容を確認できないスクリプトが実行されます。";
 "It's open again" = "再び開きました";
 "Item" = "項目";
 "Its" = "接続先：";
@@ -3387,6 +3404,10 @@
 "The provider kept this reasoning hidden." = "この推論はプロバイダーが非公開にしています。";
 "The provider still isn't ready. Wait a few minutes before sending another message." = "プロバイダーはまだ利用できません。数分待ってから次のメッセージを送信してください。";
 "The pull request stays open on GitHub." = "プルリクエストはGitHubで開いたままです。";
+"The reviewer didn't answer." = "安全性チェックから応答がありませんでした。";
+"The reviewer wrote: “{0}”" = "安全性チェックのモデルの説明：「{0}」";
+"The reviewer wrote: “%@”" = "安全性チェックのモデルの説明：「%1$@」";
+"The reviewer wrote: “%lld”" = "安全性チェックのモデルの説明：「%1$lld」";
 "The routines your bots made by themselves wait until it is new ({0}). Everything else goes on." = "ボットが自分で作ったルーチンは、利用枠が新しくなるまで（{0}）待ちます。それ以外は今までどおり動きます。";
 "The routines your bots made by themselves wait until it is new (%@). Everything else goes on." = "ボットが自分で作ったルーチンは、利用枠が新しくなるまで（%1$@）待ちます。それ以外は今までどおり動きます。";
 "The routines your bots made by themselves wait until it is new (%lld). Everything else goes on." = "ボットが自分で作ったルーチンは、利用枠が新しくなるまで（%1$lld）待ちます。それ以外は今までどおり動きます。";
@@ -3920,6 +3941,7 @@
 "Whose and order" = "作成者と並び順";
 "Whose models answer you. You paste its key once." = "モデルの提供元です。キーは一度貼り付けるだけです。";
 "Why" = "理由";
+"Why it asks" = "確認が必要な理由";
 "Width" = "幅";
 "Will summarise after this turn" = "このターンの後で要約します";
 "Windows key" = "Windowsキー";

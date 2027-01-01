@@ -93,6 +93,10 @@ export const JOB_MODELS = [
   ["model.cleaner", "pins.cleaner", "Session cleanup", "Session cleanup effort"],
 ] as const;
 
+export const REVIEW_WAY_TITLE = "Command safety check uses";
+export const REVIEW_WAY_HELP = "A decision model picks safe or one named risk, and is faster. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.";
+export const REVIEW_WAYS: SettingChoice[] = [{ value: "chat", title: "Chat model" }, { value: "decisions", title: "Decision model" }];
+
 export interface SettingsSources {
   zone?: {
     read(): { pin: string; device: string | null };
@@ -103,6 +107,9 @@ export interface SettingsSources {
     get(role: InternalJobRole): { model: string | null; explicit: boolean; effort: string | null; efforts: string[] | null; permitted: { models: string[] }[] };
     set(role: InternalJobRole, model?: string | null, effort?: string | null): void;
   };
+  /** How the command reviewer is asked (`settings.reviewer.way`), and its writer. */
+  reviewWay?(): "chat" | "decisions";
+  setReviewWay?(way: "chat" | "decisions"): Promise<void>;
   telemetry?: Reporting;
   alerts?: {
     ready(): boolean;
@@ -343,14 +350,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
     const { model, explicit, effort, efforts } = s.jobs!.get(role);
     return { id, role, title, effortTitle, model, explicit, effort, efforts };
   });
-  return { self, jobs, zone: s.zone?.read(), browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, unlockWho: s.unlockWho?.() ?? [], whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  return { self, jobs, reviewWay: s.reviewWay?.(), zone: s.zone?.read(), browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, unlockWho: s.unlockWho?.() ?? [], whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "takeUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "setReviewWay" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "takeUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -487,6 +494,13 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     put({ ...common, id: id + ".effort", title: effortTitle, choices, value: effort ?? "default" }, async value => {
       s.jobs!.set(role, undefined, value === "default" ? null : String(value));
     });
+    if (role === "reviewer.model" && state.reviewWay !== undefined && s.setReviewWay !== undefined) {
+      const setWay = s.setReviewWay;
+      put({ ...common, id: "model.reviewer.way", title: REVIEW_WAY_TITLE, help: REVIEW_WAY_HELP, choices: REVIEW_WAYS, value: state.reviewWay, belongs: "computer" }, async value => {
+        if (value !== "chat" && value !== "decisions") throw new ContractError("invalid", `${REVIEW_WAY_TITLE} takes one of its choices`);
+        await setWay(value);
+      });
+    }
   }
 
   const own = state.localModel;

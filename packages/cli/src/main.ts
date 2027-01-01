@@ -308,11 +308,11 @@ async function openPluginDaemonDoor(): Promise<MossClient | undefined> {
 }
 
 /** The v1 `cli` request for `moss code`, `moss task` and the like (v1-call.ts). */
-function v1CliCall(clientName: string) {
+function v1CliCall(clientName: string, timeoutMs?: number) {
   return makeV1CliCall(clientName, {
     socketPath, endpointAnswers, mossCall: (e, h, m, p, t) => mossCall(e, h, m, p, t, heardHello),
     token: () => new KeychainSecretStore().get(TOKEN_NAMES.harness).then((t) => t ?? undefined, () => undefined),
-  });
+  }, timeoutMs);
 }
 
 /** The same, held open for a command that asks many times. The running engine only, as `v1CliCall`. */
@@ -4635,6 +4635,11 @@ if (import.meta.main) {
       process.exitCode = 1;
     }
     break;
+  }
+  case "reviewer": {
+    // Two model calls for each command, each within the reviewer's own time.
+    const { runReviewer } = await import("./reviewer-cli");
+    process.exit(await runReviewer(argv.slice(1), { call: v1CliCall("moss-reviewer", 60_000), out: (l) => console.log(l), err: (l) => console.error(l) }));
   }
   case "settings": {
     // The one settings list (G1): this environment's and the others', the same entries as the app's Settings.

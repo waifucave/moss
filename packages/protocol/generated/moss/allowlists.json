@@ -720,6 +720,7 @@
       "point.list",
       "protocol.hello",
       "release.status",
+      "reviewer.compare",
       "routine.list",
       "routine.runNow",
       "routine.runs",

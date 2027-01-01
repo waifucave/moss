@@ -287,7 +287,7 @@ public struct CardView: View {
     @ViewBuilder private func field(_ name: String, _ value: SealedValue, open: Bool, labelled heading: Bool = true) -> some View {
         labelled(heading ? name : nil) {
             switch value {
-            case .text(let t): cutText(t, name: name, limit: Card.Cut.text, open: open).font(.callout)
+            case .text(let t): cutText(name == "risk" ? cardWords(t) : t, name: name, limit: Card.Cut.text, open: open).font(.callout)
             // Words that came as code (a task, instructions) read as words.
             case .code(let c, _) where value.isProse: cutText(c, name: name, limit: Card.Cut.text, open: open).font(.callout)
             case .code(let c, _):

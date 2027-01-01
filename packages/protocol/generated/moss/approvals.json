@@ -2,6 +2,144 @@
   "area": "approvals",
   "owner": "C",
   "methods": {
+    "reviewer.compare": {
+      "doc": "From the person's terminal: what the command reviewer's chat model and its provider's decision model each say of one command, with the time and the cost. The command is never run, kept or logged.",
+      "owner": "C",
+      "direction": "to-daemon",
+      "roles": [
+        "cli"
+      ],
+      "userOnly": true,
+      "noSessions": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "cwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "object",
+            "properties": {
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "safe",
+                  "unsafe",
+                  "unsure",
+                  "refused",
+                  "failed"
+                ]
+              },
+              "ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "costUsd": {
+                "type": "number",
+                "minimum": 0
+              },
+              "risk": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "safe": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "verdict",
+              "ms"
+            ],
+            "additionalProperties": false
+          },
+          "decision": {
+            "type": "object",
+            "properties": {
+              "verdict": {
+                "type": "string",
+                "enum": [
+                  "safe",
+                  "unsafe",
+                  "unsure",
+                  "refused",
+                  "failed"
+                ]
+              },
+              "ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "costUsd": {
+                "type": "number",
+                "minimum": 0
+              },
+              "risk": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "safe": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "verdict",
+              "ms"
+            ],
+            "additionalProperties": false
+          },
+          "models": {
+            "type": "object",
+            "properties": {
+              "chat": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "decision": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "chat",
+          "models"
+        ],
+        "additionalProperties": false
+      }
+    },
     "card.list": {
       "doc": "Every pending card with its sealed fields, for the app's main process and the iOS app; to the person's own terminal those of the conversations it follows, to read.",
       "owner": "C",

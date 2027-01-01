@@ -167,6 +167,9 @@ class PhoneWordsTest {
         PhoneWords.bind(RuntimeEnvironment.getApplication(), "ja-JP")
         assertEquals("Fernが確認を求めています：Studioでmossの「Generate image」を使い、料金のかかる操作をする", cardWords(line))
         assertEquals("MOSS Picturesを使いますか？", cardWords("Use MOSS Pictures?"))
+        // Why the reviewer has it asked: a model's sentence stays as it is, MOSS's own risk is said.
+        assertEquals("安全性チェックのモデルの説明：「It deletes a folder.」", cardWords("The reviewer wrote: “It deletes a folder.”"))
+        assertEquals("お金が使われる可能性があります。", cardWords("It could spend money."))
         assertEquals("あなたの画像3枚がGoogleに送られます。", cardWords("Three of your pictures go to Google."))
         assertEquals("料金" to "約$0.134", cardRowWords("Price", "About $0.134"))
         assertEquals("料金" to "約$0.05から", cardRowWords("Price", "From about $0.05"))
