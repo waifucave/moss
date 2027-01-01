@@ -71,6 +71,7 @@ gh workflow run real-update.yml --ref <branch>
 4. **Put together and looked at:**
 
    ```sh
+   test "$(gh run view <the release run> --json conclusion -q .conclusion)" = success      # the Windows files are kept before they are installed and checked
    in=~/moss-1.111.1; gh run download <the release run> --dir "$in" -p 'moss-win-beta' -p 'moss-linux-x64-beta' -p 'moss-linux-arm64-beta'
    dirs="apps/desktop/out/dist,$in/moss-win-beta,$in/moss-linux-x64-beta,$in/moss-linux-arm64-beta"
    scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs" --dry-run --render-to "$in/render"
