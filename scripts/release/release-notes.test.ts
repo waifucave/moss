@@ -1,13 +1,14 @@
 // The release's notes: the name line, the owner's file (releases/moss-notes/<version>.md), then the bundled programs' section; --create-draft
 // stops without the file; --dry-run prints the whole notes, or says there is no file. In-process, on a temp root and a fixture folder.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installersOf, RELEASE_OSES } from "./artifacts";
 import { writeReleaseFixture } from "./fixture";
 import { main, noNotesReason, notesPath, ownerNotes, promotedNotes, releaseNotes, sourceOfBundledPrograms } from "./publish";
 
-const VERSION = "1.2.3";
+const VERSION = "1.2.3", ROOT = join(import.meta.dir, "..", "..");
 const made: string[] = [];
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
@@ -92,11 +93,23 @@ describe("the release's notes file (scripts/release/publish.ts)", () => {
     expect(b.out).not.toContain("no release notes file");
   });
 
-  test("the template carries its three sections and the two lines verbatim", () => {
+  test("the template holds its sections, and names a package manager only as a reminder until it has the version", () => {
     const t = readFileSync(join(import.meta.dir, "..", "..", "releases", "moss-notes", "TEMPLATE.md"), "utf8");
-    for (const h of ["## What's in it", "## Install", "## Known limits"]) expect(t).toContain(h);
-    expect(t).toContain("Computer use is Mac-only in this release.");
+    for (const h of ["## What's new", "## Install", "## Known limits", "## 日本語"]) expect(t).toContain(h);
     expect(t).toContain("Windows on ARM runs the x64 build, untested.");
-    expect(t).toContain("Homebrew (waifucave/homebrew-moss), winget (waifucave.MOSSCode, waifucave.MOSS), and the apt and dnf repositories");
+    expect(t.replace(/<!--[\s\S]*?-->/g, "")).not.toMatch(/Homebrew|winget|apt and dnf/);
+  });
+
+  // Every version's own notes: a name that isn't a file of that release sends a person to a page that isn't there.
+  const written = readdirSync(join(ROOT, "releases", "moss-notes")).filter((n) => /^\d+\.\d+\.\d+\.md$/.test(n));
+  for (const file of written) test(`${file} names every installer as the release does, in English and Japanese, and no comment of the template is left`, () => {
+    const version = file.slice(0, -3), t = ownerNotes(ROOT, version)!;
+    const shipped = RELEASE_OSES.flatMap((os) => installersOf(version, os));
+    const named = [...t.matchAll(/`([^`\s]+\.(?:dmg|exe|deb|rpm|AppImage))`/g)].map((m) => m[1]!).filter((n) => !/^[._-]/.test(n));
+    expect(named.length).toBeGreaterThan(0);
+    for (const n of named) expect(shipped).toContain(n);
+    for (const kind of ["dmg", "exe", "deb", "rpm", "AppImage"]) for (const app of ["MOSS", "MOSS Code"]) expect([kind, app, named.some((n) => n.endsWith(`.${kind}`) && /^moss[-_]code/i.test(n) === (app === "MOSS Code"))]).toEqual([kind, app, true]);
+    expect(t).toContain("## 日本語");
+    expect(t).not.toContain("<!--");
   });
 });
