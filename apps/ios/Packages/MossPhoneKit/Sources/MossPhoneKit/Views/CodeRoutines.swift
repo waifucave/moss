@@ -166,9 +166,9 @@ private struct ScheduleEditor: View {
             .disabled(form.saving)
             .navigationTitle(form.original == nil ? phoneText("New routine") : phoneText("Edit routine")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { BarButton(words: phoneText("Cancel"), sign: .close, large: letters.isAccessibilitySize) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(form.original == nil ? phoneText("Create") : phoneText("Save")) { Task { if await form.save() { dismiss() } } }
+                    BarButton(words: form.original == nil ? phoneText("Create") : phoneText("Save"), sign: .check, large: letters.isAccessibilitySize) { Task { if await form.save() { dismiss() } } }
                         .disabled(!form.canSave).accessibilityLabel(form.original == nil ? phoneText("Create routine") : phoneText("Save"))
                         .accessibilityIdentifier("code-routine-save")
                 }
@@ -184,7 +184,7 @@ private struct ScheduleEditor: View {
                             }.padding().frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .navigationTitle("Folder")
-                        .toolbar { Button("Cancel") { self.place = nil } }
+                        .toolbar { BarButton(words: phoneText("Cancel"), sign: .close, large: letters.isAccessibilitySize) { self.place = nil } }
                     }.tint(.primary)
                 }
             }

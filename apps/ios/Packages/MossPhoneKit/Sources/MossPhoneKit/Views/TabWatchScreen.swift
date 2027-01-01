@@ -22,6 +22,7 @@ public struct TabWatchScreen: View {
     var again: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var letters
 
     public init(model: TabWatchModel) { self.model = model }
     init(model: TabWatchModel, within: Bool, filled: Bool = false, barred: Bool = false) { self.model = model; self.within = within; self.filled = filled; self.barred = barred }
@@ -53,6 +54,9 @@ public struct TabWatchScreen: View {
 
     /// While the person holds the tab the keyboard is up: what gives it back stands over the keys at every size of the letters, and isn't scrolled to.
     private var atFoot: Bool { !within && model.held && model.pointing == nil }
+    /// At the accessibility sizes the keys and that button leave no room under the picture: what only says how things stand is left out until the tab is given
+    /// back, and Give back says it.
+    private var crowded: Bool { atFoot && letters.isAccessibilitySize && model.state == .live }
 
     private var parts: some View {
         VStack(spacing: 12) {
@@ -113,10 +117,10 @@ public struct TabWatchScreen: View {
         VStack(spacing: 12) {
             if let page = model.pointing { PointControls(model: model, page: page) { if let added { added() } else { dismiss() } } }
             else {
-                status
+                if !crowded { status }
                 control
             }
-            if model.tab.heldByUser {
+            if model.tab.heldByUser, !crowded {
                 Text("You are using this tab on your environment.").font(.footnote).foregroundStyle(Theme.subtle)
             }
         }
@@ -164,7 +168,7 @@ public struct TabWatchScreen: View {
     /// Take over, and while it is held the line that says so and Give back.
     @ViewBuilder private var control: some View {
         VStack(spacing: 8) {
-            if model.held {
+            if model.held, !crowded {
                 Text(phoneText(TabWatchModel.holdingWords)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                     .accessibilityIdentifier("tab-holding-note")
             }
@@ -180,13 +184,22 @@ public struct TabWatchScreen: View {
         }
     }
 
+    /// At the accessibility sizes they stand under each other by the size itself: chosen by what fits, the words of Give back were made anew at another size,
+    /// and the system's check then counted a text that may be cut and could name none.
     private var buttons: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { point; hold; resize }
-            VStack(spacing: 8) {
-                hold
-                HStack(spacing: 12) { point; resize }
+        Group {
+            if letters.isAccessibilitySize { stacked } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { point; hold; resize }
+                    stacked
+                }
             }
+        }
+    }
+    private var stacked: some View {
+        VStack(spacing: 8) {
+            hold
+            HStack(spacing: 12) { point; resize }
         }
     }
 
@@ -240,10 +253,11 @@ struct TakeOverButton: View {
 private struct SheetBar: ViewModifier {
     let shown: Bool
     let done: () -> Void
+    @Environment(\.dynamicTypeSize) private var letters
     func body(content: Content) -> some View {
         if shown {
             content.navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { done() } } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { done() } } }
         } else { content }
     }
 }

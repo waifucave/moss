@@ -71,6 +71,7 @@ private struct NativeFilePage: View {
     var onEdit: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.codeAppearance) private var appearance
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var part: CodeTextPage?
     @State private var read = false
     @State private var offsets = [0]
@@ -100,8 +101,8 @@ private struct NativeFilePage: View {
             }
             .fileTitle(url.lastPathComponent)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }
+                ToolbarItem(placement: .cancellationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { dismiss() } }
+                if let onEdit { ToolbarItem(placement: .primaryAction) { BarButton(words: phoneText("Edit"), sign: .pencil, large: letters.isAccessibilitySize, action: onEdit).accessibilityIdentifier("edit-file") } }
                 ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: offsets.last) {
@@ -140,6 +141,7 @@ private struct MadeFilePage: View {
     let url: URL
     var onEdit: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var document: MadeContent?
     @State private var source = false
     @State private var failed = false
@@ -162,8 +164,8 @@ private struct MadeFilePage: View {
             }
             .fileTitle(url.lastPathComponent)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                if let onEdit { ToolbarItem(placement: .primaryAction) { Button("Edit", action: onEdit).accessibilityIdentifier("edit-file") } }
+                ToolbarItem(placement: .cancellationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { dismiss() } }
+                if let onEdit { ToolbarItem(placement: .primaryAction) { BarButton(words: phoneText("Edit"), sign: .pencil, large: letters.isAccessibilitySize, action: onEdit).accessibilityIdentifier("edit-file") } }
                 ToolbarItem(placement: .primaryAction) { ShareLink(item: url) { Label(phoneText("Share or save"), moss: .share) } }
             }
             .task(id: url) {

@@ -19,11 +19,25 @@ struct NameContrast {
         "worst \(String(format: "%.1f", worst)) to 1 at \(Int(at.x)), \(Int(at.y)); letters \(ink), ground there \(ground), \(spots) spots read"
     }
 
+    /// The words of a button in the system's bar at the usual text size, which has its own weight: the one that fits best. (One that doesn't may lie on bare
+    /// ground, and reads as nothing.)
+    static func readInBar(_ name: String, in frame: CGRect, of image: UIImage) -> NameContrast? {
+        var best: NameContrast?
+        for weight in [UIFont.Weight.medium, .semibold, .regular] {
+            let font = UIFont.systemFont(ofSize: 17, weight: weight), wide = NSAttributedString(string: name, attributes: [.font: font]).size()
+            guard wide.width <= frame.width + 1, wide.height <= frame.height + 1,
+                  let found = read(name, in: frame, somewhere: true, size: nil, font: font, of: image) else { continue }
+            if found.worst >= needed { return found }
+            if found.worst > best?.worst ?? 0 { best = found }
+        }
+        return best
+    }
+
     /// `frame`: the text's own, or (`somewhere`) a place it stands in. `size`: the letters' size, nil for the usual one.
-    static func read(_ name: String, in frame: CGRect, somewhere: Bool = false, size: String?, of image: UIImage) -> NameContrast? {
+    static func read(_ name: String, in frame: CGRect, somewhere: Bool = false, size: String?, font: UIFont? = nil, of image: UIImage) -> NameContrast? {
         guard let shot = Shot(image) else { return nil }
         let scale = image.scale, trait = UITraitCollection(preferredContentSizeCategory: size.map { UIContentSizeCategory(rawValue: $0) } ?? .large)
-        let text = NSAttributedString(string: name, attributes: [.font: UIFont.preferredFont(forTextStyle: .body, compatibleWith: trait)])
+        let text = NSAttributedString(string: name, attributes: [.font: font ?? UIFont.preferredFont(forTextStyle: .body, compatibleWith: trait)])
         let wide = text.size()
         // Another font or another size than the one it is drawn in: nothing would fit.
         if !somewhere, abs(wide.width - frame.width) > 1.5 || abs(wide.height - frame.height) > 1.5 { return nil }

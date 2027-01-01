@@ -15,6 +15,7 @@ struct DirectorySheet: View {
     let sessions: SessionsListModel
     let pick: (SessionRow) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
     var body: some View {
         NavigationStack {
             Group {
@@ -30,7 +31,7 @@ struct DirectorySheet: View {
                 }
             }
             .navigationTitle(phoneText(place.rawValue)).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { dismiss() } } }
         }.tint(.primary)
     }
 }

@@ -164,9 +164,9 @@ struct PageSizeSheet: View {
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Size").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { BarButton(words: phoneText("Cancel"), sign: .close, large: letters.isAccessibilitySize) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply") {
+                    BarButton(words: phoneText("Apply"), sign: .check, large: letters.isAccessibilitySize) {
                         guard let size else { return }
                         Task { await model.show(size) }
                         dismiss()
