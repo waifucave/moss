@@ -263,10 +263,30 @@ public actor CoreEngineClient: EngineClient {
         } catch { return index }
     }
 
+    /// The environment in use is being changed for another. That takes seconds when the one left doesn't answer (its network has to close first), and
+    /// the screens go on asking how the link does: whoever would open one then waits here, or it would be to the environment that is left, and the one
+    /// that was chosen would never be dialled.
+    private var changes = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private func beginChange() { changes += 1 }
+    private func endChange() {
+        changes -= 1
+        guard changes == 0 else { return }
+        let all = waiting
+        waiting = []
+        for w in all { w.resume() }
+    }
+    private func changed() async {
+        while changes > 0 { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    /// The caller has waited for `changed()`.
     private func ensureActiveCore() async throws -> (HostIndex.Slot, CoreLink)? {
         let idx = try await ensureIndex()
         guard let activeId = idx.activeId, let slot = idx.slots.first(where: { $0.id == activeId }) else { return nil }
         if let core, activePrefix == slot.prefix { return (slot, core) }
+        beginChange()
+        defer { endChange() }
         if core != nil { await disconnectActiveCore() }
         let opened = try openCore(prefix: slot.prefix)
         core = opened
@@ -285,11 +305,11 @@ public actor CoreEngineClient: EngineClient {
         generation += 1
         up = false
         lastUp = nil
-        if let existing = core, existing !== keeping {
-            await existing.shutdown()
-        }
+        // Let go of before it closes: a link still being opened on it finds that it isn't the one in use.
+        let existing = core
         core = nil
         computer = nil
+        if let existing, existing !== keeping { await existing.shutdown() }
     }
 
     private func clearActiveState() {
@@ -316,6 +336,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// Connects to the active paired host, if there is one and no link is kept yet. Safe to call often.
     public func start() async {
+        await changed()
         guard conn == nil else { return }
         guard let (slot, activeCore) = try? await ensureActiveCore(), let c = try? record(of: slot, in: activeCore) else { return }
         computer = c
@@ -409,6 +430,8 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func linkReach() async -> LinkReach {
+        // Another environment is being opened: nothing is known of it yet.
+        if changes > 0 { return .trying }
         if conn == nil { await start() }
         keepLog()
         // Not even opened (the Keychain is locked, or its pairing is gone): nothing is being tried.
@@ -893,6 +916,7 @@ public actor CoreEngineClient: EngineClient {
 
     public var pairedComputer: PairedComputer? {
         get async {
+            await changed()
             do {
                 guard let (slot, activeCore) = try await ensureActiveCore(),
                       let c = try record(of: slot, in: activeCore) else { return nil }
@@ -949,14 +973,19 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func selectHost(id: String) async throws -> PairedComputer {
+        await changed()
         var idx = try await ensureIndex()
         guard let slot = idx.slots.first(where: { $0.id == id }) else { throw PairingError.unreachable }
         if idx.activeId == id, let activeCore = core, activePrefix == slot.prefix, let c = computer {
             if conn == nil { await connect(activeCore, c) }
             return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
         }
+        beginChange()
+        defer { endChange() }
         await disconnectActiveCore()
         clearActiveState()
+        // (Environments may have come in while the link closed.)
+        idx = hostIndex ?? idx
         idx.activeId = slot.id
         hostIndex = idx
         try? saveHostIndex(idx)
@@ -976,6 +1005,7 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func removeHost(id: String) async -> PairedComputer? {
+        await changed()
         var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
         guard let pos = idx.slots.firstIndex(where: { $0.id == id }) else { return await pairedComputer }
         let removed = idx.slots.remove(at: pos)
@@ -999,6 +1029,8 @@ public actor CoreEngineClient: EngineClient {
             return await pairedComputer
         }
 
+        beginChange()
+        defer { endChange() }
         if let activeCore = core {
             if shared { forget(removed, in: activeCore) }
             else { for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) } }
@@ -1236,8 +1268,11 @@ public actor CoreEngineClient: EngineClient {
         if idx.activeId == slot.id {
             if conn?.state() != .up {
                 // The place the code says, then the link opened again from there.
+                beginChange()
                 await disconnectActiveCore()
-                guard await takePlace(qr, slot) else { await start(); return .no }
+                let placed = await takePlace(qr, slot)
+                endChange()
+                guard placed else { await start(); return .no }
                 await start()
                 guard let conn else { return .no }
                 guard let up = await comesUp(conn) else { return .silent(slot) }
@@ -1303,6 +1338,9 @@ public actor CoreEngineClient: EngineClient {
             throw PairingError.unreachable
         }
         // Switch cleanly to the newly added host without touching any earlier host's keys in the Keychain.
+        await changed()
+        beginChange()
+        defer { endChange() }
         await disconnectActiveCore(keeping: pending.core)
         clearActiveState()
         var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
@@ -1374,6 +1412,8 @@ public actor CoreEngineClient: EngineClient {
         if let activeCore = core {
             for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
         }
+        beginChange()
+        defer { endChange() }
         await disconnectActiveCore()
         hostIndex = HostIndex(slots: [], activeId: nil)
         activePrefix = ""
