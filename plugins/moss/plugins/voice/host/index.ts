@@ -244,7 +244,7 @@ const listenerId = (e: PointEntry): string => `${e.pluginId}#${e.entryId}`;
 
 export interface Listener { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; /** The one the person picked. */ chosen?: true; unsaid?: true; languages?: string[]; about?: string; price?: string; /** It writes down what is said now. */ used?: true; entry: Provider }
 /** One choice of a setting whose choices this plugin names (`SettingSchema`'s `choices`). */
-interface Choice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true; family?: ModelFamily["family"]; maker?: string; model?: string; provider?: string }
+interface Choice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true; family?: ModelFamily["family"]; maker?: string; model?: string; providerName?: string }
 /** What decides who writes down what is said: the providers that could, the one the person picked and the language he speaks. */
 async function listening(): Promise<{ all: Provider[]; chosen: string | undefined; language: string | undefined }> {
   const a = need();
@@ -274,7 +274,7 @@ export async function listenerNow(): Promise<Listener | undefined> {
 }
 
 /** What a choice says of the model it is, where the catalog has it. */
-const modelWords = (kind: "speech" | "voice", id: string | undefined, provider: string): Partial<Choice> => { const of = id === undefined ? undefined : familyOf(kind, id); return of === undefined ? {} : { ...of, provider }; };
+const modelWords = (kind: "speech" | "voice", id: string | undefined, providerName: string): Partial<Choice> => { const of = id === undefined ? undefined : familyOf(kind, id); return of === undefined ? {} : { ...of, providerName }; };
 
 const wanted = new Wanted({
   chosen: async () => need().settings.get<string>("listener").catch(() => undefined),

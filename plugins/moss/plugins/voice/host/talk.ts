@@ -47,7 +47,7 @@ export interface TalkHostDeps {
 }
 
 /** One that could hold a talk, as Settings, Voice lists it. */
-export interface TalkHolder { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; about?: string; price?: string; used?: true; /** Which model it is, where the catalog has it. */ of?: ModelFamily & { provider: string } }
+export interface TalkHolder { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; about?: string; price?: string; used?: true; /** Which model it is, where the catalog has it. */ of?: ModelFamily & { providerName: string } }
 /** Why one can't: `unasked` where it couldn't say. */
 interface NotReady { why: string; needs?: "key" | "new-key"; unasked?: true }
 /** Nobody to hold a talk, for the person to set up. */
@@ -127,7 +127,7 @@ export class TalkHost {
         words: h.model.words, row: {
           id: h.id, name: `${h.name} ${h.model.title}`, ready: not === undefined, ...(not !== undefined ? { why: not.why } : {}), ...(not?.needs !== undefined ? { needs: not.needs } : {}),
           ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), price: h.model.detail ?? "No price is known.",
-          ...(used?.id === h.id ? { used: true as const } : {}), ...(of !== undefined ? { of: { ...of, provider: h.name } } : {}),
+          ...(used?.id === h.id ? { used: true as const } : {}), ...(of !== undefined ? { of: { ...of, providerName: h.name } } : {}),
         },
       };
     }));

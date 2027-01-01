@@ -484,7 +484,7 @@ describe("the order of the lists a model is picked from", () => {
     expect((await host.ui.listeners()).map((l) => l.id)).toEqual(said.map((c) => c.value));
     expect(said.find((c) => c.now)?.value).toBe("moss/fish-audio#fish-audio");
     const of = { family: { id: "gpt-transcribe", name: "GPT Transcribe" }, maker: "OpenAI", model: "gpt-transcribe" };
-    expect(said.slice(1, 3)).toEqual([{ value: "moss/model-openai#openai", title: "OpenAI", ...of, provider: "OpenAI" }, { value: "moss/model-openrouter#openrouter", title: "OpenRouter", ...of, provider: "OpenRouter" }]);
+    expect(said.slice(1, 3)).toEqual([{ value: "moss/model-openai#openai", title: "OpenAI", ...of, providerName: "OpenAI" }, { value: "moss/model-openrouter#openrouter", title: "OpenRouter", ...of, providerName: "OpenRouter" }]);
     expect([said[0]!.family, said[5]!.family]).toEqual([undefined, undefined]);
   });
 

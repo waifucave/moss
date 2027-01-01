@@ -90,7 +90,7 @@ export const SettingChoice = z.object({
   family: z.object({ id: utf16(64, 1), name: utf16(100, 1) }).optional(),
   maker: utf16(100, 1).optional(),
   model: utf16(200, 1).optional(),
-  provider: utf16(128, 1).optional(),
+  providerName: utf16(128, 1).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
 

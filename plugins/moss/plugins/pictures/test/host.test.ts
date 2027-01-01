@@ -303,7 +303,7 @@ describe("GenerateImage", () => {
     start({ ...w.api, points: { ...w.api.points, call: (async (p: string, e: { entryId: string }, handler: string, args: Record<string, unknown>) => (handler === "models" ? listed[e.entryId] : call(p, e as never, handler, args))) as never } } as never);
     const said = await modelChoices();
     expect(said.map((c) => c.title)).toEqual(["Cheapest ready", "OpenAI GPT Image 2.6 Flare", "OpenAI GPT Image 2", "Google Nano Banana 3", "Google New"]);
-    expect(said[1]).toEqual({ value: "moss/model-openai#openai#openai/gpt-image-2.6-flare", title: "OpenAI GPT Image 2.6 Flare", detail: "billed by tokens", off: "add your key in Settings first", family: { id: "gpt-image", name: "GPT Image" }, maker: "OpenAI", model: "gpt-image-2.6-flare", provider: "OpenAI" });
+    expect(said[1]).toEqual({ value: "moss/model-openai#openai#openai/gpt-image-2.6-flare", title: "OpenAI GPT Image 2.6 Flare", detail: "billed by tokens", off: "add your key in Settings first", family: { id: "gpt-image", name: "GPT Image" }, maker: "OpenAI", model: "gpt-image-2.6-flare", providerName: "OpenAI" });
     expect(said[4]!.family).toBeUndefined();
   });
 

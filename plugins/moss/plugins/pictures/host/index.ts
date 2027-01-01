@@ -167,7 +167,7 @@ export function pictures(api: PicturesApi, now: () => number = Date.now) {
   return { offered, ready, pick };
 }
 
-interface Choice extends Partial<ModelFamily> { value: string; title: string; detail?: string; off?: string; now?: true; provider?: string }
+interface Choice extends Partial<ModelFamily> { value: string; title: string; detail?: string; off?: string; now?: true; providerName?: string }
 
 let given: PicturesApi | undefined;
 export function start(api: HostPluginApi): void {
@@ -182,7 +182,7 @@ export async function modelChoices(): Promise<Choice[]> {
   const out: Choice[] = [{ value: "", title: "Cheapest ready" }];
   for (const { entry, model } of inFamilyOrder("image", all, (x) => x.model.id)) {
     const can = await p.ready(entry), of = familyOf("image", model.id);
-    out.push({ value: valueOf(entry, model), title: `${nameOf(entry)} ${model.title}`, detail: model.usd === undefined ? "billed by tokens" : `about $${amount(model.usd)} a picture`, ...(can.ready ? {} : { off: can.why ?? "not set up" }), ...(of !== undefined ? { ...of, provider: nameOf(entry) } : {}) });
+    out.push({ value: valueOf(entry, model), title: `${nameOf(entry)} ${model.title}`, detail: model.usd === undefined ? "billed by tokens" : `about $${amount(model.usd)} a picture`, ...(can.ready ? {} : { off: can.why ?? "not set up" }), ...(of !== undefined ? { ...of, providerName: nameOf(entry) } : {}) });
   }
   return out;
 }
