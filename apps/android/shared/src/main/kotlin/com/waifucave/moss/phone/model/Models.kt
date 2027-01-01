@@ -683,7 +683,26 @@ class AlreadyPairedException(val host: PairedComputer) : Exception("already pair
  * the screen has been up. [CantReach]: several tries over every way known reached nothing (it goes on trying). [NotPaired]: the
  * environment answers, and says it isn't paired with this phone.
  */
-enum class LinkReach { Up, Trying, CantReach, NotPaired }
+enum class LinkReach {
+    Up, Trying, CantReach, NotPaired,
+    /** Nothing is even tried: this phone can't use its own entry for the environment, and why ([EntryTrouble]). */
+    CantOpenLocked, CantOpenGone, CantOpenNetwork;
+
+    val trouble: EntryTrouble? get() = when (this) { CantOpenLocked -> EntryTrouble.Locked; CantOpenGone -> EntryTrouble.Gone; CantOpenNetwork -> EntryTrouble.Network; else -> null }
+}
+
+/** Why this phone can't use the entry it has for an environment. That says nothing about the environment. */
+enum class EntryTrouble {
+    /** The phone was started and not unlocked yet: its keys can't be read. */
+    Locked,
+    /** What it kept of the pairing isn't there any more, or can't be read. */
+    Gone,
+    /** The phone gives the app no network to dial on. */
+    Network,
+}
+
+/** The environment that was chosen has an entry here that can't be used. */
+class EntryNotOpened(val trouble: EntryTrouble) : Exception("the entry can't be opened")
 
 /** What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use). */
 /** Only prompt metadata crosses the event and UI state boundaries. */

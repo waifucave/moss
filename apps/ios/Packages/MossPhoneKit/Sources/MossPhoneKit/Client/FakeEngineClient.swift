@@ -2669,6 +2669,14 @@ public actor FakeEngineClient: EngineClient {
         if let reach { return reach }
         return await connectionState() == .connected ? .up : .cantReach
     }
+    /// The environment that answers when the one in use doesn't (`goToOneThatAnswers`), when a test sets it: asked for once.
+    private var answering: PairedComputer?
+    public func setAnswering(_ c: PairedComputer?) { answering = c }
+    public func goToOneThatAnswers() async -> PairedComputer? {
+        switch await linkReach() { case .up, .trying: return nil; default: break }
+        defer { answering = nil }
+        return answering
+    }
     private var seqs: [String: Int] = [:]
     private var followedSeq: [String: Int] = [:]
     private var followOrder: [String] = []

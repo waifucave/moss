@@ -749,6 +749,24 @@ public enum LinkReach: Hashable, Sendable {
     case cantReach
     /// The environment answers, and says it isn't paired with this phone.
     case notPaired
+    /// Nothing is even tried: this phone can't use its own entry for the environment, and why.
+    case cantOpen(EntryTrouble)
+}
+
+/// Why this phone can't use the entry it has for an environment. That says nothing about the environment.
+public enum EntryTrouble: Hashable, Sendable {
+    /// The phone was started and not unlocked yet: its keys can't be read.
+    case locked
+    /// What it kept of the pairing isn't there any more, or can't be read.
+    case gone
+    /// The phone gives the app no network to dial on.
+    case network
+}
+
+/// The environment that was chosen has an entry here that can't be used.
+public struct EntryNotOpened: Error, Sendable {
+    public let trouble: EntryTrouble
+    public init(trouble: EntryTrouble) { self.trouble = trouble }
 }
 
 /// The code scanned is of an environment this phone is paired with already, and it was reached: nothing to pair.

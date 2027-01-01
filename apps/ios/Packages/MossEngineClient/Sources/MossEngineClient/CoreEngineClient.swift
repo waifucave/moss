@@ -27,6 +27,8 @@ public actor CoreEngineClient: EngineClient {
             var name: String
             var deviceName: String
             var environmentID: String? = nil
+            /// Its engine is a development copy's (`profile.dev` in its features), as it last said.
+            var dev: Bool? = nil
         }
         var slots: [Slot]
         var activeId: String?
@@ -338,9 +340,31 @@ public actor CoreEngineClient: EngineClient {
     public func start() async {
         await changed()
         guard conn == nil else { return }
-        guard let (slot, activeCore) = try? await ensureActiveCore(), let c = try? record(of: slot, in: activeCore) else { return }
-        computer = c
-        await connect(activeCore, c)
+        do {
+            guard let (slot, activeCore) = try await ensureActiveCore() else { return }
+            guard let c = try record(of: slot, in: activeCore) else { return cantOpen(.gone, "nothing of its pairing is here") }
+            computer = c
+            await connect(activeCore, c)
+        } catch { cantOpen(error) }
+    }
+
+    /// Why the entry in use can't be opened, and the line the log has of it (said once, never with a key or an address).
+    private var trouble: EntryTrouble?
+    private var troubleSaid: String?
+    private func cantOpen(_ why: EntryTrouble, _ line: String) {
+        trouble = why
+        guard line != troubleSaid else { return }
+        troubleSaid = line
+        log.notice("link: the entry in use can't be opened: \(line, privacy: .public)")
+    }
+    private func cantOpen(_ error: Error) {
+        switch error {
+        case LinkError.storageNotAvailable: cantOpen(.locked, "the phone hasn't been unlocked since it was started")
+        case LinkError.storage: cantOpen(.gone, "its keys can't be read")
+        case LinkError.invalid: cantOpen(.gone, "nothing of its pairing is here")
+        case LinkError.offline: cantOpen(.network, "the phone gave the app no network to dial on")
+        default: cantOpen(.gone, "its core didn't start")
+        }
     }
 
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
@@ -359,6 +383,7 @@ public actor CoreEngineClient: EngineClient {
             // Another environment was chosen while this one's was opened.
             guard self.core === core, conn == nil else { link.disconnect(); return }
             link.inFront(inView)
+            trouble = nil; troubleSaid = nil
             followNetwork()
             generation += 1
             conn = link
@@ -387,7 +412,7 @@ public actor CoreEngineClient: EngineClient {
                     await server.stop()
                 }
             }
-        } catch { log.notice("link: it couldn't be opened") }
+        } catch { if self.core === core { cantOpen(error) } }
     }
 
     /// The phone moved to another network, or got one back: dialled now instead of at the next try.
@@ -435,7 +460,138 @@ public actor CoreEngineClient: EngineClient {
         if conn == nil { await start() }
         keepLog()
         // Not even opened (the Keychain is locked, or its pairing is gone): nothing is being tried.
-        return conn?.reach() ?? .cantReach
+        let reach = conn?.reach() ?? trouble.map { .cantOpen($0) } ?? .cantReach
+        return await mending(reach)
+    }
+
+    // MARK: An entry taken over again from the phone's other app
+
+    private var takingOver: String?
+    /// When a pairing was last asked for anew, by environment.
+    private var takenAt: [String: ContinuousClock.Instant] = [:]
+
+    /// An entry that is no use, where the other app on this phone left an introduction: the pairing is taken over again by itself. Until that is done an entry
+    /// that can't be used anyway is "being tried"; one that only doesn't answer is what it is.
+    private func mending(_ reach: LinkReach) async -> LinkReach {
+        guard let slot = hostIndex?.slots.first(where: { $0.id == hostIndex?.activeId }), let id = slot.environmentID else { return reach }
+        let useless: Bool
+        switch reach {
+        case .cantOpen(.gone), .notPaired: useless = true
+        // MOSS's own entry is never made again for silence: the person's way in hangs on it.
+        case .cantReach where app == .code: useless = false
+        default: return reach
+        }
+        if takingOver == id { return useless ? .trying : reach }
+        guard inView, mayTakeOver(id) else { return reach }
+        Task(executorPreference: OwnQueue.link) { _ = await self.takeOver(slot) }
+        return useless ? .trying : reach
+    }
+
+    private func mayTakeOver(_ id: String, atOnce: Bool = false) -> Bool {
+        guard takingOver == nil, !importing, pairings.isEmpty, asking.isEmpty else { return false }
+        if !atOnce, let at = takenAt[id], ContinuousClock.now - at < factory.againAfter { return false }
+        return (try? factory.invitations())?.contains(id) == true || unlisted(id) != nil
+    }
+
+    /// The stores a pairing taken over is made in: the one that isn't an entry's.
+    private func storesFor(_ id: String) -> [String] { ["host:shared-\(id):", "host:again-\(id):"] }
+    /// A pairing that was made, whose app ended before its list said so.
+    private func unlisted(_ id: String) -> String? {
+        storesFor(id).first { prefix in hostIndex?.slots.contains { $0.prefix == prefix } != true && factory.holdsPairing(prefix) }
+    }
+
+    /// The environment says this key is out. Where that is because the pairing was just taken over again, the entry has its new one.
+    private func wasReplaced(_ slot: HostIndex.Slot) async -> Bool {
+        while let id = slot.environmentID, takingOver == id { await OwnQueue.link.pause(for: .milliseconds(100)) }
+        if let now = hostIndex?.slots.first(where: { $0.id == slot.id }), now.prefix != slot.prefix { return true }
+        return await takeOver(slot, atOnce: true)
+    }
+
+    /// Pairs anew by the other app's introduction, in a store of its own, and puts that in the entry's place. Until the list says so the entry is as it was:
+    /// whatever fails before leaves it. Whether it was done.
+    private func takeOver(_ slot: HostIndex.Slot, atOnce: Bool = false) async -> Bool {
+        guard let id = slot.environmentID, mayTakeOver(id, atOnce: atOnce) else { return false }
+        takingOver = id
+        takenAt[id] = .now
+        defer { takingOver = nil }
+        let made = unlisted(id)
+        guard let prefix = made ?? storesFor(id).first(where: { p in hostIndex?.slots.contains { $0.prefix == p } != true }) else { return false }
+        // What a try that came to nothing left: a key the environment may know already.
+        if made == nil { try? factory.wipePrefix(prefix) }
+        guard let opened = try? openCore(prefix: prefix) else { return false }
+        do {
+            let c: LinkComputer
+            if let held = try opened.pairedComputers().first(where: { $0.id == id && $0.app == linkApp }) { c = held }
+            else { c = try await opened.joinPhonePairing(id, app: linkApp) }
+            guard c.id == id, c.app == linkApp else { throw PairingError.unreachable }
+            await changed()
+            guard var idx = hostIndex, let now = idx.slots.first(where: { $0.id == slot.id }), now.prefix == slot.prefix else { throw PairingError.unreachable }
+            // The environments that stood in the same store came by the key that is out now: they come by this one.
+            for i in idx.slots.indices where idx.slots[i].prefix == slot.prefix { idx.slots[i].prefix = prefix; idx.slots[i].deviceName = opened.deviceName }
+            try saveHostIndex(idx)
+            hostIndex = idx
+            log.notice("link: the pairing was taken over again from the other app")
+            if idx.slots.first(where: { $0.id == idx.activeId })?.prefix == prefix {
+                beginChange()
+                defer { endChange() }
+                await disconnectActiveCore()
+                let active = idx.slots.first { $0.id == idx.activeId }
+                core = opened
+                activePrefix = prefix
+                if let active, let mine = try? record(of: active, in: opened) { computer = mine; await connect(opened, mine) }
+            } else { await opened.shutdown() }
+            try? factory.wipePrefix(slot.prefix)
+            emit(.hostsChanged)
+            return true
+        } catch {
+            let nothing = (try? opened.pairedComputers().isEmpty) == true
+            await opened.shutdown()
+            if nothing { try? factory.wipePrefix(prefix) }
+            log.notice("link: the pairing couldn't be taken over again from the other app")
+            return false
+        }
+    }
+
+    // MARK: Another environment that answers
+
+    private var looking = false
+    private var lookedAt: ContinuousClock.Instant?
+
+    /// The environment in use doesn't answer, or can't be used, and another one of the phone's does: the app goes to that one. Nothing happens while the one
+    /// in use is still being tried, as after a choice by hand.
+    public func goToOneThatAnswers() async -> PairedComputer? {
+        guard !looking, changes == 0, pairings.isEmpty, asking.isEmpty, let idx = hostIndex, idx.slots.count > 1, let from = idx.activeId else { return nil }
+        if let lookedAt, ContinuousClock.now - lookedAt < factory.lookAfter { return nil }
+        guard await inUseIsSilent() else { return nil }
+        looking = true
+        defer { looking = false; lookedAt = .now }
+        for slot in idx.slots where slot.id != from {
+            guard await answers(slot) else { continue }
+            // Another one was chosen meanwhile, or this one is being tried again.
+            guard hostIndex?.activeId == from, changes == 0, await inUseIsSilent() else { return nil }
+            return try? await selectHost(id: slot.id)
+        }
+        return nil
+    }
+
+    private func inUseIsSilent() async -> Bool {
+        switch await linkReach() {
+        case .up, .trying: return false
+        case .cantReach, .notPaired, .cantOpen: return true
+        }
+    }
+
+    /// Whether an environment that isn't in use answers now.
+    private func answers(_ slot: HostIndex.Slot) async -> Bool {
+        guard let (other, close) = try? borrowed(slot.prefix) else { return false }
+        guard let c = try? record(of: slot, in: other), let link = try? await other.connect(computerId: c.id, clientName: clientName, areas: []) else {
+            await close()
+            return await takeOver(slot)
+        }
+        let up = await comesUp(link, within: factory.answerWait)
+        link.disconnect()
+        await close()
+        return up == true
     }
 
     public func tryAgain() async {
@@ -477,6 +633,7 @@ public actor CoreEngineClient: EngineClient {
         case .up:
             up = true
             lastUp = now()
+            noteWhichMoss()
             emit(.connection(.connected))
             Task { await registerCurrent(); await learnEnvironments() }
             await afterReconnect()
@@ -494,7 +651,9 @@ public actor CoreEngineClient: EngineClient {
             emit(.connection(.unreachable(since: lastUp)))
             // It asked to leave: it is out of them all. Else it is out here, and goes on with another of the person's environments.
             if let active = hostIndex?.slots.first(where: { $0.id == hostIndex?.activeId }) {
-                if leaves { await leaveAll(in: active.prefix) } else { _ = await removeHost(id: active.id) }
+                if leaves { await leaveAll(in: active.prefix) }
+                // Out as the key that another one replaced, where this app ended before its list said so; a phone that was removed is refused.
+                else if !(await wasReplaced(active)) { _ = await removeHost(id: active.id) }
             } else {
                 await forgetEverything()
                 emit(.hostChanged(nil))
@@ -918,8 +1077,11 @@ public actor CoreEngineClient: EngineClient {
         get async {
             await changed()
             do {
-                guard let (slot, activeCore) = try await ensureActiveCore(),
-                      let c = try record(of: slot, in: activeCore) else { return nil }
+                guard let (slot, activeCore) = try await ensureActiveCore() else { return nil }
+                guard let c = try record(of: slot, in: activeCore) else {
+                    cantOpen(.gone, "nothing of its pairing is here")
+                    return entry(slot)
+                }
                 computer = c
                 if conn == nil { await connect(activeCore, c) }
                 return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
@@ -927,10 +1089,14 @@ public actor CoreEngineClient: EngineClient {
                 // The store can't be read yet: still paired as far as anyone knows; the screens show "can't reach".
                 return PairedComputer(id: hostIndex?.activeId ?? "default", name: computer?.name ?? "your environment", deviceName: "", lastSeen: lastUp)
             } catch {
-                return nil
+                guard let slot = hostIndex?.slots.first(where: { $0.id == hostIndex?.activeId }) else { return nil }
+                cantOpen(error)
+                return entry(slot)
             }
         }
     }
+    /// An entry that can't be opened is still this phone's: the screen says what is wrong with it, and it is put right from there.
+    private func entry(_ slot: HostIndex.Slot) -> PairedComputer { PairedComputer(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: lastUp) }
 
     // Only the active slot owns a link. A disconnected inactive slot says nothing
     // about whether that computer is reachable.
@@ -943,12 +1109,25 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
-    /// An environment's name as this phone shows it. Two may have one name (two engines on one computer): the later ones are
-    /// numbered, so the person can tell which is which.
+    /// An environment's name as this phone shows it. Two may have one name (two engines on one computer): a development copy's says so, and of
+    /// those that are still alike the later ones are numbered, so the person can tell which is which.
     private func shownName(_ slot: HostIndex.Slot) -> String {
-        let same = (hostIndex?.slots ?? []).filter { $0.name == slot.name }
-        guard let n = same.firstIndex(where: { $0.id == slot.id }), n > 0 else { return slot.name }
-        return "\(slot.name) \(n + 1)"
+        let named = (hostIndex?.slots ?? []).filter { $0.name == slot.name }
+        let same = named.filter { ($0.dev == true) == (slot.dev == true) }
+        let name = named.count > 1 && slot.dev == true ? "\(slot.name) (MOSS Dev)" : slot.name
+        guard let n = same.firstIndex(where: { $0.id == slot.id }), n > 0 else { return name }
+        return "\(name) \(n + 1)"
+    }
+
+    /// The link is up: whether its engine is a development copy's is kept, for the lists that name it while it is off.
+    private func noteWhichMoss() {
+        guard let conn, var idx = hostIndex, let i = idx.slots.firstIndex(where: { $0.id == idx.activeId }) else { return }
+        let dev = conn.features().contains("profile.dev")
+        guard (idx.slots[i].dev ?? false) != dev else { return }
+        idx.slots[i].dev = dev
+        hostIndex = idx
+        try? saveHostIndex(idx)
+        emit(.hostsChanged)
     }
 
     public func hosts() async -> [PairedHost] {
@@ -980,6 +1159,23 @@ public actor CoreEngineClient: EngineClient {
             if conn == nil { await connect(activeCore, c) }
             return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
         }
+        // One that can't be opened is taken over again, or said; the one in use stays meanwhile.
+        do {
+            let (at, close) = try borrowed(slot.prefix)
+            let held: LinkComputer?
+            do { held = try record(of: slot, in: at) } catch { await close(); throw error }
+            await close()
+            if held == nil {
+                guard await takeOver(slot, atOnce: true) else { throw LinkError.invalid("nothing of its pairing is here") }
+                return try await selectHost(id: id)
+            }
+        } catch LinkError.storageNotAvailable { throw EntryNotOpened(trouble: .locked) }
+        catch let e as LinkError {
+            log.notice("link: the entry that was chosen can't be opened")
+            if case .offline = e { throw EntryNotOpened(trouble: .network) }
+            throw EntryNotOpened(trouble: .gone)
+        }
+        await changed()
         beginChange()
         defer { endChange() }
         await disconnectActiveCore()
@@ -1096,12 +1292,17 @@ public actor CoreEngineClient: EngineClient {
             try? await conn.sayReplaced()
             guard let now = try? await conn.readEnvironments() else { return }
             await take(now, in: prefix)
+            // Should the other app's entry break, it is paired again with this, in place of the key it has there.
+            if let other = now.otherApp, let core, activePrefix == prefix, let asked = computer?.id { try? core.sharePhonePairingAgain(asked, replaces: other) }
             await saySamePhone(now, over: conn, in: prefix)
         } while learnsAgain && self.conn === conn
     }
 
     private func take(_ now: LinkGroup, in prefix: String) async {
-        if now.selfOut { return await leaveAll(in: prefix) }
+        if now.selfOut {
+            if !leaves, let active = hostIndex?.slots.first(where: { $0.id == hostIndex?.activeId }), active.prefix == prefix, await wasReplaced(active) { return }
+            return await leaveAll(in: prefix)
+        }
         guard var idx = hostIndex, idx.slots.contains(where: { $0.prefix == prefix }) else { return }
         let mine = now.environments.filter { $0.app == linkApp }
         var changed = false
@@ -1168,8 +1369,8 @@ public actor CoreEngineClient: EngineClient {
             known.formUnion(records.map(\.id))
         }
         for id in ids.sorted() where !known.contains(id) {
-            guard pairings.isEmpty else { return }
-            let prefix = "host:shared-\(id):"
+            guard pairings.isEmpty, takingOver != id else { return }
+            let prefix = unlisted(id) ?? storesFor(id)[0]
             guard let opened = try? openCore(prefix: prefix) else { continue }
             do {
                 let c: LinkComputer
@@ -1301,8 +1502,8 @@ public actor CoreEngineClient: EngineClient {
     }
 
     /// Whether a link comes up; it stops waiting when the environment answers that it doesn't know it. Nil: no answer.
-    private func comesUp(_ link: ConnectionLink) async -> Bool? {
-        let end = ContinuousClock.now + factory.linkWait
+    private func comesUp(_ link: ConnectionLink, within wait: Duration? = nil) async -> Bool? {
+        let end = ContinuousClock.now + (wait ?? factory.linkWait)
         while ContinuousClock.now < end {
             switch link.state() {
             case .up: return true
