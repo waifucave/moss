@@ -5,7 +5,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { FaceCanvas, iconArt, type Mood } from "@waifucave/moss-plugin-sdk/ui";
-import { accessoriesVisible, type CircleRole, type Presentation } from "../model/metrics";
+import { PILL, accessoriesVisible, type CircleRole, type Presentation } from "../model/metrics";
 import type { PillFacePins } from "../model/targets";
 import { t } from "../strings";
 import { Glyph } from "./glyphs";
@@ -106,9 +106,14 @@ export function Bar(props: BarProps): ReactElement {
   useLayoutEffect(() => {
     const input = ref.current;
     if (!input) return;
+    // The typing pill is still growing while its text is measured: what counts is the room the text has once it is grown, or a text that came in one
+    // piece would stand as tall as in the small pill until the next letter.
+    const bar = input.closest<HTMLElement>(".clp-bar")?.clientWidth ?? 0, grows = presentation === "expanded" && bar > 0 ? PILL.expandedWidth - bar : 0;
+    if (grows > 0) input.style.width = `${input.clientWidth + grows}px`;
     input.style.height = "0px";
     const height = input.scrollHeight > 0 ? input.scrollHeight : FALLBACK_LINE;
     input.style.height = `${height}px`;
+    if (grows > 0) input.style.width = "";
     onContentHeight?.(height);
     setTextWidth(measureText(draft, input));
   }, [draft, presentation, ref, onContentHeight]);
