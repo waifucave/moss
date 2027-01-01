@@ -1433,12 +1433,16 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *computer-card* ]]; then
   [ "$before" = "$SIM" ] || alone "$before" "$SIM"
 fi
 
-# The photos in the keyboard's place (UITests/Shared/PhotoKeysUITests.swift), in both apps, on the phone and on the smallest iPhone.
+# The photos in the keyboard's place (UITests/Shared/PhotoKeysUITests.swift), in both apps, on the phone and on the smallest iPhone. One of them alone, or the
+# largest iPhone: photo-keys-iphone, photo-keys-smallest, photo-keys-largest (two in one go can reach the job's limit on a busy Mac).
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *photo-keys* ]]; then
   xcrun simctl ui "$SIM" appearance light
-  SMALL="$(Scripts/pick-sim.sh smallest)"
+  phones=()
+  [[ "$PICTURES_ONLY" == *photo-keys-smallest* || "$PICTURES_ONLY" == *photo-keys-largest* ]] || phones+=("iphone:$SIM")
+  [[ "$PICTURES_ONLY" == *photo-keys-iphone* || "$PICTURES_ONLY" == *photo-keys-largest* ]] || phones+=("smallest:$(Scripts/pick-sim.sh smallest)")
+  [[ "$PICTURES_ONLY" != *photo-keys-largest* ]] || phones+=("largest:$(Scripts/pick-sim.sh "iPhone 17 Pro Max")")
   before="$SIM"
-  for on in "iphone:$SIM" "smallest:$SMALL"; do
+  for on in "${phones[@]}"; do
     device="${on%%:*}"; udid="${on#*:}"
     [ "$udid" = "$before" ] || { print_new; alone "$before" "$udid"; before="$udid"; }
     xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
