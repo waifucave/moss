@@ -5,7 +5,7 @@
 ## Adding a setting
 
 1. **The value** goes in `<home>/settings.json` through `settings.ts`, optional, with its default in one reader. A plugin's own setting is declared in its manifest instead.
-2. **The row people see** goes in the one settings list, `settings-list/entries.ts`. The desktop pages, the phones and MOSS's own settings tools all read it from there. `settings-list/who.ts` decides who may change it, and from where. Other environments get it as a record of at most 60 KB; a longer list is asked for while it is read there (`settings-list/whole.ts`).
+2. **The row people see** goes in the one settings list, `settings-list/entries.ts`. The desktop pages, the phones and MOSS's own settings tools all read it from there. `settings-list/who.ts` decides who may change it, and from where. Other environments get it as a record of at most 60 KB; a longer list is asked for while a page of settings shows it (`look`) (`settings-list/whole.ts`).
 3. **Whether it follows the person** to their other computers: `SYNCED_SETTINGS_KEYS` in `settings.ts`. A setting about this computer stays off that list.
 4. **Its words** are for a person who doesn't know the code. `packages/core/test/settings-list/chat-reach.test.ts` fails when a control on a page has no way through MOSS's settings tools.
 

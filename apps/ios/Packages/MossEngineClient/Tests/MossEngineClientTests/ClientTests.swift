@@ -378,7 +378,13 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var settingsSetError: LinkError?
     var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     func features() -> [String] { helloFeatures }
-    func settingsList(computer: String?) async throws -> [SettingsComputerList] { settingsEnvironments }
+    private(set) var settingsListed: [String?] = []
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        settingsListed.append(computer)
+        guard let computer else { return settingsEnvironments }
+        guard settingsEnvironments.contains(where: { $0.computer == computer }) else { throw LinkError.rpc(code: -32000, words: "There is no environment named \(computer)", dataJSON: nil) }
+        return settingsEnvironments.filter { $0.computer == computer }
+    }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { SettingChoices(settingsChoicesList, more: true) }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
         if let e = settingsSetError { throw e }
@@ -1705,6 +1711,21 @@ final class ClientTests: XCTestCase {
             XCTFail("repeated request")
         } catch is PrivateEntryUnavailable {}
         XCTAssertEqual(conn.privateWrites, 1)
+    }
+
+    func testWhatIsNoPageOfSettingsAsksForItsOwnEnvironmentAlone() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.helloFeatures = ["settings.list"]
+        func environment(_ name: String, own: Bool) -> SettingsComputerList { SettingsComputerList(computer: name, device: "\(name.lowercased())0000000001", isSelf: own, online: true, asOf: 10, entries: []) }
+        conn.settingsEnvironments = [environment("Studio", own: true), environment("Beta", own: false)]
+        for _ in 0..<3 { let own = try await c.ownSettings(); XCTAssertEqual(own?.computer, "Studio") }
+        XCTAssertEqual(conn.settingsListed, [nil, "Studio", "Studio"])
+        // Given another name meanwhile.
+        conn.settingsEnvironments = [environment("Desk", own: true), environment("Beta", own: false)]
+        let renamed = try await c.ownSettings()
+        XCTAssertEqual(renamed?.computer, "Desk")
+        XCTAssertEqual(conn.settingsListed.suffix(2), ["Studio", nil])
     }
 
     func testSettingsChecksHelloFeatureMapsRefusalsAndForwardsEvents() async throws {

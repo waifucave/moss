@@ -195,7 +195,7 @@ class RoutineEditModel(first: PhoneRoutine, private val list: RoutinesModel) {
     /** The page it is connected on. None for one of the Mac's own apps: macOS asks at the environment. */
     suspend fun connectPlace(): SetUpPlace? {
         val service = connect?.takeIf { !it.card } ?: return null
-        val own = try { list.client.settingsList(null).firstOrNull { it.isSelf }?.computer } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val own = try { list.client.ownSettings()?.computer } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         return SetUpPlace(service.plugin, startsOn.takeIf { it != own })
     }
 

@@ -589,7 +589,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
     }, () => undefined);
     void call("point.active.list", {}).then((r) => { if (mine === turn.current) setPoints((r as { points: (Omit<OneAtATimeView, "title"> & { title: string | { en: string } })[] }).points.map((p) => ({ ...p, title: fieldText(p.title) ?? p.point }))); }, () => undefined);
     void readTools().catch(() => undefined);
-    await call("settings.list", {}).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); },
+    await call("settings.list", { look: true }).then((r) => { if (mine === turn.current) setEnvironments(((r as { computers?: ListedEnvironment[] }).computers ?? [])); },
       () => { if (mine === turn.current) setEnvironments(previous => previous ?? []); });
   }, [call, readTools]);
   useEffect(() => { void reload(); }, [reload, settingsRev, devicesRev]);

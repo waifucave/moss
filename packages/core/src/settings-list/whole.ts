@@ -4,16 +4,26 @@
 //   The record's copy answers meanwhile, so nobody waits for it; what was asked stands in the copy's place once it is in, and `settings_changed` says so.
 // * **Kept in memory alone**, and only while the link is up. Away, older, or with no answer in time: the copy, with its line.
 // * **A change there** is told once to each environment that asked since the last one (`list.changed`): what is open here reads the list again, and that asks.
-import { SettingsEntry, type SettingsRecordEntry } from "@waifucave/moss-protocol";
+import { SETTINGS_ENTRIES_MAX, SettingsEntry, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { z } from "zod";
 
 /** The row of a list that isn't all of it. */
 export const PARTIAL_ID = "settings.partial";
+/** That row, as what is sent to another environment has it (`remote`), or this one's own list. */
+export function limited(remote: boolean): SettingsRecordEntry {
+  return {
+    id: PARTIAL_ID, section: "account", apps: ["moss", "moss-code"], kind: "state",
+    title: "Settings list", belongs: "computer", rule: "no",
+    value: remote ? "Some settings are missing from this copy. Open Settings on the environment itself." : "This list is too long to show every setting.",
+  };
+}
 /** What an environment says to those that asked for its list when something in it changed. */
 export const SettingsChangedThere = z.object({ type: z.literal("settings_changed") });
 
 /** How long an answer is waited for, and how long a reader waits for it: one that reads once, and one that has an earlier answer to show. */
 const ASK_MS = 30_000, ONCE_MS = 5_000, AGAIN_MS = 150;
+/** After an answer that didn't come, a reader that reads once doesn't wait again for this long. */
+const UNANSWERED_MS = 30_000;
 
 const Answer = z.object({ computers: z.array(z.object({ device: z.string(), asOf: z.number().optional(), entries: z.array(z.unknown()).max(10_000) })).max(64) });
 const KNOWN = new Set<unknown>(["yes", "confirm", "here", "no"]);
@@ -34,6 +44,8 @@ interface Whole {
   /** Its MOSS knows no such question: not asked again on this link. */
   older?: true;
   failed?: string;
+  /** When a reader last waited for nothing. */
+  unanswered?: number;
 }
 
 /** An environment: its name here, and the one its link knows it by. */
@@ -46,6 +58,8 @@ export interface WholeListsOptions {
   changed(computer: string, ids: string[]): void;
   log?(line: string): void;
   askMs?: number;
+  onceMs?: number;
+  now?(): number;
 }
 
 /** An entry as it is compared: when it was published is no change of it. */
@@ -67,9 +81,15 @@ function entriesOf(said: unknown, device: string): { entries: SettingsEntry[]; a
     const p = SettingsEntry.safeParse(typeof change === "string" && !KNOWN.has(change) ? { ...(raw as object), change: "here" } : raw);
     return p.success ? [p.data] : [];
   });
+  // (A later version's may be longer than an answer here holds: what is left out is said.)
+  if (entries.length > SETTINGS_ENTRIES_MAX) {
+    const { rule: _rule, ...line } = limited(true);
+    entries.splice(0, entries.length, { ...line, change: "no", asOf: own.asOf ?? 0 }, ...entries.filter((e) => e.id !== PARTIAL_ID).slice(0, SETTINGS_ENTRIES_MAX - 1));
+  }
   return { entries, ...(own.asOf === undefined ? {} : { asOf: own.asOf }) };
 }
 
+/** Waits for it, and no longer than this. */
 const within = async (done: Promise<unknown>, ms: number): Promise<void> => {
   let late: ReturnType<typeof setTimeout> | undefined;
   try { await Promise.race([done, new Promise<void>((go) => { late = setTimeout(go, ms); })]); } finally { clearTimeout(late); }
@@ -87,7 +107,11 @@ export class WholeLists {
     if (!w.current && w.older !== true) {
       const mine = w;
       const asking = w.asking ??= this.#ask(c, mine, copy).finally(() => { delete mine.asking; });
-      if (once || w.entries !== undefined) await within(asking, once ? ONCE_MS : AGAIN_MS);
+      const now = this.o.now ?? Date.now;
+      if (once && !(w.unanswered !== undefined && now() - w.unanswered < UNANSWERED_MS)) {
+        await within(asking, this.o.onceMs ?? ONCE_MS);
+        if (w.asking !== undefined || w.failed !== undefined) w.unanswered = now();
+      } else if (w.entries !== undefined) await within(asking, AGAIN_MS);
     }
     return w.entries === undefined ? undefined : { entries: w.entries, bytes: w.bytes, ...(w.asOf === undefined ? {} : { asOf: w.asOf }) };
   }
@@ -105,7 +129,7 @@ export class WholeLists {
       failed = err instanceof Error ? err.message.slice(0, 200) : "?";
     } finally { clearTimeout(late); }
     if (failed !== undefined && failed !== w.failed) this.o.log?.(`[settings list] ${c.name}'s own list didn't come: ${failed}`);
-    if (failed === undefined) delete w.failed; else w.failed = failed;
+    if (failed === undefined) { delete w.failed; delete w.unanswered; } else w.failed = failed;
     // (The link went meanwhile: what comes up again is asked anew.)
     if (this.#of.get(c.device) !== w) return;
     const ids = differing(w.entries ?? copy, got?.entries ?? copy);
@@ -119,6 +143,7 @@ export class WholeLists {
     const w = this.#of.get(device);
     if (w === undefined) return false;
     w.moved++;
+    delete w.unanswered;
     w.current = false;
     return w.entries !== undefined || w.asking !== undefined;
   }

@@ -523,7 +523,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     try {
       await pairEngines(a, b);
       type Listed = { computer: string; online: boolean; entries: { id: string; value?: unknown }[] };
-      const beta = async (c: Conn) => (await ok<{ computers: Listed[] }>(c, "settings.list", {})).computers.find((x) => x.computer === "Beta")!;
+      const beta = async (c: Conn) => (await ok<{ computers: Listed[] }>(c, "settings.list", { look: true })).computers.find((x) => x.computer === "Beta")!;
       const ids = (l: Listed) => l.entries.map((e) => e.id), partial = (l: Listed) => ids(l).includes("settings.partial");
       const own = await beta(b.app);
       expect(ids(own).filter((id) => id.startsWith("opensky:com.example."))).toHaveLength(apps.length);

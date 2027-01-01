@@ -4824,6 +4824,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const computer = daemonParts?.node?.registry.self().name;
     // A relay or a point's filler may also be an entry of the list.
     if (what === "neighbours") settingsListWire.settingsChanged();
+    settingsListWire.list.changeSaid();
     if (computer !== undefined) void mossServer?.coreEvent({ type: "settings_changed", ts: Date.now(), computer, ids: [what] });
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
@@ -4848,7 +4849,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     denyRead: async (rule) => { setReadRule(mossHome, rule, true); listChanged("reads"); },
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(takeOverMethods(() => takeOver)));
-  Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads"), phoneLooks: (device) => settingsListWire.list.phoneLooks(device) })));
   let lastZone = personZone(settings);
   function refreshRoutineZone(): void {
     const next = personZone(settings);

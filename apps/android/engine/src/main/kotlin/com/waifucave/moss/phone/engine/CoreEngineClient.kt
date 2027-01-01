@@ -128,7 +128,7 @@ class CoreEngineClient(
         if (!inFront || link.state() != LinkState.UP || "settings.list" !in link.features()) return
         try {
             val zone = SettingValue.Text(java.util.TimeZone.getDefault().id)
-            val own = link.settingsList(null).map(Typed::settingsComputerList).firstOrNull { it.isSelf } ?: return
+            val own = ownList(link) ?: return
             val row = own.entries.firstOrNull { it.id == "ui.deviceTimeZone" } ?: return
             if (inFront && row.value != zone && lock.withLock { conn === link }) {
                 link.settingsSet(own.computer, row.id, Typed.coreSettingValue(zone), false)
@@ -1512,6 +1512,22 @@ class CoreEngineClient(
         val conn = c()
         if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
         settingsMapped { conn.settingsList(computer).map(Typed::settingsComputerList) }
+    }
+
+    override suspend fun ownSettings(): SettingsComputerList? = io {
+        val conn = c()
+        if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
+        settingsMapped { ownList(conn) }
+    }
+
+    /** What the environment of a link calls itself, once its list said so. */
+    @Volatile private var ownName: Pair<Connection, String>? = null
+    /** Its list alone: asked for by its name, and by none where that isn't known or isn't its name any more. */
+    private suspend fun ownList(link: Connection): SettingsComputerList? {
+        suspend fun read(name: String?) = link.settingsList(name).map(Typed::settingsComputerList).firstOrNull { it.isSelf }
+        val name = ownName?.takeIf { it.first === link }?.second
+        if (name != null) try { read(name)?.let { return it } } catch (e: CoreException.Rpc) { /* It was given another name. */ }
+        return read(null)?.also { ownName = link to it.computer }
     }
 
     override suspend fun settingsChoices(computer: String, list: String): SettingChoices = io {

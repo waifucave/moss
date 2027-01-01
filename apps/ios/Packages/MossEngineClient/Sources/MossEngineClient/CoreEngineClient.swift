@@ -640,8 +640,7 @@ public actor CoreEngineClient: EngineClient {
         if let lastZoneCheck, (0..<5).contains(at.timeIntervalSince(lastZoneCheck)) { return }
         lastZoneCheck = at
         let zone = TimeZone.autoupdatingCurrent.identifier
-        guard let rows = try? await link.settingsList(computer: nil),
-              inView, conn === link, let own = rows.first(where: { $0.isSelf }),
+        guard let own = try? await ownList(link), inView, conn === link,
               let entry = own.entries.first(where: { $0.id == "ui.deviceTimeZone" }),
               entry.value != .text(zone) else { return }
         _ = try? await link.settingsSet(computer: own.computer, id: entry.id, value: .text(zone), confirmed: false)
@@ -1867,6 +1866,24 @@ public actor CoreEngineClient: EngineClient {
         guard let c = conn, c.state() == .up, !password.isEmpty, password.utf16.count <= 1024 else { throw PrivateEntryUnavailable() }
         do { return try await c.unlockEnter(card: card, about: about, password: password) }
         catch { throw PrivateEntryUnavailable() }
+    }
+
+    public func ownSettings() async throws -> SettingsComputerList? {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await self.ownList(c) }
+    }
+    /// What the environment of a link calls itself, once its list said so.
+    private var ownName: (link: ObjectIdentifier, name: String)?
+    /// Its list alone: asked for by its name, and by none where that isn't known or isn't its name any more.
+    private func ownList(_ link: any ConnectionLink) async throws -> SettingsComputerList? {
+        if let known = ownName, known.link == ObjectIdentifier(link) {
+            do { if let own = try await link.settingsList(computer: known.name).first(where: { $0.isSelf }) { return own } }
+            catch LinkError.rpc { /* It was given another name. */ }
+        }
+        let own = try await link.settingsList(computer: nil).first { $0.isSelf }
+        ownName = own.map { (ObjectIdentifier(link), $0.computer) }
+        return own
     }
 
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {

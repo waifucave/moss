@@ -198,7 +198,7 @@ public final class RoutineEditModel: Identifiable {
     /// The page it is connected on. None for one of the Mac's own apps: macOS asks at the environment.
     public func connectPlace() async -> SetUpPlace? {
         guard let connect, connect.card != true else { return nil }
-        let own = (try? await list.client.settingsList(computer: nil))?.first { $0.isSelf }?.computer
+        let own = (try? await list.client.ownSettings())?.computer
         return SetUpPlace(plugin: connect.plugin, there: own == startsOn ? nil : startsOn)
     }
 

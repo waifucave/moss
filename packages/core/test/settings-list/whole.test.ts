@@ -14,6 +14,7 @@ import { laneMethodHandlers, personMethods } from "../../src/ipc/moss";
 import { deviceOfComputer } from "../../src/links/bot-relay";
 import { makeLinkCluster } from "../../src/links/testing";
 import { actHere, KeptThere } from "../../src/sessions/kept-there";
+import { readRuleMethods } from "../../src/settings-list/reads";
 import { settingsListMethods } from "../../src/settings-list/rpc";
 import { SettingsList } from "../../src/settings-list/service";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -21,7 +22,7 @@ import { holdsAll, SettingsChangedThere, WholeLists } from "../../src/settings-l
 import { settingsListWiring } from "../../src/settings-list/wiring";
 
 setDefaultTimeout(30_000);
-const APP: Caller = { kind: "user", client: "app" };
+const APP: Caller = { kind: "user", client: "app" }, PHONE: Caller = { kind: "user", client: "ios", device: "f".repeat(32) };
 const clock = new SystemClock();
 let stops: (() => unknown)[] = [];
 afterEach(async () => { for (const s of stops.reverse()) await s(); stops = []; });
@@ -72,7 +73,7 @@ async function world(names: readonly string[], older: readonly string[] = []) {
         return {};
       },
     });
-    const methods = settingsListMethods(() => wire.list);
+    const methods = { ...settingsListMethods(() => wire.list), ...readRuleMethods({ home, changed() {}, phoneLooks: (device) => wire.list.phoneLooks(device) }) };
     const old = older.includes(name);
     const place: AnyPlace = new AnyPlace({
       self: () => name, link: { transport: d.transport, registry: d.registry, level: () => "ask-risky" },
@@ -91,11 +92,12 @@ async function world(names: readonly string[], older: readonly string[] = []) {
     stops.push(place.mount(), () => rmSync(home, { recursive: true, force: true }), () => wire.stop());
     await wire.linksUp({ transport: d.transport, key: d.key, registry: d.registry, clock }, new MemorySecretStore());
     /** As the app, a phone or the terminal here reads it. */
-    const read = async (computer: string, caller: Caller = APP, one = false): Promise<SettingsComputerList> => {
-      const r = SETTINGS_LIST_METHODS.settingsList.result.parse(await methods["settings.list"]!(one ? { computer } : {}, { caller }));
-      return r.computers.find((x) => x.computer === computer)!;
+    const read = async (computer: string, caller: Caller = APP, one = false): Promise<SettingsComputerList> => (await readAll(caller, one ? { computer } : caller.kind === "user" && caller.client === "app" ? { look: true } : {})).find((x) => x.computer === computer)!;
+    const readAll = async (caller: Caller, params: object): Promise<SettingsComputerList[]> => {
+      const r = SETTINGS_LIST_METHODS.settingsList.result.parse(await methods["settings.list"]!(params, { caller }));
+      return r.computers;
     };
-    return { d, wire, methods, values, asked, events, gate, renamed, read };
+    return { d, wire, methods, values, asked, events, gate, renamed, read, readAll };
   };
   return { c, make };
 }
@@ -130,9 +132,40 @@ describe("another environment's settings, more than its record holds", () => {
     expect(ids(whole)).toEqual(ids(own));
     expect(whole.entries.map((e) => [e.value, e.help])).toEqual(own.entries.map((e) => [e.value, e.help]));
     expect([partial(whole), whole.self, whole.computer]).toEqual([false, false, "Beta"]);
-    // A phone linked to Studio reads the same, and nothing is asked again for it.
-    expect(ids(await studio.read("Beta", { kind: "user", client: "ios", device: "f".repeat(32) }))).toEqual(ids(own));
     expect(beta.asked.filter((m) => m === "settings.list")).toHaveLength(1);
+  });
+
+  test("a phone's Settings are given the whole list; its other reads, as on a touch, get the copy, ask nobody, and may ask for their own environment alone", async () => {
+    const { studio, beta } = await pair();
+    const bytes = async (params: object) => Buffer.byteLength(JSON.stringify(await studio.readAll(PHONE, params))), has = async () => !partial(await studio.read("Beta", PHONE));
+    // A long list: some 840 KB of values, of which its record holds 60.
+    for (let i = 0; i < PLUGINS; i++) for (let k = 1; k < FIELDS; k++) beta.values[`test/p${i}.f${k}`] = "v".repeat(3_000);
+    beta.wire.settingsChanged();
+    await beta.wire.list.refresh();
+    await until("Beta's new record", async () => JSON.stringify(await studio.read("Beta", PHONE)).includes("vvv"));
+    const touch = await bytes({});
+    for (let i = 0; i < 3; i++) expect(await bytes({})).toBe(touch);
+    expect(beta.asked).toEqual([]);
+    // Settings open: they read the list, then what stands beside it, and the list again when they hear that it changed.
+    const beside = () => studio.methods["reads.list"]!({}, { caller: PHONE });
+    studio.events.length = 0;
+    expect(await has()).toBe(false);
+    await beside();
+    await until("the word that it is in", () => studio.events.some((e) => e.computer === "Beta"));
+    const settings = await bytes({});
+    await beside();
+    expect(beta.asked.filter((m) => m === "settings.list")).toHaveLength(1);
+    // A change while they are open.
+    studio.events.length = 0;
+    await beta.wire.list.set({ kind: "app" }, { computer: "Beta", id: "plugin:test/p39.f7", value: "second" });
+    await until("the word of the change", () => studio.events.some((e) => e.computer === "Beta"));
+    await until("the new value", async () => valueOf(await studio.read("Beta", PHONE), "plugin:test/p39.f7") === "second");
+    // Closed again: nothing more of it goes out, but for the read after one last change.
+    await Bun.sleep(3_100);
+    expect(await has()).toBe(false);
+    const own = await bytes({ computer: "Studio" });
+    console.log(`a phone's read on a touch: ${settings} bytes with the whole list, ${touch} now, ${own} for its own environment alone`);
+    expect([touch < settings / 2, own < touch / 2]).toEqual([true, true]);
   });
 
   test("a key is said to be set, and has no value", async () => {
@@ -233,10 +266,59 @@ test("a phone is given whole lists as far as one answer to it holds them, and th
     store: { read: () => Object.fromEntries(names.map((n) => [devices[n]!, { text: JSON.stringify([entry(0)]), at: 1 }])), write() {} },
     carry: async (computer) => ({ computers: [{ computer, device: devices[computer], self: true, online: true, entries }] }),
   });
-  const sizes = async (caller: SettingsCaller, computer?: string) => (await list.list(caller, computer)).map((x) => x.entries.length);
+  const sizes = async (caller: SettingsCaller, computer?: string) => (await list.list(caller, computer, true)).map((x) => x.entries.length);
   for (const n of names) expect(await sizes({ kind: "app" }, n)).toEqual([120]);
   expect(await sizes({ kind: "app" })).toEqual([120, 120, 120]);
   expect(await sizes({ kind: "phone", device: id("f") })).toEqual([120, 120, 1]);
+});
+
+test("a list a phone has whole stays so when one before it arrives", async () => {
+  const id = (c: string) => c.repeat(32), entry = { section: "account", title: "X", apps: ["moss"], kind: "text", value: "v".repeat(8_000), belongs: "computer" };
+  const names = ["Attic", "Beta", "Cellar"], devices = Object.fromEntries(names.map((n) => [n, id(n[0]!.toLowerCase())])), here = new Set(["Beta", "Cellar"]);
+  const list = new SettingsList({
+    sources: {} as never, computers: () => names.map((name) => ({ name, device: devices[name]!, self: false, online: true })), peerFeatures: () => [LINK_FEATURE_SETTINGS], request: async () => ({}), emit() {}, now: Date.now,
+    store: { read: () => Object.fromEntries(names.map((n) => [devices[n]!, { text: JSON.stringify([{ ...entry, id: "x", rule: "open" }]), at: 1 }])), write() {} },
+    carry: async (computer) => here.has(computer) ? { computers: [{ device: devices[computer], entries: Array.from({ length: 120 }, (_, i) => ({ ...entry, id: `x${i}`, change: "yes", asOf: 5 })) }] } : undefined,
+  });
+  const held = async () => { for (const n of names) await list.list({ kind: "app" }, n); }, sizes = async () => (await list.list({ kind: "phone", device: id("f") }, undefined, true)).map((x) => x.entries.length);
+  await held();
+  expect(await sizes()).toEqual([1, 120, 120]);
+  here.add("Attic");
+  await held();
+  expect(await sizes()).toEqual([1, 120, 120]);
+});
+
+test("an environment that couldn't be told of a change is told at the next one while its link is up, and not once it is gone", async () => {
+  const beta = "b".repeat(32), told: string[] = [];
+  let up = true, appearance = 0;
+  const list = new SettingsList({
+    sources: { self: () => ({ name: "Studio", device: "a".repeat(32), os: "macos", level: "ask-risky" }), mainName: () => "Studio", call: async (m: string) => (m === "ui.settings" ? { picks: [], lists: [], appearance: ["light", "dark"][appearance++ % 2] } : {}), attach: () => undefined, pluginsWithSettings: () => [], storedKeys: async () => [], botsHere: async () => [] } as never,
+    computers: () => [{ name: "Studio", device: "a".repeat(32), self: true, online: true }, { name: "Beta", device: beta, self: false, online: up }],
+    peerFeatures: () => (up ? [LINK_FEATURE_SETTINGS] : undefined), request: async () => ({}), emit() {}, now: Date.now, store: { read: () => ({}), write() {} },
+    tell: async (computer) => { told.push(computer); if (told.length === 2) { up = false; list.away(beta); } throw new ContractError("computer_offline", "away"); },
+  });
+  await list.listFor(beta);
+  for (const n of [1, 2, 2, 2]) { await list.refresh(); await Bun.sleep(1); expect(told).toHaveLength(n); }
+});
+
+test("one longer than an answer may be is cut, and says so", async () => {
+  const { SETTINGS_ENTRIES_MAX, SettingsComputerList: Shape } = await import("@waifucave/moss-protocol");
+  const beta = { name: "Beta", linkName: "Beta", device: "b".repeat(32) };
+  const entries = Array.from({ length: SETTINGS_ENTRIES_MAX + 1 }, (_, i) => ({ id: `x${i}`, section: "account", title: `X ${i}`, apps: ["moss"], kind: "state", belongs: "computer", change: "no", asOf: 5 }));
+  const lists = new WholeLists({ carry: async () => ({ computers: [{ device: beta.device, asOf: 5, entries }] }), changed() {} });
+  const got = (await lists.read(beta, [], true))!;
+  expect([got.entries.length, got.entries[0]!.id, got.entries.at(-1)!.id]).toEqual([SETTINGS_ENTRIES_MAX, "settings.partial", `x${SETTINGS_ENTRIES_MAX - 2}`]);
+  expect(Shape.safeParse({ computer: "Beta", device: beta.device, self: false, online: true, entries: got.entries }).success).toBe(true);
+});
+
+test("after a question that got no answer, the next reader doesn't wait for a while", async () => {
+  let now = 0;
+  const beta = { name: "Beta", linkName: "Beta", device: "b".repeat(32) }, waits = async () => { const from = performance.now(); await lists.read(beta, [], true); return performance.now() - from > 30; };
+  const lists = new WholeLists({ onceMs: 50, askMs: 60, now: () => now, carry: () => new Promise(() => {}), changed() {} });
+  expect([await waits(), await waits(), await waits()]).toEqual([true, false, false]);
+  await Bun.sleep(80);
+  now += 30_000;
+  expect(await waits()).toBe(true);
 });
 
 test("one that doesn't answer in time is let go: the copy stays, and the next look asks again", async () => {

@@ -205,6 +205,8 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// "Not now" on its card: the engine's `secret.submit` with no value, which ends the bot's request.
     func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    /// The environment this phone is with, alone: for what isn't a page of settings.
+    func ownSettings() async throws -> SettingsComputerList?
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     /// `settings.set`: changes one setting on the environment that owns it; answers with the updated entry.
@@ -418,6 +420,7 @@ public extension EngineClient {
     func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? { throw PrivateEntryUnavailable() }
     func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func ownSettings() async throws -> SettingsComputerList? { try await settingsList(computer: nil).first { $0.isSelf } }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
     func createBot(name: String, model: String?) async throws -> Bot { try await createBot(name: name, model: model, instructions: nil) }

@@ -739,7 +739,7 @@
       }
     },
     "settings.list": {
-      "doc": "Every environment's settings (or one's), each from its own last record (one too long for a record: from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+      "doc": "Every environment's settings (or one's), each from its own last record (one too long for a record: with `look`, from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -757,6 +757,10 @@
             "minLength": 1,
             "maxLength": 63,
             "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "look": {
+            "type": "boolean",
+            "const": true
           }
         }
       },

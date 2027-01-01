@@ -256,6 +256,8 @@ interface EngineClient {
 
     /** `settings.list`: every environment's settings (or one environment's). Throws [SettingsNotOffered] on an older MOSS. */
     suspend fun settingsList(computer: String? = null): List<SettingsComputerList> { throw SettingsNotOffered() }
+    /** The environment this phone is with, alone: for what isn't a page of settings. */
+    suspend fun ownSettings(): SettingsComputerList? = settingsList(null).firstOrNull { it.isSelf }
     /** `settings.choices`: a long choice list (`choicesFrom`) from [computer]. */
     suspend fun settingsChoices(computer: String, list: String): SettingChoices { throw SettingsNotOffered() }
     /** `settings.set`: changes one setting on [computer] and returns the updated entry. Throws [SettingsRefused] on refusal. */
