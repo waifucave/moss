@@ -50,7 +50,7 @@ function picked(io?: Partial<HeldIo>) {
     } catch (e) { return e as { code?: string; message?: string }; }
     return undefined;
   };
-  return { home, file, files, save, holds: () => readFileSync(file, "utf8"), temps: () => readdirSync(dir).filter((n) => n.includes(".moss-write-")) };
+  return { home, file, files, save, kept: () => grants.kept(), holds: () => readFileSync(file, "utf8"), temps: () => readdirSync(dir).filter((n) => n.includes(".moss-write-")) };
 }
 
 /** The system by a stand-in: the rename is refused with `code` while `held()`, and `look` is what an opening for writing answers then. */
@@ -194,11 +194,12 @@ describe("a save over a file a second process has open (Windows' own answers)", 
     const dir = join(p.home, "Documents"), me = `*${spawnSync(sys("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }).stdout.trim().split(",").at(-1)!.replaceAll('"', "")}`;
     const acl = (...a: string[]) => { const r = spawnSync(sys("icacls.exe"), a, { encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stdout + r.stderr); };
     const saved = async () => {
-      const child = Bun.spawn([process.execPath, join(import.meta.dir, "save-as-a-person.ts"), p.home, p.file], { stdout: "pipe", stderr: "inherit" });
+      const child = Bun.spawn([process.execPath, join(import.meta.dir, "save-as-a-person.ts"), p.home], { stdout: "pipe", stderr: "inherit" });
       const said = JSON.parse((await new Response(child.stdout).text()).trim()) as { message?: string; ms: number };
       console.log(`by a person's own rights: ${JSON.stringify(said)}`);
       return said;
     };
+    await p.kept();
     acl(p.file, "/deny", `${me}:(WD,AD,DE)`);
     acl(dir, "/deny", `${me}:(DC)`);
     let no: { message?: string; ms: number };
