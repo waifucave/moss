@@ -502,6 +502,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     call: core ? (m, p) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined,
     signedIn: loaded?.signedIn,
     reload: () => setRevision((r) => r + 1),
+    onKey: () => setKeysRev((n) => n + 1),
     ...(props.accountTimers ?? {}),
   });
   const values: SettingsValues = {

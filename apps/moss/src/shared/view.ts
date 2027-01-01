@@ -789,8 +789,9 @@ export interface MossBridge {
   /** A tool's permission (always allow / ask / always block), the person's own, after their press. */
   setPermission(server: string, tool: string, permission: "allow" | "ask" | "deny"): Promise<boolean>;
   /** Signs in with one of a plugin's `auth` entries: a key goes in once and never comes back; for a browser sign-in
-   *  main opens the page itself (the window never sees the link). */
-  signIn(pluginId: string, index: number, key?: string): Promise<{ state: string } | { ok: false; why: string }>;
+   *  main opens the page itself (the window never sees the link). `then`: what the same press is for besides, the sign-in to the person's
+   *  account the provider is reached with, or the choice a key was given for (`picked`: whether it was kept). */
+  signIn(pluginId: string, index: number, key?: string, then?: { account?: "discord" | "google"; pick?: { computer: string; id: string; value: string } }): Promise<{ state: string; picked?: boolean } | { ok: false; why: string }>;
   /** Signs out of one entry, after the person's yes on a sealed card the router places here. */
   signOut(pluginId: string, index: number): Promise<boolean>;
   /** "Renew here instead" on a sign-in whose renewing computer is off (`renewsOn.id`): this computer renews it from then

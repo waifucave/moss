@@ -1284,6 +1284,20 @@ describe("the account's sign-in and sign-out", () => {
     }
   });
 
+  test("a provider reached with the account is turned on and the account's page opens, by one press", async () => {
+    let presses = 1;
+    const c = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, takeGesture: () => presses-- > 0 } as never);
+    expect(await c.run).toEqual({ opened: true });
+    expect(c.sent).toEqual([["plugin.auth.signIn", { id: "moss/model-moss-cloud", index: 0 }], ["account.signIn", { provider: "google" }]]);
+    expect(c.opened).toHaveLength(1);
+    const refused = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, request: async () => { throw new Error("MOSS Cloud isn't open to this account yet."); } });
+    expect(await refused.run).toBe("MOSS Cloud isn't open to this account yet.");
+    expect(refused.opened).toEqual([]);
+    const other = go("account.signIn", { tree: { windowId: 1, pluginId: THIRD }, caps: ["data.delete"], params: { provider: "google", use: { id: "notes", index: 0 } } });
+    expect(await other.run).toContain("plugins.manage");
+    expect(other.sent).toEqual([]);
+  });
+
   test("Settings signs out on the person's press", async () => {
     const c = go("account.signOut");
     expect(await c.run).toEqual({ ok: true });

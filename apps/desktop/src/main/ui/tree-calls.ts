@@ -974,7 +974,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     if (r.appUpdate === undefined) throw r.refuse("there is no update to install");
     return r.appUpdate.press();
   }
-  if (r.method === "account.signIn") return accountSignIn(r, part);
+  if (r.method === "account.signIn") return accountSignIn(r, part, c.capabilities);
   if (r.method === "settings.set") return settingsSet(r, part, c);
   if (r.method === "conversation.messageAction") return messageAction(r, part);
   if (r.method === "ui.secret") return secret(r, part, has(PLUGINS_MANAGE));
@@ -1046,11 +1046,19 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
 }
 
 /** `account.signIn`: Discord or Google only (the email door is not offered here). The engine answers the page to open; main opens
- *  it in the person's browser when it is an https address, and the part is told only that it opened. */
-async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true }> {
-  const provider = obj(r.params).provider;
+ *  it in the person's browser when it is an https address, and the part is told only that it opened. `use`: a provider's sign-in reached with
+ *  the account (Settings' key rows), turned on first by the same press. */
+async function accountSignIn(r: TreeRoute, part: string, capabilities: ReadonlySet<string>): Promise<{ opened: true }> {
+  const { provider, use } = obj(r.params);
   if (provider !== "discord" && provider !== "google") throw r.refuse("sign in with Discord or Google");
   if (r.openLink === undefined) throw r.refuse("this app can't open a sign-in page in your browser");
+  if (use !== undefined) {
+    const may = treeVerdict(capabilities, "plugin.auth.signIn");
+    const on = obj(use);
+    if (!may.ok) throw r.refuse(may.why);
+    if (typeof on.id !== "string" || typeof on.index !== "number") throw r.refuse("which sign-in?");
+    await r.request("plugin.auth.signIn", { id: on.id, index: on.index });
+  }
   const got = obj(await r.request("account.signIn", { provider }));
   let page: string | undefined;
   try {

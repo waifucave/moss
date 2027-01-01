@@ -402,7 +402,14 @@ export function useAccount(a: SettingsView["account"] | undefined, onChanged: ()
   return {
     signedIn, waiting: waiting > 0, busy, ...(note !== undefined ? { note } : {}),
     ...(a.signedIn && (a.name ?? a.email) !== undefined ? { who: (a.name ?? a.email)! } : {}),
-    onSignIn: (provider) => { setWaiting(0); void run(() => bridge().accountSignIn(provider), () => setWaiting((n) => n + 1), windowText("moss.bots.dynamic.loginFailed")); },
+    onSignIn: (provider, key) => {
+      setWaiting(0);
+      const at = key?.lastIndexOf("#") ?? -1;
+      // A provider's row turns it on and signs in to the account it is reached with, by one press.
+      const start = key === undefined ? () => bridge().accountSignIn(provider)
+        : async () => { const r = await bridge().signIn(key.slice(0, at), Number(key.slice(at + 1)), undefined, { account: provider }); onChanged(); return "ok" in r ? r : { ok: true as const }; };
+      void run(start, () => setWaiting((n) => n + 1), windowText("moss.bots.dynamic.loginFailed"));
+    },
     onSignOut: () => void run(() => bridge().accountSignOut(), onChanged, windowText("moss.bots.dynamic.rejected")),
   };
 }
@@ -497,14 +504,14 @@ function Heard({ id, door, signIns, onSigned }: { id: string; door: NonNullable<
   const save = async (l: Listener, key: string) => {
     setGiving(undefined);
     const row = signIns?.find((r) => r.pluginId === l.id.slice(0, l.id.indexOf("#")) && r.method === "api-key");
-    const res = row === undefined ? undefined : await bridge().signIn(row.pluginId, row.index, key).catch(() => undefined);
+    // The one press saves the key and makes its listener the pick.
+    const res = row === undefined ? undefined : await bridge().signIn(row.pluginId, row.index, key, { pick: { computer, id: entry.id, value: l.id } }).catch(() => undefined);
     onSigned();
     if (res === undefined || "ok" in res || res.state !== "signed-in") { setSaid(res !== undefined && "ok" in res && res.why !== undefined ? res.why : windowText("moss.bots.dynamic.keyFailed")); return; }
     const now = await read().catch(() => [] as Listener[]);
     const got = now.find((x) => x.id === l.id);
     if (now.length > 0) setAll(now);
-    if (got !== undefined && !got.ready) { setSaid(whyNot(got)); return; }
-    pick(l.id);
+    if (res.picked !== true) setSaid(got !== undefined && !got.ready ? whyNot(got) : windowText("moss.bots.dynamic.choiceFailed"));
   };
   const entering = all.find((l) => l.id === giving && !l.ready);
   return (
@@ -602,13 +609,9 @@ function AccountUseRow(props: { row: SignIn; underName?: true; onChanged: () => 
   }, [waiting]);
   const turnOn = async (account?: "discord" | "google"): Promise<void> => {
     setNote(undefined);
-    const res = await bridge().signIn(r.pluginId, r.index);
-    if ("ok" in res) { setNote(res.why); return props.onChanged(); }
-    if (account !== undefined) {
-      const opened = await bridge().accountSignIn(account);
-      if (!opened.ok) setNote(opened.why);
-      else setStarted(true);
-    }
+    const res = await (account === undefined ? bridge().signIn(r.pluginId, r.index) : bridge().signIn(r.pluginId, r.index, undefined, { account }));
+    if ("ok" in res) setNote(res.why);
+    else if (account !== undefined) setStarted(true);
     props.onChanged();
   };
   const turnOff = async (): Promise<void> => { setNote((await bridge().signOut(r.pluginId, r.index)) ? windowText("moss.bots.lookForTheCardToConfirmTurning") : windowText("moss.bots.theEngineDidnTTakeIt")); };
