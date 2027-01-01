@@ -351,7 +351,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const control = host?.control;
   useEffect(() => {
     if (control === undefined || !api) return;
-    control.current = { close: async (page) => { closed.current.add(page); setTabs((cur) => cur.filter((t) => t.id !== page)); await api.close(page); } };
+    control.current = { close: async (page) => { await api.close(page); closed.current.add(page); setTabs((cur) => cur.filter((t) => t.id !== page)); } };
     return () => { control.current = null; };
   }, [control, api]);
 

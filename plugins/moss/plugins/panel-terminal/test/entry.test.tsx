@@ -170,7 +170,7 @@ describe("the terminal entry", () => {
     expect(n).toBe(1);
     expect(header.querySelector('[role="tab"]')).toBeNull();
     expect(control.current).not.toBeNull();
-    act(() => control.current!.close());
+    await act(async () => { await control.current!.close(); });
     expect(closed).toEqual(["t1"]);
     view.unmount();
     expect(control.current).toBeNull();
@@ -205,7 +205,7 @@ describe("the terminal entry", () => {
     // The agent's next command in the same tab.
     act(() => feed!("$ again\r\n"));
     expect(screen.getByRole("log").textContent).not.toContain("Exited");
-    act(() => control.current!.close());
+    await act(async () => { await control.current!.close(); });
     expect(closed).toEqual(["tab_1_x"]);
   });
 
@@ -315,4 +315,29 @@ describe("a terminal's tab title", () => {
     expect(oscTitle("plain output")).toBeUndefined();
     expect([folderName("home/Laptop/code/tarot"), folderName("C:\\Users\\me\\repo\\"), folderName("/"), folderName(undefined)]).toEqual(["tarot", "repo", "/", undefined]);
   });
+});
+
+test("a terminal stays open when closing is refused and closes on the next try", async () => {
+  let refuse = true, n = 0;
+  const header = document.createElement("div");
+  const api = fakeApi({
+    sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+    terminal: {
+      open: async () => ({ terminalId: String(++n) }), input: async () => undefined,
+      join: async () => ({ data: "" }), onData: () => () => undefined,
+      resize: async () => undefined, close: async () => { if (refuse) throw new Error("The terminal is busy."); },
+    },
+  });
+  render(<TestLayer runtime={runtimeWith({ api: () => api })}><TerminalEntry props={{ session: "code-1", header }} /></TestLayer>);
+  await act(() => settle());
+  fireEvent.click(header.querySelector(".cl-term-tabs__new")!);
+  await act(() => settle());
+  const close = async () => { fireEvent.click(header.querySelector(".cl-term-tabs__close")!); await act(() => settle()); };
+  await close();
+  expect(screen.getByText("The terminal is busy.")).toBeTruthy();
+  expect(header.querySelectorAll("[role=tab]")).toHaveLength(2);
+  refuse = false;
+  await close();
+  expect(header.querySelectorAll("[role=tab]")).toHaveLength(1);
+  expect(screen.queryByText("The terminal is busy.")).toBeNull();
 });

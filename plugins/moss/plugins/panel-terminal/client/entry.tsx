@@ -5,7 +5,7 @@
 // several lines runs. Its tabs sit in the panel's header row.
 // A tab the session's agent opened (`agentTab`) is joined instead of opened: what it said so far, then the same as any other.
 import type { TerminalInputEvent } from "@waifucave/moss-plugin-sdk";
-import { usePluginApi, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, usePluginApi, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { TerminalAway, TerminalPanel, TerminalTabs } from "./TerminalPanel";
@@ -20,7 +20,7 @@ export interface TerminalEntryProps {
   header?: HTMLElement | null;
   /** The host draws each terminal as a tab of its own (the shell's side panel): this view then holds ONE terminal and draws no strip of its own.
    *  The host's handle for closing it (its shell ends) is set while this view is mounted. */
-  single?: { control: { current: { close(): void } | null } };
+  single?: { control: { current: { close(): void | Promise<void> } | null } };
   /** The terminal the session's agent opened that this view shows, by the name the agent gave it. */
   agentTab?: { id: string; title: string; /** Its environment, while that can't be reached. */ away?: string };
   /** When the person came to type in it (ms): the cursor goes there. */
@@ -155,24 +155,25 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
 
   // As a host's tab: closing the tab ends this view's shell.
   const control = props.single?.control;
-  const closeAll = useRef<() => void>(() => undefined);
-  closeAll.current = () => {
-    for (const id of tabs.map((t) => t.id)) {
-      stops.current.get(id)?.();
-      stops.current.delete(id);
-      void term?.close(id);
-    }
+  const [closeFailure, setCloseFailure] = useState<string>();
+  const end = async (id: string) => {
+    if (!term) throw new Error(S.closeFailed);
+    await term.close(id);
+    stops.current.get(id)?.();
+    stops.current.delete(id);
   };
+  const closeAll = useRef<() => Promise<void>>(async () => {});
+  closeAll.current = async () => { for (const tab of tabs) await end(tab.id); };
   useEffect(() => {
     if (control === undefined) return;
     control.current = { close: () => closeAll.current() };
     return () => { control.current = null; };
   }, [control]);
 
-  const close = (id: string) => {
-    stops.current.get(id)?.();
-    stops.current.delete(id);
-    void term?.close(id);
+  const close = async (id: string) => {
+    setCloseFailure(undefined);
+    try { await end(id); }
+    catch (e) { setCloseFailure(errorWords(e) || S.closeFailed); return; }
     setTabs((t) => {
       const rest = t.filter((x) => x.id !== id);
       if (active === id) setActive(rest[rest.length - 1]?.id);
@@ -199,7 +200,7 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
         chunks={chunks}
         {...(away === undefined ? {} : { away })}
         {...(props.typeAsk === undefined ? {} : { typeAsk: props.typeAsk })}
-        {...(failed ? { note: notOpened(another) } : unheard === active && !away && tabs.some((t) => t.id === active && t.exited === undefined)
+        {...(closeFailure ? { note: <div className="cl-term__hint" role="status">{closeFailure}</div> } : failed ? { note: notOpened(another) } : unheard === active && !away && tabs.some((t) => t.id === active && t.exited === undefined)
           ? { note: <div className="cl-term__hint" data-about="failed" role="status">{S.unheard} <button type="button" onClick={() => { setUnheard(undefined); if (props.agentTab === undefined) another(); else start(); }}>{props.agentTab === undefined ? S.newTerminal : S.retry}</button></div> }
           : {})}
         onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)?.then(() => setUnheard(undefined), (err: unknown) => {

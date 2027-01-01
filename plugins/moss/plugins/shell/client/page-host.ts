@@ -82,7 +82,7 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
     /** What the browser panel is given. */
     hostFor: (_usedLast: boolean): PageHost => host,
     /** Closes a page: its tab is closing. */
-    closePage: (page: string) => { void (control.current ?? watchControl.current)?.close(page).catch(() => undefined); },
+    closePage: (page: string) => (control.current ?? watchControl.current)?.close(page),
   };
 }
 

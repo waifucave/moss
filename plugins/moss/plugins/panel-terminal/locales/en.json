@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.panel-terminal.closeFailed": "The terminal couldn’t be closed.",
     "moss.panel-terminal.failed": "The terminal couldn’t open.",
     "moss.panel-terminal.unheard": "What you typed didn’t reach this terminal.",
     "moss.panel-terminal.retry": "Try again",

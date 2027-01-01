@@ -187,8 +187,10 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
     settings: startSettings,
     sessions: { list: async () => { await listGate; return sessions; }, get: async (id: string) => sessions.find((x) => x.id === id)!, watch: (l: (v: SessionView) => void) => { onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, ...sessionsApi } as never,
   });
+  let notifyWidth: (() => void) | undefined;
   let notifyShard: (() => void) | undefined;
   api.settings.watch = (key, listener) => {
+    if (key === "panelWidth") notifyWidth = () => listener("panelWidth");
     if (key === "appearance.shard") notifyShard = () => listener("appearance.shard");
     return () => {};
   };
@@ -210,7 +212,7 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
   await act(() => settle(20));
   /** The window's `act` prop arriving after it has drawn (what a plugin frame's `shell.openPanel` becomes). */
   const send = async (extraProps: Record<string, unknown>) => { rendered.rerender(tree(extraProps)); await act(() => settle(20)); };
-  return { core, approvals, send, api, changedShard: () => notifyShard?.() };
+  return { core, approvals, send, api, changedWidth: () => notifyWidth?.(), changedShard: () => notifyShard?.() };
 }
 
 /** The shown tab's name: the selected tab of the strip in the title bar. */
@@ -1141,6 +1143,25 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     fireEvent.click(screen.getByRole("button", { name: "b.ts" }));
     await act(() => settle(20));
     expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"file":"src/b.ts","made":[{"call":"c1","path":"src/b.ts"}],"n":2}');
+  });
+
+  test("the shell leaves a refused browser tab open until another close succeeds", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    act(() => browserHost!.onPage(browserHost!.tab!, "p1"));
+    let busy = true;
+    browserHost!.control.current = { close: async () => { if (busy) throw new Error("The page is busy."); } };
+    const close = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close Browser" }));
+      await act(() => settle());
+    };
+    await close();
+    expect(screen.getByText("The page is busy.")).toBeTruthy();
+    expect(frontView()).toBe("browser");
+    busy = false;
+    await close();
+    expect(screen.queryByText("The page is busy.")).toBeNull();
+    expect(tabRow()).toEqual([]);
   });
 
   test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {
@@ -2205,6 +2226,38 @@ describe("the side panel's kept width", () => {
     await act(() => settle(5));
     expect(w.hasAttribute("data-panel-sized")).toBe(false);
     expect(api.stored.get("panelWidth") ?? null).toBeNull();
+  });
+
+  test("the latest width from another window wins even when the previous read comes last", async () => {
+    lay(1440);
+    const { api, changedWidth } = await mount(code);
+    const old = Promise.withResolvers<number>();
+    let n = 0;
+    const get = api.settings.get;
+    api.settings.get = (async (key: string) => key !== "panelWidth" ? get(key) : ++n === 1 ? old.promise : 510) as typeof get;
+    changedWidth();
+    changedWidth();
+    await act(() => settle(5));
+    await act(async () => { old.resolve(420); await settle(5); });
+    expect(document.querySelector<HTMLElement>(".cl-window")?.style.getPropertyValue("--cl-panel-w")).toBe("510px");
+  });
+
+  test("a refused width leaves a quiet line until the next try", async () => {
+    lay(1440);
+    const { api } = await mount(code);
+    const edge = document.querySelector(".cl-panel-resizer")!;
+    const set = api.settings.set;
+    api.settings.set = async () => { throw new Error("The engine is away."); };
+    const resize = async () => {
+      fireEvent.keyDown(edge, { key: "ArrowLeft" });
+      fireEvent.keyUp(edge, { key: "ArrowLeft" });
+      await act(() => settle(5));
+    };
+    await resize();
+    expect(screen.getByText("The engine is away.")).toBeTruthy();
+    api.settings.set = set;
+    await resize();
+    expect(screen.queryByText("The engine is away.")).toBeNull();
   });
 
   test("a width set with the keys is written once, on release, as the one app-wide value", async () => {

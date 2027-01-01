@@ -744,6 +744,11 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     const view = await mount(api, { app: "browser", bot: "alpha", pages: host });
     expect(host.control.current).not.toBeNull();
     fireEvent.click(document.body); // the person pressed the page's cross, in the window's row of tabs
+    api.failNext("close", "The tab is busy.");
+    await expect(host.control.current!.close("b")).rejects.toThrow("The tab is busy.");
+    await flush();
+    expect(log.pages.at(-1)).toContain("b");
+    fireEvent.click(document.body);
     await act(async () => { await host.control.current!.close("b"); });
     await flush();
     expect(log.pages.at(-1)).toEqual(["a"]);
