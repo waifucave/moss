@@ -966,7 +966,6 @@
     "moss.bots.pages.threadForkSays": "Starts as a copy of your conversation. {name} tells you only what matters.",
     "moss.bots.pages.threadNew": "On the side, starts fresh",
     "moss.bots.pages.threadNewSays": "Starts with the words above alone. {name} tells you only what matters.",
-    "moss.bots.pages.routinesAway": "{where} can't be reached now, so its routines may be missing or out of date.",
     "moss.bots.schedule.daily": "Every day",
     "moss.bots.schedule.weekdays": "Weekdays",
     "moss.bots.schedule.weekends": "Weekends",

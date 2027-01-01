@@ -963,7 +963,6 @@
     "moss.bots.pages.threadForkSays": "会話のコピーから始めます。大事なことだけ{name}が伝えます。",
     "moss.bots.pages.threadNew": "別の場所で、まっさらな状態から",
     "moss.bots.pages.threadNewSays": "上の内容だけで始めます。大事なことだけ{name}が伝えます。",
-    "moss.bots.pages.routinesAway": "{where}に接続できません。ルーチンが表示されないか、情報が古い可能性があります。",
     "moss.bots.schedule.daily": "毎日",
     "moss.bots.schedule.weekdays": "平日",
     "moss.bots.schedule.weekends": "週末",

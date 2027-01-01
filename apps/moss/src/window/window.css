@@ -649,7 +649,6 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .routines__note { color: var(--muted); font-size: 13px; margin: 4px 2px; }
 .routine { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
 .routine__name { font-weight: 600; }
-.routine__when { grid-column: 1; color: var(--muted); font-size: 12px; }
 .routine .chip { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
 .routine.is-paused .routine__name { color: var(--muted); }
 .routine__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }

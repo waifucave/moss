@@ -162,8 +162,8 @@ describe("the side panel", () => {
     // The routines: three, one of them paused, each with its schedule in words.
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
     expect(r.container.querySelectorAll("[data-routine][data-paused=true]").length).toBe(1);
-    expect(r.container.querySelector("[data-routine=juniper-visa]")?.textContent).toContain("Paused");
-    expect(r.container.querySelector("[data-routine=juniper-prices]")?.textContent).toContain("Every day at 7:00");
+    expect(r.container.querySelector("[data-routine=juniper-visa] .agents__open")?.getAttribute("aria-description")).toContain("Paused");
+    expect(r.container.querySelector("[data-routine=juniper-prices] .agents__open")?.getAttribute("aria-description")).toContain("Every day at 7:00");
     // No share button (item 126); settings and close are there.
     const labels = [...r.container.querySelectorAll(".panel__head > button")].map((b) => b.getAttribute("aria-label"));
     expect(labels).toEqual(["Juniper's settings", "Close the side panel"]);
@@ -1625,13 +1625,16 @@ describe("the side panel's routines", () => {
     r.unmount();
   });
 
-  test("one that runs on another environment says where, and an environment that can't be reached is named", async () => {
+  test("one that runs on another environment says where in its form, and the list has the names alone", async () => {
     const { engine } = await setup({ routineOn: "Laptop", routinesAway: ["Attic"] });
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
-    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined, undefined, undefined]);
-    expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
+    expect([...r.container.querySelectorAll("[data-routine] .agents__open")].map((x) => / · on (\w+)/.exec(x.getAttribute("aria-description") ?? "")?.[1])).toEqual(["Laptop", undefined, undefined, undefined, undefined]);
+    expect([...r.container.querySelectorAll("[data-routine] .side__words")].map((x) => x.children.length)).toEqual([1, 1, 1, 1, 1]);
+    expect(r.container.querySelector(".agents__note")).toBeNull();
+    await click(r.container.querySelector("[data-routine] [data-routine-edit]"));
+    expect(r.container.querySelector("[data-routine-why]")?.textContent).toBe("on Laptop");
   });
 
   test("a time in another zone than the person's says which, until another is chosen; a skipped one says why it didn't run and runs again at a new time", async () => {
@@ -1639,14 +1642,16 @@ describe("the side panel's routines", () => {
     const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "fern")!, onClose: () => {} }));
     const row = (id: string) => r.container.querySelector(`[data-routine="${id}"]`)!;
     await until(() => row("fern-notes") !== null);
-    expect(row("fern-notes").querySelector(".routine__when")!.textContent).toMatch(/^Weekdays at .+ · New York time$/);
-    expect(row("fern-birthday").querySelector(".routine__when")!.textContent).toBe("Once · It didn't run: its environment was asleep. Its bot is told as soon as it can work.");
+    const said = (id: string): string => row(id).querySelector(".agents__open")!.getAttribute("aria-description")!;
+    expect(said("fern-notes")).toMatch(/^Weekdays at .+ · New York time$/);
+    expect(said("fern-birthday")).toBe("Once · It didn't run: its environment was asleep. Its bot is told as soon as it can work.");
     // Nobody paused it: it has the clock, as one that is on.
     const mark = (id: string): string => row(id).querySelector(".agents__mark")!.innerHTML;
     expect(mark("fern-birthday")).toBe(mark("fern-notes"));
     // Its only time has passed: another time starts it, and nothing is there to resume.
     await click(row("fern-birthday").querySelector("[data-routine-edit]"));
     expect(row("fern-birthday").querySelector("[data-routine-form]")).not.toBeNull();
+    expect(row("fern-birthday").querySelector("[data-routine-why]")?.textContent).toMatch(/^It didn't run: /);
     expect(row("fern-birthday").querySelector("[data-routine-resume], [data-routine-pause], [data-routine-run]")).toBeNull();
     // It opens in "Once", with its day and its time; moved to a new one it is on again.
     const birthday = (what: string): HTMLInputElement => row("fern-birthday").querySelector(`[data-routine-${what}]`)!;
@@ -1683,11 +1688,11 @@ describe("the side panel's routines", () => {
     await until(() => r.container.querySelectorAll("[data-routine]").length === 5);
     await click(r.container.querySelector("[data-panel-tab=routines] [role=tab]"));
     const row = (id: string) => r.container.querySelector(`[data-routine=${id}]`);
-    expect(row("juniper-ferry")!.querySelector("[data-routine-lately]")?.textContent).toBe("2 of 9 runs brought something");
-    expect(row("juniper-prices")!.querySelector("[data-routine-lately]")).toBeNull();
+    const said = (id: string): string => row(id)!.querySelector(".agents__open")!.getAttribute("aria-description")!;
+    expect([said("juniper-ferry"), said("juniper-prices")].map((x) => x.includes("2 of 9 runs brought something"))).toEqual([true, false]);
     // Who made each, and when, as far as that is known.
-    expect(["ferry", "prices", "visa"].map((n) => row(`juniper-${n}`)!.querySelector("[data-routine-made]")?.textContent?.replace(/, .*/, ""))).toEqual(["Made on its own", "Made while you talked", undefined]);
-    expect(row("juniper-passport")!.querySelector(".routine__when")?.textContent).toMatch(/^Once, .*\d/);
+    expect(["ferry", "prices", "visa"].map((n) => /Made (?:on its own|while you talked)/.exec(said(`juniper-${n}`))?.[0])).toEqual(["Made on its own", "Made while you talked", undefined]);
+    expect(said("juniper-passport")).toMatch(/^Once, .*\d/);
     // Its moment is edited as a person writes it, and goes back as the moment itself.
     await click(row("juniper-passport")!.querySelector("[data-routine-edit]"));
     const when = (what: string): HTMLInputElement => row("juniper-passport")!.querySelector(`[data-routine-${what}]`)!;
@@ -1723,7 +1728,7 @@ describe("the side panel's routines", () => {
     await click(row("juniper-prices").querySelector("[data-routine-pause]"));
     await until(() => row("juniper-prices").getAttribute("data-state") === "paused");
     expect(callsOf(e, "routine.edit")[0]).toEqual({ bot: "juniper", id: "juniper-prices", patch: { paused: true } });
-    expect(row("juniper-prices").textContent).toContain("Paused");
+    expect(row("juniper-prices").querySelector(".agents__open")?.getAttribute("aria-description")).toContain("Paused");
     await open("juniper-prices");
     await click(row("juniper-prices").querySelector("[data-routine-resume]"));
     await until(() => row("juniper-prices").getAttribute("data-state") === "active");
@@ -1752,7 +1757,7 @@ describe("the side panel's routines", () => {
     await until(() => row("juniper-inbox").querySelector("[data-routine-form]") === null);
     expect(callsOf(e, "routine.edit").at(-1)).toEqual({ bot: "juniper", id: "juniper-inbox", patch: { name: "Sort the inbox", schedule: "every 2h", instructions: "Sort it, then file it." } });
     await until(() => row("juniper-inbox").querySelector(".routine__name")?.textContent === "Sort the inbox");
-    expect(row("juniper-inbox").querySelector(".routine__when")?.textContent).toContain("Every 2 hours");
+    expect(row("juniper-inbox").querySelector(".agents__open")?.getAttribute("aria-description")).toContain("Every 2 hours");
     // No model to choose: a run goes on its bot's own.
     await click(row("juniper-inbox").querySelector("[data-routine-edit]"));
     await until(() => row("juniper-inbox").querySelector("[data-routine-instructions]") !== null);

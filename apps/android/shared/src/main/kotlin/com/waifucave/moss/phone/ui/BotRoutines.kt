@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -130,7 +131,6 @@ private fun RoutineCard(model: RoutinesModel, rows: List<PhoneRoutine>, isOpen: 
             RoutineRow(r, model, isOpen, { onEdit(r) }, onChat)
         }
         model.notMade?.let { Text(it, style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(start = 58.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).testTag("routine-not-made")) }
-        model.away?.let { Text(it, style = MossType.footnote, color = c.quiet, modifier = Modifier.padding(start = 58.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).testTag("routines-away")) }
         Spacer(Modifier.height(6.dp))
     }
 }
@@ -144,21 +144,19 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
     val edits = r.editable && !model.asks
     // The open bot is asked in the conversation behind this page; another one's row says that it was asked.
     fun ask(what: String) { menu = false; scope.launch { if (model.ask(r, what) && isOpen) onChat() } }
-    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").then(if (edits) Modifier.clickable(enabled = model.busy != r.id, role = Role.Button, onClickLabel = phoneText("Edit"), onClick = onEdit) else Modifier).heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+    // Its name alone is written (the owner, 2027-01-01): when it runs and how it stands are in its own sheet, and read out. A line comes only as the answer to a press.
+    val said = (listOf(r.whens.joinToString(", "), r.zoneWords.orEmpty()) + (if (r.state == "active" || r.didntRun) "" else when (r.state) {
+        "waiting-for-ok" -> phoneText("Waiting for approval")
+        "bot-removed" -> phoneText("Bot removed")
+        "duplicate" -> phoneText("A copy of another routine")
+        else -> phoneText(r.state.replaceFirstChar { it.uppercase() })
+    }) + r.madeWords.orEmpty() + (if (r.runs != null && r.brought != null) phoneText("{0} of {1} runs brought something", r.brought, r.runs) else "") + r.pausedWhy.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
+    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").semantics { if (said.isNotEmpty()) stateDescription = said }.then(if (edits) Modifier.clickable(enabled = model.busy != r.id, role = Role.Button, onClickLabel = phoneText("Edit"), onClick = onEdit) else Modifier).heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused" && !r.didntRun) MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             FadingText(r.name, MossType.chat, c.text, maxLines = if (largeText()) Int.MAX_VALUE else 2)
-            Text((listOf(r.whens.joinToString(", "), r.zoneWords.orEmpty()) + if (r.state == "active" || r.didntRun) emptyList() else listOf(when (r.state) {
-                "waiting-for-ok" -> phoneText("Waiting for approval")
-                "bot-removed" -> phoneText("Bot removed")
-                "duplicate" -> phoneText("A copy of another routine")
-                else -> phoneText(r.state.replaceFirstChar { it.uppercase() })
-            })).filter { it.isNotEmpty() }.joinToString(" · "), style = MossType.footnote, color = c.quiet)
-            r.madeWords?.let { Text(it, color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-made-${r.id}")) }
-            if (r.runs != null && r.brought != null) Text(phoneText("{0} of {1} runs brought something", r.brought, r.runs), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-lately-${r.id}"))
-            r.pausedWhy?.let { Text(it, color = c.quiet, style = MossType.footnote) }
             model.notes[r.id]?.let { Text(phoneText(it), color = c.quiet, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
         }
         if (edits) IconButton(onEdit, Modifier.testTag("routine-edit-${r.id}"), enabled = model.busy == null) { Icon(MossIcon.Edit.vector, phoneText("Edit {0}", r.name), Modifier.size(22.dp), tint = c.quiet) }
@@ -225,6 +223,8 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                 KeptField("$kept/instructions", model.instructions, { model.instructions = it }, of = model, base = model.loaded.orEmpty(), label = phoneText("What it does"))
                 KeptField("$kept/line", model.line, { model.line = it }, of = model, base = model.routine.schedule.orEmpty(), label = phoneText("When"))
                 NameField(model.name, { model.name = it }, phoneText("Name"), fields, Modifier.fillMaxWidth().testTag("routine-name"), enabled = !model.checking)
+                // Why it is paused, or didn't run.
+                model.routine.pausedWhy?.let { Text(it, color = c.secondary, style = MossType.footnote, modifier = Modifier.testTag("routine-why")) }
                 model.webhook?.let { Address(it.url) }
                 val trigger = model.trigger
                 if (model.isNew) {
