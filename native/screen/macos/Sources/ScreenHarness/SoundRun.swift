@@ -28,7 +28,8 @@ enum SoundRun {
         let ear = Ear()
         v.onSound = { ear.take(n: $0, $1) }
         v.resetStream()
-        v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 6000, "fps": 30])
+        // Few pictures, and below a browser that draws without the graphics card: a runner's virtual one stops the whole machine when it has much to do.
+        v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 500, "fps": 5])
         v.require("started", seconds: 20, phase: "sound")
         func want(_ list: [[String: Any]]) { v.send(["op": "sounds", "list": list]) }
         /// When a tone is first in the sound of everything, and when it alone is in the sound of its app.
@@ -100,7 +101,7 @@ enum SoundRun {
             for time in 0..<2 {
                 let all = 20 + time * 2, one = all + 1
                 want([["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
-                open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
+                open(URL(fileURLWithPath: path), [page.path, "--disable-gpu", "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
                 let t = bothHear("browser", all: all, one: one)
                 // And it stays so, also over the capture that is begun a second later.
                 let later = ear.hears(one, after: 2.5)
