@@ -490,6 +490,8 @@ public actor CoreEngineClient: EngineClient {
     private var takingOver: String?
     /// When a pairing was last asked for anew, by environment.
     private var takenAt: [String: ContinuousClock.Instant] = [:]
+    /// When one was last taken over, by environment.
+    private var tookAt: [String: ContinuousClock.Instant] = [:]
 
     /// An entry that is no use, where the other app on this phone left an introduction: the pairing is taken over again by itself. Until that is done an entry
     /// that can't be used anyway is "being tried"; one that only doesn't answer is what it is.
@@ -525,6 +527,8 @@ public actor CoreEngineClient: EngineClient {
     private func wasReplaced(_ slot: HostIndex.Slot) async -> Bool {
         while let id = slot.environmentID, takingOver == id { await OwnQueue.link.pause(for: .milliseconds(100)) }
         if let now = hostIndex?.slots.first(where: { $0.id == slot.id }), now.prefix != slot.prefix { return true }
+        // Out again so soon after it came in anew: something else is at it, and the two would go on in turns.
+        if let id = slot.environmentID, let at = tookAt[id], ContinuousClock.now - at < factory.againAfter { return false }
         return await takeOver(slot, atOnce: true)
     }
 
@@ -552,6 +556,7 @@ public actor CoreEngineClient: EngineClient {
             for i in idx.slots.indices where idx.slots[i].prefix == slot.prefix { idx.slots[i].prefix = prefix; idx.slots[i].deviceName = opened.deviceName }
             try saveHostIndex(idx)
             hostIndex = idx
+            tookAt[id] = .now
             log.notice("link: the pairing was taken over again from the other app")
             if idx.slots.first(where: { $0.id == idx.activeId })?.prefix == prefix {
                 await disconnectActiveCore()

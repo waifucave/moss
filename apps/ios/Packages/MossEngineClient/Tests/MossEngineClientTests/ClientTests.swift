@@ -2209,6 +2209,25 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(made.joins, 0)
     }
 
+    /// One that is out again right after it came in anew goes as ever, whatever introduction is there: nothing is taken over in turns.
+    func testAPairingThatIsOutAgainAtOnceIsNotTakenOverInTurns() async throws {
+        let (_, off, _, shelf) = twoPaired(.code)
+        var factory = shelf.factory(codeOf: nil)
+        factory.againAfter = .seconds(60)
+        let c = CoreEngineClient(factory: factory, app: .code)
+        let made = FakeCore(FakeConnection(), computers: [code("c_off")])
+        shelf.cores["host:shared-c_off:"] = made
+        _ = await c.pairedComputer
+        off.conn.push(.up)
+        off.conn.push(.revoked)
+        try await eventually { made.connectedTo == ["c_off"] }
+        shelf.invited = ["c_off"]
+        shelf.introduced = .success(code("c_off"))
+        made.conn.push(.revoked)
+        try await eventually { await c.hosts().map(\.id) == ["b"] }
+        XCTAssertNil(shelf.cores["host:again-c_off:"])
+    }
+
     func testAnEnvironmentThatRemovedThePhoneGoesAsEver() async throws {
         let (c, off, _, shelf) = twoPaired(.code)
         shelf.invited = ["c_off"]

@@ -421,6 +421,8 @@ class CoreEngineClient(
     @Volatile private var takingOver: String? = null
     /** When a pairing was last asked for anew, by environment. */
     private val takenAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** When one was last taken over, by environment. */
+    private val tookAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val taking = Mutex()
 
     /** An entry that is no use, where the other app on this phone left an introduction: the pairing is taken over again by itself. Until that is done an
@@ -482,6 +484,7 @@ class CoreEngineClient(
                         hostIndex = updated
                         runCatching { store.deletePrefix(slot.prefix) }
                     }
+                    tookAt[id] = android.os.SystemClock.elapsedRealtime()
                     Log.i(tag, "link: the pairing was taken over again from the other app")
                     if (inUse) runCatching { connection() }
                     events.tryEmit(EngineEvent.HostsChanged)
@@ -499,6 +502,9 @@ class CoreEngineClient(
     private suspend fun wasReplaced(slot: HostSlot): Boolean {
         val id = slot.environmentId ?: return false
         if (takingOver == null && !mayTakeOver(id, atOnce = true)) return false
+        // Out again so soon after it came in anew: something else is at it, and the two would go on in turns.
+        if (takingOver == null && lock.withLock { hostIndex?.slots?.firstOrNull { it.id == slot.id }?.prefix } == slot.prefix &&
+            tookAt[id]?.let { android.os.SystemClock.elapsedRealtime() - it < 60_000 } == true) return false
         return takeOver(slot)
     }
 
