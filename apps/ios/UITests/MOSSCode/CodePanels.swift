@@ -122,6 +122,7 @@ final class CodePanelsAudits: XCTestCase {
         }
     }
 
+    func testDefaultSize_pageAsAPhones() throws { try pageAsAPhones("light") }
     func testDark_pageAsAPhones() throws { try pageAsAPhones("dark") }
     func testLargestAccessibilitySize_pageAsAPhones() throws { try pageAsAPhones("largest") }
     private func pageAsAPhones(_ look: String) throws {
@@ -130,6 +131,7 @@ final class CodePanelsAudits: XCTestCase {
 
     func testDefaultSize_pageSize() throws { try pageSize("light") }
     func testDark_pageSize() throws { try pageSize("dark") }
+    func testLargestAccessibilitySize_pageSize() throws { try pageSize("largest") }
     private func pageSize(_ look: String) throws {
         try audit("pageSize", CodePanels.session, look) { panels in
             panels.pageAsAPhones()
