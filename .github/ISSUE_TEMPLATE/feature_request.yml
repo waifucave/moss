@@ -1,12 +1,12 @@
 name: 💡 Feature request
-description: Suggest something MOSS should be able to do.
+description: Suggest something MOSS or MOSS Code should be able to do.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Check the [roadmap](https://github.com/waifucave/moss#roadmap) first — a fair bit is
-        already planned. If your idea is more of an open question than a request, the
+        Everyone can read this request. Leave out private conversations, keys and passwords.
+        If your idea is more of an open question than a request, the
         [discussions](https://github.com/waifucave/moss/discussions) board is a better home.
 
   - type: textarea
@@ -20,24 +20,21 @@ body:
   - type: textarea
     id: proposal
     attributes:
-      label: What would you like MOSS to do?
+      label: What would you like to be able to do?
     validations:
       required: true
 
   - type: dropdown
     id: area
     attributes:
-      label: Which part of MOSS?
+      label: Where would you use it?
       multiple: true
       options:
-        - Chat mode
-        - Code mode
-        - Dispatch mode
-        - Cowork / Build (planned modes)
-        - The Mac app / orb / panel
-        - The CLI or TUI
-        - iPhone app or the Swift kits
-        - Agent tools, MCP, skills, add-ons
+        - MOSS
+        - MOSS Code
+        - The moss command
+        - iPhone or Android
+        - Tools, MCP, skills and plugins
         - Memory
         - Providers and models
         - Something else
