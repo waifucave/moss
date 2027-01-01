@@ -109,13 +109,14 @@ export function SearchWindow(p: SearchProps) {
   const asked = query.trim();
   // One letter of an alphabet is in every message; one sign of Japanese, Chinese or Korean is a word.
   const said = useAnswer(asked, /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u.test(asked) ? 1 : 2, p.ask === undefined ? undefined : async (q) => {
-    const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: 30 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean; away?: string[] };
-    return { hits: r.hits, old: r.old, more: r.reading, away: r.away ?? [] };
+    const limit = 30;
+    const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: limit + 1 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean; cut: boolean; away?: string[] };
+    return { hits: r.hits.slice(0, limit), old: r.old, more: r.reading, cut: r.cut, limited: r.hits.length > limit, away: r.away ?? [] };
   });
   // The words filter what an answer to shorter ones still holds.
   const library = useAnswer(asked, 0, p.ask === undefined || p.onFile === undefined ? undefined : async (q) => {
-    const r = (await p.ask!("library.list", { ...(q === "" ? {} : { query: q.slice(0, 200) }), limit: 40 })) as { items: Library[]; asking: boolean };
-    return { items: r.items, more: r.asking };
+    const r = (await p.ask!("library.list", { ...(q === "" ? {} : { query: q.slice(0, 200) }), limit: 40 })) as { items: Library[]; asking: boolean; more: boolean };
+    return { items: r.items, more: r.asking, limited: r.more };
   });
   const routines = useAnswer("", 0, p.ask === undefined || p.onRoutines === undefined ? undefined : async () => (await p.ask!("coderoutines.list", {})) as { routines: Routine[]; more?: boolean });
   const previews = usePreviews(p.ask);
@@ -185,6 +186,9 @@ export function SearchWindow(p: SearchProps) {
   }, [said, p.sessions, p.shown]);
   const groups = useMemo(() => groupsOf(kept, asked, only, hits, filters.length > 0), [kept, asked, only, hits, filters]);
   const rows = groups.flatMap((g) => g.rows);
+  const searchesSessions = only === undefined || only === "session";
+  const limited = groups.some(g => g.limited) || (searchesSessions && said?.limited) ||
+    ((only === "file" || (only === undefined && (asked !== "" || filters.length > 0))) && library?.limited);
   const offered = useMemo(() => {
     if (filtering === undefined) return [];
     const words = wordsOf(filtering);
@@ -367,7 +371,9 @@ export function SearchWindow(p: SearchProps) {
               {only !== undefined && filtering === undefined && <button type="button" className="cl-search__all" onClick={() => show(undefined)}>{S.searchEverything}</button>}
             </div>
           )}
-          {said !== undefined && said.away.length > 0 && filtering === undefined && (only === undefined || only === "session") && <p className="cl-search__away" role="status">{S.notSearched(said.away)}</p>}
+          {filtering === undefined && searchesSessions && said?.cut && <p className="cl-search__away" role="status">{S.olderNotSearched}</p>}
+          {filtering === undefined && limited && <p className="cl-search__away" role="status">{S.searchLimited}</p>}
+          {said !== undefined && said.away.length > 0 && filtering === undefined && searchesSessions && <p className="cl-search__away" role="status">{S.notSearched(said.away)}</p>}
         </div>
         <div className="cl-search__keys">
           {key(S.keyClose, ["Esc"], p.onClose)}
