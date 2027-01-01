@@ -41,6 +41,8 @@ export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
 export const LINK_FEATURE_SCREEN_LOCK = "screen-lock-1";
 /** The link feature an engine names when the card that asks to unlock another environment's screen shows where the conversation is (`access.unlock*`). */
 export const LINK_FEATURE_SCREEN_UNLOCK = "screen-unlock-1";
+/** The link feature an engine names when the card about a question of macOS on another environment shows where the bot's conversation is (`access.question*`). */
+export const LINK_FEATURE_SYSTEM_QUESTION = "system-question-1";
 /** The link feature an engine names when it hears from another environment which bots and sessions use that one (`screen.work.told`). */
 export const LINK_FEATURE_SCREEN_WORK = "screen-work-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
@@ -55,6 +57,11 @@ export const APP_ACCESS_OWN_BROWSER = "browser-extension";
 /** What stands in such a card's row when it asks to unlock an environment's screen: no row of the list. A client that finds it on a card
  *  (`Card.accessRow`, after the prefix) reads `unlock.about` for the password's field. */
 export const APP_ACCESS_UNLOCK = "unlock-screen";
+/** The same on a card about a question of macOS that a bot needs answered (engine: approvals/question-card.ts). Its `reason` is the bot's own words and its
+ *  `detail` macOS's. The buttons of macOS among its options have the ids `QUESTION_BUTTON_ID` matches: a client draws their labels as they are, in no
+ *  other language, and none of them as the one to press. */
+export const APP_ACCESS_QUESTION = "system-question";
+export const QUESTION_BUTTON_ID = /^b[0-5]$/;
 /** The record stream's prefix (sync/record-stream.ts): one record per environment, its id the device id. */
 export const SETTINGS_LIST_STREAM_PREFIX = "settings-list:";
 

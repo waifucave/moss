@@ -1,6 +1,6 @@
 // The drawing every surface shares for a card that asks whether an app may be used (access-card.ts), and the icons an app holds for it.
 import { describe, expect, test } from "bun:test";
-import { ACCESS_MARKS, AccessIcons, accessBehindHtml, accessCardHtml, accessCardOf, sealedEscape, shortAccessCardOf, splitOptions } from "../src";
+import { isQuestionButton, ACCESS_MARKS, AccessIcons, accessBehindHtml, accessCardHtml, accessCardOf, sealedEscape, shortAccessCardOf, splitOptions } from "../src";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const esc = (t: string): string => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
@@ -32,7 +32,7 @@ describe("the access card's drawing", () => {
 
   test("the marks are the ones of MOSS's icon set", async () => {
     const { paths } = await Bun.file(`${import.meta.dir}/../../plugin-sdk/src/ui/icons/icons.json`).json() as { paths: Record<string, string> };
-    expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, browser: paths.window!, lock: paths.lock! });
+    expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, browser: paths.window!, lock: paths.lock!, question: paths.question! });
   });
 
   test("the note comes before the line on how far Always allow reaches, each a line of its own", () => {
@@ -53,6 +53,17 @@ describe("the access card's drawing", () => {
     // An older engine sends neither line: the card is as it was, with nothing behind.
     expect(shortAccessCardOf(card({}, fields))).toEqual(accessCardOf(card({}, fields))!);
     expect(accessBehindHtml(accessCardOf(card({}, fields))!, { escape: sealedEscape, esc })).toBe("");
+  });
+
+  test("a question of macOS: the bot's words, then macOS's in a box of their own, then what Always allow does; its buttons keep macOS's words", () => {
+    const text = (t: string) => ({ type: "text", text: t });
+    const c = card({ access: "foreground", accessRow: "opensky:system-question", say: { ask: "", labels: {}, said: ["title", "computer"], title: "Answer macOS on Delta?", line: "Alpha wants the answer “Open”.", always: "Always allow counts for Alpha on Delta.", acts: ["detail", "reason"] } },
+      { reason: text("Alpha: “I need <it>.”"), detail: text("macOS: “claude” is an app. Open it?"), computer: text("Delta") });
+    const said = shortAccessCardOf(c)!, drawn = accessCardHtml(said, { escape: sealedEscape, esc, word: (t) => (t === "macOS asks" ? "macOSの質問" : t) });
+    expect(said).toMatchObject({ mark: "question", short: { asks: "“claude” is an app. Open it?", open: ["Alpha: “I need <it>.”", "Always allow counts for Alpha on Delta."], behind: [] } });
+    expect(drawn).toContain(`<p class="access-note">Alpha: “I need &lt;it>.”</p><div class="access-asks"><p class="access-asks-head">macOSの質問</p><p class="access-asks-words">“claude” is an app. Open it?</p></div><p class="access-note">Always allow counts for Alpha on Delta.</p>`);
+    expect(["b0", "b5", "b6", "always", "no"].map((id) => isQuestionButton(c, id))).toEqual([true, true, false, false, false]);
+    expect(isQuestionButton(card(), "b0")).toBe(false);
   });
 
   test("a name in the question stays text", () => {

@@ -1,3 +1,6 @@
+// (The same kind of list, in a file of its own, says which bots may answer macOS's questions on this Mac without a card: system-question.ts. There is nothing
+// kept beside that one, and only bots are in it.)
+//
 // Who may open this Mac's lock screen without a card, because the person pressed "Always allow" on one (approvals/unlock-card.ts): one bot, with its side
 // threads, its routines and its agents, or one coding session with its helpers. Never every bot, as with an app (app-access.ts).
 //
@@ -35,16 +38,17 @@ const isHolder = (v: unknown): v is UnlockHolder => {
 };
 const plain = ({ holder, name, at, device }: UnlockHolder): UnlockHolder => ({ holder, name, at, ...(device === undefined ? {} : { device }) });
 
-export function fileUnlockHolders(mossHome: string): UnlockHolderStore {
-  const dir = join(mossHome, "rules"), path = join(dir, "unlock-always.json");
+/** The list's file, by its name in `<home>/rules`. */
+export function fileUnlockHolders(mossHome: string, file: "unlock-always.json" | "question-always.json" = "unlock-always.json"): UnlockHolderStore {
+  const dir = join(mossHome, "rules"), path = join(dir, file);
   let newer = false;
   return {
     load() {
-      const text = readOwnFile(path, MAX_BYTES, "those who may unlock this Mac");
+      const text = readOwnFile(path, MAX_BYTES, "those with Always allow on this Mac");
       if (text === undefined) return [];
       const doc = JSON.parse(text) as { version?: unknown; who?: unknown };
       newer = typeof doc.version === "number" && doc.version > VERSION;
-      if (doc.version !== VERSION || !Array.isArray(doc.who) || !doc.who.every(isHolder)) throw new Error("those who may unlock this Mac aren't a list this engine wrote");
+      if (doc.version !== VERSION || !Array.isArray(doc.who) || !doc.who.every(isHolder)) throw new Error("those with Always allow on this Mac aren't a list this engine wrote");
       return doc.who.map(plain);
     },
     save(all) {
@@ -69,7 +73,7 @@ export class UnlockAlways {
   readonly #all = new Map<string, UnlockHolder>();
   constructor(o: UnlockAlwaysOptions) {
     this.#o = o;
-    try { for (const h of o.store.load()) this.#all.set(h.holder, h); } catch { o.log?.("[unlock] the list of who may unlock this Mac can't be read: every one asks again"); }
+    try { for (const h of o.store.load()) this.#all.set(h.holder, h); } catch { o.log?.("[always allow] a list of who may act on this Mac can't be read: every one asks again"); }
   }
 
   has(who: Pick<AccessAsker, "session" | "bot" | "top">): boolean { return this.#all.has(unlockHolder(who)); }
@@ -104,7 +108,7 @@ export class UnlockAlways {
 
   #keep(): void {
     // (A fixed line: the error could name the file.)
-    try { this.#o.store.save([...this.#all.values()]); } catch { this.#o.log?.("[unlock] the list of who may unlock this Mac couldn't be saved; it holds until the engine restarts"); }
+    try { this.#o.store.save([...this.#all.values()]); } catch { this.#o.log?.("[always allow] a list of who may act on this Mac couldn't be saved; it holds until the engine restarts"); }
     this.#o.changed?.();
   }
 }

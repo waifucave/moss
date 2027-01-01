@@ -462,6 +462,14 @@ describe("the rows", () => {
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "opensky:unlock.who", value: "session:s_notes" }]);
   });
 
+  test("the bots that may answer macOS stand in such a row too, each with a button that takes it away", async () => {
+    const who = entry("opensky:question.who", { section: "opensky", title: "May answer macOS", kind: "choice", value: "who", choices: [{ value: "who", title: "Juniper" }, { value: "bot:juniper", title: "Remove Juniper" }], belongs: "computer" });
+    const { of } = mount("opensky", { entries: [...ENTRIES, who] });
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove Juniper: May answer macOS" })); });
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "opensky:question.who", value: "bot:juniper" }]);
+  });
+
   test("where the download stands is said beside its buttons in a few words, and under the row's name when it is a sentence", async () => {
     const at = (title: string, button: string) => mount("models", { entries: ENTRIES.map((e) => e.id !== "model.localFiles" ? e : { ...e, value: "stopped", choices: [{ value: "stopped", title }, { value: "on", title: button }] }) });
     for (const [title, under, button] of [["Paused, 42% of 1.2 GB", false, "Try again"], ["On this environment, 1.2 GB", true, "No room for both: remove it and download again"], ["It can't be saved in /Users/sam/.moss/run/local-model. See whether that disk works and MOSS may write there.", true, "Try again"]] as const) {

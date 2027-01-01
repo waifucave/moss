@@ -131,6 +131,33 @@ for (const [app, p] of Object.entries(pages)) {
   });
 }
 
+/** The card about a question of macOS (engine: approvals/question-card.ts), as the engine sends it. */
+const QUESTION = {
+  ...CARD, id: "card_question", access: "foreground" as const, accessRow: "opensky:system-question",
+  say: { ask: "Answer macOS on Delta?", labels: { reason: "Why", detail: "macOS asks" }, said: ["title", "computer"], title: "Answer macOS on Delta?", line: "Alpha wants the answer “Open”.", acts: ["detail", "reason"],
+    always: "Always allow counts for Alpha on Delta. MOSS can then open programs and give them access to this Mac without asking you." },
+  fields: { title: { type: "text", text: "Answer macOS on Delta?" }, reason: { type: "text", text: "Alpha: “I need it to run your command.”" }, detail: { type: "text", text: "macOS: “claude” is an app downloaded from the Internet. Are you sure you want to open it?" }, computer: { type: "text", text: "Delta" } },
+  options: [{ id: "b0", kind: "approve" as const, label: "Cancel" }, { id: "b1", kind: "approve" as const, label: "Open" }, { id: "always", kind: "approve" as const, label: "Always allow" }, { id: "no", kind: "deny" as const, label: "Not now" }],
+};
+for (const [app, p] of Object.entries(pages)) {
+  const own = (language?: string) => { const html = p.ownCardPage({ cardId: QUESTION.id, token: "t".repeat(43), origin: "bot", issuedAt: 0, expiresAt: null, fields: QUESTION.fields, options: QUESTION.options, computer: "Delta", access: shortAccessCardOf(QUESTION)!, ...(language === undefined ? {} : { language }) } as never); return html.slice(html.indexOf("<main")); };
+  const buttons = (body: string) => [...body.matchAll(/<button [^>]*?(data-secondary="yes")?\s*data-option="(\w+)"[^>]*>\s*<span class="label">([^<]+)/g)].map((m) => [m[2], m[3], m[1] !== undefined]);
+  describe(`${app}: the card about a question of macOS`, () => {
+    test("the bot's words, macOS's in a box of their own, its buttons with none drawn as the one to press, and what Always allow does", () => {
+      const body = own();
+      expect(body).toMatch(/Alpha wants the answer “Open”\..*Alpha: “I need it to run your command\.”.*class="access-asks".*macOS asks.*“claude” is an app downloaded from the Internet\..*MOSS can then open programs/s);
+      expect(body).not.toContain("macOS: ");
+      expect(buttons(body)).toEqual([["b0", "Cancel", true], ["b1", "Open", true], ["always", "Always allow", true], ["no", "Not now", false]]);
+    });
+
+    test("in Japanese MOSS's words are said so; macOS's and the bot's stay as they are, its buttons too", () => {
+      const body = own("ja");
+      for (const words of ["DeltaでmacOSの質問に答えますか？", "Alphaは「Open」という答えを希望しています。", "macOSの質問", "「常に許可」はDeltaでのAlphaだけに適用されます。", "Alpha: “I need it to run your command.”", "“claude” is an app downloaded from the Internet. Are you sure you want to open it?"]) expect(body).toContain(words);
+      expect(buttons(body).map((b) => b[1])).toEqual(["Cancel", "Open", "常に許可", "今はしない"]);
+    });
+  });
+}
+
 test("the page asks for the password with Unlock once, and with Always allow where none is kept", () => {
   const press = (kept: boolean, value: string, option: string) => {
     const field = { value, focus: () => {} }, hint = { textContent: "" };

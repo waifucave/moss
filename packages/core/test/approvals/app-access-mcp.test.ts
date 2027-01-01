@@ -49,6 +49,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean; locked?: boolean; ap
           hellos.push(p!.capabilities);
           reply({ jsonrpc: "2.0", id: m.id, result: { capabilities: { tools: {}, ...(o.confirms ? { experimental: { [ACCESS_META]: { version: ACCESS_VERSION, modules: o.modules ?? true, ...(o.locked === undefined ? {} : { locked: o.locked }) } } } : {}) }, serverInfo: { name: "opensky", version: "1" } } });
         } else if (m.method === "tools/list") reply({ jsonrpc: "2.0", id: m.id, result: { tools: [{ name: "js", description: "Runs a script.", inputSchema: { type: "object", properties: {} } }] } });
+        else if (m.method === "opensky/question") reply({ jsonrpc: "2.0", id: m.id, result: { heard: m.method, button: p!.button } });
         else if (m.method === "notifications/cancelled") cancelled.push(p!.requestId);
         else if (m.method === "tools/call") {
           // (A script that goes on until it is stopped.)
@@ -85,7 +86,7 @@ async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
   const book = new AttachmentBook();
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
-  const noticed: unknown[] = [], over: string[] = [];
+  const noticed: unknown[] = [], over: string[] = [], asks: ((method: string, params: Record<string, unknown>) => Promise<unknown>)[] = [];
   const kept = o.home === undefined ? undefined : KeptListings.open({ home: o.home, macKey: new Uint8Array(32).fill(7) });
   const mcp = new PluginMcp({
     ...(o.home === undefined ? {} : { kept: async () => kept }),
@@ -94,6 +95,7 @@ async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean
       meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said), over: (c) => over.push(c.session), before: async (c) => o.before?.(c.session, c.input),
       answer: async (q, c) => {
         const as = c.as as { bot?: string };
+        asks.push(c.request);
         const phone = attachedPhoneName(book, PHONES, c.session);
         if (phone !== undefined) return { refused: phoneAccessLine(phone) };
         return access.ask(AccessQuestion.parse(q), { session: c.session, ...(as.bot === undefined ? {} : { bot: as.bot }), waits: o.waits === true });
@@ -106,7 +108,7 @@ async function world(o: { confirms: boolean; modules?: boolean; locked?: boolean
     const r = await mcp.call({ server, tool: "js", input, as: caller(session), session });
     return r.content.map((c) => (c as { text: string }).text).join("\n");
   };
-  return { mcp, sky, broker, access, server, js, book, noticed, over };
+  return { mcp, sky, broker, access, server, js, book, noticed, over, asks };
 }
 
 /** What every server is told as its tools are listed: that a page of its could be shown (`mcp-apps/resource.ts`). */
@@ -206,6 +208,12 @@ describe("the question over MCP", () => {
     const card = w.broker.cards()[0]!;
     await w.broker.answer(card.id, { optionId: "session", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
     expect(await Promise.all([w.js("s_alpha"), w.js("s_beta"), w.js("s_alpha")])).toEqual(["told accept", "told cancel", "told accept"]);
+  });
+
+  test("a question can be answered later too: the same server is asked for something once the call is over", async () => {
+    const w = await world({ confirms: true }), asks = w.asks;
+    expect(await w.js("s_alpha")).toContain("told cancel");
+    expect(await asks[0]!("opensky/question", { button: "Open" })).toEqual({ heard: "opensky/question", button: "Open" });
   });
 
   test("a question for a session with no call running there gets no answer and no card", async () => {

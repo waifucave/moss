@@ -75,6 +75,8 @@ import { startDisplayHelper, startUnlockHelper } from "./screen/binary";
 import { MossScreenOpener, UnlockNoted, forgetUnlockPassword } from "./screen/unlock";
 import { UnlockAlways, fileUnlockHolders } from "./approvals/unlock-always";
 import { UnlockCards, openPassword } from "./approvals/unlock-card";
+import { questionAnswerOf, questionRequest } from "./approvals/question-card";
+import { QUESTIONS_META, QuestionAsked, SystemQuestions, questionTurnOf, type QuestionAsker, type QuestionTurn } from "./approvals/system-question";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
 import { keptListings } from "./runtime-sdk/turn-loop/kept-listings";
@@ -4494,12 +4496,27 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return bot !== undefined ? (side?.bots.has(bot) === true ? plainText(side.bots.effective(bot).name) : undefined) : side?.host.get(session)?.title?.trim() || undefined;
   };
   /** Each of them by the name it has now. */
-  const unlockWho = (): { holder: string; name: string }[] => unlockAlways.list().map((h) => {
+  const unlockWho = (): { holder: string; name: string }[] => whoOf(unlockAlways);
+  const whoOf = (always: UnlockAlways): { holder: string; name: string }[] => always.list().map((h) => {
     const on = h.device === undefined ? undefined : daemonParts?.node?.registry.byDevice(h.device)?.name ?? "another environment";
     const now = h.holder.startsWith("bot:") ? calledBy("", h.holder.slice(4)) : h.device === undefined ? calledBy(h.holder.slice(8), undefined) : undefined;
     const name = now ?? (h.name || (h.holder.startsWith("bot:") ? "A bot" : "A session"));
     return { holder: h.holder, name: on === undefined || h.holder.startsWith("bot:") ? name : `${name} on ${on}` };
   });
+  /** The bots the person gave "Always allow" for macOS's own questions here, and those questions (approvals/system-question.ts). */
+  const questionAlways = new UnlockAlways({ store: fileUnlockHolders(mossHome, "question-always.json"), now: () => Date.now(), changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line) });
+  const systemQuestions = new SystemQuestions({
+    computer: accessComputer, tell: tellOfAccess, always: questionAlways, called: (who) => who.named ?? calledBy(who.session, who.bot) ?? "A bot", log: (line) => console.error(line),
+    show: (card, who, answered) => daemonParts?.broker?.raiseHeld(questionRequest(card, { session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), waits: who.waits, named: askerName(who.session, who.bot) }, accessComputer(), accessComputer()),
+      (d) => answered(questionAnswerOf(d, card.buttons.length))),
+    withdraw: (cardId) => { daemonParts?.broker?.withdrawHeld({ cardId }); },
+  });
+  const questionTurn = (session: string): QuestionTurn | undefined => questionTurnOf(daemonParts?.bots?.host, session);
+  const questionWho = async (as: Caller, session: string): Promise<QuestionAsker | undefined> => {
+    if (as.kind === "peer") return accessLink?.questionAsker(as.device, session);
+    const turn = as.kind === "session" ? questionTurn(session) : undefined, who = turn === undefined ? undefined : await accessWho(as, session);
+    return who === undefined || turn === undefined || who.bot !== turn.bot ? undefined : { ...who, ...turn };
+  };
   /** macOS and the OpenSky here let an allowed app be looked at behind the lock. */
   const seesWhileLocked = (): boolean => process.platform === "darwin" && pluginMcp?.worksWhileLocked() === true;
   const screenLock = new ScreenLock({
@@ -4712,6 +4729,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
     },
     ...(screenOpener === undefined ? {} : { unlockKept: () => unlockNoted.kept, forgetUnlock, unlockWho, takeUnlock: (holder: string) => unlockAlways.take(holder) }),
+    ...(process.platform === "darwin" ? { questionWho: () => whoOf(questionAlways), takeQuestion: (holder: string) => questionAlways.take(holder) } : {}),
     whileLocked: () => (seesWhileLocked() ? appsWhileLockedFrom(settings) : undefined),
     setWhileLocked: async (on) => { writeSettings((s) => ({ ...s, whileLocked: { ...s.whileLocked, apps: on } })); },
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
@@ -6565,12 +6583,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // OpenSky's question whether a session may use an app (`approvals/app-access.ts`): the person's kept answer, or one card. A
       // bot's turn doesn't wait on the card; a coding agent's call does.
       appAccess: {
-        meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...LOOK_TAKES, ...(ownBrowser.shown ? { connect: true } : {}) },
+        meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...ASIDE_TAKES, ...LOOK_TAKES, ...(ownBrowser.shown ? { connect: true } : {}), ...(process.platform === "darwin" ? { question: true } : {}) },
         who: async ({ as, session }) => {
           const asker = as.kind === "peer" ? accessLink?.asker(as.device, session) : undefined;
-          const id = as.kind === "session" ? as.bot : (await Promise.race([asker, Bun.sleep(1_000)]))?.bot, bots = daemonParts?.bots?.bots;
+          const far = as.kind === "session" ? undefined : await Promise.race([asker, Bun.sleep(1_000)]);
+          const id = as.kind === "session" ? as.bot : far?.bot, bots = daemonParts?.bots?.bots;
           const bot = id === undefined ? undefined : bots?.records?.get(id);
-          return { [WHO_META]: whoOnScreen(bot === undefined ? undefined : { name: plainText(bot.name), ...(bot.face === undefined ? {} : { face: bot.face }) }, attachedPointerFrom(settings)) };
+          // (Said with each call: only a bot's reads how to ask for the answer to a question of macOS. Whether it may is looked at again when it asks.)
+          const asks = process.platform === "darwin" && (as.kind === "session" ? questionTurn(session) !== undefined : far?.questions === true);
+          return { ...(asks ? { [QUESTIONS_META]: true } : {}), [WHO_META]: whoOnScreen(bot === undefined ? undefined : { name: plainText(bot.name), ...(bot.face === undefined ? {} : { face: bot.face }) }, attachedPointerFrom(settings)) };
         },
         notice: (said, ask) => {
           const stop = StoppedNotice.safeParse(said);
@@ -6598,7 +6619,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           screenUse.callOver(key);
           botScreens.callOver(session);
         },
-        answer: async (question, { as, session, icon }) => {
+        answer: async (question, { as, session, icon, request }) => {
+          const macos = QuestionAsked.safeParse(question);
+          if (macos.success) {
+            const who = attachedPhone(session) === undefined ? await questionWho(as, session) : undefined;
+            if (who === undefined || appAccess.readOnly(who.session)) return "decline";
+            return { accept: await systemQuestions.ask(macos.data, who, { request }) };
+          }
           const aside = AsideQuestion.safeParse(question);
           if (aside.success) return asideAnswer(aside.data, (mossServer?.connections() ?? []).filter((c) => c.role === "app").map((c) => (method, params, ms) => mossServer!.ask(c, method, params, ms)),
             () => screenLock.open(as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session));
@@ -6741,13 +6768,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
           if (letGo || e.type === "bot_deleted") connectorCards.botGone(e.id);
-          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
+          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); systemQuestions.botGone(e.id); accessLink?.botGone(e.id); }
           // What it may always do with the screen, here and on the other environments, is over with it.
-          if (letGo || e.type === "bot_deleted") { unlockAlways.gone(`bot:${e.id}`); accessLink?.goneForGood({ bot: e.id }); }
+          if (letGo || e.type === "bot_deleted") { unlockAlways.gone(`bot:${e.id}`); questionAlways.gone(`bot:${e.id}`); accessLink?.goneForGood({ bot: e.id }); }
           // The notices of what the person read, archived or deleted go with it.
           if (letGo || e.type === "bot_deleted") { notifyService?.answered(e.id); phoneAlerts.settle(); }
           if (e.type === "bot_summary_changed") { coreNotices?.summary(e.summary.id, e.summary.unread); if (!e.summary.unread) desktopPort.read(); }
-          if (e.type === "session_removed") { pluginMcp?.sessionEnded(e.id); coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); unlockAlways.gone(`session:${e.id}`); accessLink?.goneForGood({ session: e.id }); }
+          if (e.type === "session_removed") { pluginMcp?.sessionEnded(e.id); coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); systemQuestions.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); unlockAlways.gone(`session:${e.id}`); accessLink?.goneForGood({ session: e.id }); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -6763,6 +6790,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           shellGrants?.forgetSession(view.id);
           appAccess.sessionEnded(view.id);
           screenLock.sessionEnded(view.id);
+          systemQuestions.sessionEnded(view.id);
           browserChoice.sessionEnded(view.id);
           accessLink?.sessionEnded(view.id);
           void pluginHost?.preview?.ended(view.id);
@@ -8309,12 +8337,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
       void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
       // This Mac is no longer one of the person's devices: the password that unlocks it goes too.
-      links.onAlone(() => { void forgetUnlock().catch(() => console.error("[unlock] the kept password couldn't be deleted")); });
+      links.onAlone(() => { questionAlways.clear(); void forgetUnlock().catch(() => console.error("[unlock] the kept password couldn't be deleted")); });
       // A question whether a bot may use an app, between the person's environments: asked where the bot's conversation is.
       blocking("parts: app access over the links", () => {
         accessLink?.close();
         accessLink = new AccessLink({
-          transport: links.transport, access: appAccess, choice: browserChoice, lock: screenLock, unlockCards, always: unlockAlways, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock,
+          transport: links.transport, access: appAccess, choice: browserChoice, lock: screenLock, unlockCards, questions: systemQuestions, questionTurn,
+          // (Both lists: a bot that is gone there is gone from either.)
+          always: { list: () => [...unlockAlways.list(), ...questionAlways.list()], gone: (holder) => { unlockAlways.gone(holder); questionAlways.gone(holder); } }, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock,
           named: (session) => { const view = daemonParts?.bots?.host.get(session); return askerName(session, view?.bot, accessAgentName({ kind: "session", sessionId: session, ...(view?.bot === undefined ? {} : { bot: view.bot }) } as Caller, session)); }, log: (line) => console.error(line),
           called: (session) => calledBy(session, daemonParts?.bots?.host.get(session)?.bot),
           still: ({ session, bot }) => {

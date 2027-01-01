@@ -10,7 +10,7 @@
 // Electron-free: the Electron glue (ipc.ts) hands frames in as `FrameRef`s and delivers what `send` produces, so the
 // tests drive the whole runtime under Bun.
 import { randomBytes } from "node:crypto";
-import { accessCardOf, AccessIcons, isUnlockCard, shortAccessCardOf, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { accessCardOf, AccessIcons, isQuestionButton, isQuestionCard, isUnlockCard, shortAccessCardOf, type CardSay, dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
 import type { LayerMessage, LocaleValue, MountContext, MountInfo, PendingQuestion, SpotEntryView, SpotItem, SpotView, StringTable, ThemeSheet } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Appearance, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { STOCK_KEYS, spotInfo } from "@waifucave/moss-plugin-sdk";
@@ -2040,7 +2040,7 @@ export class UiRuntime {
       return always === undefined ? undefined : summaryFieldPage({ language: this.language, cardId: card.id, token, field: "always", always, tokens });
     }
     // Whether an app may be used: the icon, the question and its note in the one frame a part places for what a card says.
-    const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
+    const access = element === "field:summary" || element === "own" ? (isUnlockCard(card) || isQuestionCard(card) ? shortAccessCardOf(card) : accessCardOf(card)) : undefined;
     const icon = access === undefined ? undefined : this.appIcons.of(card);
     if (access !== undefined && element === "field:summary") return accessFieldPage({ language: this.language, cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:step") {
@@ -2068,9 +2068,10 @@ export class UiRuntime {
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
+      const asIs = isQuestionButton(card, option.id);
       const review = option.kind === "approve" && ((card.children?.length ?? 0) > 0 || this.sealed?.unlocks.fieldOf(card.id) !== undefined);
-      return buttonPage({ language: this.language, cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
-        ...(look === "row" ? { says: this.alwaysIn(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
+      return buttonPage({ language: this.language, cardId: card.id, token, option: option.id, ...(asIs ? { asIs } : {}), label: asIs ? labelOf(option.label) : review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
+        ...(look === "row" ? { says: this.alwaysIn(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) || (isQuestionCard(card) && option.kind === "approve") ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);

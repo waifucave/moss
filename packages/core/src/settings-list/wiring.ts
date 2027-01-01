@@ -84,7 +84,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "zone" | "jobs" | "reviewWay" | "setReviewWay" | "telemetry" | "browserProxy" | "setBrowserProxy" | "botLan" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "unlockWho" | "takeUnlock" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "zone" | "jobs" | "reviewWay" | "setReviewWay" | "telemetry" | "browserProxy" | "setBrowserProxy" | "botLan" | "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "unlockKept" | "forgetUnlock" | "unlockWho" | "takeUnlock" | "questionWho" | "takeQuestion" | "whileLocked" | "setWhileLocked" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "helperLimit" | "setHelperLimit" | "talks" | "setTalks" | "smallWindow" | "setSmallWindow" | "attachedPointer" | "setAttachedPointer" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -188,6 +188,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.whileLocked && o.setWhileLocked ? { whileLocked: o.whileLocked, setWhileLocked: o.setWhileLocked } : {}),
     ...(o.unlockKept && o.forgetUnlock ? { unlockKept: o.unlockKept, forgetUnlock: o.forgetUnlock } : {}),
     ...(o.unlockWho && o.takeUnlock ? { unlockWho: o.unlockWho, takeUnlock: o.takeUnlock } : {}),
+    ...(o.questionWho && o.takeQuestion ? { questionWho: o.questionWho, takeQuestion: o.takeQuestion } : {}),
     ...(o.telemetry ? { telemetry: o.telemetry } : {}),
     alerts: o.alerts,
     ...(o.coding ? { coding: o.coding } : {}),

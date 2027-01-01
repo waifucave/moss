@@ -63,8 +63,8 @@ const said = (text: string, theirs: boolean, inside: boolean): string => {
   const question = inside && (found === undefined || Object.keys(found.names).length > 0) ? japanese.get(`${text.slice(0, 1).toUpperCase()}${text.slice(1).replace(/\.$/, "")}?`) : undefined;
   if (question !== undefined) return question;
   // A name with the sentence's own words in it can't be told from them: such a sentence stays as the engine wrote it. So does a line that is only
-  // what somebody wants to do: that is known where a sentence says who wants it.
-  if (found === undefined || !found.sure || (!inside && /^[a-z]/.test(en.strings[found.key]))) return text;
+  // what somebody wants to do: that is known where a sentence says who wants it. (A whole sentence can begin with "macOS".)
+  if (found === undefined || !found.sure || (!inside && /^(?!macOS\b)[a-z]/.test(en.strings[found.key]))) return text;
   return endedAs(text, formatString(ja.strings[found.key], "ja", Object.fromEntries(Object.entries(found.names).map(([n, v]) => [n, n === "who" ? asker(v) : n === "adds" ? added(v) : AGAIN.has(n) && !(theirs && n === "does") ? said(v, theirs, true) : n === "setting" || n === "value" || theirs ? v : standIns.get(v) ?? v]))));
 };
 

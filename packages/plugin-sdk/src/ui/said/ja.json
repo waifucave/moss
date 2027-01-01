@@ -154,6 +154,7 @@
     "moss.kit.said.agentsThenWorkInOnIn2": "エージェントは{computer}の{name}で、ウィンドウの背面にある専用のタブを使って作業します。オンにするとその環境で{extension}のページが開くので、そこで追加してください。",
     "moss.kit.said.keptOnAloneMossTypesIt": "{name}にだけ保存されます。「常に許可」を選んだボットやセッションのためにだけ、MOSSがロック画面で入力します。",
     "moss.kit.said.youChoseAlwaysAllowOnTheir": "カードで「常に許可」を選んだ相手です。確認なしで{name}のロックを解除し、作業が終わるともう一度ロックします。最後の1つを削除すると、パスワードも削除されます。",
+    "moss.kit.said.youChoseAlwaysAllowForMacos": "カードで「常に許可」を選んだボットです。{name}でのmacOSの質問に確認なしで答えるため、MOSSはアプリを開いたり、このMacへのアクセスを許可したりできます。パスワードは常にご自身で入力します。",
     "moss.kit.said.yourApiKeyMossKeepsIt": "{name}のAPIキーです。MOSSがシークレットストアに保存し、{owner}へのリクエストに自動で付加します。",
     "moss.kit.said.yourApiKeyMossKeepsIt2": "{name}のAPIキーです。MOSSがシークレットストアに保存し、{owner}へのリクエストに自動で付加します。プラグインにキーは渡されません。",
     "moss.kit.said.anAwsAccessKeyForBedrock": "Bedrock用のAWSアクセスキー（JSON、{\"kind\":\"aws\",\"accessKeyId\":…,\"secretAccessKey\":…}）です。リクエストに署名するために、このプラグインのプロセスだけが読み取ります。",

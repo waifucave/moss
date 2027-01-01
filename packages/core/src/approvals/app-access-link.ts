@@ -19,16 +19,21 @@
 //   (`access.unlock.answer`). Only where both ends name `LINK_FEATURE_SCREEN_UNLOCK`. "Always allow" is on it where the locked one says it takes that
 //   (`always`), and is kept there; a bot or session that is gone here is said so there (`access.ended` with `gone`), and asked about when the link is up
 //   again (`access.unlock.still`).
+// * **A question of macOS there** (system-question.ts): its card shows here (`access.question`, closed with `access.question.gone`), the person's answer goes
+//   there (`access.question.answer`) and is pressed there, and the conversation hears what became of it (`access.question.word`). Whether a session may ask
+//   at all, and what began its turn, is this side's to say each time (`access.question.turn`). Only where both ends name `LINK_FEATURE_SYSTEM_QUESTION`.
 // * Both ends name `LINK_FEATURE_APP_ACCESS`; with an older one on either end both keep the cards they had. Only the person's own
 //   paired environments are heard, as for every other link method (`mayCall`).
 import { z } from "zod";
-import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK, LINK_FEATURE_SYSTEM_QUESTION } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { accessChoiceOf, accessRequest, lateAnswerText, toldName, type AccessAsker, type AccessChoice, type AppAccess } from "./app-access";
 import type { MossApprovalBroker } from "./broker";
 import { BLOCKED_WHYS, BROWSER_CHOICES, BROWSER_WORDS, CONNECT_WHYS, blockedRequest, calledApp, browserChoiceOf, browserWord, type BrowserChoice, type BrowserChoiceId } from "./browser-choice";
 import { declinedLine, unlockedLine, type ScreenLock } from "./screen-lock";
+import { QUESTION_ENDS, questionAnswerOf, questionRequest } from "./question-card";
+import { questionWord, type QuestionAsker, type QuestionTurn, type SystemQuestions } from "./system-question";
 import type { UnlockAlways } from "./unlock-always";
 import { isUnlockNote, sealPassword, unlockRequest, type UnlockCards, type UnlockNote } from "./unlock-card";
 
@@ -44,7 +49,9 @@ const Ask = z.string().regex(/^[0-9a-f]{24}$/);
 const WhoParams = z.object({ session: Session });
 const WhoResult = z.object({ bot: z.string().min(1).max(256).optional(), waits: z.boolean(), private: z.literal(true).optional(),
   /** Of a coding session's helper: the session it works for; and what the person calls that one or the bot (never a private chat's). Left out by an older environment. */
-  top: Session.optional(), named: z.string().max(200).optional() });
+  top: Session.optional(), named: z.string().max(200).optional(),
+  /** A bot's own conversation, routine's run or copy at a task, which may ask for the answer to a question of macOS. */
+  questions: z.literal(true).optional() });
 const AskParams = z.object({ ask: Ask, session: Session, kind: z.enum(["app", "foreground"]), id: z.string().min(1).max(512), name: z.string().max(512), note: z.boolean() });
 const OfferParams = z.object({ ask: Ask, session: Session, id: z.string().min(1).max(512), name: z.string().max(512), why: z.enum([...BLOCKED_WHYS, ...CONNECT_WHYS]) });
 const UnofferParams = z.object({ ask: Ask });
@@ -60,6 +67,12 @@ const UnlockAnswerParams = z.object({ ask: Ask, session: Session, yes: z.boolean
 const StillParams = z.object({ session: Session.optional(), bot: z.string().min(1).max(256).optional() });
 const StillResult = z.object({ still: z.boolean() });
 const UnlockAnswerResult = z.object({ open: z.boolean() });
+const QuestionParams = z.object({ ask: Ask, session: Session, words: z.string().min(1).max(1600), buttons: z.array(z.string().min(1).max(60)).min(1).max(6), wants: z.string().max(60), why: z.string().max(512),
+  given: z.literal(true).optional(), may: z.literal(true).optional(), end: z.enum(QUESTION_ENDS).exclude(["pressed"]).optional() });
+const QuestionAnswerParams = z.object({ ask: Ask, session: Session, answer: z.union([z.object({ button: z.number().int().min(0).max(5) }), z.enum(["always", "no"])]).nullable() });
+const QuestionWordParams = z.object({ session: Session, what: z.enum([...QUESTION_ENDS, "declined", "given", "over"]), words: z.string().max(1600), button: z.string().max(60).optional() });
+/** `said`: when the person last wrote to that bot, as this side counts. */
+const QuestionTurnResult = z.object({ bot: z.string().min(1).max(256).optional(), outside: z.literal(true).optional(), quiet: z.literal(true).optional(), said: z.number().optional() });
 const CloseParams = z.object({ ask: Ask, how: z.enum(["always", "session", "once", "refuse", "cancel"]), tell: z.boolean() });
 const AnswerParams = z.object({ ask: Ask, session: Session, choice: z.enum(["always", "session", "once", "refuse"]).nullable() });
 const AnswerResult = z.object({ open: z.boolean(), tell: z.boolean() });
@@ -103,6 +116,9 @@ export interface AccessLinkOptions {
   unlockCards?: UnlockCards;
   /** Who may unlock this environment without a card, those of other environments among them. */
   always?: Pick<UnlockAlways, "list" | "gone">;
+  /** The questions of macOS here, for another environment's bots; and what a session here is to them: nothing for one that may not ask. */
+  questions?: Pick<SystemQuestions, "answered" | "sessionEnded" | "botGone">;
+  questionTurn?(session: string): QuestionTurn | undefined;
   /** Whether a session or a bot of this environment still is there, stopped or not; rejects while that can't be told. */
   still?(who: { session?: string; bot?: string }): boolean;
   /** One of this environment's conversations, by the name the person knows. */
@@ -144,6 +160,8 @@ interface Shown {
   offer?: true;
   /** A card that asks to unlock it. */
   unlock?: true;
+  /** A card about a question of macOS there. */
+  question?: true;
   /** The calls it holds go on (`AccessLinkOptions.holds`). */
   over?: () => void;
 }
@@ -179,7 +197,7 @@ export class AccessLink {
     serve("access.who", WhoParams, ({ session }) => {
       const c = this.#conversation(session);
       const named = c.private === true ? undefined : o.called?.(c.top ?? session);
-      return { ...(c.bot === undefined ? {} : { bot: c.bot }), waits: c.waits, ...(c.private === undefined ? {} : { private: true as const }), ...(c.top === undefined ? {} : { top: c.top }), ...(named === undefined ? {} : { named }) };
+      return { ...(c.bot === undefined ? {} : { bot: c.bot }), waits: c.waits, ...(c.private === undefined ? {} : { private: true as const }), ...(c.top === undefined ? {} : { top: c.top }), ...(named === undefined ? {} : { named }), ...(o.questionTurn?.(session) === undefined ? {} : { questions: true as const }) };
     });
     serve("access.ask", AskParams, (p, from) => this.#show(p, from));
     serve("access.close", CloseParams, (p, from) => this.#close(p, from));
@@ -210,6 +228,14 @@ export class AccessLink {
     serve("access.unlock.enter", UnlockEnterParams, (p, from) => o.lock?.entered(peerSession(from, p.session), p.ask, p.sealed) ?? { ok: false });
     serve("access.unlock.answer", UnlockAnswerParams, (p, from) => ({ open: o.lock?.answered(peerSession(from, p.session), p.ask, p.yes === null ? undefined : !p.yes ? "no" : p.always === true ? "always" : "once") ?? false }));
     serve("access.unlock.still", StillParams, (p) => ({ still: o.still?.(p) ?? true }));
+    serve("access.question", QuestionParams, (p, from) => this.#question(p, from));
+    serve("access.question.gone", UnofferParams, (p, from) => this.#unshow(`${from} ${p.ask}`));
+    serve("access.question.answer", QuestionAnswerParams, (p, from) => ({ open: o.questions?.answered(peerSession(from, p.session), p.ask, p.answer ?? undefined) ?? false }));
+    serve("access.question.turn", WhoParams, ({ session }) => o.questionTurn?.(session) ?? {});
+    serve("access.question.word", QuestionWordParams, (p, from) => {
+      this.#conversation(p.session);
+      o.tell(p.session, questionWord({ what: p.what, words: p.words, ...(p.button === undefined ? {} : { button: p.button }) }, o.nameOf(from) ?? "that environment"));
+    });
     serve("access.answer", AnswerParams, (p, from) => {
       const session = peerSession(from, p.session);
       if (p.choice === null) { o.access.dropped(session, p.ask); return { open: false, tell: false }; }
@@ -221,7 +247,7 @@ export class AccessLink {
     });
     serve("access.ended", EndedParams, (p, from) => {
       if (p.gone === true) for (const h of o.always?.list() ?? []) if (h.device === from && (h.holder === `bot:${p.bot}` || (p.session !== undefined && h.holder === `session:${peerSession(from, p.session)}`))) o.always!.gone(h.holder);
-      if (p.bot !== undefined) { o.access.botGone(p.bot); o.choice?.botGone(p.bot); o.lock?.botGone(p.bot); }
+      if (p.bot !== undefined) { o.access.botGone(p.bot); o.choice?.botGone(p.bot); o.lock?.botGone(p.bot); o.questions?.botGone(p.bot); }
       if (p.session === undefined) return;
       const session = peerSession(from, p.session);
       if (p.turn === true) { o.choice?.turnEnded(session); return { left: o.access.turnEnded(session) || o.lock?.opensByItself(session) === true }; }
@@ -229,6 +255,7 @@ export class AccessLink {
       o.access.sessionEnded(session);
       o.choice?.sessionEnded(session);
       o.lock?.sessionEnded(session);
+      o.questions?.sessionEnded(session);
     });
     this.#off.push(t.watch((v) => { if (v.up) { void this.#flush(v.peer); void this.#stillThere(v.peer); } }));
   }
@@ -262,7 +289,7 @@ export class AccessLink {
     try { w = await who; } catch (err) { this.#log(`${session} on ${device} isn't known there`, err); return undefined; }
     return {
       session: key, ...(w.bot === undefined ? {} : { bot: w.bot }), waits: w.waits, ...(w.private === undefined ? {} : { private: true as const }),
-      ...(w.top === undefined ? {} : { top: peerSession(device, w.top) }), ...(w.named === undefined ? {} : { named: w.named }), device,
+      ...(w.top === undefined ? {} : { top: peerSession(device, w.top) }), ...(w.named === undefined ? {} : { named: w.named }), ...(w.questions === true && this.#questions(device) ? { questions: true as const } : {}), device,
       there: {
         ask: async (q) => { await this.#request(device, "access.ask", { ...q, session }); },
         close: (ask, how, tell) => void this.#send(device, "access.close", { ask, how, tell }),
@@ -278,8 +305,24 @@ export class AccessLink {
           unlock: async (q) => { await this.#request(device, "access.unlock", { ...q, session }); },
           unlockGone: (ask) => void this.#send(device, "access.unlock.gone", { ask }),
         } : {}),
+        ...(this.#questions(device) ? {
+          question: async (q) => { await this.#request(device, "access.question", { ...q, session }); },
+          questionGone: (ask) => void this.#send(device, "access.question.gone", { ask }),
+          questionWord: (word) => void this.#send(device, "access.question.word", { session, ...word }),
+        } : {}),
       },
     };
+  }
+
+  #questions(device: string): boolean { return (this.#o.features(device) ?? []).includes(LINK_FEATURE_SYSTEM_QUESTION); }
+
+  /** Who asks for the answer to a question of macOS here, when that is a bot of that environment's, as it says for this turn. */
+  async questionAsker(device: string, session: string): Promise<QuestionAsker | undefined> {
+    const who = await this.asker(device, session);
+    if (who?.bot === undefined || who.questions !== true) return undefined;
+    const turn = await this.#request(device, "access.question.turn", { session }).then((r) => QuestionTurnResult.parse(r)).catch(() => undefined);
+    if (turn?.bot !== who.bot) return undefined;
+    return { ...who, ...(turn.outside === undefined ? {} : { outside: true as const }), ...(turn.quiet === undefined ? {} : { quiet: true as const }), ...(turn.said === undefined ? {} : { said: turn.said }) };
   }
 
   // ---- the conversation's environment
@@ -368,6 +411,31 @@ export class AccessLink {
     if (this.#shown.get(key) === shown) shown.over = this.#o.holds?.(device, p.session);
   }
 
+  /** The card about a question of macOS there: the button pressed on it is pressed there, and nothing here. */
+  #question(p: z.infer<typeof QuestionParams>, device: string): void {
+    const key = `${device} ${p.ask}`;
+    if (this.#shown.has(key)) return;
+    const who = this.#conversation(p.session);
+    if (who.bot === undefined || this.#o.questionTurn?.(p.session) === undefined) throw new ContractError("refused", "only a bot's conversation shows such a card");
+    const on = this.#o.nameOf(device), broker = this.#o.broker();
+    if (on === undefined || broker === undefined) throw new ContractError("busy", "no card can be shown here yet");
+    const shown: Shown = { device, ask: p.ask, session: p.session, bot: who.bot, id: "", name: on, question: true };
+    this.#shown.set(key, shown);
+    add(this.#asked, p.session, device);
+    add(this.#asked, `bot:${who.bot}`, device);
+    const { session: _session, ...card } = p;
+    const cardId = broker.raiseHeld(questionRequest(card, { session: p.session, ...who, named: this.#o.named?.(p.session) ?? "The bot" }, on, on), (d) => {
+      if (this.#shown.get(key) !== shown) return;
+      this.#gone(key);
+      const answer = questionAnswerOf(d, p.buttons.length);
+      this.#send(device, "access.question.answer", { ask: p.ask, session: p.session, answer: answer ?? null }, (r) => {
+        if (answer !== undefined && !UnlockAnswerResult.parse(r).open) this.#o.tell(p.session, `The person answered the card about macOS's question on ${on}, but nothing there waits for it any more, so nothing was pressed. Look again; if it still stands in your way, ask again.`);
+      });
+    });
+    if (cardId === undefined) { this.#gone(key); throw new ContractError("busy", "no card can be shown here now"); }
+    shown.cardId = cardId;
+  }
+
   /** A card is no longer up: the calls it held go on. */
   #gone(key: string): void {
     const shown = this.#shown.get(key);
@@ -377,7 +445,7 @@ export class AccessLink {
 
   #unshow(key: string): void {
     const shown = this.#shown.get(key);
-    if (shown?.offer !== true && shown?.unlock !== true) return;
+    if (shown?.offer !== true && shown?.unlock !== true && shown?.question !== true) return;
     this.#gone(key);
     if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
   }
@@ -398,7 +466,7 @@ export class AccessLink {
   #close(p: z.infer<typeof CloseParams>, device: string): void {
     const key = `${device} ${p.ask}`;
     const shown = this.#shown.get(key);
-    if (shown === undefined || shown.offer === true || shown.unlock === true) return;
+    if (shown === undefined || shown.offer === true || shown.unlock === true || shown.question === true) return;
     this.#gone(key);
     if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
     if (p.tell && p.how !== "cancel") this.#o.tell(shown.session, lateAnswerText(this.#named(shown), p.how !== "refuse", p.how, shown.bot !== undefined));

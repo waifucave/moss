@@ -29,7 +29,9 @@ import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
 import type { BrowserWord, CardWhy } from "./browser-choice";
+import type { QuestionCard } from "./question-card";
 import type { LockWord } from "./screen-lock";
+import type { QuestionWord } from "./system-question";
 import { plainOf } from "./strings";
 import type { UnlockQuestion } from "./unlock-card";
 import { writeAll } from "../sessions/durable-io";
@@ -105,6 +107,8 @@ export interface AccessAsker {
   /** What the person calls its conversation on another environment, and that environment. */
   named?: string;
   device?: string;
+  /** Of a bot on another environment: it may ask for the answer to a question of macOS (system-question.ts). */
+  questions?: true;
 }
 
 /** Where the card of another environment's conversation shows: there. Each question is asked again as it comes (one that is open already
@@ -126,6 +130,11 @@ export interface AccessThere {
   /** The card that asks to unlock this environment's screen shows there, or goes (unlock-card.ts). Left out with an environment that is older. */
   unlock?(q: UnlockQuestion): Promise<void>;
   unlockGone?(ask: string): void;
+  /** The card about a question of macOS here shows there, or goes, and what its conversation hears later (system-question.ts). Left out with an environment
+   *  that is older. */
+  question?(q: QuestionCard): Promise<void>;
+  questionGone?(ask: string): void;
+  questionWord?(w: QuestionWord): void;
 }
 
 /** One row of the list in Settings. */
