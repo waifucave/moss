@@ -88,8 +88,22 @@ export function exportName(title: unknown): string {
   return (fileStem(title) ?? "Session") + ".md";
 }
 
+/** Windows takes no file in the place of one that any program has open at that moment (a virus scanner, the search index): it is waited for, as the engine's
+ *  own saves wait, 5.6 s in all. Elsewhere, and for any other refusal, once. */
+const HELD_WAITS = [25, 50, 100, 200, 400, 800, 1000, 1000, 1000, 1000];
+export interface PutInPlace { platform?: NodeJS.Platform; rename?(from: string, to: string): Promise<void>; waits?: readonly number[] }
+async function putInPlace(from: string, to: string, o: PutInPlace): Promise<void> {
+  const waits = (o.platform ?? process.platform) === "win32" ? o.waits ?? HELD_WAITS : [];
+  for (let i = 0; ; i++) {
+    try { return await (o.rename ?? rename)(from, to); } catch (err) {
+      if (i >= waits.length || !["EPERM", "EACCES", "EBUSY"].includes((err as NodeJS.ErrnoException).code ?? "")) throw err;
+      await new Promise((r) => setTimeout(r, waits[i]));
+    }
+  }
+}
+
 /** Whole or not at all: beside the place chosen, then in its place (the dialog asked before it takes another file's). */
-export async function writeWhole(path: string, body: string | Buffer): Promise<void> {
+export async function writeWhole(path: string, body: string | Buffer, o: PutInPlace = {}): Promise<void> {
   const beside = join(dirname(path), `.${basename(path).slice(0, 80)}-${randomBytes(6).toString("hex")}`);
   try {
     const file = await open(beside, "wx");
@@ -103,7 +117,7 @@ export async function writeWhole(path: string, body: string | Buffer): Promise<v
       }
       await file.sync();
     } finally { await file.close(); }
-    await rename(beside, path);
+    await putInPlace(beside, path, o);
   } catch (err) {
     await rm(beside, { force: true }).catch(() => {});
     throw err;

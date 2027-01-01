@@ -1,9 +1,10 @@
 // A session as a file (src/main/ui/session-export.ts): the text it holds, its name, and where it is written.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportName, exportText } from "../src/main/ui/session-export";
+import { exportName, exportText, writeWhole } from "../src/main/ui/session-export";
 import { PickTokens, routeCall, type TreeRoute } from "../src/main/ui/tree-calls";
 
 const temps: string[] = [];
@@ -63,6 +64,22 @@ This message wasn't delivered.
 
 test("a file name every system takes", () => {
   expect(["a/b: c?", "", "..", "con", "x".repeat(200)].map(exportName)).toEqual(["a b c.md", "Session.md", "Session.md", "Session.md", `${"x".repeat(80)}.md`]);
+});
+
+test("on Windows a file that another program has open is waited for, and one that stays open keeps what it held", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "moss-export-held-")), path = join(dir, "Notes.md"), waits = [1, 1, 1];
+  const held = (times: number, code: string) => { let n = 0; return { tries: () => n, rename: async (from: string, to: string) => { if (n++ < times) throw Object.assign(new Error(code), { code }); await rename(from, to); } }; };
+  try {
+    writeFileSync(path, "before");
+    const moment = held(2, "EPERM");
+    await writeWhole(path, "after", { platform: "win32", waits, rename: moment.rename });
+    expect([readFileSync(path, "utf8"), moment.tries()]).toEqual(["after", 3]);
+    const long = held(99, "EBUSY");
+    await expect(writeWhole(path, "later", { platform: "win32", waits, rename: long.rename })).rejects.toThrow("EBUSY");
+    const elsewhere = held(99, "EPERM");
+    await expect(writeWhole(path, "later", { platform: "linux", waits, rename: elsewhere.rename })).rejects.toThrow("EPERM");
+    expect([readFileSync(path, "utf8"), readdirSync(dir), long.tries(), elsewhere.tries()]).toEqual(["after", ["Notes.md"], 4, 1]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 describe("session.export", () => {
