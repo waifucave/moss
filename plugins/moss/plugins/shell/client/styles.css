@@ -2872,13 +2872,8 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window-failure {
-  position: fixed;
-  inset-inline-end: var(--moss-space-m);
-  bottom: var(--moss-space-m);
-  max-width: 40ch;
-  z-index: 20;
-  pointer-events: none;
-  background: var(--moss-color-surface);
+  flex: none;
+  overflow-wrap: anywhere;
   color: var(--moss-color-text-secondary);
   padding: var(--moss-space-xs) var(--moss-space-s);
   font-size: var(--moss-font-size-control);

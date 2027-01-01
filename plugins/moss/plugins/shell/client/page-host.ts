@@ -8,7 +8,7 @@
 //   - `onInfo`: each page's title and state, for the tab's name;
 //   - `control`: the panel puts a handle here while mounted, so closing a tab closes its page.
 // This contract is between the bundled shell and the bundled browser panel; it adds nothing to the plugin SDK.
-import { useCallback, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as T from "./panel-tabs";
 
 export interface PageInfo {
@@ -43,7 +43,10 @@ export interface PageHost {
   savedAddress?: string;
 }
 
-export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel: (f: (m: T.PanelTabs) => T.PanelTabs) => void; kind?: unknown }) {
+export function usePageHost({ model, setModel, sessionKey }: { sessionKey?: string; model: T.PanelTabs; setModel: (f: (m: T.PanelTabs) => T.PanelTabs) => void; kind?: unknown }) {
+  // The hidden watcher may report a page again after a refused close was
+  // dismissed locally. Don't turn that report back into a new tab.
+  const dismissed = useMemo(() => new Set<string>(), [sessionKey]);
   const [info, setInfo] = useState<Record<string, PageInfo>>({});
   const control = useRef<PageControl | null>(null);
   const watchControl = useRef<PageControl | null>(null);
@@ -56,7 +59,10 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
   const shownTab = browsers.find((t) => t.id === last.current) ?? browsers[0];
 
   const onPage = useCallback((tab: string, page: string) => setModelRef.current((m) => T.setPage(m, tab, page)), []);
-  const onList = useCallback((list: readonly string[]) => setModelRef.current((m) => T.dropPages(T.adoptPages(m, list), list)), []);
+  const onList = useCallback((list: readonly string[]) => {
+    const visible = list.filter(page => !dismissed.has(page));
+    setModelRef.current(m => T.dropPages(T.adoptPages(m, visible), visible));
+  }, [dismissed]);
   const onInfo = useCallback((next: Readonly<Record<string, PageInfo>>) => setInfo((cur) => (sameInfo(cur, next) ? cur : { ...next })), []);
 
   const shownId = shownTab?.id;
@@ -64,7 +70,7 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
   const host: PageHost = {
     tab: shownTab?.id,
     page: shownTab?.page,
-    taken: browsers.flatMap((t) => (t.page !== undefined && t.id !== shownTab?.id ? [t.page] : [])),
+    taken: [...dismissed, ...browsers.flatMap((t) => (t.page !== undefined && t.id !== shownTab?.id ? [t.page] : []))],
     onPage,
     onList,
     onInfo,
@@ -79,6 +85,10 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
   return {
     info,
     watchHost: watching,
+    dismiss: (page: string) => {
+      dismissed.add(page);
+      if (dismissed.size > 128) dismissed.delete(dismissed.values().next().value!);
+    },
     /** What the browser panel is given. */
     hostFor: (_usedLast: boolean): PageHost => host,
     /** Closes a page: its tab is closing. */

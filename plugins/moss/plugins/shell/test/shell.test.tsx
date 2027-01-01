@@ -72,6 +72,8 @@ const SidebarStub: EntryComponent = ({ props }) => (
 );
 
 let browserHost: PageHost | undefined;
+let closeTerminal: (() => Promise<void>) | undefined;
+afterEach(() => { closeTerminal = undefined; });
 /** Called as the second stand-in editor is about to let go of its changes, the last of the two to do so. */
 let docsLetGo: (() => void) | undefined;
 const COMPONENTS: Record<string, EntryComponent> = {
@@ -82,7 +84,15 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Composer: stub("composer"),
   Column: stub("panel:session"),
   // A plugin frame (its mount is how the core tells the shell it holds unsaved work).
-  Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
+  Terminal: (p) => {
+    const control = (p.props.single as { control?: { current: unknown } } | undefined)?.control;
+    useEffect(() => {
+      if (!control || !closeTerminal) return;
+      control.current = { close: closeTerminal };
+      return () => { control.current = null; };
+    }, [control]);
+    return <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>;
+  },
   Changes: ({ props }) => <button type="button" onClick={() => (props.onOpenFile as ((p: string) => void) | undefined)?.("src/a.ts")}>open the file</button>,
   Files: stub("panel:files"),
   ChangesAsked: stub("panel:diff"),
@@ -1164,6 +1174,21 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(tabRow()).toEqual([]);
   });
 
+  test("a page dismissed after a second refusal stays closed when the browser reports it again", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    act(() => browserHost!.onPage(browserHost!.tab!, "p1"));
+    const host = browserHost!;
+    host.control.current = { close: async () => { throw new Error("The page is busy."); } };
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole("button", { name: "Close Browser" }));
+      await act(() => settle());
+    }
+    act(() => host.onList(["p1"]));
+    expect(tabRow()).toEqual([]);
+    expect(screen.queryByText("The page is busy.")).toBeNull();
+  });
+
   test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
     await openOption("browser");
@@ -2009,6 +2034,29 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
   const key = async (opened: Awaited<ReturnType<typeof mount>>, n: number, chord: "new" | "close" | "next" | "prev", where?: "panel") => { await opened.send({ tabKey: { n, chord, ...(where !== undefined ? { where } : {}) } }); };
   const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
   const withSheets = [entry("sheets", "panel", "Sheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })];
+
+  for (const way of ["key", "middle click", "session"]) test("a refused terminal closes on the second " + way, async () => {
+    let calls = 0;
+    closeTerminal = async () => { calls++; throw new Error("The terminal is busy."); };
+    const opened = await mount(OPEN);
+    const close = async (n: number) => {
+      if (way === "key") await key(opened, n, "close", "panel");
+      else {
+        const tab = document.querySelector(way === "session" ? '.cl-tab[data-tab="code-1"]' : '[data-panel-tab="terminal"]')!;
+        fireEvent.mouseDown(tab, { button: 1 });
+        fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+        await act(() => settle());
+      }
+    };
+    await close(1);
+    expect(screen.getByText("The terminal is busy.")).toBeTruthy();
+    expect(rowsPanel()).toEqual(["Terminal"]);
+    await close(2);
+    expect(calls).toBe(2);
+    expect(screen.queryByText("The terminal is busy.")).toBeNull();
+    expect(rowsPanel()).toEqual([]);
+    expect(sessionTabs()).toEqual(way === "session" ? [] : ["code-1"]);
+  });
 
   test("with the focus in the panel: new shows the options page, next and previous move between its tabs, close closes the front one; the session strip is left alone", async () => {
     const opened = await mount(OPEN, withSheets);

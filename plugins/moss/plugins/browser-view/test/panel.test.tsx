@@ -483,6 +483,18 @@ describe("tabs", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  for (const why of ["there's no tab a that this caller can use", "the connection is closed", "MOSS Code isn't running", "Studio is offline"]) {
+    test("a browser tab closes quietly after " + why, async () => {
+      const api = fakeBrowser([A]);
+      await mount(api);
+      api.failNext("close", why);
+      await act(async () => fireEvent.click(button("Close Docs preview")));
+      await flush();
+      expect(screen.queryAllByRole("tab")).toHaveLength(0);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  }
+
   test("a close the browser refuses puts the tab back and says why", async () => {
     const api = fakeBrowser([A]);
     await mount(api);
@@ -491,6 +503,11 @@ describe("tabs", () => {
     await flush();
     expect(screen.getByRole("alert").textContent).toBe("Couldn't close that tab. The tab is busy.");
     expect(screen.getAllByRole("tab")).toHaveLength(1);
+    api.failNext("close", "The tab is busy.");
+    await act(async () => fireEvent.click(button("Close Docs preview")));
+    await flush();
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("a new tab the browser cannot open says so", async () => {

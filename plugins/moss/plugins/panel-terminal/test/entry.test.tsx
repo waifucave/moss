@@ -341,3 +341,50 @@ test("a terminal stays open when closing is refused and closes on the next try",
   expect(header.querySelectorAll("[role=tab]")).toHaveLength(1);
   expect(screen.queryByText("The terminal is busy.")).toBeNull();
 });
+
+for (const why of ["no terminal t1", "no terminal t1 of moss/panel-terminal's", "not connected", "MOSS Code isn't running", "the connection closed", "Studio can't be reached now."]) {
+  test("a terminal tab closes without a refusal after " + why, async () => {
+    const control: { current: { close(): Promise<void> } | null } = { current: null };
+    let following = false;
+    const api = fakeApi({ terminal: {
+      open: async () => ({ terminalId: "unused" }), input: async () => undefined,
+      join: async () => ({ data: "current" }), onData: () => { following = true; return () => { following = false; }; },
+      resize: async () => undefined, close: async () => { throw new Error(why); },
+    } });
+    render(<TestLayer runtime={runtimeWith({ api: () => api })}><TerminalEntry props={{ session: "code-1", single: { control }, agentTab: { id: "t1", title: "Work" } }} /></TestLayer>);
+    await act(() => settle());
+    expect(following).toBe(true);
+    await act(async () => { await control.current!.close(); });
+    expect(following).toBe(false);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+}
+
+test("one refusal among three terminals leaves only that one, and only until the next close", async () => {
+  let n = 0;
+  const closed: string[] = [];
+  const header = document.createElement("div");
+  const control: { current: { close(): Promise<void> } | null } = { current: null };
+  const api = fakeApi({
+    sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+    terminal: {
+      open: async () => ({ terminalId: String(++n) }), input: async () => undefined,
+      join: async () => ({ data: "" }), onData: () => () => undefined, resize: async () => undefined,
+      close: async id => { if (id === "2") throw new Error("Still busy."); closed.push(id); },
+    },
+  });
+  const runtime = runtimeWith({ api: () => api });
+  const panel = (single: boolean) => <TestLayer runtime={runtime}><TerminalEntry props={{ session: "code-1", header, ...(single ? { single: { control } } : {}) }} /></TestLayer>;
+  const view = render(panel(false));
+  await act(() => settle());
+  for (let i = 0; i < 2; i++) {
+    fireEvent.click(header.querySelector(".cl-term-tabs__new")!);
+    await act(() => settle());
+  }
+  expect(header.querySelectorAll("[role=tab]")).toHaveLength(3);
+  view.rerender(panel(true));
+  await act(async () => { await expect(control.current!.close()).rejects.toThrow("Still busy."); });
+  expect(closed).toEqual(["1", "3"]);
+  await act(async () => { await control.current!.close(); });
+  expect(closed).toEqual(["1", "3"]);
+});

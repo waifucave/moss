@@ -39,6 +39,16 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   return <SessionTerminal key={JSON.stringify([props.session, props.agentTab?.id])} props={props} />;
 }
 
+// A restarted engine no longer owns the old terminal. The bridge can carry either
+// the error code or just the engine's words (including a method prefix).
+function terminalGone(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return /^(not_found|offline|closed|computer_offline|timeout|no_computer|not_yet)$/i.test(String(code))
+    || /\b(no (?:such )?terminal|unknown terminal|terminal (?:is )?(?:gone|not found|already closed))\b/i.test(String(e))
+    || /\b(shows no UI now|not connected|disconnected|offline|unreachable|out of reach|can['’]t be reached|connection (?:is )?closed|timed out|took longer than)\b/i.test(String(e))
+    || /\b(?:MOSS Code|engine|environment|node) (?:is away|went away|isn['’]t running|is not running|didn['’]t come up)\b/i.test(String(e));
+}
+
 function SessionTerminal({ props }: { props: TerminalEntryProps }) {
   const api = usePluginApi();
   const term = api.terminal;
@@ -156,14 +166,30 @@ function SessionTerminal({ props }: { props: TerminalEntryProps }) {
   // As a host's tab: closing the tab ends this view's shell.
   const control = props.single?.control;
   const [closeFailure, setCloseFailure] = useState<string>();
+  const refused = useRef(new Set<string>());
   const end = async (id: string) => {
-    if (!term) throw new Error(S.closeFailed);
-    await term.close(id);
+    const again = refused.current.delete(id);
+    try { if (!away) await term?.close(id); }
+    catch (e) {
+      if (!again && !terminalGone(e) && !tabs.find(t => t.id === id)?.exited) {
+        refused.current.add(id);
+        throw e;
+      }
+    }
     stops.current.get(id)?.();
     stops.current.delete(id);
   };
   const closeAll = useRef<() => Promise<void>>(async () => {});
-  closeAll.current = async () => { for (const tab of tabs) await end(tab.id); };
+  closeAll.current = async () => {
+    const results = await Promise.allSettled(tabs.map(t => end(t.id)));
+    const failure = results.find(r => r.status === "rejected");
+    if (failure) {
+      const left = tabs.filter((_, i) => results[i]?.status === "rejected");
+      setTabs(left);
+      setActive(left[0]?.id);
+      throw failure.reason;
+    }
+  };
   useEffect(() => {
     if (control === undefined) return;
     control.current = { close: () => closeAll.current() };

@@ -524,12 +524,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     }
     const away: ShellRoute = onSide === "chat" ? newRoute("chat") : { route: "start", params: {} };
     const held = heldViews();
-    if (held.length === 0) {
-      dropTab(id);
-      go(away);
-      return true;
-    }
-    guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, () => { dropTab(id); go(away); }));
+    const finish = () => closeSessionViews(() => { dropTab(id); go(away); });
+    if (held.length === 0) return finish();
+    guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, finish));
     return false;
   };
   const closeDialog = () => setRoute(under ?? null);
@@ -704,7 +701,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const next = rest[at] ?? rest[at - 1];
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
     const leave = () => { dropTab(id); go(to); };
-    const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
+    const finish = () => closeSessionViews(isPrivate(id) ? () => endPrivate(id, leave) : leave);
     const held = heldViews();
     if (held.length === 0) finish();
     else guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, finish));
@@ -918,7 +915,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     setModel((m) => { const both = T.openTab(T.openTab(m, "members"), "project"); return T.openTab(both, "members"); });
   }, [leads, filled.has("members"), key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
-  const pages = usePageHost({ model, setModel, kind });
+  const pages = usePageHost({ model, setModel, kind, sessionKey: key });
   // What it has open goes to the app for the next time, once the sessions are known (a private chat leaves nothing).
   const addresses = useRef<Record<string, { url: string }>>({});
   for (const [page, i] of Object.entries(pages.info)) if (i.url !== "") addresses.current[page] = { url: i.url };
@@ -934,7 +931,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const shared = (kindOfTab: string) => SHARED_VIEW_KINDS.includes(kindOfTab);
   const viewOf = (t: { id: string; kind: string }) => (shared(t.kind) ? t.kind : t.id);
   /** The terminals' handles (one per terminal tab): closing a terminal's tab closes its shell. */
-  const [closeFailure, setCloseFailure] = useState<string>();
+  const [refusals, setRefusals] = useState<Record<string, string>>({});
+  const closeKey = (id: string) => JSON.stringify([key, id]);
+  const closeFailure = model.tabs.map(t => refusals[closeKey(t.id)]).find(Boolean);
   const termControls = useRef(new Map<string, { current: { close(): void | Promise<void> } | null }>());
   const termControl = (tabId: string) => { let c = termControls.current.get(tabId); if (c === undefined) termControls.current.set(tabId, (c = { current: null })); return c; };
   /** A tab's name: its panel's, and its place among the tabs of its kind when the kind has several. */
@@ -1001,7 +1000,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(taskAsk !== undefined && taskAsk.of === tabSession ? { openTask: { id: taskAsk.id, n: taskAsk.n } } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) }, ...((of) => (of === undefined ? {} : { agentTab: { id: of.id, title: of.title, ...(of.away === true ? { away: session!.computer } : {}) }, ...(typeAsk?.terminal === of.id ? { typeAsk: typeAsk.n } : {}) }))(session?.terminals?.find((x) => x.id === mine[0]!.terminal)) } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(closeKey(id)) }, ...((of) => (of === undefined ? {} : { agentTab: { id: of.id, title: of.title, ...(of.away === true ? { away: session!.computer } : {}) }, ...(typeAsk?.terminal === of.id ? { typeAsk: typeAsk.n } : {}) }))(session?.terminals?.find((x) => x.id === mine[0]!.terminal)) } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -1029,7 +1028,37 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const look = () => { if (kept.some((v) => guard.holds(elOfView(v))) && Date.now() < until) return void setTimeout(look, 30); setClosing([]); done(); };
     setTimeout(look, 30);
   };
-  /** Closes one tab. A tab whose frame (or one under it) holds unsaved work asks first. A browser page's tab closes its page. */
+  // All ways out use the same handles. Only a live refusal keeps a view,
+  // and only once for that tab in that session.
+  const closeView = (tab: T.PanelTab): boolean | Promise<boolean> => {
+    const at = closeKey(tab.id);
+    const remove = () => {
+      if (tab.page !== undefined) pages.dismiss(tab.page);
+      termControls.current.delete(at);
+      if (refusals[at]) setRefusals(({ [at]: _old, ...left }) => left);
+      setModel(m => T.closeTab(m, tab.id));
+      return true;
+    };
+    const refused = (e: unknown) => {
+      if (refusals[at]) return remove();
+      setRefusals(all => ({ ...all, [at]: errorWords(e) || S.closeFailed }));
+      return false;
+    };
+    try {
+      const closing = tab.kind === "browser" && tab.page !== undefined ? pages.closePage(tab.page)
+        : tab.kind === "terminal" ? termControls.current.get(at)?.current?.close() : undefined;
+      return closing ? closing.then(remove, refused) : remove();
+    } catch (e) { return refused(e); }
+  };
+  const activeKey = useRef(key);
+  activeKey.current = key;
+  const closeSessionViews = (leave: () => void): boolean => {
+    const results = model.tabs.filter(t => t.kind === "terminal" || t.kind === "browser").map(closeView);
+    if (results.every(r => r === true)) { leave(); return true; }
+    void Promise.all(results).then(done => { if (done.every(Boolean) && activeKey.current === key) leave(); });
+    return false;
+  };
+  /** A tab whose frame holds unsaved work asks first. */
   const closeTabAsking = (id: string) => {
     const tab = model.tabs.find((t) => t.id === id);
     if (tab === undefined) return;
@@ -1037,16 +1066,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const done = () => {
       if (tab.kind === "side-chat" && tabSession !== undefined) { sideDraft(id).write(""); tellSide(id, undefined); }
       if (tab.kind === "files" && tabSession !== undefined) setSelectedFiles(({ [tabSession]: _old, ...rest }) => rest);
-      const remove = () => {
-        termControls.current.delete(tab.id);
-        setNote((p) => ({ n: p.n + 1, why: "press" }));
-        setModel((m) => T.closeTab(m, id));
-      };
-      setCloseFailure(undefined);
-      const closing = tab.kind === "browser" && tab.page !== undefined ? pages.closePage(tab.page)
-        : tab.kind === "terminal" ? termControls.current.get(tab.id)?.current?.close() : undefined;
-      if (closing) void closing.then(remove, e => setCloseFailure(errorWords(e) || S.closeFailed));
-      else remove();
+      setNote(p => ({ n: p.n + 1, why: "press" }));
+      void closeView(tab);
     };
     const el = shared(tab.kind) ? null : elOfView(vid);
     if (el !== null && guard.holds(el)) guard.request(titleOfView(vid), el, () => letGo([vid], done));
@@ -1161,7 +1182,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (view === undefined) {
       setShownAsks((all) => ({ ...all, [session.id]: { n } }));
       const page = model.tabs.find((t) => t.id === was)?.page;
-      if (page !== undefined) pages.closePage(page);
+      if (page !== undefined) void pages.closePage(page)?.catch(() => undefined);
       if (was !== undefined && model.tabs.some((t) => t.id === was)) { const left = T.closeTab(model, was); setModel(() => (left.tabs.length === 0 ? T.setShown(left, false) : left)); }
       else if (on !== undefined) setModel((m) => T.takenBack(m, on));
       return;
@@ -1342,6 +1363,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   const editProject = () => navigate({ route: "projects", params: { edit: session!.project!.id } });
   const statusEntries = useSpotEntries("status").entries;
+  const failure = closeFailure || panelFailure || sidebarFailure;
+  const line = failure && <div role="status" className="cl-window-failure">{failure}</div>;
   const status = statusEntries.length > 0 ? <Spot name="status" /> : undefined;
 
   // The name the person gave their account, for the greeting of a new chat.
@@ -1573,10 +1596,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <OverStateContext.Provider value={overState}>
     <KnownSessions.Provider value={sessions}>
     <ShardProvider value={design} paused={dialog !== undefined || searching !== undefined}>
-    {(panelFailure || sidebarFailure || closeFailure) && <div role="status" className="cl-window-failure">{closeFailure || panelFailure || sidebarFailure}</div>}
     {alone ? (
       <div className="cl-window" data-panel-only="">
-        <aside className="cl-window__panel">{kind && <PanelHost kind={kind} views={views} front={model.front} row={null} options={null} />}</aside>
+        <aside className="cl-window__panel">{kind && <PanelHost kind={kind} views={views} front={model.front} row={line ?? null} options={null} />}</aside>
       </div>
     ) : <Window
       translucent={props.translucent}
@@ -1632,14 +1654,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       toggles={toggles}
       side={side}
       panelFull={panelFull}
-      panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
+      panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={<>{row}{line}</>} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
       hiddenPanel={keptTerminals.length > 0 ? <PanelHost hidden kind="coding" views={keptTerminals} front={null} row={null} options={null} /> : undefined}
       dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog, ...(props.placedCards !== undefined ? { cardsHere: props.placedCards } : {}) }} /> : undefined}
       dialogAside={dialog === undefined}
       ownCards={dialog === undefined && ownHere.length > 0 ? <Spot name="main" spotKey="settings" props={{ route: "settings", ownCards: ownHere }} /> : undefined}
       onOwnAside={() => setLaidAside((was) => [...was, ...ownHere])}
       onCloseDialog={closeDialog}
-      status={status}
+      status={!model.shown && failure ? <>{line}{status}</> : status}
     >
       {main}
     </Window>}
