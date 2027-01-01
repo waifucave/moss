@@ -121,7 +121,7 @@ struct PhotoPanel: View {
     private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
-        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0)
+        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0, narrow: letters.isAccessibilitySize && bounds.width < 388)
             .id(searches)
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
@@ -222,6 +222,9 @@ private struct SystemPhotos: UIViewControllerRepresentable {
     let again: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+    /// A narrow phone with the largest letters. Told its colour there, Apple's picker goes back from three in a row to five at the next change of height (seen on the smallest iPhone; why isn't
+    /// known). So it isn't told: its numbers have the app's colour until the card gets another height, which brings the right one along.
+    let narrow: Bool
     func makeUIViewController(context: Context) -> PHPickerViewController {
         // With the library named a photo has an id, and can be taken out from here.
         var c = PHPickerConfiguration(photoLibrary: .shared())
@@ -289,6 +292,7 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         /// The colour of its checks. The picker runs outside the app, and a view's colour goes over to there only along with a change of its traits: so one of our own that says nothing changes too.
         func tell(_ p: PHPickerViewController, _ tint: UIColor) {
             p.view.tintColor = tint
+            if view.narrow { return }
             times += 1
             p.traitOverrides[Told.self] = times
             p.updateTraitsIfNeeded()
@@ -313,8 +317,7 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 if let p { go(p) }
                 try? await Task.sleep(for: pause)
             }
-            // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first. And both before
-            // the steps: told after them, it goes back to as many as it likes the next time it gets another height.
+            // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first.
             if let p { tell(p, view.tint.withAlphaComponent(0.99)) }
             try? await Task.sleep(for: .milliseconds(60))
             if let p { tell(p, view.tint) }
