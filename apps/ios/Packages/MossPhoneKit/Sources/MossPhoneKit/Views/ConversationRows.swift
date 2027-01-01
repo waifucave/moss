@@ -342,6 +342,7 @@ struct ConversationRows: View, Equatable {
                             ReplyLine(words: words) { model.open(threadOf: m.id) }
                                 .disabled(m.message == nil)
                                 .modifier(ReturnToReplyLine(id: m.id, model: model))
+                                .modifier(ShowsAsItRises(chat && room?.awake == true && m.role == .bot && MessageMotion.comes(m.cameAt)))
                                 .modifier(LeavesForThread(id: m.id, flight: model.flight, line: true))
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured(ChatRoom.quote(m.rowID), $0) } }
                                 .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))

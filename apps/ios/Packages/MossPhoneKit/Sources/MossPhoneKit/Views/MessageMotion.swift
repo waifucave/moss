@@ -195,6 +195,18 @@ struct Arrives: ViewModifier {
     }
 }
 
+/// The line over a reply comes up from behind the bubble that the thinking bubble becomes: it shows on its way, or its end would stand beside the bubble at once.
+struct ShowsAsItRises: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var here: Bool
+    init(_ comes: Bool) { _here = State(initialValue: !comes) }
+    func body(content: Content) -> some View {
+        content
+            .animation(reduceMotion ? nil : .easeOut(duration: MessageMotion.shows)) { $0.opacity(here ? 1 : 0) }
+            .onAppear { here = true }
+    }
+}
+
 /// The person's message comes out of the text field into its place, with one light tick.
 struct Leaves: ViewModifier {
     private let field: CGRect
