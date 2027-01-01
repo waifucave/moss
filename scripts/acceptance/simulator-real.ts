@@ -14,6 +14,7 @@ import { runSimulator } from "../../plugins/preview/host/tools";
 import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
 import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
 import { checkPreviewStream, onRunner, readManifest } from "./preview-device-step";
+import { settleLoad } from "./stall-watch";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 if (!onRunner() || process.platform !== "darwin") { console.error("simulator-real: runs on GitHub's macOS runners only"); process.exit(2); }
@@ -191,6 +192,9 @@ async function tablet(): Promise<void> {
   check("it starts an iPad", !start.failed && start.text.startsWith("Started iPad"), start.text);
   if (start.failed) return;
   try {
+    // A new iPad's own first start (its widgets, its wallpapers) keeps every CPU of the runner busy for minutes after it has booted. The app and the keys
+    // are for afterwards, as the acceptance run's own rows are.
+    await settleLoad((line) => row(line));
     await checkPreviewStream(program, pad.udid);
     const opened = await use({ do: "open", value: app, then: "read" });
     const size = /, (\d+)x(\d+) (?:portrait|landscape)/.exec(opened.text);
