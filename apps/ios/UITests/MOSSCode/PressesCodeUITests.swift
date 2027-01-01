@@ -12,7 +12,7 @@ final class PressesCodeUITests: XCTestCase {
         return (it, CodePanels(app: it.app))
     }
 
-    func testTheAccountADeviceAndAPluginsVersion() {
+    func testTheAccountAndADevice() {
         let it = open(["-screen", "settings", "-scenario", "work", "-refusesOnce"])
         HostSettingsChecks.open(it.app, "settings-tab-account", "Account")
         it.press("settings-account-out")
@@ -23,8 +23,8 @@ final class PressesCodeUITests: XCTestCase {
         it.says("No browser opens there.")
         it.press("settings-account-google")
         it.says("Sam"); it.goes("No browser opens there.")
-        it.back()
-        HostSettingsChecks.open(it.app, "settings-tab-devices", "Devices")
+        // (The same page as under Settings' own tab, a press nearer.)
+        HostSettingsChecks.open(it.app, "settings-account-devices", "Devices")
         HostSettingsChecks.open(it.app, "settings-device-laptop0000000002", "Laptop")
         it.press("settings-device-remove")
         it.says("Its bots are still moving.")
@@ -80,32 +80,34 @@ final class PressesCodeUITests: XCTestCase {
         /// A row with a menu: its name, then what stands.
         func row(_ name: String) -> XCUIElement { it.app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
         func stands(_ name: String, _ choice: String) -> Bool { row(name).label.contains(choice) || (row(name).value as? String ?? "").contains(choice) }
+        func become(_ name: String, _ choice: String) {
+            for _ in 0..<60 where !stands(name, choice) { Thread.sleep(forTimeInterval: 0.25) }
+            XCTAssertTrue(stands(name, choice), "\(name): \(row(name).label), \(row(name).value as? String ?? "")")
+        }
         func choose(_ name: String, _ choice: String) {
             for _ in 0..<5 where !(row(name).exists && row(name).isHittable) { it.app.swipeUp() }
             row(name).tap(); it.press(choice)
         }
         XCTAssertTrue(it.app.navigationBars["Session controls"].waitForExistence(timeout: 15))
         choose("Output style", "Brief")
-        it.says("That style is gone.")
+        it.alertSays("That style is gone.")
         XCTAssertTrue(stands("Output style", "Default"))
         choose("Output style", "Brief")
-        it.goes("That style is gone.")
-        XCTAssertTrue(stands("Output style", "Brief"))
+        XCTAssertTrue(row("Output style").waitForExistence(timeout: 10))
+        become("Output style", "Brief")
         let path = it.app.textFields["Folder path"].firstMatch
         for _ in 0..<5 where !(path.exists && path.isHittable) { it.app.swipeUp() }
         path.tap(); path.typeText("home/Studio/garden\n")
         it.press("Change folder")
-        it.says("That folder belongs to another session.")
+        it.alertSays("That folder belongs to another session.")
         XCTAssertEqual(path.value as? String, "home/Studio/garden")
         it.press("Change folder")
-        it.goes("That folder belongs to another session.")
         it.says("home/Studio/garden")
         choose("Auto-compact at", "64000 tokens")
-        it.says("The model has less room than that.")
+        it.alertSays("The model has less room than that.")
         XCTAssertTrue(stands("Auto-compact at", "Automatic"))
         choose("Auto-compact at", "64000 tokens")
-        it.goes("The model has less room than that.")
-        XCTAssertTrue(stands("Auto-compact at", "64000"))
+        become("Auto-compact at", "64000")
     }
 
     func testAChangeIsSeenAPullRequestMadeAndFilesRestored() {
@@ -165,8 +167,8 @@ final class PressesCodeUITests: XCTestCase {
         it.press("Stop clone")
         it.says("It is writing its last files.")
         it.press("Stop clone")
-        XCTAssertTrue(shop.waitForExistence(timeout: 15))
-        XCTAssertFalse(it.app.buttons["Stop clone"].exists)
+        XCTAssertTrue(it.app.buttons["Stop clone"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(shop.waitForExistence(timeout: 15), it.app.debugDescription)
     }
 
     func testAPrivateChatIsOpenedAndClosed() {

@@ -59,7 +59,7 @@ final class PressesUITests: XCTestCase {
     }
 
     func testATurnIsStopped() {
-        let it = open(["-screen", "conversation", "-open", "alpha", "-scenario", "midTurn", "-refusesOnce"])
+        let it = open(["-screen", "conversation", "-open", "alpha", "-scenario", "longTurn", "-refusesOnce"])
         it.press("Stop", within: 40)
         it.says("The turn is being handed to another environment.")
         it.press("Stop")

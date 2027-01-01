@@ -45,18 +45,11 @@ struct WorkSettings: View {
     @State private var path = ""
     @State private var usage: CodeContext?
     @State private var working = false
-    /// Why something wasn't done, and by what it stands: the form is longer than the screen, and its top isn't where the person is.
-    private enum Spot { case top, many, style, folder, context }
-    @State private var problem: (spot: Spot, words: String)?
-    @ViewBuilder private func said(_ spot: Spot) -> some View {
-        if let problem, problem.spot == spot { Text(verbatim: problem.words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
-    }
     private var row: SessionRow { sessions.rows.first { $0.id == board.id } ?? controls.row }
     private var box: MessageBox? { board.conversation?.box }
 
     var body: some View {
         Form {
-            said(.top)
             if !board.features.isEmpty {
                 SessionOrganization(row: row, labels: sessions.availableLabels, label: $label, edit: edit) {
                     run {
@@ -81,7 +74,6 @@ struct WorkSettings: View {
         if let many = choices.manyAgents {
             Section {
                 Toggle("Many agents", isOn: Binding(get: { many.on }, set: { change(.many($0)) })).tint(Theme.switchTint)
-                said(.many)
             } footer: {
                 Text(many.helpers == true ? phoneText("This environment uses ordinary helpers.") : phoneText("Up to {0} agents can work at once.", many.atOnce))
             }
@@ -94,7 +86,6 @@ struct WorkSettings: View {
                         Text(Sealed.visible(option.name)).tag(option.name)
                     }
                 }
-                said(.style)
             }
         }
         if choices.changesFolder == true {
@@ -105,7 +96,6 @@ struct WorkSettings: View {
                     let clean = path.trimmingCharacters(in: .whitespacesAndNewlines)
                     change(.folder(NewSessionModel.path(clean, on: row.computer)))
                 }.disabled(row.motion == .running || path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                said(.folder)
             }
         }
     }
@@ -128,23 +118,21 @@ struct WorkSettings: View {
                 }
             }
             if box?.compacts == true {
-                Button("Compact session") { run(at: .context) { _ = try await board.client.act(session: board.id, .compact) } }
+                Button("Compact session") { run { _ = try await board.client.act(session: board.id, .compact) } }
                     .disabled(row.motion == .running)
             }
-            said(.context)
         }
     }
     private func edit(_ edit: SessionEdit) { run { try await sessions.organize(board.id, edit) } }
     private func change(_ change: WorkChange) {
-        let spot: Spot = switch change { case .many: .many; case .style: .style; case .folder: .folder; case .compactAt: .context }
-        run(at: spot) {
+        run {
             try await board.client.changeWork(board.id, change)
             if case .folder = change { path = "" }
         }
     }
-    private func run(at spot: Spot = .top, _ act: @escaping () async throws -> Void) {
+    private func run(_ act: @escaping () async throws -> Void) {
         guard !working else { return }
-        working = true; problem = nil
+        working = true
         Task {
             defer { working = false }
             do {
@@ -152,7 +140,8 @@ struct WorkSettings: View {
                 board.conversation?.refreshBox()
                 await sessions.load()
                 usage = try? await board.client.context(board.id)
-            } catch { problem = (spot, (error as? EnvironmentRefused).map { Sealed.visible($0.words) } ?? phoneText("Couldn’t change this. Check the session and try again.")) }
+            // (Over the page: the form is longer than the screen, and its top isn't where the person is.)
+            } catch { board.fails(error) }
         }
     }
 }

@@ -16,10 +16,13 @@ struct Presses {
         let found = app.buttons.matching(holding ? NSPredicate(format: "label CONTAINS %@", name)
                                                  : NSPredicate(format: "(identifier == %@ OR label == %@) AND identifier != %@", name, name, besides))
         let end = Date().addingTimeInterval(seconds)
-        var swipes = 0, looked = Date()
+        var swipes = 0, looked = Date(), stood: CGRect?
         while Date() < end {
-            if let there = found.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable && $0.isEnabled }) { there.tap(); return }
-            if swipes < 6, Date().timeIntervalSince(looked) > 2 { app.swipeUp(); swipes += 1; looked = Date() }
+            if let there = found.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable && $0.isEnabled }) {
+                // Once it stands still: what comes in over it moves it.
+                if there.frame == stood { there.tap(); return }
+                stood = there.frame
+            } else if swipes < 6, Date().timeIntervalSince(looked) > 2 { app.swipeUp(); swipes += 1; looked = Date() }
             Thread.sleep(forTimeInterval: 0.25)
         }
         XCTFail("no \(name) to press, on screen: \(app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).joined(separator: " | "))", file: file, line: line)
