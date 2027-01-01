@@ -219,8 +219,14 @@ test("the pairing words and the password's field are asked for in Japanese, with
   const pair = pairWordsHtml({ words: ["one", "two", "three", "four"], device: { name: "Studio", kind: "Mac" }, escape: same, esc: same, word });
   expect(pair.replace(/<[^>]+>/g, "")).toContain("この4つの単語は「Studio」に表示されているものと同じですか？");
   expect(pairWordsHtml({ words: ["one", "two", "three", "four"], device: { name: "Studio", kind: "Mac" }, escape: same, esc: same }).replace(/<[^>]+>/g, "")).toContain("Do these four words match the ones on Studio?");
-  expect(unlockEntryHtml("Studio", { escape: same, esc: same, word })).toContain("Studioのパスワード");
-  expect(unlockEntryHtml("Studio", { escape: same, esc: same })).toContain("Password for Studio");
+  expect(unlockEntryHtml({ computer: "Studio", kept: true }, { escape: same, esc: same, word }).replace(/<[^>]+>/g, "")).toMatch(/Studioのパスワード\s*「常に許可」ならパスワードは不要です。Studioに保存済みです。/);
+  expect(unlockEntryHtml({ computer: "Studio", kept: false }, { escape: same, esc: same }).replace(/<[^>]+>/g, "").trim()).toBe("Password for Studio");
+  for (const [said, japanese] of [
+    ["Always allow counts for Fern on Studio.", "「常に許可」はStudioでのFernだけに適用されます。"], ["Always allow counts for this session on Studio.", "「常に許可」はStudioでのこのセッションだけに適用されます。"],
+    ["Always allow counts for all bots and agents on Studio.", "「常に許可」はStudioでのすべてのボットとエージェントに適用されます。"], ["That isn't Studio's password. Nothing was typed.", "Studioのパスワードではありません。何も入力していません。"],
+    ["The password kept on Studio is no longer right. Nothing was typed. Enter it again.", "Studioに保存したパスワードは正しくなくなりました。何も入力していません。もう一度入力してください。"], ["Studio stayed locked. Unlock it yourself.", "Studioはロックされたままです。ご自身でロックを解除してください。"],
+  ]) expect(cardSentence(said!, "ja")).toBe(japanese!);
+  expect(cardWord("Unlock once", "ja")).toBe("今回だけ解除");
 });
 
 test("the sentence of a card with names in it is Japanese for every kind of act, with who asks, what for and where; only the names stay", () => {

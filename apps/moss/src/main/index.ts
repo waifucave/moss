@@ -34,6 +34,7 @@ import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
+import { cardSentence } from "../../../../packages/app-release/src/card-language";
 import { reviewAnswer } from "../../../../packages/app-release/src/card-review";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { watchAway, WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WINDOW_RESTING_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
@@ -2011,7 +2012,7 @@ function wireSealed(): void {
         // The password goes first, by its own door: only a right one lets the answer go.
         if (given !== undefined) {
           const taken = await client.request<{ ok: boolean; say?: string }>("unlock.enter", { card: x.id, ...given }, 40_000).catch(() => ({ ok: false, say: windowText("moss.bots.pages.passwordSend") }));
-          if (!taken.ok) return { accepted: false, say: taken.say ?? windowText("moss.bots.pages.passwordRetry") };
+          if (!taken.ok) return { accepted: false, say: taken.say === undefined ? windowText("moss.bots.pages.passwordRetry") : cardSentence(taken.say, lastLanguage) };
         }
         return client.request<{ accepted: boolean; reason?: string }>("card.answer", x, 15_000);
       },

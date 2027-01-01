@@ -512,6 +512,22 @@ describe("a conversation on another environment", () => {
     expect([w.delta.listed(), w.mac.saved]).toEqual([[], undefined]);
   });
 
+  test("one deleted while that environment was away is taken away once it is back, and one still there stays", async () => {
+    const w = world();
+    for (const [n, s] of ["s_alpha", "s_helper"].entries()) {
+      w.mac.locked = true;
+      await w.act(s);
+      await settle();
+      await w.beta.enter(w.beta.cards[n]!, PASSWORD);
+      await w.beta.answer(w.beta.cards[n]!, "always");
+    }
+    w.net.partition("dev_beta", "dev_delta");
+    w.here.s_notes = false;
+    w.net.heal("dev_beta", "dev_delta");
+    await settle();
+    expect([w.delta.listed().map((h) => h.holder), w.mac.saved]).toEqual([["bot:alpha"], PASSWORD]);
+  });
+
   test("a locked Mac whose MOSS is older takes no \"Always allow\": the card has the two answers it knows", async () => {
     const w = world();
     const asker = (await w.delta.link.asker("dev_beta", "s_alpha"))!;
