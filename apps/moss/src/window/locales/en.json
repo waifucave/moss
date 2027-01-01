@@ -804,6 +804,7 @@
     "moss.bots.engine.answered": "That question was already answered or skipped.",
     "moss.bots.engine.skipFailed": "The engine didn't take the skip. Try again.",
     "moss.bots.engine.answerFailed": "The engine didn't take the answer. Try again.",
+    "moss.bots.engine.orderFailed": "The bot order couldn’t be saved.",
     "moss.bots.engine.stopFailed": "The turn could not be stopped.",
     "moss.bots.engine.noStop": "Stopping isn't served by this engine yet.",
     "moss.bots.engine.noDefault": "Picking a default model isn't served by this engine yet.",

@@ -196,3 +196,42 @@ test("a page that can't be shown, asked for again in vain, says why and can be a
   expect(r.container.querySelector("[data-gone] [role=alert]")?.textContent).toBe("MOSS isn't connected to its engine.");
   expect(r.container.querySelector("[data-gone] button")).not.toBeNull();
 });
+
+test("moving and pinning a bot while disconnected report the interruption", async () => {
+  const engine = new MossEngine(new SealedFrames("moss"));
+  expect(await engine.placeBot("juniper", { index: 0, pinned: false })).toBeTruthy();
+  expect(await engine.pinBot("juniper", true)).toBeTruthy();
+  expect(await engine.stopWork("work")).toBeTruthy();
+  expect(await engine.openPage("juniper", "c")).toBe("waiting");
+});
+
+test("a connector page opens when the engine returns", async () => {
+  let reads = 0;
+  bridge({ pageOpen: async () => ++reads === 1 ? "waiting" : { src: "about:blank", maxHeight: 400 } });
+  const r = render(h(McpPage, { bot: "juniper", callId: "c", from: "Notes", message: "m" }));
+  await settle();
+  expect(r.container.querySelector("[data-gone]")).toBeNull();
+  await settle(1600);
+  expect(r.container.querySelector("iframe")).toBeTruthy();
+});
+
+for (const section of ["levels", "devices"]) test(section + " says when it is still reading", async () => {
+  bridge({ settings: async () => ({ computers: "waiting", devices: "waiting", account: "waiting", signIns: "waiting" }) });
+  const r = render(h(SettingsPage, { bots: [], section }));
+  await settle();
+  expect(r.container.textContent).toContain("Reading settings");
+});
+
+test("Repair sign-in reads a provider again even when its row is present", async () => {
+  let reads = 0;
+  const setup = { ready: false, providers: [], missing: ["default-provider"], signedOut: "dark/x" };
+  bridge({ setup: async () => setup, models: async () => [], setupProviders: async () => {
+    reads++;
+    return [{ pluginId: "moss/model-dark", name: "Dark", providers: ["dark"], auth: [{ index: 0, method: "api-key", state: "signed-out" }] }];
+  } });
+  const r = render(h(SetupGuide, { setup, botName: "Juniper", onClose() {}, onDone() {} } as never));
+  await settle();
+  const before = reads;
+  await click(r.getByText("Repair sign-in"));
+  expect(reads).toBe(before + 1);
+});

@@ -189,7 +189,7 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; rev?: n
         const provider = providerOf(setup.signedOut);
         const row = Array.isArray(rows) && rows.find(r => provider && r.providers?.includes(provider));
         if (row) { setRepair(row.name); setOpen(row.pluginId); }
-        else load();
+        load();
       }}>{setup.signedOutWhy === "not-running" ? windowText("moss.bots.checkAgain") : windowText("moss.bots.repairSignIn")}</button>}
       <p>{windowText("moss.bots.keysAndSignInsYouAddHere")}</p>
       {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} {...(setup.localNotHere !== undefined ? { localNotHere: setup.localNotHere } : {})} /> : null}

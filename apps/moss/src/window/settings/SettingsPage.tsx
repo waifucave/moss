@@ -127,9 +127,19 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     if ("section" in p) { setSection(p.section); setItem(props.item ?? p.item); }
   }, [props.section, props.item]);
   const [s, setS] = useState<SettingsView | undefined>(undefined);
-  const load = (): void => { void bridge().settings().then(setS); };
+  const lastRead = useRef(0);
+  const load = (): void => {
+    const mine = ++lastRead.current;
+    void bridge().settings().then(next => { if (mine === lastRead.current) setS(next); });
+  };
+  const waiting = (section === "levels" && (!s || s.computers === "waiting")) || (section === "devices" && (!s || s.devices === "waiting"));
+  useEffect(() => {
+    if (!waiting || !s) return;
+    const timer = setTimeout(load, 2000);
+    return () => clearTimeout(timer);
+  }, [waiting, s]);
   // Read again when a device came, went or was added by a pairing (the engine's `device_changed`).
-  useEffect(load, [props.devicesRev]);
+  useEffect(load, [props.devicesRev, props.settingsRev]);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const listed = useListed(props.settingsRev ?? 0, props.devicesRev ?? 0, section, props.bots);
   const { door, call } = listed;
@@ -289,7 +299,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       {...(failure !== undefined ? { failure } : {})}
       sections={MOSS_SECTIONS}
       waitingForMenu={!menuRead}
-      waiting={listed.waiting && (section === "models" || section === "telemetry")}
+      waiting={waiting || (listed.waiting && (section === "models" || section === "telemetry"))}
       hideRows={["main", "themePlugin", "textSize"]}
       {...(door !== undefined ? { door } : {})}
       saves={saves}

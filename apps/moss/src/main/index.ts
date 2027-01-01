@@ -1091,7 +1091,7 @@ function pressedInPage(w: BrowserWindow, src: string): boolean {
 }
 
 /** A write the person makes in the window (a send, a new bot, holding the microphone): only right after their own press in
- *  MOSS's page (main's press record, the page's own frame), one write per press. The press's age is counted without the time
+ *  MOSS's page (main's press record, the page's own frame), one named action per press (see `takeWrite`). The press's age is counted without the time
  *  this process itself was not running (press.ts `takeWrite`). A refusal leaves one line saying which check refused and by
  *  how many ms; `what` names the write. */
 const refusalLines = new LineLimiter();
@@ -1173,6 +1173,10 @@ function wireBridge(): void {
     // The pictures have no menu bar item: Settings' page of it is drawn with the settings a new one starts with.
     return menuPanel?.settings ?? ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined ? { enabled: true, shortcut: "Command+Option+Shift+M", tip: true } : undefined);
   });
+  handle("moss:menu-action", (w, a) => {
+    if (menuPanel?.window !== w || typeof a.stopWork !== "string" || !personPressed(w)) return windowText("moss.bots.engine.stopPress");
+    return engine.stopWork(a.stopWork);
+  });
   on("moss:menu-action", (w, a) => {
     const fromPanel = menuPanel !== undefined && menuPanel.window === w;
     if (!fromPanel && w !== mainWindow) return;
@@ -1190,7 +1194,6 @@ function wireBridge(): void {
       pushPresence();
     }
     if (a.dismiss === true) menuPanel.dismiss();
-    if (typeof a.stopWork === "string" && personPressed(w)) void engine.stopWork(a.stopWork);
     if (a.open && personPressed(w)) {
       menuPanel.close();
       if (a.open === "settings") showSettings("menu-bar");
@@ -1289,7 +1292,7 @@ function wireBridge(): void {
   handle("moss:page-open", async (_w, a) => {
     const bot = str(a.bot, 64), callId = str(a.callId, 256);
     const page = bot === undefined || callId === undefined ? undefined : await engine.openPage(bot, callId);
-    return page === undefined ? undefined : { src: pageFrames.add(page), maxHeight: page.maxHeight };
+    return page === undefined || page === "waiting" ? page : { src: pageFrames.add(page), maxHeight: page.maxHeight };
   });
   on("moss:page-close", (_w, a) => { const src = str(a.src, 128); if (src !== undefined) { pageFrames.drop(src); filePreviews.drop(src); } });
   handle("moss:page-request", (w, a) => {
@@ -1375,13 +1378,13 @@ function wireBridge(): void {
     const bot = str(a.bot, 64);
     if (bot !== undefined) engine.markRead(bot, Date.now());
   });
-  on("moss:place-bot", (_w, a) => {
+  handle("moss:place-bot", (_w, a) => {
     const bot = str(a.bot, 64);
-    if (bot !== undefined && typeof a.pinned === "boolean" && Number.isInteger(a.index)) engine.placeBot(bot, { pinned: a.pinned, index: a.index as number });
+    if (bot !== undefined && typeof a.pinned === "boolean" && Number.isInteger(a.index)) return engine.placeBot(bot, { pinned: a.pinned, index: a.index as number });
   });
-  on("moss:pin-bot", (_w, a) => {
+  handle("moss:pin-bot", (_w, a) => {
     const bot = str(a.bot, 64);
-    if (bot !== undefined && typeof a.pinned === "boolean") engine.pinBot(bot, a.pinned);
+    if (bot !== undefined && typeof a.pinned === "boolean") return engine.pinBot(bot, a.pinned);
   });
   handle("moss:routines", (_w, a) => engine.routines(str(a.bot, 64) ?? ""));
   handle("moss:routine-starts", (_w, a) => engine.routineStarts(str(a.bot, 64) ?? ""));
