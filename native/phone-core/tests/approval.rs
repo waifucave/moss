@@ -82,7 +82,7 @@ fn bad_or_missing_input_is_no_approval() {
 #[test]
 fn a_note_without_approval_is_what_it_was() {
     let ev = json!({"type": "note", "seq": 3, "sessionId": "s_alpha", "ts": 1, "from": {"kind": "core"}, "label": "Forecast", "text": "Rain after 4 pm."});
-    assert_eq!(engine::session_item(&ev).unwrap().kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
+    assert_eq!(engine::session_item(&ev).unwrap().kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None, told: None });
 }
 
 #[test]

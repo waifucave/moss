@@ -3500,6 +3500,33 @@
           "minLength": 1,
           "maxLength": 4000
         },
+        "told": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+            },
+            "names": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "additionalProperties": false
+        },
         "preTokens": {
           "type": "integer",
           "exclusiveMinimum": 0,

@@ -24,6 +24,9 @@ object NoticeWords {
  * One notice the engine has for the person (`notices.list`, `notice_changed`), as the desktop draws it: the engine's sentence,
  * then the names it is about (`names`: each in quotes, cut in the middle at 40, joined by " · "; the core makes it).
  */
+/** One of the engine's own sentences by its key and the names in it (`NoticeCatalog.told`). */
+data class Told(val key: String, val names: Map<String, String> = emptyMap())
+
 data class EngineNotice(
     val id: String,
     val text: String,
@@ -38,6 +41,9 @@ data class EngineNotice(
     /** What a bot can't say itself, a card in its chat too: `text` is its few words, `said` the sentence under them. */
     val warning: Warning? = null,
     val said: String? = null,
+    /** The keys of `text` and `said`, where the engine sends them. */
+    val told: Told? = null,
+    val toldSaid: Told? = null,
 ) {
     /** The small line under the sentence: the names, "said N times" when more than once, "and N more" when folded; null for none. */
     val detail: String?

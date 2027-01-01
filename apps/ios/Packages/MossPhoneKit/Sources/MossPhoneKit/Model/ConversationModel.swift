@@ -89,7 +89,7 @@ public final class ConversationModel {
     @ObservationIgnored private var thinkingTask: Task<Void, Never>?
     /// The words of the bot's thinking bubble now; `nil`: there is none (it answered, or its last message only just came). A coding
     /// session has none.
-    public var stepLine: String? { kind != .bot ? nil : heardAny ? thinking.shown : "Thinking" }
+    public var stepLine: String? { kind != .bot ? nil : heardAny ? thinking.shown : phoneText("Thinking") }
     /// Nothing of a turn was heard yet since the conversation opened: a bot at work says "Thinking".
     private var heardAny = false
     /// When something last moved here (seconds, the system's uptime): the bubbles make room for it.
@@ -447,7 +447,7 @@ public final class ConversationModel {
                 pace.come(.replyBubble(subject: subject, text: part, first: begun.isEmpty && i == 0, answers: m.replyTo.map { ReplyLink(id: $0, thread: m.thread ?? $0, said: m.replied) }), letters: part.count, at: now)
             }
             pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
-        case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
+        case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
              .corrected(let subject, _, _) where subject == sessionID, .reacted(let subject, _, _, _, _) where subject == sessionID,
              .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _, _) where subject == sessionID:
@@ -557,7 +557,7 @@ public final class ConversationModel {
             turnLine = line
             if line == nil { retries(nil) }
             if line == nil { think { $0.step(nil, at: $1) }; heard = false; comingEnded = true }
-            else if !heard { heard = true; think { $0.step("Thinking", at: $1) } }
+            else if !heard { heard = true; think { $0.step(phoneText("Thinking"), at: $1) } }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
                 turnRunning = line != nil
@@ -565,9 +565,9 @@ public final class ConversationModel {
                 nextHint()
                 refreshBox()
             }
-        case .turnStep(let subject, let text) where subject == sessionID:
+        case .turnStep(let subject, let text, let told) where subject == sessionID:
             heard = true
-            think { $0.step(text, at: $1) }
+            think { $0.step(text.map { PhoneWords.current.told(told, $0) }, at: $1) }
         case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
             if first, kind == .bot { held.removeAll(where: \.isCard) }

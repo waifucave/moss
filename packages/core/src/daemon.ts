@@ -1,3 +1,4 @@
+import { alertOf } from "@waifucave/moss-plugin-sdk/told";
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
 import { touchesLiveFolders } from "./mount/grant-folders";
@@ -4939,7 +4940,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // One program shows it: the background host while it runs, else the window that takes its place.
       const host = hostSupervision?.door.hostConn();
       const apps = host !== undefined ? [host] : (mossServer?.connections() ?? []).filter((c) => c.role === "app");
-      for (const c of apps) c.send("app.notify", params);
+      // The program that shows it says its words in the person's language.
+      const told = alertOf(params.title, params.body), alert = told === undefined ? params : { ...params, told };
+      for (const c of apps) c.send("app.notify", alert);
       return apps.length > 0;
     },
     close: (id) => {

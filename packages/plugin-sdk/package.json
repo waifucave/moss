@@ -45,6 +45,7 @@
     "./own-address": "./src/api/own-address.ts",
     "./model-socket": "./src/api/model-socket.ts",
     "./plain": "./src/plain-text.ts",
+    "./told": "./src/told.ts",
     "./shift-jis": "./src/shift-jis.ts",
     "./session-words": "./src/session-words.ts",
     "./work-labels": "./src/ui/work-labels.ts",

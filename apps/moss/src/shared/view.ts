@@ -2,7 +2,7 @@ import { windowText } from "./window-words";
 // What MOSS's main process hands its window (spec §3.6 "What the engine gives MOSS as plain data", §6.10): plain data,
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
-import type { ActivityState, AtWork, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
+import type { ActivityState, AtWork, BotFace, ChatReach, Told, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
@@ -71,6 +71,8 @@ export interface CardRow {
 export interface NoticeRow {
   id: string;
   text: string;
+  /** The keys of `text` and `said` (`toldWords`), where the engine sends them. */
+  told?: { text?: Told; said?: Told };
   reviewFolder?: true;
   /** The computer, folder, file and bot it is about, each as a quoted name shortened in the middle, joined in one line; absent when it names none. */
   where?: string;
@@ -332,6 +334,8 @@ export interface Message {
   failureDetail?: string;
   /** A note about the connection, a plan or the model, which the bot can't say itself: a card like a failed turn's, orange, or red when the model has ended. */
   warning?: Warning;
+  /** Its words by their key, where the engine sends one. */
+  told?: Told;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
   opened?: string;
   /** The `seq` of the event this message was first shown as, which a later delivery change names. */

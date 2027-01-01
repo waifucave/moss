@@ -37,6 +37,7 @@ import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { STATUS_WORDS } from "@waifucave/moss-protocol/status-line";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 import { loadsFor } from "../local-model/loading";
 import { MODEL_LOADS_EVENT } from "../sync/live-turns";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
@@ -63,6 +64,9 @@ import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-d
 export { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { pagePlaceOf, windowWords } from "../mcp-apps/window-words";
 import { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
+
+/** A step's words with their key: the app says them in its language. */
+function stepWords(text: string | null) { const told = text === null ? undefined : toldOf(text, "step"); return { text, ...(told === undefined ? {} : { told }) }; }
 
 export interface SessionsMethodsDeps {
   /** The person's message carried here from another of their environments (`sentThere`). */
@@ -559,7 +563,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // A code session's own line says one thing by itself: that the local model is being loaded. (A phone's app draws no steps in one.)
         const readsLive = v.kind !== "bot" && (ctx.caller.kind === "plugin" || transientFor(ctx.caller, "turn_step")) && !isPhoneCaller(ctx.caller);
         const loadingStep = (on: boolean): void => {
-          if (readsLive) stream!.send({ type: "turn_step", text: on ? STATUS_WORDS.loading : null, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+          if (readsLive) stream!.send({ type: "turn_step", ...stepWords(on ? STATUS_WORDS.loading : null), seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         };
         const offTransient = host.onTransient(id, (event) => {
           if (event.type === MODEL_LOADS_EVENT) { if (v.kind !== "bot") loadingStep(event["on"] === true); return; }
@@ -583,7 +587,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           session: id,
           now: () => deps.clock.now(),
           later: (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); },
-          say: (text) => stream!.send({ type: "turn_step", text, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() }),
+          say: (text, own) => stream!.send({ type: "turn_step", ...(own ? stepWords(text) : { text }), seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() }),
         });
         const status = host.get(id)?.status;
         steps.begin(host.history(id, { afterSeq: Math.max(-1, host.length(id) - 1 - STEPS_BEHIND), limit: STEPS_BEHIND }), status === "prompting" || status === "cancelling");

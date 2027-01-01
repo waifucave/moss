@@ -20,7 +20,7 @@ final class QuietLineMappingTests: XCTestCase {
         XCTAssertEqual(item(.retrying(attempt: 3, most: 10, waitMs: 8000)), .retrying(TurnRetry(attempt: 3, most: 10, wait: 8000)))
         XCTAssertEqual(item(.turnStarted(messages: [4])), .turnStarted(messages: [4], at: 9))
         XCTAssertEqual(item(.other(kind: "assistant_delta")), .answering)
-        guard case .message(let note) = item(.note(label: "Background command", text: "Two labels were missing.", approval: nil), reportOf: "a") else { return XCTFail("a note") }
+        guard case .message(let note) = item(.note(label: "Background command", text: "Two labels were missing.", approval: nil, told: nil), reportOf: "a") else { return XCTFail("a note") }
         XCTAssertEqual(note.reportOf, "a")
     }
 }

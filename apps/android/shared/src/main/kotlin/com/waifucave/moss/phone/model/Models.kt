@@ -262,6 +262,8 @@ data class ChatMessage(
     val warning: Warning? = null,
     /** The same in a coding session, which says it as a line of its own. */
     val lineWarning: Warning? = null,
+    /** The words of a warning or a note of MOSS's own by their key, where the engine sends one. */
+    val told: Told? = null,
     val savedSecret: String? = null,
     /** The person's own message: it waits for the next turn, or it was dropped. `null`: nothing is drawn. */
     val delivery: Delivery? = null,
@@ -712,7 +714,7 @@ sealed class EngineEvent {
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?, val completed: Long? = null, val failed: Boolean = false) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
-    data class TurnStep(val subject: String, val text: String?) : EngineEvent()
+    data class TurnStep(val subject: String, val text: String?, val told: Told? = null) : EngineEvent()
     /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */
     data class ReplyBubble(val subject: String, val text: String, val first: Boolean, val answers: ReplyLink? = null) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()

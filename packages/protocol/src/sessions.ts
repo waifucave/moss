@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
+import { Told } from "./told";
 import {
   AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, KeptFileId, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
@@ -2106,6 +2107,8 @@ export const NoteEvent = sessionEvent("note", {
   ]),
   label: utf16(120),
   text: utf16(100_000),
+  /** The words by their key, where they are MOSS's own to the person. */
+  told: Told.optional(),
   /** The core's "Command approval" note only: how the command stands. */
   approval: CommandApprovalNote.optional(),
   /** A Code background task's final report, shown inside the corresponding exit row. */
@@ -2129,7 +2132,7 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
  *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
  *  client that hears none (an older engine) shows its own words. For a code session only that the model MOSS runs itself is
  *  being loaded, and `null` when it is there. */
-export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
+export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable(), /** The same words by their key; a title the model gave its own work has none. */ told: Told.optional() });
 /** The next whole bubbles of the answer a bot is writing: it comes like messages from a person, each when it is whole. `text` is
  *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
  *  client that starts to follow in the middle). Live only, sent as `turn_step` is; the answer itself (`assistant_message`)

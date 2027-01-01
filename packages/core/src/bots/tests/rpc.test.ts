@@ -358,6 +358,7 @@ describe("the sessions area's methods", () => {
     const steps = (name: string) => streams.get(name)!.filter((e) => e.type === "turn_step").map((e) => e.text);
     // Whoever starts to follow in the middle of a turn is told the step it is at.
     for (const name of ["app", "phone"]) expect(steps(name)).toEqual(["Listing OpenCode's models", "Starting OpenCode", null]);
+    expect(streams.get("phone")!.filter((e) => e.type === "turn_step").map((e) => e.told)).toEqual([{ key: "step.listingNamedModels", names: { a: "OpenCode" } }, { key: "step.startingNamed", names: { a: "OpenCode" } }, undefined]);
     for (const name of ["cli", "plugin"]) expect(steps(name)).toEqual([]);
     expect(streams.get("app")!.slice(-2).map((e) => e.type)).toEqual(["assistant_message", "turn_step"]);
     expect(TurnStepEvent.safeParse(streams.get("app")!.at(-1)).success).toBe(true);
