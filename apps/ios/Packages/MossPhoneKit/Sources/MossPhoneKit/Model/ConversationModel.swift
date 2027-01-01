@@ -541,6 +541,8 @@ public final class ConversationModel {
             if kind == .bot { Task { await self.loadComposer() } }
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             boxHeard(id, now: mark)
+            // "Seen" can come well after its message: what stands over it makes room as it does for a new one.
+            if kind == .bot, mark != .takenBack { movedAt = Self.uptime() }
             change { rows in
                 guard let i = rows.firstIndex(where: { $0.id == id }) else { return }
                 if mark != .takenBack { rows[i].delivery = mark }

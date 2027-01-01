@@ -3,6 +3,8 @@ package com.waifucave.moss.phone.ui
 import com.waifucave.moss.phone.model.PermissionLevel
 import androidx.compose.ui.draw.clipToBounds
 import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -401,6 +403,15 @@ fun ConversationScreen(
         // Only what changes in this very frame makes room, and only while the end is followed: scrolling never does.
         if (made != model.movedRevision) room.makes = positioned && following && !list.isScrollInProgress
         LaunchedEffect(model.movedRevision) { withFrameNanos { }; made = model.movedRevision; room.makes = false }
+    }
+    // A mark that comes under the newest message ("Seen") makes its row higher: whoever is at the end stays there, in the same layout.
+    val marked = newestUser to model.messages.lastOrNull { it.id == newestUser }?.delivery
+    val markedBefore = remember(model) { arrayOf(marked) }
+    SideEffect {
+        val before = markedBefore[0]
+        markedBefore[0] = marked
+        if (bot == null || before == marked || before.first != marked.first) return@SideEffect
+        if (positioned && following && !list.isScrollInProgress && !liveCard(list, cards) && itemCount > 0) list.requestScrollToItem(itemCount - 1, 1_000_000)
     }
     val imeOpen = WindowInsets.isImeVisible
     val boxText = rememberBoxText(model, { model.draft }, { model.draft = it })
@@ -1277,8 +1288,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
 
 /** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
 @Composable
-internal fun DeliveryMark(delivery: Delivery) {
+internal fun DeliveryMark(delivery: Delivery, /** It comes while the person is here: it fades in. */ comes: Boolean = false) {
     val c = MossTheme.colors
+    val shown = remember { Animatable(if (comes) 0f else 1f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween((MessageMotion.SHOWS * 1_000).toInt())) }
     val text = androidx.compose.ui.text.buildAnnotatedString {
         val word = delivery.word
         // Only a fault is in danger tone; "Queued" and "Not run" (the person's own Stop) are muted throughout.
@@ -1290,7 +1303,7 @@ internal fun DeliveryMark(delivery: Delivery) {
     }
     Text(text, style = MossType.small, color = c.secondary,
         // Read with the bubble (its row's description names it), so it adds nothing of its own.
-        modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+        modifier = Modifier.padding(top = 2.dp).graphicsLayer { alpha = shown.value }.clearAndSetSemantics {})
 }
 
 @Composable
@@ -1356,7 +1369,7 @@ internal fun MessageRow(
                     }
                 }
             }
-            message.delivery?.let { DeliveryMark(it) }
+            message.delivery?.let { DeliveryMark(it, comes = room?.makes == true) }
             if (message.files.isNotEmpty()) Box(Modifier.padding(top = 4.dp)) { ReplyFilesRow(message, onOpenReplyFile) }
         }
         MessageRole.bot, MessageRole.agent -> {

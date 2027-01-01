@@ -275,7 +275,7 @@ object Typed {
 
     /** What an item says about messages already shown (`turn_started`, `message_delivery`), applied to the session's marks. */
     fun deliveryChanges(i: SessionItem, t: DeliveryTracker): List<MarkChange> = when (val k = i.kind) {
-        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, i.seq.toLong())
+        is ItemKind.TurnStarted -> t.turnStarted(k.messages.map { it.toLong() }, i.seq.toLong(), k.tellsSent)
         is ItemKind.MessageDelivery -> t.delivery(k.messages.map { it.toLong() }, when (k.state) {
             CDeliveryState.TAKEN -> DeliveryChange.taken
             CDeliveryState.WAITING -> DeliveryChange.waiting

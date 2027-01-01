@@ -44,6 +44,12 @@ describe("a queued message", () => {
     });
   }
 
+  test("a start that says its request is told apart clears it all the same, and the word that it went out changes nothing here", () => {
+    const begun = [queued(MESSAGES[0]!, 2), ev("turn_started", 3, { messages: [2], tellsSent: true })];
+    expect(deliveryOf(begun, 2)).toBeUndefined();
+    expect(project([...begun, ev("message_delivery", 4, { messages: [2], state: "taken" })]).items).toEqual(project(begun).items);
+  });
+
   test("other dispositions and a log written before the field carry no mark", () => {
     for (const disposition of ["turn", "folded", "interrupted", "note", undefined]) {
       expect(deliveryOf([ev("user_message", 2, { text: "hi", ...(disposition ? { disposition } : {}) })], 2)).toBeUndefined();

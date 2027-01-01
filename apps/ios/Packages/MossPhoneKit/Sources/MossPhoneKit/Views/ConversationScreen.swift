@@ -1055,6 +1055,13 @@ struct MessageRow: View, Equatable {
         switch piece { case .words, .part(.choices): true; default: false }
     }
 
+    /// A mark that comes under the bubble lifts it out of its place: the bubble goes there as the ones over it do (`place` has the row's own way,
+    /// which ends under the mark).
+    private var markPlace: BubblePlace {
+        BubblePlace(after: place.after, below: mark == nil ? 0 : room?.heights[markKey].map { $0 + ChatRhythm.sameSpeaker } ?? 0, moves: place.moves)
+    }
+    private var markKey: String { "mark/" + message.rowID }
+
     /// It came while the person is here: what is new of it moves in.
     private var comes: Bool { room?.awake == true && !reduceMotion && MessageMotion.comes(message.cameAt) }
     /// Where this row's bubble `i` of `count` stands.
@@ -1175,7 +1182,7 @@ struct MessageRow: View, Equatable {
                     Text(answered[id] ?? message.answersQuestionText ?? phoneText("Answer to a question"))
                         .font(.caption2).foregroundStyle(.secondary).fadesWhenLong(alwaysFade: true)
                 }
-                if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true) }
+                if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true).modifier(MakesRoom(place: markPlace, room: room)) }
                 if !parts.body.isEmpty { userWords(parts.body)
                     .padding(.horizontal, style.hasBubble ? ChatRhythm.horizontal : 15)
                     .padding(.vertical, style.hasBubble ? ChatRhythm.vertical : 11)
@@ -1184,10 +1191,13 @@ struct MessageRow: View, Equatable {
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
                     .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
                     .holds().environment(\.heldPiece, HeldPiece(message, "0", words: parts.body, outgoing: true, theirs: message.reaction))
+                    .modifier(MakesRoom(place: markPlace, room: room))
                 }
                 if let mark {
                     DeliveryMarkView(mark: mark)
                         .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(markKey, $0) }
+                        .modifier(Arrives(place.moves, anchor: .topTrailing))
                 }
             }
 

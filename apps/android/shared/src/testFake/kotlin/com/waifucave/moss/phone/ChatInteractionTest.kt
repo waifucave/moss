@@ -98,6 +98,22 @@ class ChatInteractionTest {
         compose.onNodeWithContentDescription("You: Second").assertIsDisplayed()
     }
 
+    /** "Seen" comes a while after its message: the end stays the end, and what stands over the mark goes up by its height. */
+    @Test fun seenComesWhenTheRequestWentOutAndTheEndStays() {
+        val c = chat(top = false)
+        compose.runOnIdle { c.hear("s_alpha", ChatMessage("seen-a", MessageRole.user, "First", SampleData.now + 1)); c.startTurn("s_alpha") }
+        compose.waitForIdle()
+        val own = compose.onNodeWithContentDescription("You: First").assertIsDisplayed()
+        val before = own.getUnclippedBoundsInRoot()
+        compose.runOnIdle { c.wentOut("s_alpha", "seen-a") }
+        compose.waitForIdle()
+        val after = compose.onNodeWithContentDescription("You: First. Seen").assertIsDisplayed().getUnclippedBoundsInRoot()
+        // The row grew by the mark, upwards: its lower edge, and so all that stands under it, is where it was.
+        assertEquals(before.bottom.value, after.bottom.value, 1f)
+        assertTrue("${before.top} then ${after.top}", (before.top - after.top).value in 8f..30f)
+        compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
+    }
+
     @Test fun incomingActivityKeepsTheReadersPlaceUntilTheyJump() {
         val c = chat()
         val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")

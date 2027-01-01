@@ -577,11 +577,11 @@ public actor CoreEngineClient: EngineClient {
             if bot == nil { signs[session]?.drawn(m) }
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted(let seqs, let began):
+        case .turnStarted(let seqs, let began, let tellsSent):
             if bot == nil { signs[session, default: QuietSigns()].began(); emit(.message(subject: session, .quiet(.began, id: "\(session)#\(seq)", at: began ?? 0))) }
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             if app == .code, bot == nil, let began, began > 0 { emit(.turnClock(subject: session, at: began)) }
-            emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
+            emitDelivered(session) { $0.turnStarted(seqs, at: seq, tellsSent: tellsSent) }
         case .turnStep(let text, let told):
             emit(.turnStep(subject: session, text: text, told: told))
         case .replyBubble(let text, let first, let answers):
@@ -687,7 +687,7 @@ public actor CoreEngineClient: EngineClient {
         for i in p.items {
             switch i.item {
             case .message(let m) where m.role == .user || botSession && m.role == .agent: marks.message(seq: i.seq, queued: m.delivery == .queued)
-            case .turnStarted(let seqs, _): _ = marks.turnStarted(seqs, at: i.seq)
+            case .turnStarted(let seqs, _, let tellsSent): _ = marks.turnStarted(seqs, at: i.seq, tellsSent: tellsSent)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
             }
@@ -698,7 +698,7 @@ public actor CoreEngineClient: EngineClient {
             let note: ChatMessage
             let place = "\(p.session)#\(item.seq)"
             switch item.item {
-            case .turnStarted(_, let began):
+            case .turnStarted(_, let began, _):
                 signs.began()
                 return botSession ? nil : .quiet(.began, id: place, at: began ?? 0)
             case .toolActivity(_, _, let row?) where !botSession && app == .code: note = row
