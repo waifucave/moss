@@ -12,7 +12,7 @@ import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registr
 import type { SettingsSources } from "../../src/settings-list/entries";
 import { agentsPerBotFrom, helperLimitFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
 import { setRuntimeVersionForTestsOnly } from "../../src/runtime-sdk/versions";
-import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
+import { SETTINGS_RECORD_MAX_BYTES, SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
 
@@ -338,6 +338,39 @@ describe("this environment's list", () => {
       rmSync(home, { recursive: true, force: true });
     }
   }, 30_000);
+
+  test("a list longer than its record is whole for this environment's own apps and phones: a bot's face, the last of it, is there", async () => {
+    const home = mkdtempSync(join(tmpdir(), "settings-long-"));
+    const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
+    void registry.setLevel("Studio", "ask-risky");
+    const plugins = Array.from({ length: 30 }, (_, i) => ({ id: `test/p${i}`, enabled: true, state: "running", name: `P${i}`, manifest: { settings: { f0: { type: "string", title: "F" } } } }));
+    const bots = Array.from({ length: 3 }, (_, i) => ({ id: `bot${i}`, name: `Bot ${i}`, mainSession: `s${i}`, instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }));
+    const said: string[] = [];
+    const dispatch = async (method: string) => {
+      switch (method) {
+        case "ui.settings": return { appearance: "system" };
+        case "device.relay.get": return { mode: "n0" };
+        case "screen.permissions": return { available: true, screenRecording: false, accessibility: false };
+        case "plugin.ui": case "tool.permissions": return { plugins: [] };
+        case "models.list": return { default: "m/test", models: [] };
+        case "bot.records": return { bots };
+        case "plugin.settings.get": return { settings: Array.from({ length: 10 }, (_, k) => ({ key: `f${k}`, type: "string", title: `Field ${k} ${"long ".repeat(50)}`, scope: "account", required: false, value: "v", set: true })) };
+        default: return {};
+      }
+    };
+    const wire = settingsListWiring({ home, node: () => ({ registry }), dispatch, plugins: () => plugins as never, attach: () => undefined, setAttach: async () => {}, emit() {}, now: Date.now, log: (l) => { said.push(l); } });
+    try {
+      for (const caller of [app, phone]) {
+        const [here] = await wire.list.list(caller, "Studio");
+        expect(new TextEncoder().encode(JSON.stringify(here!.entries)).length).toBeGreaterThan(SETTINGS_RECORD_MAX_BYTES);
+        for (const b of bots) expect(here!.entries.some((e) => e.section === `bot:${b.id}` && e.id.endsWith(".shape"))).toBe(true);
+      }
+      const record = (await wire.list.recordSource().read(SELF))!;
+      expect(new TextEncoder().encode(record).length).toBeLessThanOrEqual(SETTINGS_RECORD_MAX_BYTES);
+      expect(recordEntries(record).length).toBeGreaterThan(50);
+      expect(said.some((l) => l.includes("for the other environments"))).toBe(true);
+    } finally { wire.stop(); rmSync(home, { recursive: true, force: true }); }
+  });
 
   test("a change outside the event stream is checked before returning the record", async () => {
     const w = world();
