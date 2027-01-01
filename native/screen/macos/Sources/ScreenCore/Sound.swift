@@ -85,7 +85,7 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var stream: SCStream?
     private var over = false
     private var quiet = 0
-    /// On `turns` alone: the programs the running capture hears. And whether everything was asked for once.
+    /// On `turns` alone: the processes the running capture hears. And whether everything was asked for once.
     private var heard: Set<pid_t> = []
     private var began = false
     /// Called once when macOS ends the sound of everything.
@@ -127,8 +127,10 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
         let here = AppsHere.now()
         let id: String?
         if case .app(let a) = wish.from { id = a } else { id = AppsHere.front().flatMap { here.app(of: $0)?.id } }
-        let wanted = id.map { here.programs(of: $0) } ?? []
-        if wanted.isEmpty { halt(); return }
+        guard let id, case let programs = here.programs(of: id), !programs.isEmpty else { halt(); return }
+        // With each process of it that has to do with sound: a filter hears only those there were when it was made, and a browser starts the one that plays when
+        // it first plays.
+        let wanted = programs.union(SoundingNow.clients().filter { here.app(of: $0)?.id == id })
         if wanted == heard, running != nil { return }
         var known = false
         try begin { d, content in

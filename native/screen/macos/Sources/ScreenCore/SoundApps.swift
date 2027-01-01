@@ -119,11 +119,17 @@ public struct AppsHere: Sendable {
 /// The processes that play something now, as macOS's sound system lists them (macOS 14.2 on; none before). Names and states only: nothing is listened to, and
 /// no permission is needed.
 public enum SoundingNow {
-    public static func pids() -> [pid_t] {
-        objects().compactMap { o in
-            guard number(o, kAudioProcessPropertyIsRunningOutput) ?? 0 != 0, let pid = number(o, kAudioProcessPropertyPID) else { return nil }
-            return pid_t(bitPattern: pid)
-        }
+    public static func pids() -> [pid_t] { objects().filter { number($0, kAudioProcessPropertyIsRunningOutput) ?? 0 != 0 }.compactMap(pid) }
+
+    /// Every process that has to do with sound, silent or not: a browser's helper is one from the moment it starts.
+    public static func clients() -> [pid_t] { objects().compactMap(pid) }
+
+    private static func pid(_ o: AudioObjectID) -> pid_t? { number(o, kAudioProcessPropertyPID).map { pid_t(bitPattern: $0) } }
+
+    /// Hears when such a process comes or goes.
+    public static func onChange(_ queue: DispatchQueue, _ fn: @escaping () -> Void) {
+        var a = address(kAudioHardwarePropertyProcessObjectList)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, queue) { _, _ in fn() }
     }
 
     private static func address(_ s: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {

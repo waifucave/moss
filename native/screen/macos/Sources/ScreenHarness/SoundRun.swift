@@ -79,8 +79,9 @@ enum SoundRun {
             app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
             app.whenReady().then(() => new BrowserWindow({ width: 200, height: 120 }).loadFile("tone.html"));
             """.write(to: page.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
-            open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data"])
+            // Asked for before it is open: what plays is a helper that it starts later still.
             want([["n": 10, "kbps": 96, "from": "all"], ["n": 11, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
+            open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data"])
             var everything = Set<String>()
             for _ in 0..<20 where !everything.contains("browser") { everything = ear.hears(10, after: 1) }
             let h = ear.hears(11, after: 2), listed = names()

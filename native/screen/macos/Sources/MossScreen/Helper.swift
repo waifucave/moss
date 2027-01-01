@@ -303,13 +303,14 @@ final class Helper: @unchecked Sendable {
         }
     }
 
-    /// Another app comes to the front, or one opens or ends: a sound that follows it does so at once. (Once a second it is looked at anyway.)
+    /// Another app comes to the front, one opens or ends, or one starts a helper that plays: a sound that follows it does so at once. (Once a second it is looked at anyway.)
     private func followApps() {
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
                 self?.ctrl.async { self?.sounds.forEach { $0.look() } }
             }
         }
+        SoundingNow.onChange(ctrl) { [weak self] in self?.sounds.forEach { $0.look() } }
     }
 
     /// Who plays something now, and which of the apps asked for aren't open, for the viewers' menus.
