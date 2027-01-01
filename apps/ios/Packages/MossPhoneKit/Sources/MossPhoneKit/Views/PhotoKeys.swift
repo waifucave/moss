@@ -284,37 +284,35 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 }
                 let slow = (ContinuousClock.now - began) / 6
                 pause = min(.milliseconds(1500), max(pause, slow))
-                // Told before it had come up it misses its colour, and shows its checks in the app's own.
+                try? await Task.sleep(for: min(pause, max(.milliseconds(view.again ? 450 : 250), slow)))
+                // Told before it listens it misses its colour, and shows its checks in the app's own.
                 p?.view.tintColor = nil
                 p?.view.tintColor = view.tint
                 view.told = true
-                try? await Task.sleep(for: min(pause, max(.milliseconds(view.again ? 450 : 250), slow)))
-                await three(p)
+                try? await Task.sleep(for: pause / 3)
+                await three(p, known: (p?.view.bounds.width ?? 0) >= 388 && UserDefaults.standard.bool(forKey: Self.used))
                 view.ready = true
             }
         }
-        /// Lowered it goes back to as many as it likes, once it has its new height.
+        /// Lowered it keeps its three or goes back to as many as it likes, once it has its new height.
         func lowered(_ p: PHPickerViewController) {
             guard view.ready else { return }
             Task { [weak p] in
-                if !knows(p) { view.ready = false }
+                view.ready = false
                 try? await Task.sleep(for: pause)
                 // (Pulled up again meanwhile it still has its three.)
-                if !tall { await three(p) }
+                if !tall { await three(p, known: false) }
                 view.ready = true
             }
         }
-        /// On a phone as wide as the iPhone 17 it shows five at a keyboard's height, and is then one step from three. (Measured. But as long as Apple's note about private access isn't
-        /// answered it shows three there too: so only once a photo was picked.)
-        private func knows(_ p: PHPickerViewController?) -> Bool { (p?.view.bounds.width ?? 0) >= 388 && UserDefaults.standard.bool(forKey: Self.used) }
         /// Three photos in a row. It doesn't say how many it shows, and a step that comes while another runs is lost. Where that isn't known it is brought as close as it goes, a single one,
-        /// and from there one step back.
-        private func three(_ p: PHPickerViewController?) async {
+        /// and from there one step back. Known is only that it comes up with five on a phone as wide as the iPhone 17 (measured), once Apple's note about private access was answered.
+        private func three(_ p: PHPickerViewController?, known: Bool) async {
             func step(_ go: (PHPickerViewController) -> Void) async {
                 if let p { go(p) }
                 try? await Task.sleep(for: pause)
             }
-            if knows(p) { await step { $0.zoomIn() }; return }
+            if known { await step { $0.zoomIn() }; return }
             for _ in 0..<2 { await step { $0.zoomIn() } }
             await step { $0.zoomOut() }
         }

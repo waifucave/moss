@@ -205,15 +205,22 @@ final class PhotoKeysUITests: XCTestCase {
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), "all photos are there again")
         Thread.sleep(forTimeInterval: 1.5)
         picture("searched")
-        let after = card.frame.height
         XCTAssertFalse(tabs.exists)
-        // Pulled up, and down again.
+        press(5)
+        holds("three in a row: the sixth ends the second one") { self.carried == 1 }
+    }
+
+    func testPulledUpTheyShowMoreAndLoweredTheyStandAsBefore() {
+        launch()
+        openPhotos()
+        answersTheNote()
+        let low = card.frame.height
         app.buttons["Show more photos"].tap()
         holds("they stand higher") { self.card.frame.height > low + 60 }
         XCTAssertEqual(carried, 0, "the press on the handle is not the photo's under it")
         picture("up")
         app.buttons["Show fewer photos"].tap()
-        holds("and low again") { abs(self.card.frame.height - after) < 2 }
+        holds("and low again") { abs(self.card.frame.height - low) < 2 }
         standThree()
         picture("low")
         press(5)
