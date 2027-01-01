@@ -72,11 +72,13 @@ struct FadingLines: ViewModifier {
     @Environment(\.layoutDirection) private var direction
     let lines: Int
     var reservesSpace = false
+    /// The text itself ends with its last line that shows, where something else stands right under it: laid out whole it lies, unseen, over that.
+    var endsThere = false
 
     func body(content: Content) -> some View {
         content.lineLimit(lines, reservesSpace: reservesSpace).fixedSize(horizontal: false, vertical: true).hidden()
             .overlay(alignment: .topLeading) {
-                content.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                content.lineLimit(endsThere ? lines : nil).fixedSize(horizontal: false, vertical: true)
                     .textRenderer(TitleLines(lines: lines, fallback: direction))
             }
             .clipped()
@@ -87,15 +89,17 @@ struct FadingLines: ViewModifier {
         let fallback: LayoutDirection
         func draw(layout: Text.Layout, in context: inout GraphicsContext) {
             for (index, line) in layout.prefix(lines).enumerated() {
-                guard index == lines - 1, layout.count > lines else { context.draw(line); continue }
+                guard index == lines - 1, layout.count > lines || layout.isTruncated else { context.draw(line); continue }
+                // Ended there, its last sign is the system's mark for what is left out: that one isn't drawn. (From right to left it lies in the fade.)
+                let signs = layout.isTruncated && line.first?.layoutDirection != .rightToLeft ? line.flatMap { run in run.indices.map { run[$0] } }.dropLast() : []
                 // A wrapped line may stop well before the trailing edge of the column.
-                let rect = line.typographicBounds.rect
+                let rect = signs.isEmpty ? line.typographicBounds.rect : signs.map(\.typographicBounds.rect).reduce(CGRect.null) { $0.union($1) }
                 let width = min(FadingName.fadeWidth, rect.width / 2)
                 guard width > 0 else { context.draw(line); continue }
                 let rtl = (line.first?.layoutDirection ?? fallback) == .rightToLeft
                 let end = rtl ? rect.minX : rect.maxX
                 context.drawLayer { layer in
-                    layer.draw(line)
+                    if signs.isEmpty { layer.draw(line) } else { for sign in signs { layer.draw(sign) } }
                     layer.blendMode = .destinationOut
                     layer.fill(Path(rect), with: .linearGradient(Gradient(colors: [.clear, .black]),
                         startPoint: CGPoint(x: end + (rtl ? width : -width), y: 0), endPoint: CGPoint(x: end, y: 0)))
@@ -106,7 +110,11 @@ struct FadingLines: ViewModifier {
 }
 
 struct ConversationTitle: ViewModifier {
-    func body(content: Content) -> some View { content.fadesWhenLong(wrapLines: 2) }
+    /// It stands right over the page's own words.
+    var endsThere = false
+    func body(content: Content) -> some View {
+        if endsThere { content.modifier(FadingLines(lines: 2, endsThere: true)) } else { content.fadesWhenLong(wrapLines: 2) }
+    }
 }
 
 /// An icon and a name that fades, for a row of a list. The name alone is measured: a whole `Label` asked there for the size it wants

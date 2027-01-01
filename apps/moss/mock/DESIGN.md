@@ -450,6 +450,20 @@ To build: `secretRefuse` in the phones' real client and native core (`secret.sub
 
 - Samples: the scene `warnings` on the Mac; `-scenario warnings` on the phone.
 
+## Photos in the keyboard's place (iPhone, MOSS and MOSS Code, 2027-01-01)
+
+"Is this attach photo way easy to do, it's at the same height as the keyboard. I want our way to attach photo be like this", "Keep our composer looks and etc tho" (the owner, with a picture of another app).
+
+- "Photos" in the plus menu opens Apple's own picker (`PHPickerViewController`, no permission asked) as a card where the keyboard stands and as high as it was last, over the bottom bar: "It should cover the bottom bar like the keyboard". From the keyboard nothing moves: the keys slide off the photos, and over them again when the field is pressed. From rest the card comes up with the message box. The box itself is as before. `PhotoKeys.swift`.
+- Corners: at the top a message's (24, continuous; "make top same as the chat bubbles corners"), at the foot the phone's own less the gap of 7, so both curves run side by side ("bottom make it use the device corner radius").
+- Three photos in a row. A press puts one in the message box at once, another takes it out; the picked ones have a number in the bot's colour (a coding session: blue). The cross on a picture in the box takes it out of the picker too, and one picked before is still picked when they are opened again. One that has to come from iCloud stands in the box as on its way, as a file does, and is said when it can't be had. Eight pictures a message, as on the Mac (`USER_SEND_PICTURES_MAX`), with what the message already carries; one more is refused in words, as a file too many is.
+- On the card: a handle at the top (pulled up: as high as the message box leaves room; down: smaller, then gone), a cross, at the foot the camera and the search, whose field stands over the keys and searches Apple's picker as it is written.
+- It goes with the cross, a press on the chat, a pull down, or when the message is sent. A photo still on its way is waited for before the message goes.
+- iPad: still the system's own sheet. Mac and Android: nothing changed.
+- A press on the handle does what pulling it does. While the photos come up or are set three in a row again (Apple's picker shows one, three or five by its own rule, and doesn't say which), the card shows the system's loading sign. At the largest text sizes the photos give way, never the message box: in MOSS Code the open box shows the model's name in full there, on a row of its own over two lines, and while the keys or the photos are up on an iPhone the session's title leaves its second line (the environment and the project) away. While a photo is looked for at those sizes, the box is its words and its buttons only.
+- Apple's own, not ours to change: its note about private access the first time (in dark its "OK" is white on white, from the app's accent colour), and its "Photos" mark at the top left for a few seconds, which the cross covers.
+- To look at it: `-screen conversation -open ember -scenario quiet -controls photos`, MOSS Code with `-screen session -open c2`.
+
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
 Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. As wide as the box on every device (the owner tried 420 in the middle and took it back), its sides and corners (23), 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.

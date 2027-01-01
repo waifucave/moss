@@ -117,6 +117,11 @@ struct CodeSessionHeader: View {
 
     /// Where the message box begins, on the screen; 0 where there is none.
     var messageBox: () -> CGFloat = { 0 }
+    @Environment(\.dynamicTypeSize) private var letters
+    /// With the largest letters the open message box needs the room over the keys, or over the photos in their place: the title keeps its name alone.
+    private var nameAlone: Bool {
+        letters > ComposerMetrics.fieldCap && UIDevice.current.userInterfaceIdiom == .phone && (PhotoKeys.shared.keysUp || PhotoKeys.shared.open)
+    }
     let onBrowser: (() -> Void)?
     let siteIcon: String?
     var branchOff: (() -> Void)?
@@ -132,9 +137,11 @@ struct CodeSessionHeader: View {
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.semibold))
-                    .modifier(ConversationTitle())
-                Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
-                    .font(.caption).foregroundStyle(Theme.subtle).modifier(ConversationTitle())
+                    .modifier(ConversationTitle(endsThere: nameAlone))
+                if !nameAlone {
+                    Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
+                        .font(.caption).foregroundStyle(Theme.subtle).modifier(ConversationTitle())
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
