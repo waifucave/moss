@@ -55,8 +55,8 @@ One tool, `Simulator`, on demand, with its verb in `do` (`host/tools.ts` has the
 - **One press is one press.** iOS repeats a shortcut, Backspace, an arrow, a space or a full stop that stays down, and on a Mac that stalls a key's release
   arrives late: one Cmd+V then pasted twice. The simulator's Key Repeat (Accessibility, Keyboards) is off while MOSS presses such keys and for 30 seconds
   after, then as it was; what couldn't be put back is put back when the simulator runs again (`host/key-repeat.ts`). The person's keys in the panel too.
-- **Known effects are waited for.** The focus, the text, a switch, Home and a turn are looked for by themselves, for up to 8 seconds, and where a reading
-  takes seconds for twelve readings or half a minute.
+- **Known effects are waited for.** The focus, the text, a switch, Home, a turn and what a link brings are looked for by themselves, for up to 8 seconds.
+  Where a reading takes seconds, or the simulator was late just before, it is longer, half a minute at most.
 - **Whose simulator.** A session keeps the one it uses for 10 minutes after its last call. Another session is told so and may take it on purpose.
 - **One lasting `baguette input` for each simulator in use,** two at a time (a manifest may name four processes; the panel has the other two). It ends with
   its session, or 5 minutes after its last use.

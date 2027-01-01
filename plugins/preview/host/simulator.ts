@@ -70,6 +70,8 @@ export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, late: 30_00
 const SHORT_MS = 30_000;
 /** As many readings as `limit` leaves room for on a Mac that isn't busy: there, a known effect gets no more time than `limit`. */
 const READINGS = 12;
+/** And as `patience` leaves room for, before it is said that nothing changed. */
+const LOOKS = 6;
 // In the hosted traces the incoming page normally appeared around 100 ms. On
 // two missed swipes it appeared at 776 and 780 ms. The latter still had contact
 // but only 45 of 330 points left to travel. Reserve most of the distance for
@@ -145,6 +147,8 @@ export class Simulators {
   readonly #lanes = new Map<string, Lane>();
   readonly #queues = new Map<string, Promise<unknown>>();
   readonly #turned = new Map<string, string>();
+  /** How late each simulator last showed what was done to it. */
+  readonly #lag = new Map<string, number>();
   #sweep?: ReturnType<typeof setInterval>;
   readonly #pace: Pace;
   constructor(private readonly api: SimulatorApi, private readonly host: SimulatorHost, pace: Partial<Pace> = {}) { this.#pace = { ...PACE, ...pace }; }
@@ -345,6 +349,11 @@ export class Simulators {
   async #rest(d: Device, before?: Reading, ready?: (r: Reading) => boolean, opening = false): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
     const from = Date.now();
     const was = before === undefined ? undefined : sameKey(before);
+    // One that was late a moment ago is given more time now: a text was seen to arrive 15 s after its keys, in a field that had taken 6 s for its focus.
+    const lag = this.#lag.get(d.udid) ?? 0;
+    const limit = Math.max(this.#pace.limit, Math.min(this.#pace.late, 3 * lag));
+    const patience = Math.max(this.#pace.patience, Math.min(this.#pace.limit, 2 * lag));
+    let came = before === undefined;
     let last: { reading: Reading; key: string; since: number } | undefined;
     for (let n = 1; ; n++) {
       const reading = await this.#look(d);
@@ -354,11 +363,13 @@ export class Simulators {
         const key = sameKey(reading);
         if (last?.key !== key) last = { reading, key, since: now };
         const changed = key !== was;
-        const observed = ready ? ready(reading) : changed || now - from >= this.#pace.patience;
+        const shown = ready ? ready(reading) : changed;
+        if (shown && !came) { came = true; this.#lag.set(d.udid, now - from); }
+        const observed = shown || (ready === undefined && now - from >= patience && n >= LOOKS);
         if (observed && now - last.since >= this.#pace.quiet && !(opening && missingRoles(reading))) return { reading, changed, still: true };
       }
       // A turn was seen on a stalled Mac 11 s after its order, and eight seconds hold three readings there: what is known to come is given as many looks as elsewhere.
-      if (now - from >= this.#pace.limit && n >= (ready === undefined || now - from >= this.#pace.late ? 4 : READINGS)) {
+      if (now - from >= limit && n >= (ready === undefined || now - from >= this.#pace.late ? 4 : READINGS)) {
         const final = reading ?? await this.#read(d);
         return { reading: final, changed: sameKey(final) !== was, still: last !== undefined && now - last.since >= this.#pace.quiet };
       }
@@ -695,7 +706,9 @@ export class Simulators {
         if (!/^[a-z][a-z0-9+.-]*:\S+$/i.test(value) || value.length > 4096) refuse('do: "link" takes a whole link in value, such as https://example.com or myapp://page.');
         const seen = await looked();
         await this.#run(XCRUN, ["simctl", "openurl", d.udid, value]);
-        return { say: "Opened the link (iOS may ask first whether to open the app)", ...seen };
+        // An app or the system's question comes: until then what is seen is the screen before it.
+        const after = seen.before && await this.#rest(d, seen.before, (r) => sameKey(r) !== sameKey(seen.before!));
+        return { say: "Opened the link (iOS may ask first whether to open the app)", ...seen, ...(after === undefined ? {} : { after }) };
       }
       case "open": {
         const seen = await looked();
@@ -806,6 +819,7 @@ export class Simulators {
   gone(udid: string): void {
     this.#users.delete(udid);
     this.#turned.delete(udid);
+    this.#lag.delete(udid);
     void this.#drop(udid);
   }
 

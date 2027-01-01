@@ -683,6 +683,38 @@ describe("touching and typing", () => {
     expect(t.taps()).toHaveLength(1);
   });
 
+  test("a simulator that was late with the focus is given longer for the text", async () => {
+    const t = make({ pace: { limit: 30, late: 5000 } });
+    t.s.slow = 12;
+    t.afterInput.set("tap", () => Array(9).fill(t.tree()));
+    t.afterInput.set("type", () => { const old = t.tree(); return Array(17).fill(old); });
+    const typed = await t.use({ do: "type", ...one, name: "name-field", value: "Luna", then: "read" });
+    expect(typed.text).toStartWith('Typed 4 characters into field id "name-field".\n');
+    expect(typed.text).toContain('field id "name-field" = "Luna"');
+    expect(t.s.lines.filter((l) => l.type === "type")).toHaveLength(1);
+  });
+
+  test("where a reading takes long, a page that comes late is looked for more than twice before nothing is said to have changed", async () => {
+    const t = make();
+    t.s.slow = 15;
+    t.afterInput.set("tap", () => Array(4).fill(t.tree()));
+    const tapped = await t.use({ do: "tap", ...one, name: "Greet", then: "read" });
+    expect(tapped.text).not.toContain("Nothing on the screen changed");
+    expect(tapped.text).toContain('text "Hello,"');
+  });
+
+  test("the system's question after a link is waited for", async () => {
+    const t = make({ answer: (c) => {
+      if (c.args[1] === "openurl") { t.pending.push(...Array.from({ length: 25 }, () => before)); t.s.extra.push(node("AXButton", "Open", [200, 428, 140, 48])); }
+      return undefined;
+    } });
+    const before = t.tree();
+    const linked = await t.use({ do: "link", ...one, value: "myapp://page", then: "read" });
+    expect(linked.text).not.toContain("Nothing on the screen changed");
+    expect(linked.text).toContain('button "Open"');
+    expect(t.run.calls.filter((c) => c.args[1] === "openurl")).toHaveLength(1);
+  });
+
   test("a duplicate paste is reported with no second send", async () => {
     const t = make();
     t.s.format = text => text + text;
