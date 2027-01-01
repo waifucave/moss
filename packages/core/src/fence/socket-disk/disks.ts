@@ -64,6 +64,13 @@ export interface SocketDiskDeps {
 
 export type Ensured = { ok: true; root: string } | { ok: false; reason: string };
 
+/** Whether the file at `image` is the one the record names: its inode and birth time, on the volume of the folder it lies in. The device number of then
+ *  (`imageDev`, kept for earlier versions) says nothing: macOS numbers a volume anew when the Mac starts. */
+function sameFile(r: Rec, image: string): boolean {
+  const s = stat(image), folder = stat(dirname(image));
+  return s !== undefined && folder !== undefined && s.dev === folder.dev && String(s.ino) === r.imageIno && String(s.birthtimeNs) === r.imageBirth;
+}
+
 interface Rec { bot: string; alias: string; image: string; mountPoint: string; imageDev: string; imageIno: string; imageBirth: string }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -191,7 +198,7 @@ export class SocketDisks {
       // Recorded the moment it exists, before any attach: the record is what every later attach compares the file with.
       this.#sealImage(bot, paths.alias, paths.image, paths.mountPoint);
     }
-    // Before EVERY attach: the file is a plain file of the person's and it is the very file the engine made (device, inode, birth time). Anything else is refused, and never repaired by deleting it.
+    // Before EVERY attach: the file is a plain file of the person's and it is the very file the engine made (inode, birth time, on its folder's volume). Anything else is refused, and never repaired by deleting it.
     const why = this.#imageProblem(bot, paths.alias, paths.image);
     if (why !== undefined) return refuse(why);
     const t1 = this.#now();
@@ -268,8 +275,7 @@ export class SocketDisks {
     const rec = this.#records()[alias];
     if (rec === undefined) return "its disk image has no record, so it is not known to be the one the engine made";
     if (rec.bot !== bot) return "its disk image is recorded for another bot";
-    const b = stat(image);
-    if (b === undefined || String(b.dev) !== rec.imageDev || String(b.ino) !== rec.imageIno || String(b.birthtimeNs) !== rec.imageBirth) return "its disk image is not the file the engine made (it has been replaced); it was left as it is";
+    if (!sameFile(rec, image)) return "its disk image is not the file the engine made (it has been replaced); it was left as it is";
     return undefined;
   }
 
@@ -408,7 +414,7 @@ export class SocketDisks {
     return still.length;
   }
 
-  /** At the engine's start: a disk of ours that an earlier run left attached is detached. ONLY one whose image is the recorded file (device and inode) AND whose mount point is the recorded one;
+  /** At the engine's start: a disk of ours that an earlier run left attached is detached. ONLY one whose image is the recorded file AND whose mount point is the recorded one;
    *  anything else attached, whatever it is called, is not touched. */
   reapOrphans(): Promise<string[]> {
     const p = this.#reap();
@@ -422,8 +428,7 @@ export class SocketDisks {
     for (const e of await this.#within(this.#d.ops.attached(), this.#budget, "the disk table").catch(() => [])) {
       const r = records.find((x) => same(x.image, e.image) && same(x.mountPoint, e.mountPoint));
       if (r === undefined) continue;
-      const s = stat(r.image);
-      if (s === undefined || String(s.dev) !== r.imageDev || String(s.ino) !== r.imageIno || String(s.birthtimeNs) !== r.imageBirth) continue;
+      if (!sameFile(r, r.image)) continue;
       if (this.#state.has(r.bot)) continue;
       if (!(await this.#detach(e.mountPoint, true))) { this.#log(`${r.bot}: an earlier run's disk would not detach`); continue; }
       reaped.push(r.bot);
