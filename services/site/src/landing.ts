@@ -3,7 +3,7 @@
 // companion, content/outline.json, for the docs pages that say the same at length.
 import type { Mood, BotOptions } from "../../../packages/plugin-sdk/src/ui/faces/living-bots.js";
 import type { SiteConfig } from "./config";
-import { androidChecksums, downloads, phoneDownloads, type DownloadApp } from "./downloads";
+import { androidChecksums, downloads, phoneDownloads, sizeSaid, type DownloadApp } from "./downloads";
 import { face, MOSS_PINS } from "./faces";
 import { html, raw, type Html } from "./html";
 import { picture } from "./pictures";
@@ -73,7 +73,7 @@ function actions(config: SiteConfig): Html {
 <a class="button" href="#download" data-get-main>Download MOSS</a>
 <a class="button button--quiet" href="/docs/">Read the docs</a>
 </div>
-<p class="status">Version ${config.release.version}, for macOS, Windows and Linux.</p>`;
+<p class="status">Version ${config.release.version}${config.release.beta ? ", a beta," : ","} for macOS, Windows and Linux.</p>`;
   }
   return html`<div class="actions">
 <a class="button" href="${config.repository}">See it on GitHub</a>
@@ -291,6 +291,9 @@ function appHead(a: { app: "moss" | "code"; name: string; what: string }): Html 
   return html`<div class="app__head">${appMark(a.app)}<div><h3>${a.name}</h3><p class="app__what">${a.what}</p></div></div>`;
 }
 
+/** What a file weighs, after its button's words; nothing where it isn't known. */
+const size = (config: SiteConfig, file: string): Html | string => (config.release.sizes[file] === undefined ? "" : html` <span class="dl__size">${sizeSaid(config.release.sizes[file])}</span>`);
+
 function downloadReleased(config: SiteConfig, apps: DownloadApp[]): Html {
   return html`<div class="dl" data-downloads>
 ${apps.map((a) => html`<div class="app">
@@ -298,7 +301,7 @@ ${appHead(a)}
 <ul class="dl__systems">
 ${a.systems.map((s) => html`<li class="dl__system" data-system="${s.key}">
 <span class="dl__sys"><span class="dl__name">${s.name}</span><span class="dl__detail">${s.detail}</span></span>
-<span class="dl__files">${s.files.map((f, i) => html`<a class="button button--small${i === 0 ? "" : " button--quiet"}" href="${f.url}" download data-file="${f.name}">${f.label}</a>`)}</span>
+<span class="dl__files">${s.files.map((f, i) => html`<a class="button button--small${i === 0 ? "" : " button--quiet"}" href="${f.url}" download data-file="${f.name}">${f.label}${size(config, f.name)}</a>`)}</span>
 </li>`)}
 </ul>
 ${config.release.homebrew ? html`<p class="dl__pm">With Homebrew: <code>${a.homebrew}</code></p>` : ""}
@@ -316,9 +319,10 @@ function download(config: SiteConfig): Html {
   ];
   return html`<section class="band band--download" id="download" aria-labelledby="download-title">
 <div class="band__head">
-<h2 id="download-title">${released ? `Download MOSS ${config.release.version}` : "Download"}</h2>
+<h2 id="download-title">${released ? `Download MOSS ${config.release.version}${config.release.beta ? " beta" : ""}` : "Download"}</h2>
 ${released
-    ? html`<p class="lead">Pick the app and your system. The system you're on comes first.</p>`
+    ? html`<p class="lead">Pick the app and your system. The system you're on comes first.</p>
+${config.release.beta ? html`<p class="note">This is a beta: some things will break, so keep a copy of files that matter to you, and <a href="${config.repository}/issues">tell us what went wrong</a>. It finds the next beta by itself, and the finished version after it; a .deb or .rpm you replace with the next one.</p>` : ""}`
     : html`<p class="lead">MOSS isn't released yet. The first release brings both apps to macOS, Windows and Linux at the same time. Until then, the code is on GitHub, and the docs say what to expect.</p>`}
 <p class="note">MOSS is for people 13 and older. For more than its own small model, you need an account or key with a model provider, or a model running on your own environment.</p>
 </div>
@@ -348,7 +352,7 @@ ${appHead(a)}
 <li class="dl__system"><span class="dl__sys"><span class="dl__name">iPhone and iPad</span><span class="dl__detail">iOS 27 or later</span></span>
 <span class="dl__files">${a.apple === "" ? html`<span class="dl__detail">Not out yet</span>` : html`<a class="button button--small" href="${a.apple}">${shop(a.apple)}</a>`}</span></li>
 <li class="dl__system"><span class="dl__sys"><span class="dl__name">Android</span><span class="dl__detail">Android 8 or later</span></span>
-<span class="dl__files">${a.play === "" ? "" : html`<a class="button button--small" href="${a.play}">Google Play</a>`}<a class="button button--small${a.play === "" ? "" : " button--quiet"}" href="${a.apk.url}" download data-file="${a.apk.name}">Android app (.apk)</a></span></li>
+<span class="dl__files">${a.play === "" ? "" : html`<a class="button button--small" href="${a.play}">Google Play</a>`}<a class="button button--small${a.play === "" ? "" : " button--quiet"}" href="${a.apk.url}" download data-file="${a.apk.name}">Android app (.apk)${size(config, a.apk.name)}</a></span></li>
 </ul>
 </div>`)}
 </div>

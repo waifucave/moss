@@ -14,7 +14,7 @@ import { serveSite } from "../src/serve";
 import { talkMakersSaid } from "../src/talk-makers";
 import { connectorList, partList, setUpList } from "../../../packages/core/src/registry/connector-list";
 import { MOSS_TEAM_ID } from "../../../packages/core/src/bundled-identities";
-import { allInstallerNames, downloads, releaseUrl } from "../src/downloads";
+import { allInstallerNames, downloads, releaseUrl, withoutSize } from "../src/downloads";
 import { androidApkName } from "../../../scripts/release/artifacts";
 import { pngSize } from "../src/pictures";
 import { pendingMarks, PENDING_KINDS, renderDoc } from "../src/markdown";
@@ -109,6 +109,24 @@ describe("the built site", () => {
     expect(page).toContain("winget install waifucave.MOSS");
   }, 60_000);
 
+  test("a released page says that it is a beta and what each file weighs; the finished version says neither word, and an unknown size is left out", async () => {
+    const version = base.release.version, [dmg, exe] = [`MOSS-${version}.dmg`, `MOSS-Code-Setup-${version}.exe`];
+    const sizes = { [dmg]: 612_400_000, [exe]: 1_249_000_000 };
+    const beta = read(await build("beta", { state: "released", beta: true, sizes }), "/"), full = read(await build("full", { state: "released", beta: false, sizes: {} }), "/");
+    expect(beta).toContain(`Download MOSS ${version} beta`);
+    expect(beta).toContain("It finds the next beta by itself");
+    expect([...beta.matchAll(/data-file="([^"]+)">[^<]*<span class="dl__size">([^<]+)</g)].map((m) => [m[1], m[2]])).toEqual([[dmg, "612 MB"], [exe, "1.2 GB"]]);
+    expect(full).not.toMatch(/\bbeta\b|dl__size/);
+    expect(withoutSize(version, base.repository, sizes, { desktop: true, phones: true })).toHaveLength(16 - 2 + 2);
+    expect(withoutSize(version, base.repository, {}, { desktop: false, phones: false })).toEqual([]);
+  }, 60_000);
+
+  test("once released no page says that MOSS isn't out, and the terms say the licence", async () => {
+    const r = await build("all-out", { state: "released", phones: RELEASED_PHONES, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } });
+    for (const page of r.pages) expect([page, /isn['’]t released|not released yet|aren['’]t released|in development\b|come with the first release/i.exec(read(r, page).replace(/<[^>]+>/g, " "))?.[0]]).toEqual([page, undefined]);
+    expect(read(r, "/terms/")).toContain("Apache License 2.0");
+  }, 60_000);
+
   test("the package managers' lines show only once they are switched on", async () => {
     const r = await build("released-plain", { state: "released", homebrew: false, winget: false });
     const page = read(r, "/");
@@ -125,14 +143,14 @@ describe("the built site", () => {
     expect(bots).toContain("data-tryname");
   }, 60_000);
 
-  test("Privacy and Terms are in every page's foot; the terms are a placeholder until the first release", async () => {
+  test("Privacy and Terms are in every page's foot; the terms name the licence", async () => {
     const r = await build("unreleased", { state: "unreleased" });
     for (const path of ["/", "/docs/", "/docs/install/"]) {
       expect(read(r, path)).toContain('href="/privacy/"');
       expect(read(r, path)).toContain('href="/support/"');
       expect(read(r, path)).toContain('href="/terms/"');
     }
-    expect(read(r, "/terms/")).toContain("coming with the first release");
+    expect(read(r, "/terms/")).toContain("Apache License 2.0");
   }, 60_000);
 
   test("the privacy policy is a draft until a release, and then says who answers for it and from when", async () => {
