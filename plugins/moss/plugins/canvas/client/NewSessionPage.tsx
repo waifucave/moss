@@ -66,7 +66,7 @@ export interface NewSessionPageProps {
   onAddEnvironment?: (() => void) | undefined;
   greeting?: string;
   /** MOSS was updated since the person last looked: opens what changed. */
-  onNews?: (() => void) | undefined;
+  onNews?: (() => void | Promise<void>) | undefined;
   /** An empty place under the row of choices, for what the window itself says there (sessions that wait for the person). */
   belowRef?: (el: HTMLElement | null) => void;
   /** Only the box, for the window's search (129): no greeting and no row of choices under it. It starts where the page would, and says where that is;
@@ -664,7 +664,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
 
   return (
     <section className="cv-start" data-compose={compose || undefined} aria-label={chat ? S.untitledChat : S.newSession} onKeyDown={compose ? (e) => { if (e.key.toLowerCase() === "u" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); files.current?.click(); } } : undefined} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
-      {!compose && p.onNews !== undefined && <button type="button" className="cv-start__news" onClick={p.onNews}>{S.whatsNew}</button>}
+      {!compose && p.onNews !== undefined && <button type="button" className="cv-start__news" onClick={() => { setRefusal(undefined); void Promise.resolve(p.onNews?.()).catch(refuse); }}>{S.whatsNew}</button>}
       <div className="cv-start__page">
         {!compose && <div className="cv-start__head" data-chat={chat || undefined}>
           <h1 className="cv-start__title">{chat ? S.chatGreeting(p.hour ?? new Date().getHours(), p.personName?.trim().split(/\s+/)[0] || undefined) : p.greeting ?? greetingOf(new Date().getDate())}</h1>

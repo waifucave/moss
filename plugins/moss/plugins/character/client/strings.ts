@@ -5,6 +5,7 @@ const t = windowWords(en.strings);
 
 // The avatar plugin's words: its panel, its window on the screen and its Settings section.
 export const S = {
+  get notKept() { return t("moss.character.notKept"); },
   get noFigure() { return t("moss.character.noFigure"); },
   noRenderer: (format: string) => t("moss.character.noRenderer", { format }),
   get tookTooLong() { return t("moss.character.tookTooLong"); },

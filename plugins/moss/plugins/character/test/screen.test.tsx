@@ -181,6 +181,13 @@ describe("its menu", () => {
     await open();
     expect(m.last("away")).toBe(true);
   });
+  for (const pick of ["off", "part:hat"]) test("a refused menu choice says why for " + pick, async () => {
+    const m = await mount({ ...one, pick });
+    if (pick !== "off") await m.say({ names: { expressions: [], motions: [], outfits: [{ name: "hat", on: true }] } });
+    m.api.settings.set = async () => { throw new Error("The engine is away."); };
+    await open();
+    expect(document.querySelector(".cl-figure-failure")?.textContent).toBe("The engine is away.");
+  });
   test("off the screen is the bot's own setting; its character stays its own", async () => {
     const m = await mount({ ...one, pick: "off" });
     await open();

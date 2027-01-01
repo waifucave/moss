@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.character.notKept": "キャラクターの設定を保存できませんでした。",
     "moss.character.noFigure": "表示できるアバターがありません。「プラグイン」でアバターパックを追加してください。",
     "moss.character.tookTooLong": "読み込みに時間がかかりすぎました。",
     "moss.character.noRenderer": "{format}に対応するプラグインを追加するか、オンにしてください。",

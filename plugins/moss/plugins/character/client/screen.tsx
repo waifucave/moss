@@ -9,7 +9,7 @@
 // * It stands on the screen's lower edge and slides along it; one whose drawing is whole (its pack says `stands: "anywhere"`) goes anywhere.
 // * It does what its bot does, by the activity feed, which the bot's face in MOSS is drawn from too.
 // * The window is there only while the person's figure or a bot's is switched on here (`when.anySetting`), whichever part of MOSS woke first.
-import { useMenu, usePluginApi, useSurface, useSurfaceEnvironment, type MenuItem } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, useMenu, usePluginApi, useSurface, useSurfaceEnvironment, type MenuItem } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { useBotSettings, useSetting } from "./choice";
 import { Figure, useActivity, type OnScreen } from "./figure";
@@ -125,7 +125,10 @@ export function FigureOnScreen() {
   const chatName = activity.find((a) => a.subject.kind === "bots" && a.subject.id === chat)?.name ?? chat;
 
   const press = (e: PointerEvent) => { if (e.button === 0 && e.isPrimary) surface({ move: true }); };
+  const [why, setWhy] = useState<string>();
+  const sayFailure = (err: unknown) => setWhy(errorWords(err) || S.notKept);
   const open = async (e: MouseEvent) => {
+    setWhy(undefined);
     e.preventDefault();
     const items: MenuItem[] = [
       ...(chat !== undefined ? [{ id: "chat", label: S.menuChat(chatName ?? chat), opens: { kind: "bot" as const, bot: chat } }] : []),
@@ -137,10 +140,10 @@ export function FigureOnScreen() {
       { type: "separator" },
       { id: "where", label: S.menuWhere, enabled: false },
     ];
-    const picked = await menu(items, { x: e.clientX, y: e.clientY }).catch(() => null);
+    const picked = await menu(items, { x: e.clientX, y: e.clientY }).catch(e => { sayFailure(e); return null; });
     if (picked === null) return;
     if (picked === "hide") surface({ away: true });
-    else if (picked === "off") void (own !== undefined ? api.settings.set("botOnScreen", false, { bot: own.id }) : api.settings.set("onScreen", false)).catch(() => undefined);
+    else if (picked === "off") void (own !== undefined ? api.settings.set("botOnScreen", false, { bot: own.id }) : api.settings.set("onScreen", false)).catch(sayFailure);
     else if (picked.startsWith("size:")) surface({ zoom: Number(picked.slice(5)) });
     else if (picked.startsWith("part:") && now?.id !== undefined) {
       const part = picked.slice(5), was = names?.outfits.find((o) => o.name === part);
@@ -148,13 +151,14 @@ export function FigureOnScreen() {
       now.play({ type: "outfit", part, on: !was.on });
       let all: Record<string, unknown> = {};
       try { all = (JSON.parse(parts ?? "{}") as Record<string, unknown> | null) ?? {}; } catch { /* a new map */ }
-      void api.settings.set("parts", JSON.stringify({ ...all, [now.id]: { ...left, [part]: !was.on } })).catch(() => undefined);
+      void api.settings.set("parts", JSON.stringify({ ...all, [now.id]: { ...left, [part]: !was.on } })).catch(sayFailure);
     }
   };
   if (!on) return null;
   return (
     <div className="cl-figure-screen" data-shaped={now?.shape === undefined ? undefined : ""}>
       <Figure key={own?.id ?? ""} place="screen" screen={screen} />
+      {why && <span className="cl-figure-failure" role="alert">{why}</span>}
       <div className="cl-figure-screen__hold" role="img" aria-label={S.onScreenLabel(now?.name ?? "")} onPointerDown={press} onContextMenu={(e) => void open(e)} />
     </div>
   );
