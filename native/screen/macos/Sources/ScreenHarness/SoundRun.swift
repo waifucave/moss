@@ -37,14 +37,16 @@ enum SoundRun {
         row("sounding_now", names())
         check("the_list_has_the_apps_that_play", Set(names()).isSuperset(of: ["First Tone", "Second Tone"]), "\(names())")
         want([["n": 1, "kbps": 96, "from": "all"]])
-        let all = ear.hears(1, after: 2)
-        check("everything", all.isSuperset(of: ["first", "firsts_helper", "second"]), "\(all.sorted())")
-        let plays = all
+        // The page plays when WebKit has drawn it, which takes a runner its time; no row below means anything for a tone that isn't there.
+        let four: Set = ["first", "firsts_helper", "second", "webkit"]
+        var plays = ear.hears(1, after: 2)
+        for _ in 0..<25 where !plays.isSuperset(of: four) { plays = ear.hears(1, after: 1) }
+        check("everything", plays.isSuperset(of: four), "\(plays.sorted())")
 
         for (n, id, own) in [(2, "com.example.first-tone", ["first", "firsts_helper"]), (3, "com.example.second-tone", ["second"]), (4, "com.example.page-tone", ["webkit"])] as [(Int, String, [String])] {
             want([["n": n, "kbps": 96, "from": "app", "app": id]])
             let h = ear.hears(n, after: 2.5), others = h.subtracting(own)
-            check("only_\(id.split(separator: ".").last!)", others.isEmpty && h == Set(own).intersection(plays), "\(h.sorted()); of everything \(plays.sorted())")
+            check("only_\(id.split(separator: ".").last!)", others.isEmpty && h == Set(own), "\(h.sorted()); of everything \(plays.sorted())")
         }
 
         want([["n": 6, "kbps": 96, "from": "app", "app": "com.example.first-tone"], ["n": 7, "kbps": 48, "from": "app", "app": "com.example.second-tone"]])
