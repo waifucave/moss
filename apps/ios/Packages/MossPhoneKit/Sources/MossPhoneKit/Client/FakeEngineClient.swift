@@ -1456,6 +1456,8 @@ public actor FakeEngineClient: EngineClient {
         for i in noticeList.indices where id == nil || noticeList[i].id == id { noticeList[i].seen = true }
     }
     public func noticesDismiss(id: String?) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-dismissRefused") { throw EnvironmentRefused(words: "That notice is still needed.") }
+        try await maybeFail()
         noticeCalls.append(("dismiss", id))
         noticeList.removeAll { id == nil || $0.id == id }
     }
@@ -1881,6 +1883,7 @@ public actor FakeEngineClient: EngineClient {
         return FolderMatches(hits: hits, next: nil, cut: false)
     }
     public func createFile(name: String, format: String) async throws -> CreatedFile {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "That name is unavailable.") }
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let file = (name.isEmpty ? "Untitled" : name) + "." + format
         let id = "p.Studio/" + file

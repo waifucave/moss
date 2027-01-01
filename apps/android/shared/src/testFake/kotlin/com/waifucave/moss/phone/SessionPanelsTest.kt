@@ -166,6 +166,40 @@ class SessionChangeUiTest {
         assertEquals(emptyList<String>(), model.given)
     }
 
+    @Test fun dismissAllWhileOfflineKeepsTheListAndSaysWhy() {
+        val engine = FakeEngineClient(FakeEngineClient.Scenario.notices)
+        var down = false
+        val client = object : EngineClient by engine {
+            override suspend fun notices(): List<EngineNotice> = if (down) error("offline") else engine.notices()
+            override suspend fun noticesDismiss(id: String?) {
+                down = true
+                throw EnvironmentRefused("That notice is still needed.")
+            }
+        }
+        val model = com.waifucave.moss.phone.vm.NoticesModel(client)
+        kotlinx.coroutines.runBlocking { model.load() }
+        val shown = model.notices.map { it.id }
+        compose.setContent { MossTheme { com.waifucave.moss.phone.ui.NoticesScreen(model) {} } }
+        compose.onNodeWithText("Dismiss all").performClick()
+        compose.onNodeWithText("That notice is still needed.").assertExists()
+        assertEquals(shown, model.notices.map { it.id })
+    }
+
+    @Test fun aRefusedFileNameStaysForCorrection() {
+        val engine = FakeEngineClient()
+        val client = object : EngineClient by engine {
+            override val code = object : CodeTools by FakeCodeTools() {
+                override suspend fun createFile(name: String, kind: NewLibraryFile): CreatedFile = throw EnvironmentRefused("That name is unavailable.")
+            }
+        }
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        compose.setContent { MossTheme { com.waifucave.moss.phone.ui.NewLibraryItem(client, model) {} } }
+        compose.onNodeWithTag("new-file-name").performTextReplacement("Notes")
+        compose.onNodeWithText("Create").performScrollTo().performClick()
+        compose.onNodeWithText("That name is unavailable.").assertExists()
+        compose.onNodeWithTag("new-file-name").assertTextContains("Notes")
+    }
+
     @Test fun aRefusedRenameShowsTheEnvironmentsWords() {
         val engine = FakeEngineClient()
         val client = object : EngineClient by engine {

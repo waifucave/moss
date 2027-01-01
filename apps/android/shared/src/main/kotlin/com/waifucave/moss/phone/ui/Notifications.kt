@@ -121,6 +121,7 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
                         boxesSeen = cards.boxesSeen[card.id + "#" + card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, card) }, accent = accent(card), model = cards, boxed = true, titled = false)
                 }
             }
+            if (notices.notices.isNotEmpty()) notices.dismissalError?.let { why -> item { Text(why, style = MossType.footnote, color = c.secondary) } }
             items(notices.notices.warningsFirst, key = { "notice-" + it.id }) { n ->
                 val id = "notice-" + n.id; val tint = n.warning?.tint()
                 NotificationLine(id, PhoneWords.told(n.told, n.text, n.warning?.code), "MOSS", open == id, still, { open = if (open == id) null else id }, tint, sign = { NotificationSign(if (n.warning == null) MossIcon.Info else MossIcon.Alert, tint) }) {

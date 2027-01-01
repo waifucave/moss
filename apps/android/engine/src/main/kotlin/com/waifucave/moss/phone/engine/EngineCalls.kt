@@ -561,7 +561,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun createFile(name: String, kind: NewLibraryFile): CreatedFile {
         check("libraryCreate" in controls.value.features)
-        val o = call("library.create", p("name" to name, "extension" to kind.extension))
+        val o = change("library.create", p("name" to name, "extension" to kind.extension))
         return CreatedFile(requireNotNull(o["id"].str()), clean(requireNotNull(o["name"].str())))
     }
     private fun folder(o: JsonElement?): CodeFolder? {

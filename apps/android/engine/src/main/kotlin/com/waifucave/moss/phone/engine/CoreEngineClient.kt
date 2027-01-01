@@ -1496,7 +1496,7 @@ class CoreEngineClient(
 
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
     override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
-    override suspend fun noticesDismiss(id: String?): Unit = io { c().noticesDismiss(id); Unit }
+    override suspend fun noticesDismiss(id: String?): Unit = io { editing { c().noticesDismiss(id) }; Unit }
 
     // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
 

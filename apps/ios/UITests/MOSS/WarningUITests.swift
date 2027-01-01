@@ -21,6 +21,18 @@ final class WarningUITests: XCTestCase {
         AuditRunner.printScreen("warnings-gone", header: nil)
     }
 
+    func testARefusedDismissalLeavesTheNoticeAndSaysWhy() {
+        let app = launch(["-screen", "cards", "-scenario", "warnings", "-dismissRefused"])
+        let line = app.buttons["MOSS: MOSS Cloud is used up for today"].firstMatch
+        XCTAssertTrue(line.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        line.tap()
+        let dismiss = app.buttons["Dismiss"].firstMatch
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
+        dismiss.tap()
+        XCTAssertTrue(app.staticTexts["That notice is still needed."].waitForExistence(timeout: 10))
+        XCTAssertTrue(line.exists)
+    }
+
     func testBehindTheBellALineOpensAndIsDismissed() {
         let app = launch(["-screen", "cards", "-scenario", "warnings"])
         let line = app.buttons["MOSS: MOSS Cloud is used up for today"].firstMatch

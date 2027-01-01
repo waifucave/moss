@@ -30,6 +30,7 @@ struct NotificationsSheet: View {
                             CardView(card: card, in: cards, accent: whose.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) }).underItsTitle()
                         }
                     }
+                    if let why = notices.dismissalError, !notices.notices.isEmpty { Text(verbatim: why).font(.footnote) }
                     ForEach(notices.notices.warningsFirst) { n in
                         let id = "notice-" + n.id, tint = n.warning.map(CardTint.init)
                         NotificationRow(title: PhoneWords.current.told(n.told, n.text, n.warning?.code), whose: "MOSS", isOpen: open == id, onPress: { press(id) }, tint: tint) { NotificationSign(n.warning == nil ? .info : .alert, tint: tint) } more: {

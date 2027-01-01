@@ -244,6 +244,20 @@ final class CodeHuntUITests: XCTestCase {
         XCTAssertTrue(words.wait(for: \.stringValue, toEqual: "Run the tests first.", timeout: 10))
     }
 
+    func testARefusedFileNameStaysForCorrection() {
+        launch(["-screen", "sessions", "-scenario", "work", "-workspaceRefused"])
+        press("open-library")
+        press("library-new-file")
+        let name = app.textFields["library-new-name"]
+        type("Notes", in: name)
+        press("Create")
+        let why = app.staticTexts["That name is unavailable."]
+        for _ in 0..<4 where !why.exists { app.swipeUp() }
+        XCTAssertTrue(why.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !name.isHittable { app.swipeDown() }
+        XCTAssertEqual(name.stringValue, "Notes")
+    }
+
     func testASheetWithWordsInItStaysUnderASwipeAndCancelClosesIt() {
         launch(["-screen", "sessions", "-scenario", "work"])
         press("open-library")

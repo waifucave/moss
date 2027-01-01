@@ -1834,7 +1834,7 @@ public actor CoreEngineClient: EngineClient {
 
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
-    public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
+    public func noticesDismiss(id: String?) async throws { try await editing { try await link().noticesDismiss(id: id) } }
 
     public func secretPending() async throws -> [PrivatePrompt] {
         guard app == .moss, let c = conn, c.state() == .up else { return [] }
@@ -1985,7 +1985,7 @@ public actor CoreEngineClient: EngineClient {
         try await link().findFiles(session: session, query: query, mode: mode, cursor: cursor)
     }
     public func createFile(name: String, format: String) async throws -> CreatedFile {
-        try await link().createFile(name: name, format: format)
+        try await editing { try await link().createFile(name: name, format: format) }
     }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await link().files(session: session, path: path, offset: offset)
