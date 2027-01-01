@@ -420,11 +420,14 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     let items: [(Choice, String, MossIcon)]
     let shardChoice: Choice?
     @Environment(\.pageBounds) private var bounds
-    @State private var keyboard = false
+    @State private var keys = false
+    @State private var photosHere = false
     @State private var scrub = PhoneTabScrub()
 
     func body(content: Content) -> some View {
-        GeometryReader { page in
+        // The keyboard stands at the foot, or the photos in its place. Asked here, once, for everything below.
+        let photos = photosHere || PhotoKeys.shared.open, keyboard = keys || photos
+        return GeometryReader { page in
             let bottom = page.frame(in: .global).maxY
             let clearance = bounds.isEmpty ? 0 : min(PhoneTabMetrics.under, max(0, bottom - bounds.maxY))
             // The bar must participate in the page proposal. Giving the destination
@@ -451,12 +454,13 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 }
                 .frame(width: page.size.width, height: page.size.height, alignment: .bottom)
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(photos ? .all : .container, edges: .bottom)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             guard AttachedKeyboard.bringsKeys(note) else { return }
             scrub.hover = nil
-            keyboard = true
+            keys = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keys = false }
+        .onReceive(NotificationCenter.default.publisher(for: PhotoKeys.changed).receive(on: RunLoop.main)) { _ in photosHere = PhotoKeys.shared.open }
     }
 }

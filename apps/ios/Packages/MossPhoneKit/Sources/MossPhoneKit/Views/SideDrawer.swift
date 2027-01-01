@@ -191,8 +191,10 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { foot = $0 }
                         .ignoresSafeArea(.keyboard)
                 }
-                .ignoresSafeArea(.container)
+                .ignoresSafeArea(PhotoKeys.shared.open ? .all : .container)
         }
+        // Photos in the keyboard's place: the page doesn't shrink for the keys a search brings up over them.
+        .ignoresSafeArea(PhotoKeys.shared.open ? .keyboard : [], edges: .bottom)
     }
 
     /// `lowered`: how far the panel starts lower, under the window's own buttons.

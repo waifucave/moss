@@ -498,6 +498,19 @@ To build: `secretRefuse` in the phones' real client and native core (`secret.sub
 - The Mac's Screen page now has the iPad's form: headed "Luna's screen", no red "Live", no "From Browser, watch only"; under the picture what the bot does and OpenSky's logo, then "Take over", white with black words (the other way round on light), which becomes "Give back" while the person has it; the mockup shows "Stop", as Luna works on this Mac.
 - To build: the engine's pictures for the card and when a use begins and ends (asked of the controller), `screenNow` for a coding session, `take` on the Mac's take-over port (the bot waits before anything is pressed), MOSS Code on the Mac, Android; tests that look for "Live", "watch only" or "Click the page to take it over".
 
+## Photos in the keyboard's place (iPhone, MOSS and MOSS Code, 2027-01-01)
+
+"Is this attach photo way easy to do, it's at the same height as the keyboard. I want our way to attach photo be like this", "Keep our composer looks and etc tho" (the owner, with a picture of another app).
+
+- "Photos" in the plus menu opens Apple's own picker (`PHPickerViewController`, no permission asked) as a card where the keyboard stands and as high as it was last, over the bottom bar: "It should cover the bottom bar like the keyboard". From the keyboard nothing moves: the keys slide off the photos, and over them again when the field is pressed. From rest the card comes up with the message box. The box itself is as before. `PhotoKeys.swift`.
+- Corners: at the top a message's (24, continuous; "make top same as the chat bubbles corners"), at the foot the phone's own less the gap of 7, so both curves run side by side ("bottom make it use the device corner radius").
+- Three photos in a row. A press puts one in the message box at once, another takes it out; the picked ones have a number in the bot's colour (a coding session: blue). The cross on a picture in the box takes it out of the picker too. Four pictures a message, as on the Mac.
+- On the card: a handle at the top (pulled up: as high as the message box leaves room; down: smaller, then gone), a cross, at the foot the camera and the search, whose field stands over the keys and searches Apple's picker as it is written.
+- It goes with the cross, a press on the chat, a pull down, or when the message is sent. A photo still on its way is waited for before the message goes.
+- iPad: still the system's own sheet. Mac and Android: nothing changed.
+- Apple's own, not ours to change: its note about private access the first time (in dark its "OK" is white on white, from the app's accent colour), and its "Photos" mark at the top left for a few seconds, which the cross covers.
+- To look at it: `-screen conversation -open ember -scenario quiet -controls photos` (with `-focus`: from the keyboard).
+
 ## What moves when a question is answered (all devices, 2027-01-01)
 
 "you know our bounce animation when sending a message. Check if there's no bug when we answer a question card" (the owner). There were five, mended here:

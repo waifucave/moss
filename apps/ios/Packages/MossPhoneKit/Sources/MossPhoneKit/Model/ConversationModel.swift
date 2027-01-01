@@ -673,23 +673,27 @@ public final class ConversationModel {
         do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = "That didn't work." }
     }
     /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.
-    public func stagePicture(_ data: Data) async {
+    @discardableResult
+    public func stagePicture(_ data: Data) async -> StagedImage? {
         do {
             let p = try PicturePrep.prepare(data)
-            await stage(p.data, thumbnail: p.thumbnail)
+            return await stage(p.data, thumbnail: p.thumbnail)
         } catch PicturePrep.Refusal.tooLarge {
             errorText = "That picture is too large to send."
         } catch {
             errorText = "That picture couldn't be added."
         }
+        return nil
     }
-    public func stage(_ data: Data, thumbnail: Data) async {
+    @discardableResult
+    public func stage(_ data: Data, thumbnail: Data) async -> StagedImage? {
         do {
             let image = StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)
             keepCopy(data, named: "Picture.jpg", of: image.path)
             staged.append(image)
+            return image
         }
-        catch { errorText = "That picture couldn't be added." }
+        catch { errorText = "That picture couldn't be added."; return nil }
     }
     /// A picked file: refused with a plain line when it is over the limit, before any of it is read or sent.
     public func stageFile(name: String, size: Int64, data: @autoclosure () -> Data?) async {
