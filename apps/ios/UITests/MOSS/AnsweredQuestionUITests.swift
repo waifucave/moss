@@ -12,7 +12,8 @@ final class AnsweredQuestionUITests: XCTestCase {
     private func element(_ begins: String) -> XCUIElement { app.scrollViews["conversation-transcript"].descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", begins)).firstMatch }
     /// Luna's question: its card goes on 12 over its words and 16 under its last option (Juniper's last one ends with "Table").
     private var asks: XCUIElement { app.staticTexts[Self.folder].firstMatch }
-    private func foot(_ option: String = "A new folder") -> CGFloat { stands(app.buttons[option].firstMatch, option).maxY + 16 }
+    /// (An option can be pressed as far as half the 6 to the next one.)
+    private func foot(_ option: String = "A new folder") -> CGFloat { stands(app.buttons[option].firstMatch, option).maxY - 3 + 16 }
 
     private func open(_ bot: String, _ more: [String] = []) {
         app.launchArguments = ["-screen", "conversation", "-scenario", "asking", "-open", bot, "-moss.phone.language", "en"] + more
@@ -44,25 +45,26 @@ final class AnsweredQuestionUITests: XCTestCase {
     /// the question) comes exactly where the bubble was.
     func testAfterAPickedAnswerTheBubbleAndTheNextMessageStandInTheSamePlace() {
         for more in [[], ["-stillMotion"], ["-stillMotion"] + Self.largest] {
-            open("luna", more)
+            open("luna", ["-thinks", "15"] + more)
             _ = stands(asks)
             app.buttons["Taxes"].firstMatch.tap()
             let thinks = stands(bubble, "no thinking bubble"), card = foot()
             print("IW answered \(more): the bubble \(thinks.minY - card)")
             XCTAssertEqual(thinks.minY - card, 16, accuracy: 1, "\(more)")
-            let reply = stands(element("Luna: Got it"), "no reply"), line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.folder)).firstMatch
-            let after = foot(), top = line.exists ? line.frame.minY : reply.minY
-            print("IW answered \(more): the message \(reply.minY - after), the line over it \(line.exists ? "\(line.frame)" : "none")")
-            XCTAssertEqual(top - after, 16, accuracy: 1, "\(more)")
+            // The words of the message stand 13 in from its bubble's foot; the line over it can be pressed 4 further than it goes.
+            let reply = stands(element("Luna: Got it"), "no reply"), line = stands(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.folder)).firstMatch, "no line over the reply"), after = foot()
+            print("IW answered \(more): the line \(line.minY + 4 - after), the message's foot \(reply.maxY + 13 - thinks.maxY) from where the bubble's was")
+            XCTAssertEqual(line.minY + 4 - after, 16, accuracy: 1, "\(more)")
+            XCTAssertEqual(reply.maxY + 13, thinks.maxY, accuracy: 1, "\(more)")
             XCTAssertFalse(bubble.exists)
         }
     }
 
     func testSeveralPicksAndDoneAndOwnWordsGoOnTheSameWay() {
-        open("juniper", ["-stillMotion"])
+        open("juniper", ["-stillMotion", "-thinks", "15"])
         answerSeveral()
         XCTAssertEqual(stands(bubble, "no thinking bubble").minY - foot("Table"), 16, accuracy: 1)
-        open("luna", ["-stillMotion"])
+        open("luna", ["-stillMotion", "-thinks", "15"])
         answerInOwnWords()
         let own = stands(element("You: Keep them"), "the person's own words are no message")
         XCTAssertGreaterThan(own.minY, foot())

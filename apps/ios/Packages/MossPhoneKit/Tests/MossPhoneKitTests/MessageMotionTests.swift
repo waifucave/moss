@@ -383,7 +383,7 @@ final class MessageMotionTests: XCTestCase {
         func luna() async throws -> ConversationModel {
             let model = ConversationModel(source: .bot(SampleData.bots.first { $0.id == "luna" }!), client: client)
             await model.load()
-            for _ in 0..<200 where model.question == nil { try await Task.sleep(for: .milliseconds(10)) }
+            await model.refreshQuestion()
             return model
         }
         let model = try await luna(), s = "s_luna", asked = try XCTUnwrap(model.question)

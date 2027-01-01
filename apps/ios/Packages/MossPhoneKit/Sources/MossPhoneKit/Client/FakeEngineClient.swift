@@ -2502,7 +2502,9 @@ public actor FakeEngineClient: EngineClient {
         statusLines[session] = "\(bot.name) is thinking"
         emit(.statusLine(subject: session, line: statusLines[session]!))
         Task {
-            try? await Task.sleep(for: .seconds(2.5))
+            // (`-thinks 15`: so long that a test can look at the bubble.)
+            let thinks = UserDefaults.standard.double(forKey: "thinks")
+            try? await Task.sleep(for: .seconds(thinks > 0 ? thinks : 2.5))
             let reply = ChatMessage(id: question.callId + "-reply", role: .bot, text: "Got it, I'll take care of it now.", at: clock())
             conversations[session, default: []].append(reply)
             statusLines[session] = nil
