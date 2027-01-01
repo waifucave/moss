@@ -460,8 +460,9 @@ To build: `secretRefuse` in the phones' real client and native core (`secret.sub
 - On the card: a handle at the top (pulled up: as high as the message box leaves room; down: smaller, then gone), a cross, at the foot the camera and the search, whose field stands over the keys and searches Apple's picker as it is written.
 - It goes with the cross, a press on the chat, a pull down, or when the message is sent. A photo still on its way is waited for before the message goes.
 - iPad: still the system's own sheet. Mac and Android: nothing changed.
+- A press on the handle does what pulling it does. At the largest text sizes the photos give way, never the message box: in MOSS Code the open box shows the model's name in full there, on a row of its own over two lines, and while the keys or the photos are up on an iPhone the session's title leaves its second line (the environment and the project) away.
 - Apple's own, not ours to change: its note about private access the first time (in dark its "OK" is white on white, from the app's accent colour), and its "Photos" mark at the top left for a few seconds, which the cross covers.
-- To look at it: `-screen conversation -open ember -scenario quiet -controls photos` (with `-focus`: from the keyboard).
+- To look at it: `-screen conversation -open ember -scenario quiet -controls photos`, MOSS Code with `-screen session -open c2`.
 
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
