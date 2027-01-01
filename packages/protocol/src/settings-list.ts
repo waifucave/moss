@@ -5,7 +5,8 @@
 //
 // * Read: each environment publishes its own list to the person's other environments on a signed record stream (prefix
 //   `settings-list:`, one record per environment, its id the environment's device id, its value the ordered entries,
-//   `SettingsRecordEntry`). An environment that is off keeps showing its last record, with `asOf`. The app, the
+//   `SettingsRecordEntry`). An environment that is off keeps showing its last record, with `asOf`. One whose list is
+//   too long for a record is asked for it while it can be reached, and its record is shown until the answer is in. The app, the
 //   terminal and a paired phone read every environment's list from the engine they talk to (`settings.list`).
 // * Change: `settings.set` is one live call to the environment that owns the setting. An environment that is off is
 //   refused at once; one whose MOSS doesn't name the link feature `settings-1` gets the older-MOSS line. A change answers
@@ -296,7 +297,7 @@ export const SETTINGS_LIST_METHODS = {
     chat: "reads",
     params: z.object({ computer: ComputerName.optional() }),
     result: z.object({ computers: z.array(SettingsComputerList).max(64) }),
-    doc: "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+    doc: "Every environment's settings (or one's), each from its own last record (one too long for a record: from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
   }),
   settingsChoices: defineMethod({
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

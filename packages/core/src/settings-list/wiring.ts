@@ -92,6 +92,8 @@ export interface SettingsListWiringOptions extends Pick<SettingsSources, "zone" 
   dispatch(method: string, params: unknown): Promise<unknown>;
   /** `KeptThere.carry`, once the sessions are up. */
   carry?: SettingsListOptions["carry"];
+  /** `list.changed` to another environment, once the sessions are up. */
+  tell?: SettingsListOptions["tell"];
   /** Every plugin this engine has. */
   plugins(): readonly PluginRecord[];
   attach(): string | undefined;
@@ -147,7 +149,7 @@ export function remembered<T>(ask: () => Promise<T>, late: () => void, waitMs = 
 export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWiring {
   let links: SettingsLinks | undefined;
   let stream: RecordStream<string> | undefined;
-  let offLink: Unsubscribe | undefined;
+  let offLink: Unsubscribe | undefined, offWatch: Unsubscribe | undefined;
   let starting = false;
   // The stored keys, from each plugin's own sign-ins: asked again only when a sign-in changed.
   type Keys = { pluginId: string; index: number; name: string }[];
@@ -300,7 +302,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       const v = links?.transport.links().find((l) => l.peer === device && l.up);
       return v === undefined ? undefined : (v.features ?? []);
     },
-    ...(o.carry ? { carry: o.carry } : {}),
+    ...(o.carry ? { carry: o.carry } : {}), ...(o.tell ? { tell: o.tell } : {}),
     request: async (device, method, params) => {
       if (links === undefined) throw new Error("no links");
       const link = await links.transport.connect(device);
@@ -351,6 +353,13 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
           isPairedComputer: (device) => { const d = l.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           peerFeatures: (device) => l.transport.links().find((v) => v.peer === device && v.up)?.features,
         });
+        offWatch?.();
+        // (A link taken over by an engine that started again is a new one too, with no down between: it says since when it is up.)
+        const since = new Map(l.transport.links().map((v) => [v.peer, v.since]));
+        offWatch = l.transport.watch((v) => {
+          if (!v.up || v.since !== since.get(v.peer)) list.away(v.peer);
+          since.set(v.peer, v.since);
+        });
         // Yield one loop turn before building this environment's record so start-up handlers don't pile into one tick.
         await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
         if (links !== l) return;
@@ -379,6 +388,8 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       list.invalidate();
       offLink?.();
       offLink = undefined;
+      offWatch?.();
+      offWatch = undefined;
       stream?.close();
       stream = undefined;
       links = undefined;

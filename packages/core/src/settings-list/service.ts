@@ -3,7 +3,8 @@
 //
 // * Read (`list`): this environment's current record, and every other environment's from its last record on the stream
 //   (`settings-list:`, one record per environment, its id the device id). Each entry's `change` is worked out here for
-//   the caller (who.ts), from the owner's rule in the record.
+//   the caller (who.ts), from the owner's rule in the record. Where the record doesn't hold the whole list, that
+//   environment is asked for it while it can be reached (whole.ts), and the record is what is shown until then.
 // * Change (`set`): on this environment, the entry's rule for the caller (who.ts), the value against its kind, then the
 //   setter, which calls the handler that owns the value. On another environment, the same call there by the one door (an older
 //   MOSS: a link request, served by one that names `settings-1`): refused at once when it is off, and with the
@@ -26,6 +27,7 @@ import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
 import { JOB_MODELS, gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
 import { botLevel } from "../bots/level";
+import { holdsAll, PARTIAL_ID, WholeLists } from "./whole";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -44,6 +46,8 @@ export interface SettingsListOptions {
   peerFeatures(device: string): readonly string[] | undefined;
   /** The call made on another environment, as the person's, by the one door (`KeptThere.carry`), once the sessions are up. */
   carry?(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> | undefined;
+  /** Says to another environment, which asked for this one's list, that it changed (`SettingsChangedThere`). */
+  tell?(computer: string): Promise<unknown> | undefined;
   /** One request over the link to another environment whose MOSS is older. */
   request(device: string, method: string, params: unknown): Promise<unknown>;
   /** When each environment's record was last written (the stream's own time), when the stream runs. */
@@ -91,7 +95,7 @@ function priority(id: string): number {
 
 function limited(remote: boolean): SettingsRecordEntry {
   return {
-    id: "settings.partial", section: "account", apps: ["moss", "moss-code"], kind: "state",
+    id: PARTIAL_ID, section: "account", apps: ["moss", "moss-code"], kind: "state",
     title: "Settings list", belongs: "computer", rule: "no",
     value: remote ? "Some settings are missing from this copy. Open Settings on the environment itself." : "This list is too long to show every setting.",
   };
@@ -155,6 +159,10 @@ export class SettingsList {
   /** The record's entries as another environment reads them, each by its text: checked once, when it first appears. */
   #shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
   #heardTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The other environments' whole lists, where a record doesn't hold one. */
+  readonly #wholes: WholeLists;
+  /** The environments that asked for this one's list since it last changed. */
+  readonly #askers = new Set<string>();
 
   invalidate(): void {
     this.#parts = undefined;
@@ -168,6 +176,43 @@ export class SettingsList {
 
   constructor(o: SettingsListOptions) {
     this.#o = o;
+    this.#wholes = new WholeLists({
+      ...(o.carry ? { carry: (...of) => o.carry!(...of) } : {}), ...(o.log ? { log: (line) => o.log!(line) } : {}),
+      changed: (computer, ids) => this.#changedThere(computer, ids),
+    });
+  }
+
+  #changedThere(computer: string, ids: string[]): void { this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer, ids: ids.slice(0, 512) }); }
+
+  /** `computer` says that its list changed, or a change was made there from here: what is open reads it again. */
+  changedThere(computer: string): void {
+    const c = this.#o.computers().find((x) => !x.self && x.name.toLowerCase() === computer.toLowerCase());
+    if (c !== undefined && this.#wholes.moved(c.device)) this.#changedThere(c.name, []);
+  }
+
+  /** The link to another environment went: its record's copy is what there is of it. */
+  away(device: string): void {
+    this.#askers.delete(device);
+    const c = this.#o.computers().find((x) => x.device === device);
+    if (this.#wholes.drop(device) && c !== undefined) this.#changedThere(c.name, []);
+  }
+
+  /** This environment's own list, for another of the person's (`settings.list` from there): its own alone, and a word when it changes. */
+  async listFor(device: string): Promise<SettingsComputerList[]> {
+    // (Built first: what was still to be taken is in the answer, and no change after it.)
+    await this.#read();
+    this.#askers.add(device);
+    return this.list({ kind: "peer", device }, this.#self().name);
+  }
+
+  #tellAskers(): void {
+    for (const device of [...this.#askers]) {
+      this.#askers.delete(device);
+      const c = this.#o.computers().find((x) => x.device === device);
+      if (c === undefined) continue;
+      // (It didn't take it: the next change is told again, or its link is gone and it asks anew.)
+      this.#o.tell?.(c.name)?.catch(() => { this.#askers.add(device); });
+    }
   }
 
   #self(): SettingsComputer {
@@ -257,6 +302,7 @@ export class SettingsList {
     const self = this.#self();
     if (changed) this.#o.published?.(self.device);
     this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: self.name, ids: ids.slice(0, 512) });
+    this.#tellAskers();
   }
 
   /** Old readers take the same array of ordinary entries, including a read-only notice if the list still doesn't fit without help. */
@@ -267,7 +313,7 @@ export class SettingsList {
     if (sizeOf(short) <= SETTINGS_RECORD_MAX_BYTES) return short;
     const notice = JSON.stringify(limited(true));
     let remaining = SETTINGS_RECORD_MAX_BYTES - 2 - bytes(notice);
-    const rows = short.map((t, i) => ({ t, i, cost: bytes(t) + 1, id: own[i]!.entry.id })).filter(r => r.id !== "settings.partial");
+    const rows = short.map((t, i) => ({ t, i, cost: bytes(t) + 1, id: own[i]!.entry.id })).filter(r => r.id !== PARTIAL_ID);
     const kept = rows.sort((a, b) => priority(a.id) - priority(b.id) || a.cost - b.cost).filter(r => {
       if (r.cost > remaining) return false;
       remaining -= r.cost;
@@ -283,6 +329,9 @@ export class SettingsList {
     const computers = this.#o.computers();
     const records: Record<string, StoredSettingsRecord> = (want ? !want.self : computers.some(c => !c.self)) ? this.#o.store.read() : {};
     const out: SettingsComputerList[] = [];
+    // The terminal and a tool name one environment, or read once: they hear no change.
+    const once = computer !== undefined || caller.kind === "cli";
+    const wholes: Promise<void>[] = [];
     for (const c of computers) {
       if (want !== undefined && c.device !== want.device) continue;
       if (c.self) {
@@ -301,12 +350,17 @@ export class SettingsList {
       // A change for another environment reaches it over the link, from whichever of the person's places it was made, so
       // that environment judges it as another environment's (`peer`): the terminal's exemption is its own environment's
       // only. An environment it can't reach takes none.
-      const entries = text === undefined ? [] : recordEntries(text).map((e) => {
+      const record = text === undefined ? [] : recordEntries(text);
+      const entries = record.map((e) => {
         const r = entryFor(e, { kind: "peer", device: c.device }, asOf ?? 0);
         return blocked ? { ...r, change: "no" as const } : r;
       });
-      out.push({ computer: c.name, device: c.device, self: false, online: c.online, ...(older ? { older: true as const } : {}), ...(asOf !== undefined ? { asOf } : {}), entries });
+      const row: SettingsComputerList = { computer: c.name, device: c.device, self: false, online: c.online, ...(older ? { older: true as const } : {}), ...(asOf !== undefined ? { asOf } : {}), entries };
+      out.push(row);
+      if (blocked || features === undefined || holdsAll(record)) { this.#wholes.drop(c.device); continue; }
+      wholes.push(this.#wholes.read(c, entries, once).then((whole) => { if (whole !== undefined) Object.assign(row, whole); }));
     }
+    await Promise.all(wholes);
     return out;
   }
 
@@ -336,6 +390,7 @@ export class SettingsList {
     const said = { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) };
     const r = (await this.#carry(c.name, "settings.set", { computer: c.name, ...said, ...(p.secretOnly ? { secretOnly: true } : {}) }, () => this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", said))) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
+    this.changedThere(c.name);
     // It answered the change, so the change may well be made.
     if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`, { lostInFlight: true });
     return { applied: true, entry: entry.data };
@@ -541,6 +596,7 @@ export class SettingsList {
         if (value === undefined) delete all[id];
         else all[id] = { ...all[id], text: value, at: this.#o.now() };
         await this.#o.store.write(all);
+        if (value === undefined) this.#wholes.drop(id); else this.#wholes.moved(id);
         const c = this.#o.computers().find((x) => x.device === id);
         if (c !== undefined) this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: c.name, ids: value === undefined ? [] : recordEntries(value).map((e) => e.id).slice(0, 512) });
       },
