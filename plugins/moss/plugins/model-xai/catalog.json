@@ -141,6 +141,13 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -267,6 +274,13 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -391,6 +405,13 @@
         "tools"
       ],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -510,6 +531,13 @@
       },
       "unsupportedParameters": [],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -632,6 +660,13 @@
         "stop"
       ],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -752,6 +787,13 @@
         "stop"
       ],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -893,6 +935,13 @@
         "stop"
       ],
       "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1006,6 +1055,13 @@
         "observedAt": "2026-12-23T12:00:00Z"
       },
       "status": "deprecated",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices — Grok API routes a conversation by prompt_cache_key or x-grok-conv-id."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
