@@ -1514,6 +1514,12 @@ class CoreEngineClient(
         settingsMapped { conn.settingsList(computer).map(Typed::settingsComputerList) }
     }
 
+    override suspend fun settingsLook(): List<SettingsComputerList> = io {
+        val conn = c()
+        if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
+        settingsMapped { conn.settingsLook().map(Typed::settingsComputerList) }
+    }
+
     override suspend fun ownSettings(): SettingsComputerList? = io {
         val conn = c()
         if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()

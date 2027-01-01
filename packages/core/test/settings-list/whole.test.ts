@@ -160,7 +160,9 @@ describe("another environment's settings, more than its record holds", () => {
     await beta.wire.list.set({ kind: "app" }, { computer: "Beta", id: "plugin:test/p39.f7", value: "second" });
     await until("the word of the change", () => studio.events.some((e) => e.computer === "Beta"));
     await until("the new value", async () => valueOf(await studio.read("Beta", PHONE), "plugin:test/p39.f7") === "second");
-    // Closed again: nothing more of it goes out, but for the read after one last change.
+    // Closed again: nothing more of it goes out, but for the read after one last change (told, and with its record).
+    await Bun.sleep(500);
+    await has();
     await Bun.sleep(3_100);
     expect(await has()).toBe(false);
     const own = await bytes({ computer: "Studio" });
@@ -270,6 +272,39 @@ test("a phone is given whole lists as far as one answer to it holds them, and th
   for (const n of names) expect(await sizes({ kind: "app" }, n)).toEqual([120]);
   expect(await sizes({ kind: "app" })).toEqual([120, 120, 120]);
   expect(await sizes({ kind: "phone", device: id("f") })).toEqual([120, 120, 1]);
+});
+
+test("a touch while an installed phone's Settings are open doesn't end them: the change after it comes whole; a minute after they closed it doesn't; an app that says it looks is given by its word alone", async () => {
+  let now = 1_000_000;
+  const beta = "b".repeat(32), entry = { section: "account", title: "X", apps: ["moss"], kind: "text", value: "v", belongs: "computer" }, said: string[] = [];
+  const list = new SettingsList({
+    sources: {} as never, computers: () => [{ name: "Beta", device: beta, self: false, online: true }], peerFeatures: () => [LINK_FEATURE_SETTINGS], request: async () => ({}), emit: (e) => void said.push(e.computer), now: () => now,
+    store: { read: () => ({ [beta]: { text: JSON.stringify([{ ...entry, id: "x0", rule: "open" }]), at: 1 } }), write() {} },
+    carry: async () => ({ computers: [{ device: beta, entries: Array.from({ length: 9 }, (_, i) => ({ ...entry, id: `x${i}`, change: "yes", asOf: 5 })) }] }),
+  });
+  const phone = { kind: "phone" as const, device: "f".repeat(32) }, read = async (look = false) => (await list.list(phone, undefined, look))[0]!.entries.length, after = (ms: number) => { now += ms; };
+  expect(await read()).toBe(1);
+  list.phoneLooks(phone.device);
+  await until("the word that it is in", () => said.length > 0);
+  expect(await read()).toBe(9);
+  list.phoneLooks(phone.device);
+  for (let i = 0; i < 3; i++) {
+    after(10_000);
+    expect(await read()).toBe(1);
+  }
+  list.changedThere("Beta");
+  expect(await read()).toBe(9);
+  list.phoneLooks(phone.device);
+  after(20_000);
+  expect(await read()).toBe(1);
+  after(60_000);
+  list.changedThere("Beta");
+  expect(await read()).toBe(1);
+  // (A later version of the app.)
+  expect(await read(true)).toBe(9);
+  list.phoneLooks(phone.device);
+  list.changedThere("Beta");
+  expect([await read(), await read(true)]).toEqual([1, 9]);
 });
 
 test("a list a phone has whole stays so when one before it arrives", async () => {

@@ -85,12 +85,21 @@ const PHONE_WHOLES_MAX_BYTES = 2 * 1024 * 1024;
 /** Changes come several at a time, and a phone's Settings read again at each: the reads just after the one that was theirs are theirs too. */
 const PHONE_AGAIN_MS = 3_000;
 
+/** A phone's Settings read the list again at once when they hear of a change: a read later than this is no answer to it. */
+const PHONE_DUE_MS = 15_000;
+/** A touch reads the list while Settings are open too, so a read that `reads.list` doesn't follow ends them only after this long. */
+const PHONE_LOOKS_MS = 60_000;
+
 /** What is known of a phone that reads the list. */
 interface PhoneLook {
-  /** Its Settings read it last, and hear when something changes. */
+  /** It says itself when a page of settings is open: the rest here is for one that doesn't. */
+  says: boolean;
+  /** Its Settings are open, as far as can be told. */
   looks: boolean;
-  /** Its next read is for them. */
-  due: boolean;
+  /** Its first read since they last showed to be. */
+  unfollowed?: number;
+  /** When they were last told of something: the next read is for them. */
+  dueAt?: number;
   /** When such a read was last made. */
   at?: number;
   /** Its last read was given what there is. */
@@ -199,21 +208,28 @@ export class SettingsList {
   #changedThere(computer: string, ids: string[]): void { this.changeSaid(); this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer, ids: ids.slice(0, 512) }); }
 
   /** `settings_changed` goes out: a phone whose Settings are open reads the list again on it, and that read is for them. */
-  changeSaid(): void { for (const p of this.#phones.values()) if (p.looks) p.due = true; }
+  changeSaid(): void {
+    const now = this.#o.now();
+    for (const p of this.#phones.values()) {
+      if (p.unfollowed !== undefined && now - p.unfollowed >= PHONE_LOOKS_MS) p.looks = false;
+      if (p.looks) p.dueAt = now;
+    }
+  }
 
-  /** A phone read what its Settings alone show beside the list, which it does after each time they read the list (`reads.list`). The list's other
-   *  readers on a phone (its time zone on a touch, a card, a routine) aren't followed by it: that is how the two are told apart, for the apps
-   *  that are installed too. What Settings just read was the copies, so the others are asked now, and `settings_changed` has them read again. */
+  /** For the phone apps that don't say that a page of settings is open (`look`): they read `reads.list` after most of the times their Settings
+   *  read the list, and after none of its other readers (the time zone on a touch, a card, a routine). What Settings just read was the copies,
+   *  so the others are asked now, and `settings_changed` has them read again. */
   phoneLooks(device: string): void {
     const p = this.#phones.get(device);
-    if (p === undefined) return;
+    if (p === undefined || p.says) return;
     p.looks = true;
+    delete p.unfollowed;
     if (p.served) return;
-    p.due = true;
+    p.dueAt = this.#o.now();
     const { others } = this.#others();
-    for (const { c, row } of others) void this.#wholes.read(c, row.entries, false).then((held) => { if (held !== undefined && p.due) this.#changedThere(c.name, []); });
+    for (const { c, row } of others) void this.#wholes.read(c, row.entries, false).then((held) => { if (held !== undefined && p.dueAt !== undefined) this.#changedThere(c.name, []); });
     // (Nothing is missing from what it has.)
-    if (others.length === 0) { p.served = true; p.due = false; }
+    if (others.length === 0) { p.served = true; delete p.dueAt; }
   }
 
   /** `computer` says that its list changed, or a change was made there from here: what is open reads it again. */
@@ -397,12 +413,15 @@ export class SettingsList {
     let phone: PhoneLook | undefined;
     if (caller.kind === "phone" && computer === undefined) {
       phone = this.#phones.get(caller.device);
-      if (phone === undefined) this.#phones.set(caller.device, phone = { looks: false, due: false, served: false, whole: new Set() });
+      if (phone === undefined) this.#phones.set(caller.device, phone = { says: false, looks: false, served: false, whole: new Set() });
       // What is due goes once: `phoneLooks` says whether it was Settings that read it.
-      const due = look || phone.due;
-      if (due) phone.at = this.#o.now();
-      phone.served = look = due || (phone.at !== undefined && this.#o.now() - phone.at < PHONE_AGAIN_MS);
-      phone.due = phone.looks = false;
+      const now = this.#o.now(), { at, dueAt } = phone;
+      if (look) { phone.says = true; phone.looks = false; }
+      const due = look || (dueAt !== undefined && now - dueAt < PHONE_DUE_MS);
+      if (due) phone.at = now;
+      phone.served = look = due || (!phone.says && at !== undefined && now - at < PHONE_AGAIN_MS);
+      delete phone.dueAt;
+      phone.unfollowed ??= now;
     }
     const asked = look || once ? others.map(({ c, row }) => ({ row, whole: this.#wholes.read(c, row.entries, once) })) : [];
     const self = this.#o.computers().find((c) => c.self);

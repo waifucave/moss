@@ -221,6 +221,7 @@ struct PluginPage: View {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
         }
+        .settingsPage(model)
         // CardList has no rows to mount in the log section until we know what the linked environment offers.
         .task(id: model.hostRevision) {
             guard model.app == .code, model.there == nil else { return }
@@ -253,6 +254,13 @@ struct PluginPage: View {
                     .accessibilityIdentifier("settings-sign-in-there").id("sign-in")
             }
         } header: { FormHeader(phoneText("Sign-ins")) }
+    }
+}
+
+extension View {
+    /// A page of settings drawn from `model`: while it is on the screen, its reads of the list say so.
+    func settingsPage(_ model: SettingsModel) -> some View {
+        onAppear { model.openPages += 1 }.onDisappear { model.openPages -= 1 }
     }
 }
 

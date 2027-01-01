@@ -228,6 +228,7 @@ private struct PluginsPage: View {
     var body: some View {
         CardList { PluginsTab(model: model) }
             .overlay { if !model.loadedSettings { DaybreakConnecting(loading: phoneText("Opening plugins"), compact: true, retry: { await model.load() }) } }
+            .settingsPage(model)
             .task { await model.load() }
             .task(id: model.hostRevision) { if model.hostRevision > 0, !model.olderMoss { await model.host.refresh() } }
             .navigationDestination(for: SettingsPage.self) { page in

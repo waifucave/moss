@@ -256,6 +256,8 @@ interface EngineClient {
 
     /** `settings.list`: every environment's settings (or one environment's). Throws [SettingsNotOffered] on an older MOSS. */
     suspend fun settingsList(computer: String? = null): List<SettingsComputerList> { throw SettingsNotOffered() }
+    /** The same for a page of settings that is open: an environment whose list is long is asked for all of it, and [EngineEvent.SettingsChanged] says when it is in. */
+    suspend fun settingsLook(): List<SettingsComputerList> = settingsList(null)
     /** The environment this phone is with, alone: for what isn't a page of settings. */
     suspend fun ownSettings(): SettingsComputerList? = settingsList(null).firstOrNull { it.isSelf }
     /** `settings.choices`: a long choice list (`choicesFrom`) from [computer]. */

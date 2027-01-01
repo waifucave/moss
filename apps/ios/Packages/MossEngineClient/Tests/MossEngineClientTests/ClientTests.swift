@@ -379,6 +379,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     func features() -> [String] { helloFeatures }
     private(set) var settingsListed: [String?] = []
+    private(set) var settingsLooks = 0
+    func settingsLook() async throws -> [SettingsComputerList] { settingsLooks += 1; return settingsEnvironments }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         settingsListed.append(computer)
         guard let computer else { return settingsEnvironments }
@@ -1721,6 +1723,10 @@ final class ClientTests: XCTestCase {
         conn.settingsEnvironments = [environment("Studio", own: true), environment("Beta", own: false)]
         for _ in 0..<3 { let own = try await c.ownSettings(); XCTAssertEqual(own?.computer, "Studio") }
         XCTAssertEqual(conn.settingsListed, [nil, "Studio", "Studio"])
+        // A page of settings that is open reads every environment's, and says that it does.
+        let shown = try await c.settingsLook()
+        XCTAssertEqual(shown.map(\.computer), ["Studio", "Beta"])
+        XCTAssertEqual(conn.settingsLooks, 1)
         // Given another name meanwhile.
         conn.settingsEnvironments = [environment("Desk", own: true), environment("Beta", own: false)]
         let renamed = try await c.ownSettings()

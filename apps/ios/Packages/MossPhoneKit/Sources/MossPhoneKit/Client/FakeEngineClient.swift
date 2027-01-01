@@ -3043,6 +3043,12 @@ public actor FakeEngineClient: EngineClient {
 
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
 
+    /// How often a page of settings read the list as one that is open.
+    public private(set) var settingsLooks = 0
+    public func settingsLook() async throws -> [SettingsComputerList] {
+        settingsLooks += 1
+        return try await settingsList(computer: nil)
+    }
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         if scenario == .settingsWait { try await Task.sleep(for: .seconds(3600)) }
         if scenario == .settingsOff { throw Failure("off") }

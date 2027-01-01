@@ -120,11 +120,13 @@ async fn settings_list_sends_params_and_decodes_environments() {
     assert_eq!((all[1].computer.as_str(), all[1].is_self, all[1].online, all[1].older), ("Laptop", false, false, true));
 
     let _ = engine::settings_list(&m, Some("Studio".into())).await.unwrap();
+    assert_eq!(engine::settings_look(&m).await.unwrap().len(), 2);
     assert_eq!(
         m.calls(),
         vec![
             ("settings.list".to_string(), json!({})),
             ("settings.list".to_string(), json!({ "computer": "Studio" })),
+            ("settings.list".to_string(), json!({ "look": true })),
         ]
     );
 }
