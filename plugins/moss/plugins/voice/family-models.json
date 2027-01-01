@@ -1,0 +1,530 @@
+{
+  "voice": [
+    {
+      "id": "fish-tts",
+      "name": "Text to Speech",
+      "maker": "Fish Audio",
+      "models": [
+        {
+          "id": "s3-pro",
+          "at": [
+            "fish-audio/s3-pro",
+            "fish-audio/s3-pro-free"
+          ]
+        },
+        {
+          "id": "s2.1-pro",
+          "at": [
+            "fish-audio/s2.1-pro",
+            "fish-audio/s2.1-pro-free"
+          ]
+        },
+        {
+          "id": "s2-pro",
+          "at": [
+            "fish-audio/s2-pro"
+          ]
+        },
+        {
+          "id": "s1",
+          "at": [
+            "fish-audio/s1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "drama",
+      "name": "Drama",
+      "maker": "Fish Audio",
+      "models": [
+        {
+          "id": "drama-3",
+          "at": [
+            "fish-audio/drama-3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grok-tts",
+      "name": "Grok Text to Speech",
+      "maker": "xAI",
+      "models": [
+        {
+          "id": "grok-tts",
+          "at": [
+            "xai/tts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gemini-tts",
+      "name": "Gemini-TTS",
+      "maker": "Google",
+      "models": [
+        {
+          "id": "gemini-3.8-flash-lite-tts",
+          "at": [
+            "google/gemini-3.8-flash-lite-tts"
+          ]
+        },
+        {
+          "id": "gemini-3.8-flash-tts",
+          "at": [
+            "google/gemini-3.8-flash-tts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eleven-flash",
+      "name": "Eleven Flash",
+      "maker": "ElevenLabs",
+      "models": [
+        {
+          "id": "eleven_flash_v2_5",
+          "at": [
+            "elevenlabs/eleven_flash_v2_5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eleven-multilingual",
+      "name": "Eleven Multilingual",
+      "maker": "ElevenLabs",
+      "models": [
+        {
+          "id": "eleven_multilingual_v2",
+          "at": [
+            "elevenlabs/eleven_multilingual_v2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eleven",
+      "name": "Eleven",
+      "maker": "ElevenLabs",
+      "models": [
+        {
+          "id": "eleven_v4",
+          "at": [
+            "elevenlabs/eleven_v4"
+          ]
+        },
+        {
+          "id": "eleven_v4_turbo",
+          "at": [
+            "elevenlabs/eleven_v4_turbo"
+          ]
+        },
+        {
+          "id": "eleven_v3",
+          "at": [
+            "elevenlabs/eleven_v3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gpt-tts",
+      "name": "GPT-4o mini TTS",
+      "maker": "OpenAI",
+      "models": [
+        {
+          "id": "gpt-4o-mini-tts",
+          "at": [
+            "openai/gpt-4o-mini-tts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tts",
+      "name": "TTS",
+      "maker": "OpenAI",
+      "models": [
+        {
+          "id": "tts-1",
+          "at": [
+            "openai/tts-1"
+          ]
+        },
+        {
+          "id": "tts-1-hd",
+          "at": [
+            "openai/tts-1-hd"
+          ]
+        }
+      ]
+    }
+  ],
+  "speech": [
+    {
+      "id": "gpt-transcribe",
+      "name": "GPT Transcribe",
+      "maker": "OpenAI",
+      "models": [
+        {
+          "id": "gpt-transcribe",
+          "at": [
+            "openai/gpt-transcribe",
+            "openrouter/openai/gpt-transcribe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gemini-transcribe",
+      "name": "Gemini Transcribe",
+      "maker": "Google",
+      "models": [
+        {
+          "id": "gemini-transcribe-1",
+          "at": [
+            "google/gemini-transcribe-1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grok-transcribe",
+      "name": "Grok Transcribe",
+      "maker": "xAI",
+      "models": [
+        {
+          "id": "grok-voice-transcribe-2.0",
+          "at": [
+            "xai/grok-voice-transcribe-2.0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fish-transcribe",
+      "name": "Transcribe",
+      "maker": "Fish Audio",
+      "models": [
+        {
+          "id": "transcribe-2-pro",
+          "at": [
+            "fish-audio/transcribe-2-pro"
+          ]
+        }
+      ]
+    }
+  ],
+  "conversation": [
+    {
+      "id": "fish-live",
+      "name": "Live",
+      "maker": "Fish Audio",
+      "models": [
+        {
+          "id": "live-3",
+          "at": [
+            "fish-audio/live-3"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gpt-live",
+      "name": "GPT Live",
+      "maker": "OpenAI",
+      "models": [
+        {
+          "id": "gpt-live-1.2",
+          "at": [
+            "openai/gpt-live-1.2"
+          ]
+        },
+        {
+          "id": "gpt-live-1.1",
+          "at": [
+            "openai/gpt-live-1.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gpt-realtime",
+      "name": "GPT Realtime",
+      "maker": "OpenAI",
+      "models": [
+        {
+          "id": "gpt-realtime-2.1",
+          "at": [
+            "openai/gpt-realtime-2.1",
+            "azure-openai/gpt-realtime-2.1"
+          ]
+        },
+        {
+          "id": "gpt-realtime-2.1-mini",
+          "at": [
+            "openai/gpt-realtime-2.1-mini",
+            "azure-openai/gpt-realtime-2.1-mini"
+          ]
+        },
+        {
+          "id": "gpt-realtime-2",
+          "at": [
+            "openai/gpt-realtime-2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grok-voice",
+      "name": "Grok Voice",
+      "maker": "xAI",
+      "models": [
+        {
+          "id": "grok-voice-3.0",
+          "at": [
+            "xai/grok-voice-3.0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fish-realtime",
+      "name": "Realtime",
+      "maker": "Fish Audio",
+      "models": [
+        {
+          "id": "realtime-1-mini",
+          "at": [
+            "fish-audio/realtime-1-mini"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gemini-live",
+      "name": "Gemini Live",
+      "maker": "Google",
+      "models": [
+        {
+          "id": "gemini-live-1",
+          "at": [
+            "google/gemini-live-1"
+          ]
+        },
+        {
+          "id": "gemini-live-duplex-1",
+          "at": [
+            "google/gemini-live-duplex-1"
+          ]
+        },
+        {
+          "id": "gemini-4-live",
+          "at": [
+            "google/gemini-4-live"
+          ]
+        },
+        {
+          "id": "gemini-3.8-live",
+          "at": [
+            "vertex/gemini-3.8-live"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eleven-realtime",
+      "name": "Eleven Realtime",
+      "maker": "ElevenLabs",
+      "models": [
+        {
+          "id": "eleven_realtime_v1_mini",
+          "at": [
+            "elevenlabs/eleven_realtime_v1_mini"
+          ]
+        },
+        {
+          "id": "eleven_realtime_v1_max",
+          "at": [
+            "elevenlabs/eleven_realtime_v1_max"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "deepgram-voice-agent",
+      "name": "Deepgram Voice Agent",
+      "maker": "Deepgram",
+      "models": [
+        {
+          "id": "deepgram-voice-agent",
+          "at": [
+            "deepgram/voice-agent"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "assemblyai-voice-agent",
+      "name": "AssemblyAI Voice Agent",
+      "maker": "AssemblyAI",
+      "models": [
+        {
+          "id": "assemblyai-voice-agent",
+          "at": [
+            "assemblyai/voice-agent"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inworld-realtime",
+      "name": "Inworld Realtime",
+      "maker": "Inworld",
+      "models": [
+        {
+          "id": "inworld-tts-2",
+          "at": [
+            "inworld/inworld-tts-2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nova-sonic",
+      "name": "Amazon Nova Sonic",
+      "maker": "Amazon",
+      "models": [
+        {
+          "id": "amazon.nova-2-5-sonic",
+          "at": [
+            "bedrock/amazon.nova-2-5-sonic"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "muse-realtime-voice",
+      "name": "Muse Realtime Voice",
+      "maker": "Meta",
+      "models": [
+        {
+          "id": "muse-realtime-voice-1.0",
+          "at": [
+            "meta/muse-realtime-voice-1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen-omni",
+      "name": "Qwen-Omni",
+      "maker": "Alibaba",
+      "models": [
+        {
+          "id": "qwen3.8-omni-flash-realtime",
+          "at": [
+            "alibaba/qwen3.8-omni-flash-realtime"
+          ]
+        },
+        {
+          "id": "qwen3.5-omni-plus-realtime",
+          "at": [
+            "alibaba/qwen3.5-omni-plus-realtime"
+          ]
+        },
+        {
+          "id": "qwen3.5-omni-flash-realtime",
+          "at": [
+            "alibaba/qwen3.5-omni-flash-realtime"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen-audio",
+      "name": "Qwen-Audio-Realtime",
+      "maker": "Alibaba",
+      "models": [
+        {
+          "id": "qwen-audio-3.1-realtime-plus",
+          "at": [
+            "alibaba/qwen-audio-3.1-realtime-plus"
+          ]
+        },
+        {
+          "id": "qwen-audio-3.1-realtime-flash",
+          "at": [
+            "alibaba/qwen-audio-3.1-realtime-flash"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "step-audio",
+      "name": "Step-Audio",
+      "maker": "StepFun",
+      "models": [
+        {
+          "id": "stepaudio-3-realtime",
+          "at": [
+            "stepfun-intl/stepaudio-3-realtime"
+          ]
+        },
+        {
+          "id": "stepaudio-2.5-realtime",
+          "at": [
+            "stepfun-intl/stepaudio-2.5-realtime"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "glm-realtime",
+      "name": "GLM-Realtime",
+      "maker": "Zhipu AI",
+      "models": [
+        {
+          "id": "glm-realtime-flash",
+          "at": [
+            "zhipu/glm-realtime-flash"
+          ]
+        },
+        {
+          "id": "glm-realtime-air",
+          "at": [
+            "zhipu/glm-realtime-air"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "doubao-seed-realtime",
+      "name": "Doubao-Seed-Realtime",
+      "maker": "ByteDance",
+      "models": [
+        {
+          "id": "doubao-seed-realtime-1.0",
+          "at": [
+            "volcengine/doubao-seed-realtime-1.0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other",
+      "name": "Other",
+      "maker": "Baidu",
+      "models": [
+        {
+          "id": "qianfan-realtime-flex-v1",
+          "at": [
+            "qianfan/qianfan-realtime-flex-v1"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,7 +1,6 @@
 // Settings, Voice in MOSS Code: MOSS Voice's own section, with every provider that writes down what is said, and those one can talk with a session through. The names, prices and sentences are the
 // providers' own (their moss.json); only their states are made up.
 import { fakeApi, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { inFamilyOrder } from "@waifucave/moss-plugin-sdk/model-families";
 import { useEffect, useRef, useState } from "react";
 import fish from "../../fish-audio/moss.json" with { type: "json" };
 import google from "../../model-google/moss.json" with { type: "json" };
@@ -10,6 +9,7 @@ import openrouter from "../../model-openrouter/moss.json" with { type: "json" };
 import xai from "../../model-xai/moss.json" with { type: "json" };
 import mac from "../../system-voice/moss.json" with { type: "json" };
 import { VoiceSection } from "../../voice/client/section";
+import { TALKERS } from "../../voice/src/families";
 import { SettingsModal } from "../../settings/client/SettingsModal";
 import { VALUES } from "../../settings/gallery/fixtures";
 import type { Story } from "./story";
@@ -24,7 +24,7 @@ const LANGUAGES = [{ value: "", title: "This environment's", now: true }, ...Obj
 
 /** Talking with a session aloud: off, on with nobody's key given (`none`), or with one used. */
 type Talk = "off" | "none" | "used";
-const talkers = (talk: Talk) => inFamilyOrder("conversation", [fish, google, openai, xai].flatMap((m) => {
+const talkers = (talk: Talk) => TALKERS.order([fish, google, openai, xai].flatMap((m) => {
   const e = m.contributes["moss.voice.conversations"][0]!;
   return e.models.map((x) => ({ e, x }));
 }), ({ e, x }) => `${e.id}/${x.id}`).map(({ e, x }) => {

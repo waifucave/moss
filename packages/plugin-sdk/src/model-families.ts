@@ -1,9 +1,10 @@
-// The order of a list a person picks a model for pictures, voices, listening or talking from: by family, newest first in each, and one model's providers one
-// after the other. It is the catalog's own order (`family-models.ts`, generated from it), as the chat models have theirs from the engine; the apps draw a list as
-// it comes. For a plugin's host half.
-import { FAMILY_MODELS } from "./family-models";
+// The order of a list a person picks a model from where the models are no language models: by family, newest first in each, and one model's providers one after the
+// other. It is the catalog's own order, as the chat models have theirs from the engine; the apps draw a list as it comes. For a plugin's host half: its folder holds
+// the families of the kinds it lists (`family-models.json`, which `packages/core/src/runtime-sdk/model-plugins/generate.ts` writes from the catalog, whose own file
+// is ten megabytes), and this reads them.
 
-export type FamilyKind = keyof typeof FAMILY_MODELS;
+/** One family: its models, newest first, each with its own id and who serves it (`<provider>/<its id there>`). */
+export interface FamilyRow { id: string; name: string; maker: string; models: readonly { id: string; at: readonly string[] }[] }
 
 /** Whose family a choice's model is of, as a choice says it (`SettingChoiceAnswer`). */
 export interface ModelFamily {
@@ -13,32 +14,31 @@ export interface ModelFamily {
   model: string;
 }
 
-const places = new Map<FamilyKind, Map<string, ModelFamily & { at: number }>>();
-function placesOf(kind: FamilyKind): Map<string, ModelFamily & { at: number }> {
-  let of = places.get(kind);
-  if (of === undefined) {
-    of = new Map();
-    for (const f of FAMILY_MODELS[kind]) for (const [model, ids] of Object.entries(f.models)) for (const id of ids) of.set(id, { family: { id: f.id, name: f.name }, maker: f.maker, model, at: of.size });
-    places.set(kind, of);
-  }
-  return of;
+export interface ModelFamilies {
+  /** The family of a provider's model (`<provider>/<its id there>`); undefined for one the catalog doesn't have. */
+  of(id: string): ModelFamily | undefined;
+  /** The one model a provider has of this kind, by its id; undefined where it has none or several. */
+  only(provider: string): string | undefined;
+  /** `rows` by family, newest first in each. One the catalog doesn't have comes after them, where it stood among its like. */
+  order<R>(rows: readonly R[], idOf: (row: R) => string | undefined): R[];
 }
 
-/** The family of a provider's model (`<provider>/<its id there>`); undefined for one the catalog doesn't have. */
-export function familyOf(kind: FamilyKind, id: string): ModelFamily | undefined {
-  const p = placesOf(kind).get(id);
-  return p === undefined ? undefined : { family: p.family, maker: p.maker, model: p.model };
-}
-
-/** The one model a provider has of this kind, by its id; undefined where it has none or several. */
-export function onlyModelOf(kind: FamilyKind, provider: string): string | undefined {
-  const ids = [...placesOf(kind).keys()].filter((id) => id.startsWith(`${provider}/`));
-  return ids.length === 1 ? ids[0] : undefined;
-}
-
-/** `rows` by family, newest first in each. One the catalog doesn't have comes after them, where it stood among its like. */
-export function inFamilyOrder<R>(kind: FamilyKind, rows: readonly R[], idOf: (row: R) => string | undefined): R[] {
-  const of = placesOf(kind);
-  const at = (r: R): number => of.get(idOf(r) ?? "")?.at ?? of.size;
-  return [...rows].sort((a, b) => at(a) - at(b));
+/** The families of one kind, from a plugin's `family-models.json`. */
+export function modelFamilies(rows: readonly FamilyRow[]): ModelFamilies {
+  const places = new Map<string, ModelFamily & { at: number }>();
+  for (const f of rows) for (const { id: model, at } of f.models) for (const id of at) places.set(id, { family: { id: f.id, name: f.name }, maker: f.maker, model, at: places.size });
+  return {
+    of: (id) => {
+      const p = places.get(id);
+      return p === undefined ? undefined : { family: p.family, maker: p.maker, model: p.model };
+    },
+    only: (provider) => {
+      const ids = [...places.keys()].filter((id) => id.startsWith(`${provider}/`));
+      return ids.length === 1 ? ids[0] : undefined;
+    },
+    order: (list, idOf) => {
+      const at = (r: (typeof list)[number]): number => places.get(idOf(r) ?? "")?.at ?? places.size;
+      return [...list].sort((a, b) => at(a) - at(b));
+    },
+  };
 }

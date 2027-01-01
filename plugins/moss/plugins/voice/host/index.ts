@@ -33,7 +33,8 @@ import { spokenText } from "../src/plain";
 import { spokenAnswer } from "../src/spoken";
 import { TalkHost, type TalkHolder } from "./talk";
 import { Wanted } from "./wanted";
-import { familyOf, inFamilyOrder, onlyModelOf, type ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
+import { LISTENERS, VOICES } from "../src/families";
+import type { ModelFamilies, ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
 import { charge, problem } from "./reports";
@@ -274,7 +275,7 @@ export async function listenerNow(): Promise<Listener | undefined> {
 }
 
 /** What a choice says of the model it is, where the catalog has it. */
-const modelWords = (kind: "speech" | "voice", id: string | undefined, providerName: string): Partial<Choice> => { const of = id === undefined ? undefined : familyOf(kind, id); return of === undefined ? {} : { ...of, providerName }; };
+const modelWords = (families: ModelFamilies, id: string | undefined, providerName: string): Partial<Choice> => { const of = id === undefined ? undefined : families.of(id); return of === undefined ? {} : { ...of, providerName }; };
 
 const wanted = new Wanted({
   chosen: async () => need().settings.get<string>("listener").catch(() => undefined),
@@ -287,7 +288,7 @@ const wanted = new Wanted({
 });
 
 /** The model one of MOSS's own providers writes it down with: the one the catalog has of it. Another plugin's entry may have the same id and a model of its own. */
-const listensWith = (e: PointEntry): string | undefined => (topOf(e.pluginId) === "moss" ? onlyModelOf("speech", e.entryId) : undefined);
+const listensWith = (e: PointEntry): string | undefined => (topOf(e.pluginId) === "moss" ? LISTENERS.only(e.entryId) : undefined);
 
 /** Every provider that could write down what is said, for Settings: each with whether it can now, the one used marked; first those that need
  *  no setting up, then by their models' families, and by name where the catalog doesn't say. */
@@ -298,7 +299,7 @@ export async function listeners(): Promise<Listener[]> {
   const used = read.find((l) => l.ready && l.id === chosen) ?? read.find((l) => l.ready && l.entry.value.fallback === true);
   if (used !== undefined) used.used = true;
   const own = (l: Listener): number => (l.entry.value.fallback === true ? 0 : 1);
-  return inFamilyOrder("speech", read.sort((p, q) => p.name.localeCompare(q.name)), (l) => listensWith(l.entry)).sort((p, q) => own(p) - own(q));
+  return LISTENERS.order(read.sort((p, q) => p.name.localeCompare(q.name)), (l) => listensWith(l.entry)).sort((p, q) => own(p) - own(q));
 }
 
 /** Who writes down what is said to `bot`, or to a coding session without one: a bot's own voice where it listens, else the one the person picked for all (without a
@@ -958,7 +959,7 @@ export const ui = {
     return (await listeners()).map((l) => ({
       value: l.id, title: l.name, ...(l.price !== undefined ? { detail: l.price } : {}), ...(l.about !== undefined ? { help: l.about } : {}),
       ...(!l.ready && l.unsaid !== true ? { off: l.why ?? "it can't write down what you say now", ...(l.needs !== undefined ? { needsKey: l.entry.pluginId } : {}) } : {}), ...(l.used === true ? { now: true as const } : {}),
-      ...modelWords("speech", listensWith(l.entry), l.name),
+      ...modelWords(LISTENERS, listensWith(l.entry), l.name),
     }));
   },
   /** The choices of the `language` setting: this environment's own, then the ones who writes it down says it can, else the usual ones; and the one he has. */
@@ -1009,8 +1010,8 @@ export const ui = {
     const v = bot === undefined ? undefined : await voiceChoice(bot);
     const entry = v === undefined ? undefined : (await providerOf(v)).entry;
     const models = entry?.value.models, idOf = (model: string): string => `${entry!.entryId}/${model}`;
-    const all: Choice[] = inFamilyOrder("voice", (Array.isArray(models) ? models : []).flatMap((m: { id?: unknown; title?: unknown; detail?: unknown; help?: unknown }) => (typeof m?.id === "string" && typeof m.title === "string"
-      ? [{ value: m.id, title: m.title, ...(typeof m.detail === "string" ? { detail: m.detail } : {}), ...(typeof m.help === "string" ? { help: m.help } : {}), ...modelWords("voice", idOf(m.id), entry!.value.name ?? entry!.entryId) }] : [])), (c) => idOf(c.value));
+    const all: Choice[] = VOICES.order((Array.isArray(models) ? models : []).flatMap((m: { id?: unknown; title?: unknown; detail?: unknown; help?: unknown }) => (typeof m?.id === "string" && typeof m.title === "string"
+      ? [{ value: m.id, title: m.title, ...(typeof m.detail === "string" ? { detail: m.detail } : {}), ...(typeof m.help === "string" ? { help: m.help } : {}), ...modelWords(VOICES, idOf(m.id), entry!.value.name ?? entry!.entryId) }] : [])), (c) => idOf(c.value));
     const has = v?.from === "user" ? v.model : undefined;
     return [{ value: "", title: "The provider's default" }, ...all, ...(has !== undefined && !all.some((m) => m.value === has) ? [{ value: has, title: has }] : [])];
   },

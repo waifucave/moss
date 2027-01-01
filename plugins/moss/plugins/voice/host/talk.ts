@@ -4,9 +4,10 @@
 //
 // Who holds it is the person's choice (`conversation`), else the first that speaks the agent's own words and is set up. One that talks by itself is only used once
 // they pick it.
-import { familyOf, inFamilyOrder, type ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
+import type { ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
 import type { HostPluginApi, OpenTalk, PointEntry } from "@waifucave/moss-plugin-sdk";
 import { charge } from "./reports";
+import { TALKERS } from "../src/families";
 import { SOUND } from "../src/frames";
 import { spokenAnswer } from "../src/spoken";
 import { Talking, type TalkState } from "../src/talking";
@@ -121,8 +122,8 @@ export class TalkHost {
     const all = await this.#holders(), chosen = await this.#chosen(), used = await this.#holder(all, chosen).catch(() => undefined);
     const asked = new Map<string, Promise<NotReady | undefined>>();
     const notReady = (h: Holder): Promise<NotReady | undefined> => { const key = `${h.entry.pluginId}#${h.entry.entryId}`; const r = asked.get(key) ?? this.#notReady(h); asked.set(key, r); return r; };
-    const rows = await Promise.all(inFamilyOrder("conversation", all, idOf).map(async (h) => {
-      const not = await notReady(h), of = familyOf("conversation", idOf(h));
+    const rows = await Promise.all(TALKERS.order(all, idOf).map(async (h) => {
+      const not = await notReady(h), of = TALKERS.of(idOf(h));
       return {
         words: h.model.words, row: {
           id: h.id, name: `${h.name} ${h.model.title}`, ready: not === undefined, ...(not !== undefined ? { why: not.why } : {}), ...(not?.needs !== undefined ? { needs: not.needs } : {}),

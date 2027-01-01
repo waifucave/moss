@@ -14,10 +14,12 @@ import { open, readFile, realpath, rename, unlink, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { familyOf, inFamilyOrder, type ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
+import { modelFamilies, type ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
+import families from "../family-models.json" with { type: "json" };
 import type { HostPluginApi, McpServerTransport, PointEntry, SettingsApi } from "@waifucave/moss-plugin-sdk";
 
 export const PROVIDERS = "moss.image.providers";
+const FAMILIES = modelFamilies(families.image);
 export const TOOL = "GenerateImage";
 /** The tool the engine asks for a card's sentence: never listed, so no model is offered it. */
 export const QUOTE_TOOL = "quote_image";
@@ -180,8 +182,8 @@ export async function modelChoices(): Promise<Choice[]> {
   const p = pictures(given);
   const all = await p.offered();
   const out: Choice[] = [{ value: "", title: "Cheapest ready" }];
-  for (const { entry, model } of inFamilyOrder("image", all, (x) => x.model.id)) {
-    const can = await p.ready(entry), of = familyOf("image", model.id);
+  for (const { entry, model } of FAMILIES.order(all, (x) => x.model.id)) {
+    const can = await p.ready(entry), of = FAMILIES.of(model.id);
     out.push({ value: valueOf(entry, model), title: `${nameOf(entry)} ${model.title}`, detail: model.usd === undefined ? "billed by tokens" : `about $${amount(model.usd)} a picture`, ...(can.ready ? {} : { off: can.why ?? "not set up" }), ...(of !== undefined ? { ...of, providerName: nameOf(entry) } : {}) });
   }
   return out;
