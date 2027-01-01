@@ -18,7 +18,7 @@
 //   before the approval: a guard denies, a rewrite is what the approval is asked on and what runs; `tool.after` may
 //   change the result. Without them, a guard a bot holds would not cover the agents it starts.
 import { judgedAsk } from "../../approvals/command-start";
-import { ReportedCost } from "../../usage/reported-cost";
+import { TurnCost } from "../../usage/turn-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { openEnv } from "../../fence/open-env";
 import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
@@ -225,7 +225,7 @@ class InProcessSession implements AgentSession {
   #abort = new AbortController();
   /** Which launch of the runtime this is (a reopen for a changed rule makes a new one), and the read rules it holds. */
   #gen = 0;
-  #cost = new ReportedCost();
+  #cost = new TurnCost();
   #rulesSignature: string | undefined;
   /** The session's level now (`setLevel`), and whether the open runtime was given no sandbox for it (`fence/open-level.ts`). */
   #level: Level | undefined;
@@ -602,7 +602,7 @@ class InProcessSession implements AgentSession {
     await fillProvider(deps, options);
     this.#queue = queue;
     const gen = ++this.#gen;
-    this.#cost = new ReportedCost();
+    this.#cost = new TurnCost();
     this.#query = (deps.query ?? sdkQuery)({ prompt: queue, options });
     this.#pump = this.#run(this.#query, gen);
     this.#state = "ready";

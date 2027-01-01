@@ -68,6 +68,31 @@ describe("MOSS's usage", () => {
     } finally { counter.stop(); ledger.close(); setAccountProvidersSource(undefined); }
   });
 
+  test("what comes with a plan says so and is no missing price; beside paid use the paid sum stands, beside an unknown price it is not priced", async () => {
+    const b = await twoBots(tempDir(), new FakeClock());
+    const ledger = new UsageLedger({ path: mossUsageDbPath(b.home), computer: "Studio" });
+    const counter = new MossUsageCounter({ ledger, host: b.host, inPlan: ({ provider }) => provider === "codex-oauth" });
+    try {
+      counter.start();
+      await b.host.sendUser("b_alpha", user("hello"));
+      await flush();
+      const alpha = b.drivers.for("b_alpha"), now = Date.now() + 1e12;
+      const said = async (model: string, costUsd?: number) => {
+        alpha.emit({ type: "turn_usage", model, inputTokens: 100, outputTokens: 10, ...(costUsd === undefined ? {} : { costUsd }) });
+        await flush();
+        const [all] = ledger.summary({ from: 0, to: now, groupBy: "source" }), [day] = ledger.summary({ from: 0, to: now, groupBy: "day" });
+        expect([day?.costUsd, day?.inPlan]).toEqual([all?.costUsd, all?.inPlan]);
+        return [all?.costUsd, all?.inPlan];
+      };
+      expect(await said("codex-oauth/gpt")).toEqual([undefined, true]);
+      // The provider's own word wins over the plan.
+      expect(await said("codex-oauth/gpt", 0.25)).toEqual([0.25, undefined]);
+      expect(ledger.rows({ since: 0 }).rows.map((r) => [r.costUsd, r.inPlan])).toEqual([[undefined, true], [0.25, undefined]]);
+      expect(await said("studio/unknown")).toEqual([0.25, undefined]);
+      expect(ledger.summary({ from: 0, to: now, groupBy: "model" }).map((g) => [g.key, g.inPlan])).toEqual([["codex-oauth/gpt", undefined], ["studio/unknown", undefined]]);
+    } finally { counter.stop(); ledger.close(); }
+  });
+
   test("what the provider reported of a cost is kept apart in every sum; a row from before says nothing of it", () => {
     const path = mossUsageDbPath(tempDir()), at = Date.UTC(2026, 11, 30, 9);
     const old = new UsageLedger({ path, computer: "Studio", timeZone: "UTC" });

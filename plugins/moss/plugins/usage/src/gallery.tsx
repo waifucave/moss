@@ -39,6 +39,8 @@ const PARTLY_ROWS: UsageRow[] = [
     ];
   }),
 ];
+/** A sign-in with a plan beside a key that is billed by use. */
+const PLAN_ROWS: UsageRow[] = PARTLY_ROWS.filter((r) => r.id.startsWith("reckoned")).flatMap((r): UsageRow[] => [r, { ...r, id: `plan-${r.id}`, provider: "codex-oauth", model: "codex-oauth/sample", bot: "beta", costUsd: undefined, inPlan: true }]);
 const ROWS = sampleRows();
 const now = () => NOW;
 /** The reads are promises: a few frames for them to answer and the view to draw. */
@@ -122,6 +124,16 @@ export const USAGE_STORIES: UsageStory[] = [
       render: () => (
         <SettingsPage>
           <UsageView api={memoryUsage(PARTLY_ROWS)} now={now} by="model" hoveredDay={5} />
+        </SettingsPage>
+      ),
+    },
+    {
+      id: `usage/settings-in-plan-${look}`,
+      title: `Settings → Usage, ${look}: ${look === "light" ? "a plan beside a key billed by use" : "a plan alone"}`,
+      width: 720, height: 640, theme: "base-" + look, ready: loaded,
+      render: () => (
+        <SettingsPage>
+          <UsageView api={memoryUsage(look === "light" ? PLAN_ROWS : PLAN_ROWS.filter((r) => r.inPlan))} now={now} by="model" />
         </SettingsPage>
       ),
     },

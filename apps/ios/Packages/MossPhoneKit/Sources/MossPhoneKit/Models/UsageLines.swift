@@ -78,8 +78,8 @@ extension UsageTotals.Total {
     fileprivate var tokens: Int64 { inputTokens + outputTokens }
     /// "1.2M in · 34k out".
     var tokenWords: String { phoneText("{0} in · {1} out", UsageWords.compact(inputTokens), UsageWords.compact(outputTokens)) }
-    /// A sum, that it was free, or that nobody knows its price.
-    var costWords: String { costUsd == 0 && tokens > 0 ? phoneText("Free of charge") : costUsd.map(UsageWords.money) ?? phoneText("Not priced") }
+    /// A sum, that it was free, that it comes with a plan, or that nobody knows its price.
+    var costWords: String { costUsd == 0 && tokens > 0 ? phoneText("Free of charge") : costUsd.map(UsageWords.money) ?? (inPlan == true ? phoneText("In your plan") : phoneText("Not priced")) }
     var basis: CostBasis? {
         guard let costUsd, costUsd > 0 else { return nil }
         let told = reportedUsd ?? 0
@@ -102,8 +102,11 @@ extension UsageTotals {
     /// All together. `partly`: some of it has no known price, so the cost is at least this.
     var sum: (total: Total, partly: Bool) { Self.together(groups, key: "") }
 
-    /// Where all of it was free the cost draws no bars and shares of 0: how much was used says something. `models`: the same use by model.
-    func drawn(_ by: UsageMeasure, models: UsageTotals? = nil) -> UsageMeasure { by == .cost && (models ?? self).sum.total.costUsd == 0 ? .tokens : by }
+    /// Where all of it was free, or came with a plan, the cost draws no bars and shares of 0: how much was used says something. `models`: the same use by model.
+    func drawn(_ by: UsageMeasure, models: UsageTotals? = nil) -> UsageMeasure {
+        let all = (models ?? self).sum.total
+        return by == .cost && (all.costUsd == 0 || all.inPlan == true) ? .tokens : by
+    }
 
     /// All together in the words of what is asked for: large, beside it, and what the cost leaves out. Told from `models`, the same use by model,
     /// whatever the lines are by: a model has a price or none, so only these say whether the sum is all of it.
@@ -114,10 +117,10 @@ extension UsageTotals {
     func headline(_ by: UsageMeasure, models: UsageTotals?) -> (large: String, beside: String, note: String?) {
         let missing = !groups.isEmpty && models?.groups.isEmpty != false
         let (amount, partly) = (missing ? self : (models ?? self)).sum
-        let total = missing && amount.costUsd == 0 ? Total(key: amount.key, inputTokens: amount.inputTokens, outputTokens: amount.outputTokens, costUsd: nil) : amount
+        let total = missing && (amount.costUsd == 0 || amount.inPlan == true) ? Total(key: amount.key, inputTokens: amount.inputTokens, outputTokens: amount.outputTokens, costUsd: nil) : amount
         let note = missing ? phoneText("Cost is incomplete. Usage by model couldn’t be loaded.") : partly ? phoneText("Some of it is not priced: the cost is at least this") : nil
         guard by == .tokens else { return (total.costWords, total.basis.map { $0.title + " · " + total.tokenWords } ?? total.tokenWords, note) }
-        return (total.amount(.tokens), total.costUsd == nil ? total.tokenWords : total.words, note)
+        return (total.amount(.tokens), total.costUsd == nil && total.inPlan != true ? total.tokenWords : total.words, note)
     }
 
     /// Of totals by day: every day of the person's own (`zone`, the one they were asked for) from `from` to `to`, one without use at 0, oldest first; the
@@ -142,12 +145,14 @@ extension UsageTotals {
     }
 
     private static func together(_ groups: [Total], key: String) -> (total: Total, partly: Bool) {
-        let priced = groups.compactMap(\.costUsd), unpriced = groups.count > priced.count
+        let priced = groups.compactMap(\.costUsd)
+        let unpriced = groups.contains { $0.costUsd == nil && $0.inPlan != true }, planned = groups.contains { $0.costUsd == nil && $0.inPlan == true }
         var cost: Double? = priced.isEmpty ? nil : priced.reduce(0, +)
         // Free use beside use without a price: 0 would say it was all free.
-        if cost == 0, unpriced { cost = nil }
+        if cost == 0, unpriced || planned { cost = nil }
         return (Total(key: key, inputTokens: groups.reduce(0) { $0 + $1.inputTokens }, outputTokens: groups.reduce(0) { $0 + $1.outputTokens }, costUsd: cost,
-                      reportedUsd: cost == nil || !groups.contains { $0.reportedUsd != nil } ? nil : groups.reduce(0) { $0 + ($1.reportedUsd ?? 0) }), cost != nil && unpriced)
+                      reportedUsd: cost == nil || !groups.contains { $0.reportedUsd != nil } ? nil : groups.reduce(0) { $0 + ($1.reportedUsd ?? 0) },
+                      inPlan: cost == nil && planned && !unpriced ? true : nil), cost != nil && unpriced)
     }
 
     /// The largest first by `drawn`, a day's latest first; the rest past the limit as one line. `names`: the bots' or the

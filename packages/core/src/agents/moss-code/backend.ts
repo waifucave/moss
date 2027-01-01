@@ -51,7 +51,7 @@ import { scriptWorkerAvailable } from "../../runtime-sdk/script-worker";
 import { serveAcpAgent, toolKindOf, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
 import type { TurnUsageEvent } from "../../usage/counter";
-import { ReportedCost } from "../../usage/reported-cost";
+import { TurnCost } from "../../usage/turn-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
@@ -792,7 +792,7 @@ export class MossCodeBackend implements AgentBackend {
     const deps = this.#deps;
     // The user's own session: the bots' pause doesn't hold it (an open gate, never none: with none a session fails closed).
     const usage = contextUpdates();
-    const { query, options, abort } = await this.#agentParts({ ...spec, shellSession: `served-${randomUUID()}`, served: true }, undefined, { mayAct: () => true }, usage.report);
+    const { query, options, abort } = await this.#agentParts({ ...spec, shellSession: `served-${randomUUID()}`, served: true }, undefined, { mayAct: () => true }, usage.report, undefined, undefined, undefined, undefined, usage.cost);
     const files = isLocalModel(spec.model ?? deps.defaultModel()) ? undefined : await this.#instructionFiles(spec);
     if (files !== undefined) options.systemPrompt = { type: "preset", preset: "claude_code", append: files };
     const server = serveAcpAgent({
@@ -1487,7 +1487,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
  *  one through the server's own writer, so it reaches the client before the prompt's answer (the server's pump answers
  *  only after the result is handed on); `heard` and the writer learn the ACP session's id from the lines either side
  *  sends. Nothing is said before the session is known, or for a count that isn't a whole positive number. */
-export function contextUpdates(): { report: (tokens: number) => void; /** What the running turn's model has written so far, for MOSS's own client alone (`_meta`; no `used`). */ spent: (tokens: number) => void; /** What the turn used by model, where the provider says what it cost, the same way. */ cost: (rows: TurnUsageEvent[]) => void; writer: (write: (line: string) => void) => (line: string) => void; heard: (line: string) => void } {
+export function contextUpdates(): { report: (tokens: number) => void; /** What the running turn's model has written so far, for MOSS's own client alone (`_meta`; no `used`). */ spent: (tokens: number) => void; /** What the turn used by model, the same way. */ cost: (rows: TurnUsageEvent[]) => void; writer: (write: (line: string) => void) => (line: string) => void; heard: (line: string) => void } {
   let sessionId: string | undefined;
   let send: ((line: string) => void) | undefined;
   const learn = (line: string) => {
@@ -1527,7 +1527,7 @@ export function contextUpdates(): { report: (tokens: number) => void; /** What t
 /** The query, with each `result`'s `context_tokens` (the runtime's count of the last main-loop request's whole prompt,
  *  cache included: what a bot's turn reports as its context) handed to `report` before the result goes on. */
 export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void, calls?: ToolCalls, meter?: AnswerMeter, cost?: (rows: TurnUsageEvent[]) => void): AcpQuery {
-  const reported = cost === undefined ? undefined : new ReportedCost();
+  const reported = cost === undefined ? undefined : new TurnCost();
   // The main loop's requests of this turn: those that ended, and the one that runs (its count only grows).
   let ended = 0, now = 0;
   return new Proxy(q, {

@@ -3940,6 +3940,7 @@ export class DurableSessionHost implements SessionHost {
       .then((): Promise<Compacted> | Compacted => abort.signal.aborted ? { compacted: false } : driver.compact({ reason, signal: abort.signal }))
       .then(
         (r): CompactOutcome => {
+          if (s.compacting?.abort === abort) for (const row of r.spent ?? []) this.#tryRecord(s, { type: "driver", event: { ...row } });
           if (s.compacting?.abort === abort && r.compacted && r.fill !== undefined) this.#keepContext(s, r.fill);
           return r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : r.nothing === true ? "nothing" : "failed";
         },

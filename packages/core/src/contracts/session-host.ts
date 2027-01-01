@@ -35,6 +35,7 @@
 // map to `turn_started` and `turn_completed`; `driver` records are the runtime's own events (tool calls, text,
 // thinking). A session's view carries its needs-you counts (`SessionView.needsYou`): its pending cards and its
 // unanswered questions.
+import type { TurnUsageEvent } from "../usage/counter";
 import type { ProjectStore } from "../projects/store";
 import type { SessionIcons } from "../sessions/session-icons";
 import {
@@ -312,8 +313,9 @@ export interface SessionDriver {
   compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
 
-/** What came of it. `nothing`: there was nothing to summarize yet. `fill`: what fills the context now (`context-kept.ts`), or null for not known. */
-export interface Compacted { compacted: boolean; nothing?: true; fill?: unknown }
+/** What came of it. `nothing`: there was nothing to summarize yet. `fill`: what fills the context now (`context-kept.ts`), or null for not known.
+ *  `spent`: what the summary used, by model, where the runtime says it. */
+export interface Compacted { compacted: boolean; nothing?: true; fill?: unknown; spent?: TurnUsageEvent[] }
 
 /** Why a session compacts (§6.3): `cache`, just before the cached prompt expires; `full`, the context window is full;
  *  `user`, the user's `session.compact`. */

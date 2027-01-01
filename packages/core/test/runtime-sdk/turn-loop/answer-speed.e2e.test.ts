@@ -64,6 +64,7 @@ describeWithEmbeddedRuntime("how fast a bot's model answers", (spawn) => {
     const model = "anthropic/claude-sonnet-5-5";
     const bot = { id: "luna", name: "Luna", instructions: "You are Luna.", model, modelFrom: "user", userLayer: [] };
     const ctx = { bot, botId: "luna", sessionId: "b_luna", kind: "bot", computer: "Studio", paths, caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" }, current: () => bot, memoryBlock: () => "", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false } as never;
+    const recorded: Record<string, unknown>[] = [];
     const writes: AnswerSpeed[][] = [];
     const driver = new BotSessionDriver(ctx, {
       home, spawn, provider, sandbox: () => ({ enabled: false }), stopGraceMs: 5_000, log: () => {},
@@ -72,13 +73,17 @@ describeWithEmbeddedRuntime("how fast a bot's model answers", (spawn) => {
       meter: sessionMeter({ view: () => ({ bot: "luna" }), ledger: () => ({ answered: (a) => { writes.push([...a]); } }) }),
     } as never);
     try {
-      const end = await driver.turn({ from: "user", text: "hello", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: () => {} } as never);
+      const end = await driver.turn({ from: "user", text: "hello", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: (e: Record<string, unknown>) => { if (e.type === "turn_usage") recorded.push(e); } } as never);
       expect(end.reason).toBe("end_turn");
     } finally {
       await driver.stop();
       server.stop(true);
     }
     expect(tries).toBe(3);
+    // A key is billed by use: the runtime's own price for the turn, both requests together.
+    expect(recorded).toMatchObject([{ model, inputTokens: 10, outputTokens: 200 }]);
+    expect(recorded[0]!.costUsd as number).toBeGreaterThan(0);
+    expect(recorded[0]).not.toHaveProperty("reportedUsd");
     // Handed over once, at the turn's end.
     expect(writes.length).toBe(1);
     expect(writes[0]!.map((a) => a.model)).toEqual([model, model]);

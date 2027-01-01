@@ -343,8 +343,9 @@ class CodeToolsTest {
     }
 
     @Test fun theReportedPartOfACostIsRead() = runBlocking {
-        val calls = EngineCalls({ _, _ -> Decode.parse("""{"groups":[{"key":"a","inputTokens":5,"outputTokens":2,"costUsd":0.5,"reportedUsd":0.2},{"key":"b","inputTokens":1,"outputTokens":1,"costUsd":0.1}]}""") }) { it }
-        assertEquals(listOf(0.2, null), calls.usage(null, 0, 9, "source").map { it.reported })
+        val calls = EngineCalls({ _, _ -> Decode.parse("""{"groups":[{"key":"a","inputTokens":5,"outputTokens":2,"costUsd":0.5,"reportedUsd":0.2},{"key":"b","inputTokens":1,"outputTokens":1,"costUsd":0.1},{"key":"c","inputTokens":1,"outputTokens":1,"inPlan":true}]}""") }) { it }
+        assertEquals(listOf(0.2, null, null), calls.usage(null, 0, 9, "source").map { it.reported })
+        assertEquals(listOf(false, false, true), calls.usage(null, 0, 9, "source").map { it.inPlan })
     }
 
     @Test fun usageIsAskedForOneBotOnlyWhereOneIsNamed() = runBlocking {
