@@ -64,11 +64,11 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(planForFiles(undefined, "workflow_dispatch", "acceptance-windows").jobs.find((j) => j.id === "acceptance-windows")!.checks).toBe(ON_GITHUB.length);
     for (const only of ["all", "acceptance", "acceptance-linux"]) expect(planForFiles(undefined, "workflow_dispatch", only).jobs.map((j) => j.id)).not.toContain("acceptance-windows");
 
-  test("the device preview job: one macOS runner for `only=preview-device` (and for a scoped run that changes the plugin), never a push's", () => {
+  test("the device preview job: two macOS runners, an iPad's and an iPhone's, for `only=preview-device` (and for a scoped run that changes the plugin), never a push's", () => {
     const none = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>;
     const only = planFor(none, [], "workflow_dispatch", "preview-device");
-    expect(only.jobs.find((j) => j.id === "preview-device")).toMatchObject({ checks: 1, macos: 1 });
-    expect(only.macos).toBe(1);
+    expect(only.jobs.find((j) => j.id === "preview-device")).toMatchObject({ checks: 2, macos: 2 });
+    expect(only.macos).toBe(2);
     expect(only.jobs.map((j) => j.id)).not.toContain("acceptance");
     expect(planFor({ ...none, previewdevice: true }, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).toContain("preview-device");
     expect(planFor(none, [], "workflow_dispatch", "all").jobs.map((j) => j.id)).not.toContain("preview-device");

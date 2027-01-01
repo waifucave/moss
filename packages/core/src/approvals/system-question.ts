@@ -13,7 +13,7 @@
 // * **"Not now"** holds for that question until the person writes to the bot again. What a bot, a page or the question itself says is no answer.
 // * **A routine's run, a copy at a task and a turn the bot began by itself** ask as well. The card shows in the bot's own conversation, where the person looks,
 //   says which of them asks, and outlives the run: what the person presses later goes through the same looks. One card for one question of a bot, however many
-//   runs meet it; each later one is told that the person has it. It has macOS's buttons and "Not now": "Always allow" is offered where the person spoke.
+//   runs meet it; each later one is told that the person has it. It has the same answers, "Always allow" too: a routine is where a question comes back most.
 // * The bot goes on meanwhile and hears in a message what was chosen: what macOS asked, and which button. So does the run, while it goes. Nothing of it is in
 //   a log.
 import { createHash } from "node:crypto";
@@ -139,8 +139,6 @@ interface Open {
   /** The runs that asked: each hears it too, while it goes. */
   runs: Map<string, AccessAsker>;
   by?: string;
-  /** Raised by what the bot does by itself: its card doesn't offer "Always allow". */
-  alone?: true;
   asked: QuestionAsked;
   door: QuestionDoor;
   since: number;
@@ -187,7 +185,7 @@ export class SystemQuestions {
     // (What became of an earlier answer is said no longer once it is asked again.)
     for (const o of [...this.#open.values()]) if (o.end !== undefined && o.who.bot === bot && o.who.device === who.device && sameness(o.asked.question) === same) this.#close(o);
     const at: QuestionAsker = who.home === undefined ? who : { ...who.home, ...(who.said === undefined ? {} : { said: who.said }) };
-    const open: Open = { ask: newAsk(), who: at, runs: new Map(run ? [[who.session, who]] : []), ...(who.by === undefined ? {} : { by: who.by }), ...(who.alone === undefined ? {} : { alone: true as const }), asked, door, since: performance.now() };
+    const open: Open = { ask: newAsk(), who: at, runs: new Map(run ? [[who.session, who]] : []), ...(who.by === undefined ? {} : { by: who.by }), asked, door, since: performance.now() };
     if (!(await this.#show(open))) return { say: NO_CARD };
     this.#look(open);
     return { say: questionAskedLine(on, run) };
@@ -213,7 +211,7 @@ export class SystemQuestions {
 
   async #show(open: Open): Promise<boolean> {
     const { words, buttons } = open.asked.question, { wants, why } = open.asked, { who, ask } = open;
-    const card: QuestionCard = { ask, words, buttons: [...buttons], wants, why, ...(open.by === undefined ? {} : { by: open.by }), ...(open.given === undefined ? {} : { given: true }), ...(open.alone === true || this.#o.always.has(who) ? { may: true } : {}), ...(open.end === undefined ? {} : { end: open.end }) };
+    const card: QuestionCard = { ask, words, buttons: [...buttons], wants, why, ...(open.by === undefined ? {} : { by: open.by }), ...(open.given === undefined ? {} : { given: true }), ...(this.#o.always.has(who) ? { may: true } : {}), ...(open.end === undefined ? {} : { end: open.end }) };
     this.#open.set(ask, open);
     let shown: boolean;
     if (who.there !== undefined) shown = await (who.there.question?.(card) ?? Promise.reject(new Error("older"))).then(() => true, () => false);

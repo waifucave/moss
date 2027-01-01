@@ -78,6 +78,10 @@ test("on Windows a file that another program has open is waited for, and one tha
     await expect(writeWhole(path, "later", { platform: "win32", waits, rename: long.rename })).rejects.toThrow("EBUSY");
     const elsewhere = held(99, "EPERM");
     await expect(writeWhole(path, "later", { platform: "linux", waits, rename: elsewhere.rename })).rejects.toThrow("EPERM");
+    // A folder of that name is no file somebody has open.
+    const folder = held(99, "EPERM");
+    await expect(writeWhole(dir, "later", { platform: "win32", waits, rename: folder.rename })).rejects.toThrow("EPERM");
+    expect(folder.tries()).toBe(1);
     expect([readFileSync(path, "utf8"), readdirSync(dir), long.tries(), elsewhere.tries()]).toEqual(["after", ["Notes.md"], 4, 1]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

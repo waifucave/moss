@@ -176,7 +176,7 @@ describe("a question in the way of what the bot does by itself", () => {
     expect(e.cards).toHaveLength(1);
     expect(e.cards[0]).toMatchObject({ session: "s_alpha", bot: "alpha", expiresAt: null });
     expect(text(e.cards[0]!, "reason")).toBe("Alpha · Look after the game: “I need it to run your command.”");
-    expect([e.cards[0]!.options.map((o) => o.id), e.cards[0]!.say?.always]).toEqual([["b0", "b1", "no"], undefined]);
+    expect([e.cards[0]!.options.map((o) => o.id), e.cards[0]!.say?.always]).toEqual([["b0", "b1", "always", "no"], expect.stringContaining("Always allow counts for Alpha on Delta.")]);
     expect(mac.pressed).toEqual([]);
   });
 
@@ -201,6 +201,14 @@ describe("a question in the way of what the bot does by itself", () => {
     expect(e.told).toEqual([["s_alpha", questionWord({ what: "pressed", words: WORDS, button: "Open", by: "Look after the game" }, "Delta")]]);
   });
 
+  test("Always allow on a run's card counts for the bot: its next run presses without one", async () => {
+    const e = environment("Delta"), mac = new FakeMac();
+    await e.questions.ask(asked(), run("s_run1"), mac);
+    await e.answer(e.cards[0]!, "always");
+    expect(mac.pressed).toEqual([]);
+    expect(await e.questions.ask(asked({ id: 90, words: "“X” would like to access the camera." }), run("s_run2"), mac)).toEqual({ press: true });
+  });
+
   test("a run that still goes hears it too", async () => {
     const e = environment("Delta"), mac = new FakeMac();
     await e.questions.ask(asked(), run("s_run"), mac);
@@ -211,7 +219,7 @@ describe("a question in the way of what the bot does by itself", () => {
   test("a turn the bot began itself brings the card, also where that turn shows no other", async () => {
     const e = environment("Delta", { unasked: true }), mac = new FakeMac();
     expect(await e.questions.ask(asked(), { ...bot, alone: true }, mac)).toEqual(say(questionAskedLine("Delta")));
-    expect(e.cards.map((c) => c.options.map((o) => o.id))).toEqual([["b0", "b1", "no"]]);
+    expect(e.cards.map((c) => c.options.map((o) => o.id))).toEqual([["b0", "b1", "always", "no"]]);
     await e.answer(e.cards[0]!, "b1");
     expect(mac.pressed).toEqual(["Open"]);
   });
@@ -330,7 +338,7 @@ describe("a bot whose conversation is on another environment", () => {
     home.link.sessionEnded("s_run");
     await settle();
     expect(await delta.questions.ask(asked(), (await who("s_run"))!, mac)).toEqual(say(questionAskedLine("Delta", true)));
-    expect([home.cards.map((c) => [c.session, c.options.map((o) => o.id)]), home.settled]).toEqual([[["s_alpha", ["b0", "b1", "no"]]], []]);
+    expect([home.cards.map((c) => [c.session, c.options.map((o) => o.id)]), home.settled]).toEqual([[["s_alpha", ["b0", "b1", "always", "no"]]], []]);
     home.link.sessionEnded("s_run");
     await home.answer(home.cards[0]!, "b1");
     expect([mac.pressed, home.told[0]]).toEqual([["Open"], ["s_alpha", questionWord({ what: "pressed", words: WORDS, button: "Open", by: "Look after the game" }, "Delta")]]);
