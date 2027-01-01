@@ -30,6 +30,7 @@ import { replaceImage } from "./appimage-update";
 import { accessSync, constants, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider";
+import { CancellationToken } from "electron-updater/out/types";
 import { INSTALL_QUIT_MS, type UpdateOutcome } from "./release";
 import { roomText, updateRoomMissing, type UpdateInfoLike } from "./room";
 import { verifyFeed, MOSS_APP_FEED_PREFIX, SIGNATURE_SUFFIX, type FeedVerdict } from "@waifucave/moss-update-feed";
@@ -99,17 +100,28 @@ async function within<T>(asked: Promise<T>, token: unknown, ms: number): Promise
 }
 
 /** GitHub lists ten tags a page in a repository's `releases.atom`, those that are no release of MOSS among them (the local model's files, a branch's
- *  mark). How many pages are read for one that holds a version. */
-export const RELEASE_LIST_PAGES = 10;
+ *  mark), so well over a hundred of them can stand before the newest version. The most pages one check reads for one that holds a version: an end for a
+ *  list that has none, far past the tags anybody expects. */
+export const RELEASE_LIST_PAGES = 100;
 
 /** The release list with a version in it: the first page's, or the next page's that has one (`?after=<the last tag>`), as electron-updater reads one page
- *  alone and takes a page without a version for a repository that never released. The first page again when none has. */
-async function listWithVersion(first: string, path: string, ask: (path: string) => Promise<string | null | undefined>): Promise<string> {
+ *  alone and takes a page without a version for a repository that never released. The first page again when none has: the list ended, it leads to a
+ *  page already asked for, or `RELEASE_LIST_PAGES` are read. A later page that fails fails the check, unless `notesOnly` (the finished version's
+ *  channel, whose version comes from `/releases/latest` and which takes only its notes from the list): there the first page's text will do. */
+async function listWithVersion(first: string, path: string, ask: (path: string) => Promise<string | null | undefined>, notesOnly: boolean): Promise<string> {
   let page = first;
+  const asked = new Set<string>();
   for (let n = 1; n < RELEASE_LIST_PAGES; n++) {
     const tags = [...page.matchAll(/\/releases\/tag\/([^"/]+)"/g)].map((m) => m[1]!);
-    if (tags.length === 0 || tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) break;
-    page = (await ask(`${path}?after=${tags.at(-1)!}`)) ?? "";
+    const last = tags.at(-1);
+    if (last === undefined || asked.has(last) || tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) break;
+    asked.add(last);
+    try {
+      page = (await ask(`${path}?after=${last}`)) ?? "";
+    } catch (err) {
+      if (notesOnly) return first;
+      throw err;
+    }
   }
   return /\/releases\/tag\/v\d+\.\d+\.\d+"/.test(page) ? page : first;
 }
@@ -118,7 +130,7 @@ async function listWithVersion(first: string, path: string, ask: (path: string) 
  * An executor that answers as `inner` does, except that an update file's text is returned only once its `.sig`
  * (fetched through the same executor, from the same place) verifies over exactly those bytes; otherwise it throws.
  */
-export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: string | null, prefix: FeedPrefix = "", answerMs = FEED_ANSWER_MS): E {
+export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: string | null, prefix: FeedPrefix = "", answerMs = FEED_ANSWER_MS, finishedOnly: () => boolean = () => false): E {
   return new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop !== "request") return Reflect.get(target, prop, receiver);
@@ -131,7 +143,12 @@ export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: stri
         const file = feedFileOf(options.path, prefix);
         if (file === undefined) {
           if (!text || !options.path?.endsWith("/releases.atom")) return text;
-          return await listWithVersion(text, options.path, (path) => within(target.request({ ...options, path }, token), token, answerMs));
+          // A later page has a token of its own: giving up on it must not end the check's, which the requests after the list still use.
+          const later = (path: string) => {
+            const own = new CancellationToken();
+            return within(target.request({ ...options, path }, own), own, answerMs);
+          };
+          return await listWithVersion(text, options.path, later, finishedOnly());
         }
         let signature: string | undefined;
         try {
@@ -150,12 +167,13 @@ export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: stri
   });
 }
 
-/** electron-updater's GitHub provider, reading update files only through `verifyingExecutor`: MOSS Code's. */
+/** electron-updater's GitHub provider, reading update files only through `verifyingExecutor`: MOSS Code's. The channel is read at each check
+ *  (`allowPrerelease`, which `applyUpdateChannel` sets). */
 export class VerifiedGitHubProvider extends GitHubProvider {
   constructor(...args: ConstructorParameters<typeof GitHubProvider>) {
     super(...args);
     const self = this as unknown as { executor: Executor };
-    self.executor = verifyingExecutor(self.executor);
+    self.executor = verifyingExecutor(self.executor, undefined, "", FEED_ANSWER_MS, () => args[1].allowPrerelease === false);
   }
 }
 
@@ -166,7 +184,7 @@ export class VerifiedMossGitHubProvider extends GitHubProvider {
   constructor(...args: ConstructorParameters<typeof GitHubProvider>) {
     super(...args);
     const self = this as unknown as { executor: Executor };
-    self.executor = verifyingExecutor(self.executor, undefined, MOSS_APP_FEED_PREFIX);
+    self.executor = verifyingExecutor(self.executor, undefined, MOSS_APP_FEED_PREFIX, FEED_ANSWER_MS, () => args[1].allowPrerelease === false);
   }
 
   protected override getCustomChannelName(channel: string): string {

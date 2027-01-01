@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { desktopFiles, main, phoneFiles, type Sizes } from "./say-released";
+import { desktopFiles, main, phoneFiles, README_PHONES, type Sizes } from "./say-released";
 
 const REPO = join(import.meta.dir, "..", ".."), VERSION = "1.2.3";
 const made: string[] = [], log = console.log, error = console.error;
@@ -24,6 +24,13 @@ function setup(files: readonly string[]): { root: string; from: string; read: (p
 }
 const PRINT = Array.from({ length: 32 }, () => "ab").join(":");
 
+test("the README says that the phone apps are still being built exactly while site.json does", () => {
+  const readme = readFileSync(join(REPO, "README.md"), "utf8"), state = JSON.parse(readFileSync(join(REPO, "services/site/site.json"), "utf8")).phones.state;
+  const [says, other] = state === "released" ? [README_PHONES.out, README_PHONES.building] : [README_PHONES.building, README_PHONES.out];
+  expect([readme.includes(says), readme.includes(other)]).toEqual([true, false]);
+  expect(readme.match(/still being built/g)?.length ?? 0).toBe(state === "released" ? 0 : 1);
+});
+
 test("the computers' apps: the sizes, the switch and the README, and the phones stay as they were", () => {
   const { root, from, read } = setup(desktopFiles(VERSION));
   expect(main(["--from", from], root)).toBe(0);
@@ -34,6 +41,8 @@ test("the computers' apps: the sizes, the switch and the README, and the phones 
   expect(readme).not.toMatch(/no public release|In development/);
   expect(readme).toContain("**This is a beta.** [Download MOSS and MOSS Code](https://moss.waifucave.com/#download)");
   expect(readme).toContain("1. [Download](https://moss.waifucave.com/#download) MOSS, MOSS Code or both");
+  // The desktop apps are out first: the phones' aren't promised with them.
+  expect([readme.includes(README_PHONES.building), readme.includes(README_PHONES.out)]).toEqual([true, false]);
   // The finished version later: the same step, and the word goes.
   expect(main(["--from", from, "--channel", "latest"], root)).toBe(0);
   expect([read("README.md").includes("beta"), JSON.parse(read("services/site/site.json")).release.beta]).toEqual([false, false]);
@@ -46,6 +55,10 @@ test("the phones' apps: the APKs' sizes beside the others, the fingerprint and a
   const phones = JSON.parse(read("services/site/site.json")).phones;
   expect([phones.state, phones.apple, phones.androidSha256]).toEqual(["released", { moss: "https://testflight.apple.com/join/sample1", code: "" }, [PRINT.toUpperCase()]]);
   expect(Object.keys((JSON.parse(read("services/site/sizes.json")) as Sizes).files)).toHaveLength(18);
+  expect([read("README.md").includes(README_PHONES.out), read("README.md").includes("still being built")]).toEqual([true, false]);
+  // The finished version after the phones: its step doesn't bring the sentence back.
+  expect(main(["--from", from, "--channel", "latest"], root)).toBe(0);
+  expect([read("README.md").includes(README_PHONES.out), read("README.md").includes("still being built")]).toEqual([true, false]);
   expect(main(["--phones", "--from", from, "--android-sha256", PRINT, "--testflight-code", "https://testflight.apple.com/join/sample2"], root)).toBe(0);
   expect(JSON.parse(read("services/site/site.json")).phones.apple).toEqual({ moss: "https://testflight.apple.com/join/sample1", code: "https://testflight.apple.com/join/sample2" });
 });

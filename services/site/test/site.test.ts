@@ -123,8 +123,26 @@ describe("the built site", () => {
 
   test("once released no page says that MOSS isn't out, and the terms say the licence", async () => {
     const r = await build("all-out", { state: "released", phones: RELEASED_PHONES, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } });
-    for (const page of r.pages) expect([page, /isn['’]t released|not released yet|aren['’]t released|in development\b|come with the first release/i.exec(read(r, page).replace(/<[^>]+>/g, " "))?.[0]]).toEqual([page, undefined]);
+    for (const page of r.pages) expect([page, /isn['’]t released|not released yet|aren['’]t released|in development\b|come with the first release|still being built|when the phone apps are out/i.exec(read(r, page).replace(/<[^>]+>/g, " "))?.[0]]).toEqual([page, undefined]);
     expect(read(r, "/terms/")).toContain("Apache License 2.0");
+  }, 60_000);
+
+  test("the computers' apps out before the phones': the overview says that the phone apps are still being built, and only until they are out", async () => {
+    const r = await build("computers-first", { state: "released", phones: { ...base.phones, state: "unreleased" }, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } });
+    const words = read(r, "/docs/overview/").replace(/<[^>]+>/g, "");
+    expect(words).toContain("for iPhone, iPad and Android, are still being built.");
+    expect(words).not.toContain("use both apps from");
+    const out = read(await build("phones-too", { phones: RELEASED_PHONES, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } }), "/docs/overview/").replace(/<[^>]+>/g, "");
+    expect(out).toContain("You can use both apps from iPhone, iPad and Android");
+    expect(out).not.toContain("Android, are still being built.");
+  }, 60_000);
+
+  test("every page that tells of webhook routines says that the forwarder isn't running yet", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    for (const path of ["/", "/docs/first-bot/", "/docs/overview/", "/docs/privacy/", "/docs/routines/"]) {
+      const words = read(r, path).replace(/<[^>]+>/g, "").replace(/&#39;/g, "'");
+      expect([path, /forwarder[^.]*isn't running yet/.test(words)]).toEqual([path, true]);
+    }
   }, 60_000);
 
   test("the package managers' lines show only once they are switched on", async () => {

@@ -56,8 +56,21 @@ function releaseFiles(repository: string): string {
 /** What is out: the computers' apps, the phones', and whether the release is a beta. */
 interface Out { computers: boolean; phones: boolean; beta: boolean }
 
+/** The sentences that go by the phones' switch alone (site.json's `phones.state`), by page: the file holds what is said while the apps aren't out. */
+export const PHONES_SAID: Record<string, { building: string; out: string }> = {
+  overview: {
+    building: "The [phone apps](/docs/phones/), for iPhone, iPad and Android, are still being built.",
+    out: "You can use both apps from [iPhone, iPad and Android](/docs/phones/), which come as apps of their own.",
+  },
+};
+
 function pageSource(slug: string, out: Out): string {
-  const source = readFileSync(docFile(slug), "utf8");
+  let source = readFileSync(docFile(slug), "utf8");
+  const said = PHONES_SAID[slug];
+  if (said !== undefined) {
+    if (!source.includes(said.building)) throw new Error(`content/docs/${slug}.md no longer says: ${said.building} (src/docs.ts holds its words)`);
+    if (out.phones) source = source.replace(said.building, said.out);
+  }
   // The two switches are apart: the computers' apps can be out before the phones', and the page about those goes by its own.
   const released = slug === "phones" ? out.computers || out.phones : out.computers;
   if (!released) return source;
