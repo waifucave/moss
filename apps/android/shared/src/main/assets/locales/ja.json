@@ -68,7 +68,7 @@
   "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one.": "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。従来のデプロイ（APIバージョンを入力したもの）では使われません。",
   "A copy of another routine": "他のルーチンのコピー",
   "A copy of it": "ボットのコピー",
-  "A decision model picks safe or one named risk, and is faster. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.": "判断モデルは「安全」か、決められたリスクのどれか1つを選び、応答も速くなります。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。確信が持てないときは、チャットモデルが判断します。",
+  "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.": "判断モデルは「安全」か、決められたリスクのどれか1つを選びます。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。確信が持てないときは、チャットモデルが判断します。",
   "A folder and a branch of its own, from the last commit.": "最新のコミットから専用のフォルダとブランチを作ります。",
   "A message": "メッセージ",
   "A message that was taken back": "取り消されたメッセージ",

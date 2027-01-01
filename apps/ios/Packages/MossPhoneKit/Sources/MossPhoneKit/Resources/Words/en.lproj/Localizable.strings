@@ -90,7 +90,7 @@
 "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one.";
 "A copy of another routine" = "A copy of another routine";
 "A copy of it" = "A copy of it";
-"A decision model picks safe or one named risk, and is faster. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides." = "A decision model picks safe or one named risk, and is faster. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.";
+"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides." = "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.";
 "A folder and a branch of its own, from the last commit." = "A folder and a branch of its own, from the last commit.";
 "A message" = "A message";
 "A message that was taken back" = "A message that was taken back";

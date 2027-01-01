@@ -451,7 +451,7 @@
     "moss.settings.list.reviewModel": "コマンドの安全性チェック",
     "moss.settings.list.reviewEffort": "コマンドの安全性チェックの推論量",
     "moss.settings.list.reviewWay": "コマンドの安全性チェックに使うモデル",
-    "moss.settings.list.reviewWayHelp": "判断モデルは「安全」か、決められたリスクのどれか1つを選び、応答も速くなります。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。確信が持てないときは、チャットモデルが判断します。",
+    "moss.settings.list.reviewWayHelp": "判断モデルは「安全」か、決められたリスクのどれか1つを選びます。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。確信が持てないときは、チャットモデルが判断します。",
     "moss.settings.list.reviewWayChat": "チャットモデル",
     "moss.settings.list.reviewWayDecisions": "判断モデル",
     "moss.settings.list.dreamModel": "メモリの整理",
