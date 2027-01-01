@@ -148,6 +148,9 @@ export const DELIVERY_IDS_KEPT = 1_000;
 /** The core's record of how many of a turn's inputs the driver's model took (`TurnControl.inputsTaken`), as a driver
  *  event the core alone writes (`CORE_ONLY_EVENT_TYPES`): never sent to clients, never written by a driver. */
 export const INPUTS_TAKEN_EVENT = "inputs_taken";
+/** The core's record of messages that a request which has gone out to the model holds (`TurnControl.inputsSent`), by the seq each was first recorded
+ *  at: clients read it as a `message_delivery` `taken`. A replay never reads it, and it moves nothing in line. */
+export const INPUTS_SENT_EVENT = "inputs_sent";
 /** The core's record of inputs taken back out of line: an ack that came after its turn's end had put them back. */
 export const INPUTS_WITHDRAWN_EVENT = "inputs_withdrawn";
 /** The core's record of inputs dropped from a session's line (its turn failed, it was stopped), so a replay never brings
@@ -226,7 +229,7 @@ export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "ses
  *  an agent can't grant its own session anything (grants.ts). The `command_approval_*` types are a bot's commands that
  *  wait for the person (bots/deferred-commands.ts, whose constants name them; written here as text, that module reads
  *  this one). */
-export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted", INPUTS_TAKEN_EVENT, INPUTS_WITHDRAWN_EVENT, INPUTS_DROPPED_EVENT, OWED_EVENT, OWED_DONE_EVENT,
+export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted", INPUTS_TAKEN_EVENT, INPUTS_SENT_EVENT, INPUTS_WITHDRAWN_EVENT, INPUTS_DROPPED_EVENT, OWED_EVENT, OWED_DONE_EVENT,
   "secret_saved", "outbound_delivery", "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn",
   "command_approval_started", "command_approval_finished", "command_approval_not_run"]);
 
@@ -597,6 +600,8 @@ interface Running {
   acks: boolean;
   /** How many of the turn's inputs (the start, then what `folds` handed) the model took, as the driver said. */
   taken: number;
+  /** The seqs of those a request that has gone out holds, as the driver said (`inputsSent`). */
+  sent: Set<number>;
   /** The cut-off commands its agent hears of with this turn. */
   toldCut?: string[];
   /** Its agent has it: before that the drive didn't hold its start yet. */
@@ -784,7 +789,9 @@ function enqueue(queue: QueueItem[], item: QueueItem, aheadOfOthers: boolean): v
 type TurnStartedBody = Extract<SessionRecordBody, { type: "turn_started" }> & { inputSeq: number; on?: string; /** Its driver
  *  says what its model took (`acksInputs`): a restart puts back what the turn's `inputs_taken` records don't count. */ acks?: true;
   /** The messages it takes, by the seq each was first recorded at (a message put back in line keeps its first one): the input it
-   *  starts with, then the notes that waited for it. For clients only (the wire's `turn_started.messages`); a replay never reads it. */ takes?: number[] };
+   *  starts with, then the notes that waited for it. For clients only (the wire's `turn_started.messages`); a replay never reads it. */ takes?: number[];
+  /** Its driver says when a request that holds a message has gone out (`tellsSent`): the turn's `inputs_sent` records name them, and the start alone says
+   *  nothing of it. Without it (an older log, another driver) a start counts as that. For clients only. */ tellsSent?: true };
 
 /** An input record of a note that joined the running turn (`joined`): its disposition stays `note`, as a replay reads it; clients
  *  are shown it as joined (the wire's `folded`). */
@@ -4103,7 +4110,7 @@ export class DurableSessionHost implements SessionHost {
     // One that keeps them takes them as it sends the turn's input to its agent; those it didn't take wait on (`#ended`).
     const keeps = !driver.canFold && driver.keepsNotes?.() === true;
     const takes = [orderOf(first), ...(driver.canFold || keeps ? s.pending.map(orderOf) : [])];
-    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), takes };
+    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), takes, ...(driver.tellsSent === true ? { tellsSent: true as const } : {}) };
     let startedSeq = -1;
     try {
       startedSeq = this.#record(s, started).seq;
@@ -4123,7 +4130,7 @@ export class DurableSessionHost implements SessionHost {
     delete s.lastEnded;
     s.turnCompaction = false;
     s.interruptAfterCompaction = false;
-    const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
+    const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, sent: new Set(), startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
     delete s.mirrored;
     const pending = driver.canFold ? s.pending : [];
@@ -4156,6 +4163,15 @@ export class DurableSessionHost implements SessionHost {
         running.taken = n;
         // Durable: a restart puts back only what this doesn't count.
         this.#tryRecord(s, { type: "driver", event: { type: INPUTS_TAKEN_EVENT, count: n } }, true);
+      },
+      inputsSent: (which) => {
+        if (driver.tellsSent !== true || s.running !== running) return;
+        const given = [running.start, ...running.folds.handed()];
+        const orders = which.flatMap((n) => given[n - 1] ?? []).map(orderOf).filter((order) => !running.sent.has(order));
+        if (orders.length === 0) return;
+        for (const order of orders) running.sent.add(order);
+        // (Not waited for on the disk: nothing but the mark hangs on it.)
+        this.#tryRecord(s, { type: "driver", event: { type: INPUTS_SENT_EVENT, orders } });
       },
     };
     const begin = (): void => void Promise.resolve()

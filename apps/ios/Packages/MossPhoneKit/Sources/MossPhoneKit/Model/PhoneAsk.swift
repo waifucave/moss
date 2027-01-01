@@ -157,9 +157,10 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
             }
         case .delivered(let subject, let id, let mark) where subject == bot.mainSession && id == mine:
             switch mark {
-            case .taken: taken = true
+            // (It waits no longer: its turn is the one that runs now, whether its request went out yet or not.)
+            case .taken, nil: taken = true
             case .notDelivered, .takenBack: ended = .notDelivered
-            case .queued, nil: break
+            case .queued: break
             }
         case .cardRequested(let card) where taken && (card.bot == bot.id || card.session == bot.mainSession): ended = .asks
         case .statusLine(let subject, let line) where subject == bot.mainSession:

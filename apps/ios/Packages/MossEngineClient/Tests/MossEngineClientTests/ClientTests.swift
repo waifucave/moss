@@ -820,6 +820,37 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
     }
 
+    /// An environment that says when a request went out: live, and read again from its page, a message is seen by that and not by its turn's start.
+    func testAMessageIsSeenWhenItsRequestWentOutLiveAndInItsPage() async throws {
+        func user(_ seq: UInt64, queued: Bool) -> LinkItem {
+            .message(ChatMessage(id: "s1#\(seq)", role: .user, text: "m\(seq)", at: 1, delivery: queued ? .queued : nil))
+        }
+        let items: [(UInt64, LinkItem)] = [(3, user(3, queued: true)), (4, .turnStarted(messages: [3], tellsSent: true)), (5, .delivery(messages: [3], change: .taken, why: nil)),
+                                           (6, .turnEnded), (7, user(7, queued: false)), (8, .turnStarted(messages: [7], tellsSent: true)), (9, .turnEnded)]
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        for (seq, item) in items { conn.push(.sessionItem(session: "s1", seq: seq, item: item)) }
+        conn.push(.sessionItem(session: "s1", seq: 10, item: .turnAborted(ChatMessage(id: "s1#10", role: .note, text: DeliveryWords.interrupted, at: 2))))
+        var marks: [EngineEvent] = []
+        for await e in stream {
+            if case .delivered = e { marks.append(e) }
+            if case .message(_, let m) = e, m.id == "s1#10" { break }
+        }
+        XCTAssertEqual(marks, [.delivered(subject: "s1", id: "s1#3", mark: nil), .delivered(subject: "s1", id: "s1#3", mark: .taken)])
+
+        let again = FakeConnection()
+        again.botList = conn.botList
+        again.pages = [nil: LinkPage(session: "s1", items: items.map { (seq: $0.0, item: $0.1) }, hasMore: false)]
+        let (d, _) = client(again)
+        _ = try await d.bots()
+        let page = try await d.conversation(bot: "alpha", before: nil, limit: 50)
+        XCTAssertEqual(page.messages.filter { $0.role == .user }.map(\.delivery), [.taken, nil])
+    }
+
     /// A bot's message corrected and taken back while its conversation is open: the screens hear both at once.
     func testABotsMessageIsCorrectedAndTakenBackLive() async throws {
         let conn = FakeConnection()

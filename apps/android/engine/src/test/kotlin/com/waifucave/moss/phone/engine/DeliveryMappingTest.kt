@@ -70,8 +70,16 @@ class DeliveryMappingTest {
 
     @Test fun queuedThenATurnStartNamingItRemovesTheMark() {
         val t = DeliveryTracker()
-        val changes = feed(t, user(1, Disposition.Queued), item(2, ItemKind.TurnStarted(listOf(1uL))))
+        val changes = feed(t, user(1, Disposition.Queued), item(2, ItemKind.TurnStarted(listOf(1uL), false)))
         assertEquals(listOf(MarkChange(1, null)), changes)
+    }
+
+    /** An environment that says when a request went out: a turn's start ends the waiting, and no more. */
+    @Test fun aMessageIsSeenOnceItsRequestWentOut() {
+        val t = DeliveryTracker(recordTaken = true)
+        assertEquals(listOf(MarkChange(1, null)), feed(t, user(1, Disposition.Queued), item(2, ItemKind.TurnStarted(listOf(1uL), true))))
+        assertEquals(listOf(MarkChange(1, Delivery.Taken)), feed(t, delivery(3, 1, DeliveryState.TAKEN)))
+        assertEquals(listOf(MarkChange(4, Delivery.Taken)), feed(t, user(4, Disposition.Turn), item(5, ItemKind.TurnStarted(listOf(4uL), false))))
     }
 
     @Test fun waitingThenNotDeliveredSaysWhy() {
@@ -115,7 +123,7 @@ class DeliveryMappingTest {
     @Test fun aTakenOrATurnStartClearsADroppedMarkWhenNewer() {
         val t = DeliveryTracker()
         feed(t, user(1, Disposition.Queued), delivery(2, 1, DeliveryState.NOT_DELIVERED, "x"))
-        assertEquals(listOf(MarkChange(1, null)), feed(t, item(3, ItemKind.TurnStarted(listOf(1uL)))))
+        assertEquals(listOf(MarkChange(1, null)), feed(t, item(3, ItemKind.TurnStarted(listOf(1uL), false))))
     }
 
     @Test fun aMessageReadAgainFromAnOlderPageKeepsWhatANewerEventSettled() {

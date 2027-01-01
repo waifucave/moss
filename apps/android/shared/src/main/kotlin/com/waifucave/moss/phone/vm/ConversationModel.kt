@@ -620,6 +620,8 @@ class ConversationModel(
             is EngineEvent.Delivered -> if (event.subject == sessionID) {
                 // Taken back in a bot's conversation, its place stays, and the files sent with it go.
                 kept = if (event.mark == Delivery.TakenBack) kept.mapNotNull { if (it.id != event.id) it else if (it.message == null || it.withMessage) null else it.tookBack() } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+                // "Seen" can come well after its message: what stands over it makes room as it does for a new one.
+                if (source is Source.OfBot && event.mark != Delivery.TakenBack) movedRevision++
                 if (event.mark != Delivery.Queued) box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != seqOf(event.id) }) }
                 refreshBox()
             }

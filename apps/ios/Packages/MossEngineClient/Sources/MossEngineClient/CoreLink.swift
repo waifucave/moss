@@ -69,8 +69,9 @@ public enum LinkItem: Sendable, Equatable {
     case toolActivity(callId: String, icon: MossIcon?, row: ChatMessage? = nil)
     /// A call that drew a page: it ended, and a coding session shows its page there. (A bot sends one with a message of its own.)
     case drew(ChatMessage)
-    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
-    case turnStarted(messages: [UInt64], at: Int64? = nil)
+    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued). `tellsSent`: a `delivery` says when the
+    /// model has them; else the start does.
+    case turnStarted(messages: [UInt64], at: Int64? = nil, tellsSent: Bool = false)
     case turnEnded
     /// A failed turn is distinct from an interruption and an ordinary status update.
     case turnFailed(ChatMessage)

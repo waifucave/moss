@@ -100,6 +100,14 @@ final class OutsideDoorsTests: XCTestCase {
         XCTAssertEqual(ear.outcome, .answered("Hello to you\nAnything else?"))
     }
 
+    func testAMessageThatWaitsNoLongerIsAnsweredByTheTurnThatRuns() {
+        let ear = AnswerEar(bot: bot, words: "Hello")
+        for event: EngineEvent in [mine(.queued), .delivered(subject: "s", id: "s#5", mark: nil), .statusLine(subject: "s", line: "Juniper is thinking"),
+                                   .delivered(subject: "s", id: "s#5", mark: .taken), says("Hello to you")] { XCTAssertFalse(ear.hears(event)) }
+        XCTAssertTrue(ear.hears(.statusLine(subject: "s", line: nil)))
+        XCTAssertEqual(ear.outcome, .answered("Hello to you"))
+    }
+
     func testAQuestionOrACardSendsThePersonToTheApp() throws {
         let asks = AnswerEar(bot: bot, words: "Hello")
         XCTAssertFalse(asks.hears(mine(nil)))

@@ -45,4 +45,30 @@ final class SeenSpacingUITests: XCTestCase {
         XCTAssertFalse(next.label.contains("Seen"), "Starting work without naming the message is not an acknowledgement")
         XCTAssertFalse(app.buttons["jump-to-end"].exists)
     }
+
+    /// "Seen" comes a while after its message, under the thinking bubble's turn: the end stays the end, and what stands over the mark makes room.
+    func testSeenComesWhenTheRequestWentOutAndTheEndStays() throws {
+        try XCTSkipIf(Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode"), "MOSS Code shows no Seen")
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "seenLater"]
+        app.launch()
+        let transcript = app.scrollViews["conversation-transcript"].firstMatch
+        XCTAssertTrue(transcript.waitForExistence(timeout: 30))
+        func message(_ prefix: String) -> XCUIElement {
+            transcript.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        }
+        let newest = message("You: Can you also save"), over = message("You: Keep both drafts")
+        XCTAssertTrue(newest.waitForExistence(timeout: 10))
+        XCTAssertFalse(newest.label.contains("Seen"), "its turn runs, and its request did not go out yet")
+        let before = over.frame
+        let seen = transcript.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "You: Can you also save", ". Seen")).firstMatch
+        XCTAssertTrue(seen.waitForExistence(timeout: 20))
+        // Its springs stand by then.
+        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+        print("IW seen later: over it \(before) then \(over.frame)")
+        let went = before.minY - over.frame.minY
+        XCTAssertGreaterThan(went, 8, "the bubbles over the mark went up by its height")
+        XCTAssertLessThan(went, 30)
+        XCTAssertFalse(app.buttons["jump-to-end"].exists)
+    }
 }

@@ -657,6 +657,8 @@ class FakeEngineClient(
     fun setFace(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
     /** Tests: a live record as the engine sends it, changing nothing stored. */
     fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
+    /** Tests: the request that holds a message went out. */
+    fun wentOut(session: String, id: String) = emit(EngineEvent.Delivered(session, id, Delivery.Taken))
     /** Tests: events went past before they were read (the core's `Lagged`). */
     fun linkSessions(from: String, to: String) = emit(EngineEvent.SessionLink(from, to))
     fun missEvents() = emit(EngineEvent.EventsMissed)

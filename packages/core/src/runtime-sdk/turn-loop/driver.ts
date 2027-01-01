@@ -102,6 +102,7 @@ import { mossSessions } from "../sessions";
 import { formatPageContext, formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
 import { loadFailure } from "../../local-model/load-status";
+import { onLocalSent } from "../../local-model/sent";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
 import { MESSAGE_TOOL, messageTools, pageLine, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
@@ -545,6 +546,17 @@ export function takesTurnInput(msg: Record<string, unknown>): boolean {
   return msg.type === "result" && msg.terminal_reason !== "hook_stopped";
 }
 
+/** Whether a frame of the session's own thread says that its provider has the request of this generation: the runtime's word for it (`request_sent`,
+ *  agent SDK 0.0.172), which comes as a good answer begins; else, with an older runtime too, the first of the answer. A refusal with a status is an
+ *  answer as well (`statuses`), whether the request is then sent again or the turn ends. A request that got no answer of any kind says nothing here.
+ *  The frames of a compaction's or the reviewer's request never come. */
+export function saysSent(msg: Record<string, unknown>, statuses = true): boolean {
+  if (msg.type === "stream_event") return true;
+  if (msg.type === "assistant") return msg.error === undefined || msg.error === null;
+  if (msg.type === "system") return msg.subtype === "request_sent" || msg.subtype === "model_refusal_no_fallback" || (statuses && msg.subtype === "api_retry" && typeof msg.error_status === "number");
+  return statuses && msg.type === "result" && typeof msg.api_error_status === "number";
+}
+
 /** The persisted half of a session's runtime: the transcript's id; the background tasks its runtime runs (written as each
  *  starts and ends, so an engine that stops or crashes leaves them on disk); and those a runtime that went away took with
  *  it, which the bot is told of at its next turn (`cutTasksNote`), once. */
@@ -583,6 +595,8 @@ interface InputBook {
   taken: Set<number>;
   /** The first `told` inputs are taken, and the host was told so. */
   told: number;
+  /** Those the host was told went out to the model (`TurnControl.inputsSent`). */
+  sent: Set<number>;
   /** The host turn is over (its `turn` returned): what comes now is the host's to put back in line. */
   closed: boolean;
   /** Folds through their hooks while no runtime turn of this host turn ran (between two of them): pushed after the next
@@ -617,6 +631,8 @@ interface RunningTurn {
   /** Turns of the runtime's own (a background task's notification) that started while this one waited to: their frames
    *  take nothing of this turn's and their results end nothing of it (`#promptHold`). */
   foreign: number;
+  /** The runtime makes the conversation shorter: the request that is out is its own, not this turn's. */
+  compacting?: boolean;
   finish(end: TurnEnd): void;
   ended: boolean;
 }
@@ -831,6 +847,7 @@ export class BotSessionDriver implements SessionDriver {
   readonly canFold = true;
   /** Tells the host which of a turn's inputs the model took (`TurnControl.inputsTaken`); the host keeps the rest. */
   readonly acksInputs = true;
+  readonly tellsSent = true;
   readonly #ctx: BotSessionContext;
   readonly #fileFence: FileFence | undefined;
   /** The session's tree router (lane XC), with Bash's folder on another computer. */
@@ -3238,10 +3255,12 @@ export class BotSessionDriver implements SessionDriver {
     }
     // In-turn compaction: the runtime's own, when the context fills (§6.3).
     if (main && msg.type === "system" && msg.subtype === "status" && msg.status === "compacting") {
+      if (t !== undefined) t.compacting = true;
       this.#emit({ type: "compaction", phase: "started", reason: "full" });
       void this.#hooks.compactBefore(this.#hookSession).catch(() => {});
     }
     if (main && msg.type === "system" && msg.subtype === "compact_boundary") {
+      if (t !== undefined) t.compacting = false;
       this.#emit({ type: "compaction", phase: "ended", reason: "full" });
       this.#rebuild = true;
       this.#taskAgain = this.#task !== undefined;
@@ -3273,6 +3292,7 @@ export class BotSessionDriver implements SessionDriver {
       t.startTaken = true;
       this.#taken(t.book, t.start);
     }
+    if (main && saysSent(msg, this.#d.small === undefined)) this.#wentOut(t);
     const folded = hostInputFoldedCount(msg);
     if (folded !== undefined) {
       const n = Math.min(folded, t.unfolded.length);
@@ -3669,7 +3689,7 @@ export class BotSessionDriver implements SessionDriver {
       this.#d.observe?.input?.(this.#ctx, input);
     } catch { /* an observer never fails the turn */ }
     const notes = await this.#hooks.turnStart(hs, ctl.signal).catch(() => []);
-    const book: InputBook = { ctl, given: 1, taken: new Set(), told: 0, closed: false, waiting: [] };
+    const book: InputBook = { ctl, given: 1, taken: new Set(), told: 0, sent: new Set(), closed: false, waiting: [] };
     // The turn's own input first through the hooks, then each fold behind it (`#inChain`). Subscribed for the whole host
     // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
     // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
@@ -3815,7 +3835,9 @@ export class BotSessionDriver implements SessionDriver {
       this.#turn = t;
       const onAbort = () => void this.interrupt();
       ctl.signal.addEventListener("abort", onAbort, { once: true });
-      t.offAbort = () => ctl.signal.removeEventListener("abort", onAbort);
+      // The model on this computer may read for a minute before its answer begins: its door says when it has the request.
+      const offSent = this.#d.small === undefined ? undefined : onLocalSent(this.#ctx.sessionId, () => { if (!t.ended && t.compacting !== true) this.#wentOut(t); });
+      t.offAbort = () => { ctl.signal.removeEventListener("abort", onAbort); offSent?.(); };
       try {
         this.#push(inc, start.text);
         // Folds that came between two runtime turns of this host turn follow its start, in order.
@@ -3860,6 +3882,20 @@ export class BotSessionDriver implements SessionDriver {
       book.ctl.inputsTaken?.(book.told);
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: telling the host its inputs were taken failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** A request of `t`'s has gone out to the model. It holds what the conversation held: every input taken so far, and the one the runtime's current turn
+   *  started from, whose entry it writes before the turn's first request. A fold counts from the request after its own frame. */
+  #wentOut(t: RunningTurn): void {
+    const { book } = t;
+    const now = [...book.taken, ...(t.foreign === 0 && t.start.index !== undefined ? [t.start.index] : [])].filter((n) => !book.sent.has(n));
+    if (now.length === 0) return;
+    for (const n of now) book.sent.add(n);
+    try {
+      book.ctl.inputsSent?.([...new Set(now)].sort((a, b) => a - b));
+    } catch (err) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: telling the host its inputs went out failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
