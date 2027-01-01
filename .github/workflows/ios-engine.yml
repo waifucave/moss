@@ -388,7 +388,7 @@ jobs:
         run: |
           # (Said as it comes: a job cut at its limit still shows how far the rows were.)
           set +e
-          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" ${{ matrix.rows }} -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/character.xcresult" 2>&1 | tee "$RUNNER_TEMP/character.log" | grep --line-buffered -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " | grep --line-buffered -oE "^.{1,400}"
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" ${{ matrix.rows }} -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/character.xcresult" 2>&1 | tee "$RUNNER_TEMP/character.log" | awk '/Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
           status=${PIPESTATUS[0]}
           set -e
           echo "How far she came:"; xcrun simctl spawn "$SIM" log show --style compact --last 50m --predicate 'subsystem == "com.waifucave.moss.ios" AND (category == "character" OR category == "chat")' 2>&1 | cut -c1-320 | tail -160 || true
