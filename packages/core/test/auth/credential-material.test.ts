@@ -362,7 +362,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.169 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.169 → 0.0.170 (what a provider says a request cost counts as its cost, summaries and reviews counted): checked 2026-12-31 with
     // `git diff v0.0.132 v0.0.170 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.170");
+    // 0.0.170 → 0.0.171 (a short temp folder for a session's commands, so programs that keep a socket there start): checked 2027-01-01 with
+    // `git diff v0.0.132 v0.0.171 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.171");
   });
 
 
