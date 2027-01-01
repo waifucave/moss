@@ -103,6 +103,7 @@ final class SettingsTabsTests: XCTestCase {
         await client.setNextSettingsRefusal("Change refused")
         let refused = await reopened.saveLook(bot: "alpha", key: "color", value: "gold")
         XCTAssertFalse(refused)
+        XCTAssertEqual(reopened.error(for: try XCTUnwrap(reopened.entry(id: "bot:alpha.color"))), "Change refused")
         XCTAssertEqual(reopened.entry(id: "bot:alpha.color")?.value, .text("mint"))
         for (key, value) in [("color", "#000000"), ("material", "unknown"), ("seed", "1"), ("name", String(repeating: "a", count: 81))] {
             let accepted = await reopened.saveLook(bot: "alpha", key: key, value: value)

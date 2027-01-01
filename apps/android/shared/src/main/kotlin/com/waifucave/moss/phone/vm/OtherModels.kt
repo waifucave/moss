@@ -11,6 +11,8 @@ import com.waifucave.moss.phone.ui.ShardDesign
 import com.waifucave.moss.phone.ui.readShard
 import com.waifucave.moss.phone.ui.wire
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /**
  * Starting a coding session from the phone: the agent (the last used preselected), its model and effort (defaults
@@ -475,7 +477,11 @@ class SettingsModel(
     }
 
     /** The card a press here raised was answered: what it changed is read again. */
-    suspend fun cardSettled() { host.cardSettled(); reloadSettings() }
+    suspend fun cardSettled() {
+        host.cardSettled()
+        rowErrors = rowErrors.filterValues { it != HostSettingsModel.CARD_NOTE }
+        reloadSettings()
+    }
 
     /** The first page's tabs. On the paired environment they are the desktop's, in its order, its own pages among them; on another one,
      *  or with an older MOSS, the settings list's. */
@@ -618,6 +624,8 @@ class SettingsModel(
     suspend fun run() = listener.run(client, ::load) { apply(it) }
 
     private fun resetHostSettings() {
+        readNumber++
+        listRefusal = null
         host.reset()
         listFailed = false
         environments = emptyList()
@@ -631,21 +639,31 @@ class SettingsModel(
         choicesErrors = emptyMap()
     }
 
+    private var readNumber = 0
+    private var listRefusal by mutableStateOf<String?>(null)
     suspend fun reloadSettings() {
+        val read = ++readNumber
         try {
             val list = client.settingsList(null)
+            if (read != readNumber) return
             olderMoss = false
-            listFailed = false
+            listRefusal = null
+            listFailed = list.isEmpty()
             environments = list.map { it.copy(entries = it.entries.map(SettingsEntry::forBotSettings)) }
             if (selectedEnvironment.isEmpty() || list.none { it.computer == selectedEnvironment }) {
                 selectedEnvironment = list.firstOrNull { it.isSelf }?.computer ?: list.firstOrNull()?.computer ?: ""
             }
         } catch (e: SettingsNotOffered) {
+            if (read != readNumber) return
+            listRefusal = null
             olderMoss = true
             environments = emptyList()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (read != readNumber) return
+            olderMoss = false
+            listRefusal = (e as? SettingsRefused)?.words
             // Keep the last list shown if a refresh fails while offline or reconnecting.
             listFailed = true
         }
@@ -905,7 +923,7 @@ class SettingsModel(
         null -> null
         Waiting.loading -> "Loading ${named?.let { "$it's" } ?: "your environment's"} settings"
         Waiting.away -> "${named ?: "Your environment"} is off or can't be reached. Its settings show here once it's back."
-        Waiting.failed -> "${named ?: "Your environment"}'s settings didn't load."
+        Waiting.failed -> listRefusal ?: "${named ?: "Your environment"}'s settings didn't load."
     }
 
     private suspend fun sendSet(
@@ -917,23 +935,29 @@ class SettingsModel(
         val env = givenComputer ?: selectedList?.computer ?: return
         val key = rowKey(env, entry.id)
         rowErrors = rowErrors - key
+        val sentDraft = drafts[key]
         askingField(entry)?.let { (plugin, field) ->
-            if (host.setField(entry, plugin, field, value) && entry.id !in host.notes) { drafts = drafts - key; reloadSettings() }
+            if (host.setField(entry, plugin, field, value) && entry.id !in host.notes) {
+                if (drafts[key] == sentDraft) drafts = drafts - key
+                reloadSettings()
+            }
             host.notes[entry.id]?.let { rowErrors = rowErrors + (key to it) }
             return
         }
         try {
-            val updated = client.settingsSet(env, entry.id, value, confirmed)
+            // The row may already have left the screen when the environment answers.
+            val updated = withContext(NonCancellable) { client.settingsSet(env, entry.id, value, confirmed) }
             replace(updated, env)
             if (editingBot != null && updated.id == entry.id && env == selectedList?.computer &&
                 updated.belongs == SettingBelongs.Bot(editingBot.id)) savedLook(updated)
-            drafts = drafts - key
+            if (drafts[key] == sentDraft) drafts = drafts - key
         } catch (e: SettingsRefused) {
             rowErrors = rowErrors + (key to e.words)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            rowErrors = rowErrors + (key to (e.message ?: "That didn't work."))
+            rowErrors = rowErrors + (key to if (e is SettingsNotOffered) "Update MOSS on this environment to change this here."
+                else "That may not have been saved. Look before you try again.")
         }
     }
 

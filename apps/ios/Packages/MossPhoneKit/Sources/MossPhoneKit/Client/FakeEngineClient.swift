@@ -246,6 +246,9 @@ public actor FakeEngineClient: EngineClient {
     private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
     private var olderSettings = false
     private var nextSettingsRefusal: String?
+    private var refuseSettingsList = false
+    private var beforeSetting: (@Sendable () async -> Void)?
+    func beforeNextSetting(_ act: @escaping @Sendable () async -> Void) { beforeSetting = act }
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private var clock: @Sendable () -> Int64
@@ -519,6 +522,8 @@ public actor FakeEngineClient: EngineClient {
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            if replyPage == "look-refused" { nextSettingsRefusal = "That colour is unavailable." }
+            if replyPage == "look-list" { refuseSettingsList = true }
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
             if let replyPage, replyPage.hasPrefix("code-table-") {
                 // The Mac's release notes in pictures-probe.ts, or the long and wide bot samples.
@@ -3026,6 +3031,7 @@ public actor FakeEngineClient: EngineClient {
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         if scenario == .settingsWait { try await Task.sleep(for: .seconds(3600)) }
         if scenario == .settingsOff { throw Failure("off") }
+        if refuseSettingsList { refuseSettingsList = false; throw SettingsRefused(words: "Settings are busy.") }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let computer { return settingsEnvironments.filter { $0.computer == computer } }
@@ -3045,6 +3051,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        if let act = beforeSetting { beforeSetting = nil; await act() }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let refusal = nextSettingsRefusal { nextSettingsRefusal = nil; throw SettingsRefused(words: refusal) }

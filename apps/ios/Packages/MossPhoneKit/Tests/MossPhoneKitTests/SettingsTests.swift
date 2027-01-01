@@ -12,6 +12,17 @@ final class SettingsTests: XCTestCase {
         return (client, model)
     }
 
+    func testTypingWhileSaveIsOnItsWayKeepsTheNewDraft() async throws {
+        let (client, model) = make()
+        await model.load()
+        let field = try XCTUnwrap(model.entry(id: "bot:alpha.name"))
+        model.setDraft("Meadow", for: field)
+        await client.beforeNextSetting { await model.setDraft("Meadow Lane", for: field) }
+        await model.setText(field, text: "Meadow")
+        XCTAssertEqual(model.entry(id: field.id)?.value, .text("Meadow"))
+        XCTAssertEqual(model.draft(for: field), "Meadow Lane")
+    }
+
     func testSectionsOrderAppFilteringAndUnknownKindSkipped() async {
         let (_, moss) = make(app: .moss)
         await moss.load()

@@ -38,6 +38,8 @@ public final class SettingsModel {
     public private(set) var loadedSettings = false
     /// The last read of the list came to nothing.
     private var listFailed = false
+    private var listRefusal: String?
+    @ObservationIgnored private var readNumber = 0
     private var savingKeys: Set<String> = []
     /// The rows that carry the card's line, copied from the environment's own pages.
     private var cardKeys: Set<String> = []
@@ -203,6 +205,8 @@ public final class SettingsModel {
     }
 
     private func resetHostSettings() {
+        readNumber += 1
+        listRefusal = nil
         listFailed = false
         host.reset()
         environments = []
@@ -277,10 +281,14 @@ public final class SettingsModel {
     }
 
     public func reloadSettings() async {
+        readNumber += 1
+        let read = readNumber
         do {
             let list = try await client.settingsList(computer: nil)
+            guard read == readNumber, !Task.isCancelled else { return }
             olderMoss = false
-            listFailed = false
+            listRefusal = nil
+            listFailed = list.isEmpty
             environments = list.map { environment in
                 var shown = environment
                 shown.entries = environment.entries.map(\.forBotSettings)
@@ -290,9 +298,14 @@ public final class SettingsModel {
                 selectedEnvironment = list.first(where: \.isSelf)?.computer ?? list.first?.computer ?? ""
             }
         } catch is SettingsNotOffered {
+            guard read == readNumber, !Task.isCancelled else { return }
             olderMoss = true
+            listRefusal = nil
             environments = []
         } catch {
+            guard read == readNumber, !Task.isCancelled else { return }
+            olderMoss = false
+            listRefusal = (error as? SettingsRefused)?.words
             listFailed = true
             // Keep the last list shown if a refresh fails while offline or reconnecting.
         }
@@ -421,6 +434,8 @@ public final class SettingsModel {
             guard ["shape", "color", "eyes", "temper", "material"].contains(key), field.knownKind == .choice,
                   field.choices?.contains(where: { $0.value == .text(value) && !$0.confirm }) == true else { return false }
         }
+        let row = rowKey(computer: environment.computer, id: id)
+        rowErrors[row] = nil
         guard field.value != .text(value) else { return true }
         do {
             let saved = try await client.settingsSet(computer: environment.computer, id: id, value: .text(value), confirmed: false)
@@ -428,7 +443,14 @@ public final class SettingsModel {
                   selectedList?.device == environment.device else { return false }
             replace(saved, in: environment.computer)
             return true
-        } catch { return false }
+        } catch let refusal as SettingsRefused {
+            rowErrors[row] = refusal.words
+        } catch is SettingsNotOffered {
+            rowErrors[row] = phoneText("Update MOSS on this environment to change this here.")
+        } catch {
+            rowErrors[row] = phoneText("That may not have been saved. Look before you try again.")
+        }
+        return false
     }
 
     public func setToggle(_ entry: SettingsEntry, to value: Bool) async {
@@ -525,7 +547,7 @@ public final class SettingsModel {
         case nil: return nil
         case .loading: return name.map { phoneText("Loading {0}'s settings", $0) } ?? phoneText("Loading your environment's settings")
         case .away: return phoneText("{0} is off or can't be reached. Its settings show here once it's back.", name ?? phoneText("Your environment"))
-        case .failed: return name.map { phoneText("{0}'s settings didn't load.", $0) } ?? phoneText("Your environment's settings didn't load.")
+        case .failed: return listRefusal ?? name.map { phoneText("{0}'s settings didn't load.", $0) } ?? phoneText("Your environment's settings didn't load.")
         }
     }
 
@@ -533,10 +555,11 @@ public final class SettingsModel {
         guard let env = givenComputer ?? selectedList?.computer else { return }
         let key = rowKey(computer: env, id: entry.id)
         rowErrors[key] = nil
+        let sentDraft = drafts[key]
         cardKeys.remove(key)
         if let field = askingField(entry) {
             if await host.setField(entry, plugin: field.plugin, key: field.key, value: value), host.notes[entry.id] == nil {
-                drafts[key] = nil
+                if drafts[key] == sentDraft { drafts[key] = nil }
                 await reloadSettings()
             }
             rowErrors[key] = host.notes[entry.id]
@@ -546,7 +569,7 @@ public final class SettingsModel {
         do {
             let updated = try await client.settingsSet(computer: env, id: entry.id, value: value, confirmed: confirmed)
             replace(updated, in: env)
-            drafts[key] = nil
+            if drafts[key] == sentDraft { drafts[key] = nil }
         } catch let refused as SettingsRefused {
             rowErrors[key] = refused.words
         } catch is SettingsNotOffered {

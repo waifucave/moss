@@ -31,6 +31,7 @@ internal fun BotInstructions(name: String, model: BotInstructionsModel) {
     LaunchedEffect(model) { model.load() }
     Column(Modifier.fillMaxWidth().imePadding().padding(24.dp)) {
         if (model.saved == null && model.note == null) Loading { model.load() }
+        else if (model.saved == null) TextButton(onClick = { scope.launch { model.load() } }) { Text(phoneText("Try again"), color = c.text) }
         if (model.saved != null) {
             // (By the bot and its environment: two bots may have one name.)
             KeptField("instructions/${model.computer.orEmpty()}/${model.bot}", model.draft, { model.draft = it }, of = model, base = model.saved.orEmpty(), label = phoneText("Instructions"))

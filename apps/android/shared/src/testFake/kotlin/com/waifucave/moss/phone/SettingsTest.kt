@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -36,6 +37,42 @@ import org.robolectric.annotation.Config
  * older MOSS fallback, and live `settings_changed`.
  */
 class SettingsTest {
+    @Test fun typingDuringASaveKeepsTheNewDraft() = runTest {
+        val engine = FakeEngineClient()
+        lateinit var model: SettingsModel
+        val client = object : EngineClient by engine {
+            override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry {
+                model.setDraft("Desk 20", model.entry(id)!!)
+                return engine.settingsSet(computer, id, value, confirmed)
+            }
+        }
+        model = SettingsModel(client, "1")
+        model.load()
+        val entry = model.entry("account.label")!!
+        model.setDraft("Desk 2", entry)
+        model.setText(entry, "Desk 2")
+        assertEquals(SettingValue.Text("Desk 2"), model.entry(entry.id)?.value)
+        assertEquals("Desk 20", model.draft(entry))
+    }
+
+    @Test fun aLaterReadStandsWhenTheFirstOneFinishesLast() = runTest {
+        val engine = FakeEngineClient()
+        var first = true
+        lateinit var model: SettingsModel
+        val client = object : EngineClient by engine {
+            override suspend fun settingsList(computer: String?): List<SettingsComputerList> {
+                if (!first) return engine.settingsList(computer)
+                first = false
+                model.reloadSettings()
+                throw SettingsNotOffered()
+            }
+        }
+        model = SettingsModel(client, "1")
+        model.load()
+        assertFalse(model.olderMoss)
+        assertNotNull(model.entry("account.label"))
+    }
+
     @Test fun sectionsFollowListOrderFilterByAppAndSkipUnknownKinds() = runTest {
         val c = FakeEngineClient()
         val moss = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
@@ -271,6 +308,68 @@ class SettingsTest {
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class SettingsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun customizeShowsWhatTheEnvironmentSaidAndCanLoadAgain() {
+        val engine = FakeEngineClient(Scenario.quiet)
+        var first = true
+        val client = object : EngineClient by engine {
+            override suspend fun settingsList(computer: String?): List<SettingsComputerList> {
+                if (!first) return engine.settingsList(computer)
+                first = false
+                throw SettingsRefused("Settings are busy.")
+            }
+        }
+        val bot = SampleData.bots.first { it.id == "alpha" }
+        val model = SettingsModel(client, "1", editingBot = bot)
+        compose.setContent { MossTheme { SettingsScreen(model, "MOSS", {}, {}, bot = bot, only = "look") } }
+        compose.onNodeWithText("Settings are busy.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("settings-try-again").performScrollTo().performClick()
+        compose.onNodeWithTag("settings-row-bot:alpha.name").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun savingANameContinuesAfterLeavingCustomize() {
+        val engine = FakeEngineClient(Scenario.quiet)
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val client = object : EngineClient by engine {
+            override suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean): SettingsEntry {
+                started.complete(Unit)
+                answer.await()
+                return engine.settingsSet(computer, id, value, confirmed)
+            }
+        }
+        val bot = SampleData.bots.first { it.id == "alpha" }
+        val model = SettingsModel(client, "1", editingBot = bot)
+        val shown = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent { MossTheme { if (shown.value) SettingsScreen(model, "MOSS", {}, { shown.value = false }, bot = bot, only = "look") } }
+        compose.runOnIdle { model.setDraft("Meadow", model.entry("bot:alpha.name")!!) }
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertTrue(started.isCompleted)
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        assertFalse(shown.value)
+        answer.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(SettingValue.Text("Meadow"), model.entry("bot:alpha.name")?.value)
+    }
+
+    @Test fun instructionsCanBeReadAgainAfterARefusal() {
+        val engine = FakeEngineClient(Scenario.quiet)
+        var first = true
+        val client = object : EngineClient by engine {
+            override suspend fun <T> host(request: HostRequest<T>): T {
+                if (!first) return engine.host(request)
+                first = false
+                throw SettingsRefused("The instructions are busy.")
+            }
+        }
+        val model = com.waifucave.moss.phone.vm.BotInstructionsModel("alpha", client)
+        compose.setContent { MossTheme { com.waifucave.moss.phone.ui.BotInstructions("Alpha", model) } }
+        compose.onNodeWithText("The instructions are busy.").assertIsDisplayed()
+        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithTag("bot-instructions").assertIsDisplayed()
+    }
 
     @Test fun helpStaysBehindQuestionMarkAndOlderMossShowsPlainLine() {
         val c = FakeEngineClient()
