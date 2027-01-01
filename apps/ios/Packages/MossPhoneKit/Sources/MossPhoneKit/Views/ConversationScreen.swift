@@ -306,7 +306,7 @@ public struct ConversationScreen: View {
                             } else {
                                 let retry = waitingCards.isEmpty && !model.reconnecting ? model.retry : nil
                                 TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting && retry == nil ? model.activeTool : nil, retry: retry, since: model.turnBegan, screen: screen)
-                                    .modifier(ReadsAsTurn(line: retry?.line ?? model.turnLine ?? phoneText("{0} is {1}", speaker, botMood.rawValue), screen: screen, id: "session-turn-dots", does: retry == nil))
+                                    .modifier(ReadsAsTurn(line: retry?.line ?? model.turnLine ?? phoneText("{0} is {1}", speaker, botMood.rawValue), screen: screen, id: "session-turn-dots"))
                             }
                             Spacer(minLength: 0)
                         }

@@ -56,8 +56,8 @@ class ConversationModel(
         data class OfSession(val session: SessionRow) : Source()
     }
 
-    /** The computer it uses now (`ComputerCard`). */
-    internal val computer = ComputerInUse(when (source) { is Source.OfBot -> ScreenWorker.OfBot(source.bot.id); is Source.OfSession -> ScreenWorker.OfSession(source.session.id) }, client)
+    /** The computer it uses now (`AroundScreen`). */
+    internal val computer = ComputerInUse(when (source) { is Source.OfBot -> ScreenWorker.OfBot(source.bot.id); is Source.OfSession -> ScreenWorker.OfSession(source.session.id) }, client, changes = { movedRevision++ })
 
     /** What the library says of the files in this conversation. */
     val keptFiles = KeptFiles(client)
@@ -812,7 +812,9 @@ class ConversationModel(
         val asked = question
         if (source is Source.OfBot && asked != null && staged.isEmpty() && stagedFiles.isEmpty() && quote == null && answering == null && openThread == null) {
             val taken = draft
-            if (!answerQuestion(asked.callId, runOf(asked).withWords(body))) return false
+            // These words leave the field like any others.
+            awaitingEcho++
+            if (!answerQuestion(asked.callId, runOf(asked).withWords(body))) { awaitingEcho = (awaitingEcho - 1).coerceAtLeast(0); return false }
             sentRevision++
             draft = if (draft == taken) "" else draft.removePrefix(taken)
             return true
@@ -1460,7 +1462,7 @@ class ConversationModel(
     }
 
     /** How far a bot's open question is answered in the conversation. A new question begins anew: nothing picked for one is ever shown, or sent, for another. */
-    fun runOf(of: AskQuestion): QuestionRun = begun(of) { QuestionRun(of) }
+    fun runOf(of: AskQuestion): QuestionRun = begun(of) { QuestionRun(of) { movedRevision++ } }
     /** The same of an agent's question or its finished plan. */
     fun codeRunOf(of: AskQuestion): CodeQuestionRun = begun(of) { CodeQuestionRun(of) }
     /** The answer the card on show holds: it stands on it until the card has gone. */
@@ -1472,6 +1474,8 @@ class ConversationModel(
             ?: begin().also { onCard = it; if (question?.callId == of.callId) begunAnswers.setAnswer(it, hostID, draftSessionID) }
     /** The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes. */
     private fun asks(q: AskQuestion?) {
+        // A bot's question stands in its chat: the bubbles make room as it comes or goes.
+        if (source is Source.OfBot && q?.callId != question?.callId) movedRevision++
         question = q
         if (begunAnswers.answer(hostID, draftSessionID)?.let { it.question.callId != q?.callId } == true) begunAnswers.setAnswer(null, hostID, draftSessionID)
     }

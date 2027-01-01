@@ -52,15 +52,15 @@ private fun ThinkingDots(small: Boolean = false, /** The person's own, over a co
 }
 
 @Composable
-internal fun TurnBubble(label: String, afterUser: Boolean = false, /** The request is tried again: the dots say so, with the time since [since]. */ retry: TurnRetry? = null, since: Long? = null) {
-    Row(Modifier.padding(top = if (afterUser) 12.dp else 0.dp).background(MossTheme.colors.botBubble, BUBBLE_SHAPE)
-        .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).testTag("thinking-bubble").semantics {
-            contentDescription = retry?.line ?: label
-            liveRegion = LiveRegionMode.Polite
-        }, verticalAlignment = Alignment.CenterVertically) {
+internal fun TurnBubble(label: String, afterUser: Boolean = false, /** The request is tried again: the dots say so, with the time since [since]. */ retry: TurnRetry? = null, since: Long? = null,
+    /** While the computer is used: the screen this bubble closes round. */ screen: ScreenInBubble? = null) {
+    val held = screen?.held
+    AroundScreen(screen, Modifier.padding(top = if (afterUser) 12.dp else 0.dp), retry?.line ?: label) { round -> Row((if (round) Modifier else Modifier.background(MossTheme.colors.botBubble, BUBBLE_SHAPE))
+        .readsAsTurn(retry?.line ?: label, screen).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical), verticalAlignment = Alignment.CenterVertically) {
+        if (held != null) { Text(held, style = MossType.chat, color = MossTheme.colors.quiet); return@Row }
         ThinkingDots()
         if (retry != null) RetryWords(retry, since, Modifier.padding(start = 12.dp).clearAndSetSemantics {})
-    }
+    } }
 }
 
 @Composable

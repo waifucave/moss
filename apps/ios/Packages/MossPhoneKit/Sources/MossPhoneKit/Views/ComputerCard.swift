@@ -70,8 +70,6 @@ struct ReadsAsTurn: ViewModifier {
     let line: String
     let screen: ScreenInBubble?
     let id: String
-    /// What it does there is read in the line's place, where it said so: a coding session's dots have no words.
-    var does = false
     func body(content: Content) -> some View {
         content.accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: words))
@@ -82,7 +80,8 @@ struct ReadsAsTurn: ViewModifier {
     }
     private var words: String {
         guard let screen else { return line }
-        return screen.held ?? "\(screen.computer.line(screen.name)): \((does ? screen.computer.now?.doing : nil) ?? line)"
+        // What it does there, where it said so.
+        return screen.held ?? "\(screen.computer.line(screen.name)): \(screen.computer.now?.doing ?? line)"
     }
 }
 

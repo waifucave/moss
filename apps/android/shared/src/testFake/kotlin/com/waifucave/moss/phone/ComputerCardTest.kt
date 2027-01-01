@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -25,7 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The card of a computer in use: the last thing in the chat while a bot or a coding session is at it. */
+/** The computer in use: the thinking bubble closes round its screen and is the last thing in the chat while a bot or a coding session is at it. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xhdpi")
@@ -51,7 +52,11 @@ class ComputerCardTest {
         compose.runOnIdle { c.step("s_ember", "Choosing the seats") }
         compose.waitUntil(15_000) { compose.waitForIdle(); has(hasTestTag("thinking-bubble")) && has(hasTestTag("computer-card-picture")) }
         val card = compose.onNodeWithTag("computer-card").getUnclippedBoundsInRoot()
-        assertTrue("under the thinking bubble", card.top >= compose.onNodeWithTag("thinking-bubble").getUnclippedBoundsInRoot().bottom)
+        val line = compose.onNodeWithTag("thinking-bubble", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val picture = compose.onNodeWithTag("computer-card-picture", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("its line is on top, in it", line.top == card.top && line.left == card.left && line.bottom <= picture.top)
+        assertTrue("the picture goes to its foot, from edge to edge", picture.bottom == card.bottom && picture.left == card.left && picture.right == card.right)
+        assertEquals("no environment is named on it", 0, compose.onAllNodesWithText("Studio", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
         assertTrue("as wide as the chat", card.right - card.left > 412.dp - 48.dp)
         // What is said meanwhile comes in over it.
         compose.runOnIdle { c.reply("s_ember", "There are two seats beside each other.") }
@@ -59,6 +64,36 @@ class ComputerCardTest {
         assertTrue(compose.onNodeWithTag("computer-card").getUnclippedBoundsInRoot().top >= compose.onNodeWithText("There are two seats beside each other.").getUnclippedBoundsInRoot().bottom)
         compose.runOnIdle { c.finishTurn("s_ember", "Booked."); c.endWork(ScreenWorker.OfBot("ember")) }
         compose.waitUntil(15_000) { compose.waitForIdle(); !has(hasTestTag("computer-card")) }
+    }
+
+    /** Before the first picture it is the thinking bubble as it always is, without a rim; then the rim goes round the line and the screen. */
+    @Test fun theRimIsThereOnlyWithAPicture() {
+        val work = ScreenWork(ScreenWorker.OfBot("ember"), SampleData.computerName, doing = "Looking for a train on Coast Railway", picture = 2)
+        val c = open { setWork(work.copy(picture = null)) }
+        compose.runOnIdle { c.step("s_ember", "Choosing the seats") }
+        card("Ember is using Studio")
+        // (At the middle of its leading edge, and well inside it.)
+        fun edge(): Pair<Int, Int> = compose.onNodeWithTag("computer-card").captureToImage().asAndroidBitmap().let { it.getPixel(0, 48) to it.getPixel(16, 48) }
+        val plain = compose.onNodeWithTag("computer-card").getUnclippedBoundsInRoot()
+        assertFalse(has(hasTestTag("computer-card-picture")))
+        assertTrue("as wide as its words", plain.right - plain.left < 300.dp)
+        edge().let { (rim, ground) -> assertEquals("no rim", ground, rim) }
+        compose.runOnIdle { c.setWork(work, (FakeScreenSamples.pieces(1440, 900)[1] as TabPiece.Frame).data) }
+        compose.waitUntil(15_000) { compose.waitForIdle(); has(hasTestTag("computer-card-picture")) }
+        edge().let { (rim, ground) -> assertNotEquals("a rim", ground, rim) }
+        val line = compose.onNodeWithTag("thinking-bubble", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals("the line is as high as the bubble alone", (plain.bottom - plain.top).value, (line.bottom - line.top).value, 1f)
+    }
+
+    /** While somebody has control the line says who, whole with the largest letters too. */
+    @Test fun whoeverHasControlIsOnTheLine() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        val c = open()
+        card("Ember is using Studio")
+        compose.runOnIdle { c.setWork(ScreenWork(ScreenWorker.OfBot("ember"), SampleData.computerName, picture = 2, taken = ScreenWork.Taken(by = "iPad")), (FakeScreenSamples.pieces(1440, 900)[1] as TabPiece.Frame).data) }
+        card("Your iPad has control of Studio")
+        val drawn = compose.onNodeWithTag("thinking-bubble", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("it goes on in the next line", drawn.bottom - drawn.top > 90.dp)
     }
 
     @Test fun aPressOpensThePageWhereThePersonTakesOver() {

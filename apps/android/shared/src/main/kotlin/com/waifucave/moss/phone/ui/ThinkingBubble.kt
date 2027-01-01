@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -36,11 +37,17 @@ private const val LIGHT_EVERY = 20L
  * bot is still at it. Out of sight, and without motion, the words simply change. TalkBack hears whole steps, one every few seconds.
  */
 @Composable
-internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = Modifier) {
+internal fun ThinkingBubble(/** None: the bot is saying something while it uses the computer, and the words before stay. */ step: String?, room: ChatRoom?, modifier: Modifier = Modifier,
+    /** While the computer is used: the screen this bubble closes round. */ screen: ScreenInBubble? = null) {
     val c = MossTheme.colors
     val words = remember { StepWords() }
+    val held = screen?.held
+    @Suppress("NAME_SHADOWING") val step = held ?: step ?: words.said ?: phoneText("Using the computer")
+    if (held == null) words.said = step
     var size by remember { mutableStateOf(Size.Zero) }
     var seen by remember { mutableStateOf(true) }
+    // (While somebody has control it waits: no light.)
+    val lights = held == null
     val runs = seen && inFront() && !LocalStill.current && !animationsOff()
     // How it is drawn now: on its way to its size, or there.
     val drawn = { size.copy(width = words.start + (size.width - words.start) * words.change.floatValue) }
@@ -54,7 +61,7 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
         words.light.floatValue = Float.NaN
         words.step = step
     }
-    LaunchedEffect(step, runs) {
+    LaunchedEffect(step, runs, lights) {
         words.light.floatValue = Float.NaN
         if (runs && words.change.floatValue < 1f) {
             val began = Uptime.now()
@@ -67,7 +74,7 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
         }
         words.change.floatValue = 1f
         words.before = null
-        if (!runs) return@LaunchedEffect
+        if (!runs || !lights) return@LaunchedEffect
         while (true) {
             delay(WrittenStep.REST)
             val began = Uptime.now()
@@ -81,7 +88,8 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
             words.light.floatValue = Float.NaN
         }
     }
-    if (room != null) DisposableEffect(room) {
+    // With a screen in it, it doesn't become the next message.
+    if (room != null && screen?.computer?.stays != true) DisposableEffect(room) {
         val mine: () -> Becoming? = { Becoming(drawn(), words.step.orEmpty()) }
         room.thinking = mine
         onDispose { if (room.thinking === mine) room.thinking = null }
@@ -94,18 +102,18 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
         told = step
         toldAt[0] = SystemClock.uptimeMillis()
     }
-    BoxWithConstraints(modifier.trackVisibility { seen = it }.testTag("thinking-bubble").semantics {
-        contentDescription = told
-        liveRegion = LiveRegionMode.Polite
-    }) {
-        val most = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)
+    AroundScreen(screen, modifier.trackVisibility { seen = it }, told) { round -> BoxWithConstraints(Modifier.readsAsTurn(told, screen)) {
+        val most = if (round) maxWidth else ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)
         val ground = remember { Path() }
-        Box(Modifier.widthIn(min = 48.dp, max = most).onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
+        // Who has control names a computer at its end: it goes on in the next line whatever the letters' size.
+        if (held != null) Box((if (round) Modifier else Modifier.widthIn(max = most).background(c.botBubble, BUBBLE_SHAPE)).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)) {
+            Text(held, style = MossType.chat, color = c.quiet)
+        } else Box(Modifier.widthIn(min = 48.dp, max = most).onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }
             .drawWithContent {
                 val now = drawn().let { if (it.height > 0) it else this.size }
                 ground.rewind()
                 ground.addRoundRect(RoundRect(Rect(Offset.Zero, now), CornerRadius(BUBBLE_RADIUS.toPx())))
-                drawPath(ground, c.botBubble)
+                if (!round) drawPath(ground, c.botBubble)
                 clipPath(ground) { this@drawWithContent.drawContent() }
             }
             .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).clearAndSetSemantics {}) {
@@ -118,7 +126,7 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
             }
             StepText(step, Modifier.focused { words.change.floatValue }.lit(words, if (c.dark) Color.White else Color.White.copy(alpha = .62f)))
         }
-    }
+    } }
 }
 
 /** A step's words on their one line; what is cut fades at its end. */
