@@ -303,6 +303,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       return v === undefined ? undefined : (v.features ?? []);
     },
     ...(o.carry ? { carry: o.carry } : {}), ...(o.tell ? { tell: o.tell } : {}),
+    linkName: (device) => links?.registry.get(device)?.computer,
     request: async (device, method, params) => {
       if (links === undefined) throw new Error("no links");
       const link = await links.transport.connect(device);

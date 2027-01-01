@@ -23,6 +23,8 @@ export const holdsAll = (record: readonly SettingsRecordEntry[]): boolean => rec
 
 interface Whole {
   entries?: SettingsEntry[];
+  /** How large they are as they are sent on. */
+  bytes: number;
   asOf?: number;
   /** Nothing changed there since it was asked. */
   current: boolean;
@@ -33,6 +35,9 @@ interface Whole {
   older?: true;
   failed?: string;
 }
+
+/** An environment: its name here, and the one its link knows it by. */
+interface There { name: string; linkName: string; device: string }
 
 export interface WholeListsOptions {
   /** The person's own call on `computer` (`KeptThere.carry`); undefined while it can't be made yet. */
@@ -76,23 +81,23 @@ export class WholeLists {
 
   /** The list of an environment that can be reached now, or undefined where the copy is what there is. `copy`: what is shown of it otherwise.
    *  `once`: the reader doesn't hear a change (the terminal, a tool), so it waits a while for the answer. */
-  async read(c: { name: string; device: string }, copy: readonly SettingsEntry[], once: boolean): Promise<{ entries: SettingsEntry[]; asOf?: number } | undefined> {
+  async read(c: There, copy: readonly SettingsEntry[], once: boolean): Promise<{ entries: SettingsEntry[]; bytes: number; asOf?: number } | undefined> {
     let w = this.#of.get(c.device);
-    if (w === undefined) this.#of.set(c.device, w = { current: false, moved: 0 });
+    if (w === undefined) this.#of.set(c.device, w = { bytes: 0, current: false, moved: 0 });
     if (!w.current && w.older !== true) {
       const mine = w;
       const asking = w.asking ??= this.#ask(c, mine, copy).finally(() => { delete mine.asking; });
       if (once || w.entries !== undefined) await within(asking, once ? ONCE_MS : AGAIN_MS);
     }
-    return w.entries === undefined ? undefined : { entries: w.entries, ...(w.asOf === undefined ? {} : { asOf: w.asOf }) };
+    return w.entries === undefined ? undefined : { entries: w.entries, bytes: w.bytes, ...(w.asOf === undefined ? {} : { asOf: w.asOf }) };
   }
 
-  async #ask(c: { name: string; device: string }, w: Whole, copy: readonly SettingsEntry[]): Promise<void> {
+  async #ask(c: There, w: Whole, copy: readonly SettingsEntry[]): Promise<void> {
     const { moved } = w;
     let got: ReturnType<typeof entriesOf>, late: ReturnType<typeof setTimeout> | undefined, failed: string | undefined;
     try {
       const said = await Promise.race([
-        this.o.carry?.(c.name, "settings.list", { computer: c.name }, async () => { w.older = true; return undefined; }),
+        this.o.carry?.(c.linkName, "settings.list", { computer: c.linkName }, async () => { w.older = true; return undefined; }),
         new Promise<never>((_done, no) => { late = setTimeout(() => no(new Error("no answer in time")), this.o.askMs ?? ASK_MS); }),
       ]);
       got = entriesOf(said, c.device);
@@ -105,7 +110,7 @@ export class WholeLists {
     if (this.#of.get(c.device) !== w) return;
     const ids = differing(w.entries ?? copy, got?.entries ?? copy);
     w.current = got !== undefined && w.moved === moved;
-    if (got === undefined) { delete w.entries; delete w.asOf; } else { w.entries = got.entries; if (got.asOf === undefined) delete w.asOf; else w.asOf = got.asOf; }
+    if (got === undefined) { delete w.entries; delete w.asOf; } else { w.entries = got.entries; w.bytes = Buffer.byteLength(JSON.stringify(got.entries)); if (got.asOf === undefined) delete w.asOf; else w.asOf = got.asOf; }
     if (ids.length > 0 || (got !== undefined && !w.current)) this.o.changed(c.name, ids);
   }
 

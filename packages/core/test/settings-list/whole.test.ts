@@ -15,6 +15,8 @@ import { deviceOfComputer } from "../../src/links/bot-relay";
 import { makeLinkCluster } from "../../src/links/testing";
 import { actHere, KeptThere } from "../../src/sessions/kept-there";
 import { settingsListMethods } from "../../src/settings-list/rpc";
+import { SettingsList } from "../../src/settings-list/service";
+import type { SettingsCaller } from "../../src/settings-list/who";
 import { holdsAll, SettingsChangedThere, WholeLists } from "../../src/settings-list/whole";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 
@@ -46,9 +48,11 @@ async function world(names: readonly string[], older: readonly string[] = []) {
     const values: Record<string, string> = {}, asked: string[] = [], events: { computer: string; ids: string[] }[] = [];
     /** What the other environments' calls wait for here. */
     const gate: { hold?: Promise<unknown> } = {};
+    /** What the person calls the others here. */
+    const renamed: Record<string, string> = {};
     const registry = {
       self: () => ({ name, device: d.id, os: "macos", level: "ask-risky" }),
-      list: () => names.map((n) => ({ name: n, device: c.devices.get(n)!.id, isMain: n === "Studio", state: n === name || d.transport.links().some((l) => l.up && l.peer === c.devices.get(n)!.id) ? "online" : "offline" })),
+      list: () => names.map((n) => ({ name: renamed[n] ?? n, device: c.devices.get(n)!.id, isMain: n === "Studio", state: n === name || d.transport.links().some((l) => l.up && l.peer === c.devices.get(n)!.id) ? "online" : "offline" })),
       setLevel: async () => {},
     };
     const fields = (id: string) => Array.from({ length: FIELDS }, (_, k) => k === 0
@@ -91,7 +95,7 @@ async function world(names: readonly string[], older: readonly string[] = []) {
       const r = SETTINGS_LIST_METHODS.settingsList.result.parse(await methods["settings.list"]!(one ? { computer } : {}, { caller }));
       return r.computers.find((x) => x.computer === computer)!;
     };
-    return { d, wire, methods, values, asked, events, gate, read };
+    return { d, wire, methods, values, asked, events, gate, renamed, read };
   };
   return { c, make };
 }
@@ -148,6 +152,15 @@ describe("another environment's settings, more than its record holds", () => {
       await until("the word of the change", () => studio.events.some((e) => e.computer === "Beta"));
       await until("the new value", async () => valueOf(await studio.read("Beta"), id) === value);
     }
+  });
+
+  test("one the person gave another name here is asked, and heard, by its own", async () => {
+    const { studio, beta } = await pair();
+    studio.renamed["Beta"] = "Attic";
+    const id = "plugin:test/p39.f7";
+    expect(valueOf(await studio.read("Attic", APP, true), id)).toBe("first");
+    await beta.wire.list.set({ kind: "app" }, { computer: "Beta", id, value: "second" });
+    await until("the new value", async () => valueOf(await studio.read("Attic"), id) === "second");
   });
 
   test("a change made there from here shows at the next look", async () => {
@@ -210,11 +223,27 @@ describe("another environment's settings, more than its record holds", () => {
   });
 });
 
+test("a phone is given whole lists as far as one answer to it holds them, and the copy of the rest; the app is given all", async () => {
+  const id = (c: string) => c.repeat(32), entry = (i: number) => ({ id: `x${i}`, section: "account", title: `X ${i}`, apps: ["moss"], kind: "text", value: "v".repeat(8_000), belongs: "computer", rule: "open" });
+  const names = ["Attic", "Beta", "Cellar"], devices = Object.fromEntries(names.map((n) => [n, id(n[0]!.toLowerCase())]));
+  const entries = Array.from({ length: 120 }, (_, i) => { const { rule: _rule, ...e } = entry(i); return { ...e, change: "yes", asOf: 5 }; });
+  const list = new SettingsList({
+    sources: {} as never, computers: () => names.map((name) => ({ name, device: devices[name]!, self: false, online: true })),
+    peerFeatures: () => [LINK_FEATURE_SETTINGS], request: async () => ({}), emit() {}, now: () => 1,
+    store: { read: () => Object.fromEntries(names.map((n) => [devices[n]!, { text: JSON.stringify([entry(0)]), at: 1 }])), write() {} },
+    carry: async (computer) => ({ computers: [{ computer, device: devices[computer], self: true, online: true, entries }] }),
+  });
+  const sizes = async (caller: SettingsCaller, computer?: string) => (await list.list(caller, computer)).map((x) => x.entries.length);
+  for (const n of names) expect(await sizes({ kind: "app" }, n)).toEqual([120]);
+  expect(await sizes({ kind: "app" })).toEqual([120, 120, 120]);
+  expect(await sizes({ kind: "phone", device: id("f") })).toEqual([120, 120, 1]);
+});
+
 test("one that doesn't answer in time is let go: the copy stays, and the next look asks again", async () => {
   let asked = 0;
   const changed: string[][] = [];
   const lists = new WholeLists({ askMs: 20, carry: () => { asked++; return new Promise(() => {}); }, changed: (_c, ids) => void changed.push(ids) });
-  const beta = { name: "Beta", device: "b".repeat(32) };
+  const beta = { name: "Beta", linkName: "Beta", device: "b".repeat(32) };
   for (let i = 1; i <= 2; i++) {
     expect(await lists.read(beta, [], true)).toBeUndefined();
     expect(asked).toBe(i);

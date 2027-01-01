@@ -46,6 +46,8 @@ export interface SettingsListOptions {
   peerFeatures(device: string): readonly string[] | undefined;
   /** The call made on another environment, as the person's, by the one door (`KeptThere.carry`), once the sessions are up. */
   carry?(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> | undefined;
+  /** What an environment is called by its own device's record: the person may have renamed it here. */
+  linkName?(device: string): string | undefined;
   /** Says to another environment, which asked for this one's list, that it changed (`SettingsChangedThere`). */
   tell?(computer: string): Promise<unknown> | undefined;
   /** One request over the link to another environment whose MOSS is older. */
@@ -78,6 +80,9 @@ export interface SettingsRecordStore {
 export const SETTINGS_RECORD_MAX_BYTES = 60 * 1024;
 /** The most entries one environment's list may have (the answer's own cap). */
 const SETTINGS_ENTRIES_MAX = 512;
+
+/** The most the other environments' whole lists may have in one answer to a phone. */
+const PHONE_WHOLES_MAX_BYTES = 2 * 1024 * 1024;
 
 const RecordText = z.array(z.unknown()).max(512);
 /** A record's rule as a class. The rule is an open string: one this MOSS doesn't know (a newer MOSS's) is read as
@@ -186,9 +191,12 @@ export class SettingsList {
 
   /** `computer` says that its list changed, or a change was made there from here: what is open reads it again. */
   changedThere(computer: string): void {
-    const c = this.#o.computers().find((x) => !x.self && x.name.toLowerCase() === computer.toLowerCase());
+    const want = computer.toLowerCase();
+    const c = this.#o.computers().find((x) => !x.self && (x.name.toLowerCase() === want || this.#linkName(x).toLowerCase() === want));
     if (c !== undefined && this.#wholes.moved(c.device)) this.#changedThere(c.name, []);
   }
+
+  #linkName(c: SettingsComputer): string { return this.#o.linkName?.(c.device) ?? c.name; }
 
   /** The link to another environment went: its record's copy is what there is of it. */
   away(device: string): void {
@@ -211,7 +219,7 @@ export class SettingsList {
       const c = this.#o.computers().find((x) => x.device === device);
       if (c === undefined) continue;
       // (It didn't take it: the next change is told again, or its link is gone and it asks anew.)
-      this.#o.tell?.(c.name)?.catch(() => { this.#askers.add(device); });
+      this.#o.tell?.(this.#linkName(c))?.catch(() => { this.#askers.add(device); });
     }
   }
 
@@ -331,7 +339,7 @@ export class SettingsList {
     const out: SettingsComputerList[] = [];
     // The terminal and a tool name one environment, or read once: they hear no change.
     const once = computer !== undefined || caller.kind === "cli";
-    const wholes: Promise<void>[] = [];
+    const wholes: { row: SettingsComputerList; whole: ReturnType<WholeLists["read"]> }[] = [];
     for (const c of computers) {
       if (want !== undefined && c.device !== want.device) continue;
       if (c.self) {
@@ -358,9 +366,17 @@ export class SettingsList {
       const row: SettingsComputerList = { computer: c.name, device: c.device, self: false, online: c.online, ...(older ? { older: true as const } : {}), ...(asOf !== undefined ? { asOf } : {}), entries };
       out.push(row);
       if (blocked || features === undefined || holdsAll(record)) { this.#wholes.drop(c.device); continue; }
-      wholes.push(this.#wholes.read(c, entries, once).then((whole) => { if (whole !== undefined) Object.assign(row, whole); }));
+      wholes.push({ row, whole: this.#wholes.read({ ...c, linkName: this.#linkName(c) }, entries, once) });
     }
-    await Promise.all(wholes);
+    // A phone takes one answer of at most 4 MiB, or none of it: what goes past this shows as its copy there.
+    let room = caller.kind === "phone" ? PHONE_WHOLES_MAX_BYTES : Infinity;
+    for (const { row, whole } of wholes) {
+      const w = await whole;
+      if (w === undefined || w.bytes > room) continue;
+      room -= w.bytes;
+      row.entries = w.entries;
+      if (w.asOf !== undefined) row.asOf = w.asOf;
+    }
     return out;
   }
 
@@ -595,8 +611,10 @@ export class SettingsList {
         const all = this.#o.store.read();
         if (value === undefined) delete all[id];
         else all[id] = { ...all[id], text: value, at: this.#o.now() };
-        await this.#o.store.write(all);
+        const written = this.#o.store.write(all);
+        // (A read sees the record from here on, so what was asked before it isn't current any more.)
         if (value === undefined) this.#wholes.drop(id); else this.#wholes.moved(id);
+        await written;
         const c = this.#o.computers().find((x) => x.device === id);
         if (c !== undefined) this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: c.name, ids: value === undefined ? [] : recordEntries(value).map((e) => e.id).slice(0, 512) });
       },
