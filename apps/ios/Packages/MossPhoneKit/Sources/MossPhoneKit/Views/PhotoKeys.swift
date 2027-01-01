@@ -113,14 +113,15 @@ struct PhotoPanel: View {
     /// Up to under the message box, which stands under the conversation's own bar.
     private var free: CGFloat { (room > 0 ? room : 760) - (letters.isAccessibilitySize ? max(96, head - bounds.minY) : 96) - box }
     /// As high as the keyboard. Where large letters leave less room the photos give way, never the message box.
-    private var low: CGFloat { min(keys.height, max(Self.least, free)) }
+    private var low: CGFloat { min(keys.height, max(min(Self.least, (room > 0 ? room : 760) - box - ComposerMetrics.lift), free)) }
+    /// (Less only where even that would go off the screen: the smallest phone, the largest letters, and pictures in the message.)
     private static let least: CGFloat = 200
     /// While a word is written there is always a strip of photos and the word's field over the keys.
     private var highest: CGFloat { max(low, free, writing ? underKeys + 80 : 0) }
     private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
-        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0)
+        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, search: words, again: searches > 0)
             .id(searches)
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
@@ -214,8 +215,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
     /// The picker lets one more be pressed than the message takes: that one is refused in words, as a file too many is. (With none, any number could be.)
     private var limit: Int { most + 1 }
     let tint: UIColor
-    /// Pulled up. Back at the keyboard's height it sets five in a row again.
-    let tall: Bool
     let search: String?
     /// It comes after a search, while the card may still be on its way down.
     let again: Bool
@@ -243,11 +242,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         if p.view.tintColor != tint { p.view.tintColor = tint }
         let gone = c.sent.filter { id in !picked.contains { $0.id == id } }
         if !gone.isEmpty { c.sent.removeAll { gone.contains($0) }; p.deselectAssets(withIdentifiers: gone) }
-        if c.tall != tall {
-            c.tall = tall
-            // (Pulled up again meanwhile it still has its three: closer it would be a single one.)
-            if !tall { Task { [weak p, weak c] in try? await Task.sleep(for: .milliseconds(420)); if c?.tall == false { p?.zoomIn() } } }
-        }
         if c.search != search || c.most != most {
             c.search = search; c.most = most
             var now = PHPickerConfiguration.Update()
@@ -263,12 +257,11 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         /// What the picker shows as picked.
         var sent: [String] = []
         var search: String?
-        var tall = false
         var most: Int
         /// At a keyboard's height the picker sets five small photos in a row; once closer it is three, and once closer again a single one. It hears that only when it has come up, which its
         /// view shows by what it then holds: within a moment on a phone, after ten seconds on a busy machine. A step that comes while another runs is lost. As long as Apple's note about
         /// private access isn't answered it has three by itself, and it doesn't say how many it shows: until a photo was picked here once it is brought as close as it goes, and from there
-        /// one back. Then it is shown. (One that hasn't come after fifteen seconds is shown as it is: it says itself that it loads, or what is wrong.)
+        /// one back. Then it is shown, and it keeps its three at any height. (One that hasn't come after fifteen seconds is shown as it is: it says itself that it loads, or what is wrong.)
         func opens(_ p: PHPickerViewController) {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }

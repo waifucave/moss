@@ -144,6 +144,14 @@ final class PhotoKeysUITests: XCTestCase {
         openPhotos()
         answersTheNote()
         picture("again")
+        // Pulled up and lowered again they stand as before.
+        app.buttons["Show more photos"].tap()
+        XCTAssertTrue(app.buttons["Show fewer photos"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        app.buttons["Show fewer photos"].tap()
+        XCTAssertTrue(app.buttons["Show more photos"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        picture("low-picked")
         press(1)
         holds("it was known as picked") { self.carried == 0 }
         press(5)
@@ -203,6 +211,8 @@ final class PhotoKeysUITests: XCTestCase {
         holds("and low again") { abs(self.card.frame.height - after) < 2 }
         Thread.sleep(forTimeInterval: 1.5)
         picture("low")
+        press(5)
+        holds("still three in a row: the sixth ends the second one") { self.carried == 1 }
     }
 
     private func audit(largest: Bool, dark: Bool = false) throws {
@@ -246,7 +256,7 @@ final class PhotoKeysUITests: XCTestCase {
                 try shot(what + "-up")
                 XCTAssertLessThanOrEqual(field.frame.maxY, card.frame.minY + 1, "the message box keeps its room over them")
                 app.buttons["Show fewer photos"].tap()
-                Thread.sleep(forTimeInterval: 1)
+                try shot(what + "-low")
                 app.buttons["Search photos"].tap()
                 XCTAssertTrue(keys.waitForExistence(timeout: 10))
                 try shot(what + "-search")

@@ -280,7 +280,8 @@ final class SmallestPhoneUITests: XCTestCase {
         let photos = item("photo-panel")
         XCTAssertTrue(photos.waitForExistence(timeout: 40))
         stands(photos, "photos")
-        XCTAssertGreaterThan(photos.frame.height, 180)
+        XCTAssertGreaterThan(photos.frame.height, 140)
+        XCTAssertLessThanOrEqual(photos.frame.maxY, screen.maxY + 8, "the photos end where the screen does")
         XCTAssertTrue(app.buttons["Close photos"].isHittable && app.buttons["Search photos"].isHittable)
         // Pulled up as well, and while a photo is looked for.
         press(app.buttons["Show more photos"].firstMatch)

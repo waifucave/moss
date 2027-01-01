@@ -978,7 +978,8 @@ struct ComposerView: View {
                             .buttonStyle(.plain).accessibilityLabel("Show picture")
                         }
                         Button { model.unstage(image) } label: {
-                            MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
+                            // The sign doesn't grow over the small picture it takes out.
+                            MossGlyph(.close, size: 14).dynamicTypeSize(...ComposerMetrics.iconCap).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
                         }
                         .buttonStyle(.plain).offset(x: 6, y: -6)
                         .accessibilityLabel("Remove picture")
