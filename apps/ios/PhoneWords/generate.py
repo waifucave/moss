@@ -253,12 +253,26 @@ def notice_catalogs(table, check):
     swift = [header, 'enum NoticeCatalog {', '    static let patterns: [String: [String]] = [',
              *[f'        "{code}": [{row}],' for code, row in rows.items()], '    ]',
              '    static let told: [String: (String, [String])] = [', *[f'        "{key}": ({english}, [{", ".join(names)}]),' for key, english, names in told], '    ]', '}', '']
+    # A card outside a conversation names its question in the title. Only whole
+    # headings and known questions with one name can be read without the card.
+    cards, translated = [json.loads((apps.parent / f'packages/app-release/src/locales/{lang}.json').read_text(encoding='utf-8'))['strings'] for lang in ('en', 'ja')]
+    headings = {text: translated[key] for key, text in cards.items() if key.startswith('moss.card.') and
+                (text.endswith('?') or text in ('Device removed', 'Main environment changed')) and len(text) <= 120 and '{' not in text}
+    named = {text: translated[key] for key, text in cards.items() if key.startswith('moss.card.s.') and
+             text.endswith('?') and text.count('{') == 1 and '{a}' in text and '{a}' in translated[key]}
+    named['Allow {a}?'] = '{a}を許可しますか？'
+    patterns = sorted(named, key=len, reverse=True)
     # The program that opens an iPhone's push has no other words with it.
     push = [header, 'enum AlertCatalog {', '    static let japanese: [String: String] = [',
-            *[f'        "alert.{part}": {quote(ja["moss.kit.alert." + part])},' for part in alerts], '    ]', '}', '']
+            *[f'        "alert.{part}": {quote(ja["moss.kit.alert." + part])},' for part in alerts], '    ]',
+            '    static let headings: [String: String] = [', *[f'        {quote(k)}: {quote(v)},' for k, v in headings.items()], '    ]',
+            '    static let named: [(String, String, String)] = [',
+            *[f'        ({quote(k.split("{a}")[0])}, {quote(k.split("{a}")[1])}, {quote(named[k])}),' for k in patterns], '    ]', '}', '']
     kotlin = [header, 'package com.waifucave.moss.phone.ui', '', 'internal object NoticeCatalog {', '    val patterns = mapOf(',
               *[f'        "{code}" to listOf({row}),' for code, row in rows.items()], '    )',
-              '    val told = mapOf(', *[f'        "{key}" to Pair({english}, listOf<String>({", ".join(names)})),' for key, english, names in told], '    )', '}', '']
+              '    val told = mapOf(', *[f'        "{key}" to Pair({english}, listOf<String>({", ".join(names)})),' for key, english, names in told], '    )',
+              '    val headings = mapOf(', *[f'        {quote(k)} to {quote(v)},' for k, v in headings.items()], '    )',
+              '    val named = listOf(', *[f'        Triple({quote(k.split("{a}")[0])}, {quote(k.split("{a}")[1])}, {quote(named[k])}),' for k in patterns], '    )', '}', '']
     for dest, data in ((words.parents[1] / 'NoticeCatalog.swift', swift),
                        (apps / 'ios/Packages/MossEngineCore/Sources/MossEngineCore/AlertCatalog.swift', push),
                        (apps / 'android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/NoticeCatalog.kt', kotlin)):
