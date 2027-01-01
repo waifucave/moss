@@ -120,7 +120,7 @@ struct SettingsFilePage: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { leaving = true }.accessibilityIdentifier("settings-file-cancel")
                         .confirmationDialog(phoneText("Save your changes to {0}?", phoneText("Settings file")), isPresented: $leaving, titleVisibility: .visible) {
-                            Button("Save") { Task { if await edit.save() { dismiss() } } }
+                            Button("Save") { Task { if await edit.save(), !edit.dirty { dismiss() } } }
                             Button("Don’t save", role: .destructive) { dismiss() }
                             Button("Keep editing", role: .cancel) {}
                         }
