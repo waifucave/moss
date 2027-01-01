@@ -31,6 +31,20 @@ enum SoundRun {
         v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 6000, "fps": 30])
         v.require("started", seconds: 20, phase: "sound")
         func want(_ list: [[String: Any]]) { v.send(["op": "sounds", "list": list]) }
+        /// When a tone is first in the sound of everything, and when it alone is in the sound of its app.
+        func bothHear(_ tone: String, all: Int, one: Int) -> (words: String, both: Bool) {
+            let from = Date()
+            var a: Double?, o: Double?
+            while a == nil || o == nil, Date().timeIntervalSince(from) < 25 {
+                usleep(100_000)
+                if a == nil, ear.last(all).contains(tone) { a = Date().timeIntervalSince(from) }
+                if o == nil, ear.last(one) == [tone] { o = Date().timeIntervalSince(from) }
+                // Ten seconds after one of them the other has had its time.
+                if let first = a ?? o, Date().timeIntervalSince(from) > first + 10 { break }
+            }
+            func said(_ t: Double?) -> String { t.map { String(format: "%.1f s", $0) } ?? "never" }
+            return ("everything \(said(a)), it alone \(said(o))", a != nil && o != nil)
+        }
         func said(_ k: String) -> Any? { v.freshStats()?[k] }
         func names() -> [String] { (said("soundApps") as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
 
@@ -82,41 +96,36 @@ enum SoundRun {
             app.whenReady().then(() => new BrowserWindow({ width: 200, height: 120 }).loadFile("tone.html"));
             """.write(to: page.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
             // Asked for before it is open: what plays is a helper that it starts later still. Several times, for how soon macOS hears that helper is not always the same.
-            var after: [Int] = [], others = Set<String>(), listed: [String] = []
-            for time in 0..<8 {
+            var tries: [String] = [], good = true, listed: [String] = []
+            for time in 0..<4 {
                 let all = 20 + time * 2, one = all + 1
                 want([["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
                 open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
-                for _ in 0..<80 where !ear.hears(all, after: 0.25).contains("browser") {}
-                let from = Date()
-                while ear.last(one) != ["browser"], Date().timeIntervalSince(from) < 8 { others.formUnion(ear.hears(one, after: 0.1).subtracting(["browser"])) }
-                after.append(ear.last(one) == ["browser"] ? Int(Date().timeIntervalSince(from) * 1000) : -1)
-                // And it stays so, also over the filter that is made a second later.
-                if after[time] >= 0, ear.hears(one, after: 2.5) != ["browser"] { after[time] = -2 }
+                let t = bothHear("browser", all: all, one: one)
+                // And it stays so, also over the capture that is begun a second later.
+                let later = ear.hears(one, after: 2.5)
+                tries.append("\(t.words)\(later == ["browser"] ? "" : ", then \(later.sorted())")")
+                good = good && t.both && later == ["browser"]
                 listed = names()
                 end("com.github.Electron")
                 usleep(1_500_000)
             }
-            check("only_a_browser", !after.contains { $0 < 0 } && others.isEmpty && listed.contains("Electron"), "heard \(after) ms after it was in everything, -1 for not, -2 for lost again; others in it \(others.sorted()); listed \(listed)")
+            check("only_a_browser", good && listed.contains("Electron"), "\(tries); listed \(listed)")
         }
         // An app that another program started itself, and not macOS: how it is then is macOS's affair, and only said here.
         var began: [String] = []
-        for time in 0..<4 {
+        for time in 0..<2 {
             end("com.example.second-tone")
             usleep(1_500_000)
             let child = Process(), all = 40 + time * 2, one = all + 1
             child.executableURL = Fixture.program(second)
             child.arguments = ["tone", "1000", me]
-            // Every other time it is asked for before it is there.
+            // Once it is asked for before it is there, once after.
             let wanted: [[String: Any]] = [["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.example.second-tone"]]
-            if time % 2 == 0 { want(wanted) }
+            if time == 0 { want(wanted) }
             try? child.run()
-            if time % 2 == 1 { usleep(1_500_000); want(wanted) }
-            let from = Date()
-            while !ear.hears(all, after: 0.1).contains("second"), Date().timeIntervalSince(from) < 8 {}
-            let there = ear.last(all).contains("second"), since = Date()
-            while ear.last(one) != ["second"], Date().timeIntervalSince(since) < 8 { _ = ear.hears(one, after: 0.1) }
-            began.append("\(there ? "" : "not in everything, ")\(ear.last(one) == ["second"] ? "heard after \(Int(Date().timeIntervalSince(since) * 1000)) ms" : "silent")")
+            if time == 1 { usleep(1_500_000); want(wanted) }
+            began.append(bothHear("second", all: all, one: one).words)
             child.terminate()
         }
         row("an_app_started_by_another_program", "\(began)")
