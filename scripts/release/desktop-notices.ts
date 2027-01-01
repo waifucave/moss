@@ -1,6 +1,6 @@
 // The licences of the open-source software in both desktop apps, in the app itself: `resources/licenses/` (`Contents/Resources/licenses/` on macOS).
 // The release builds make it beside the engine's stage (build.ts, build-packages.ts), from the packages, crates and modules that build used, so it
-// can't name another version than the one shipped. Nothing is fetched.
+// can't name another version than the one shipped. Cargo fetches the sources its lock names and the build had no need of.
 //
 //   bun scripts/release/desktop-notices.ts --target <darwin-arm64|linux-x64|linux-arm64|windows-x64> --out <folder> [--npm-only]
 //
@@ -145,7 +145,7 @@ function rustParts(root: string, target: NoticeTarget): { parts: Part[]; problem
     parts.set("sandbox-runtime", { name: "sandbox-runtime", version: SRT_WIN_TAG.replace(/^v/, ""), source: "https://github.com/anthropics/sandbox-runtime", texts: files.map((f) => textOf(join(source, f))), says: "changed by MOSS: vendor/srt-win/patches in its repository" });
   }
   for (const program of rustPrograms(target)) {
-    const tree = run("cargo", ["tree", "--locked", "--offline", "--manifest-path", join(root, program, "Cargo.toml"), "--target", TRIPLE[target], "-e", "normal", "--prefix", "none", "--format", "{p}"], root);
+    const tree = run("cargo", ["tree", "--locked", "--manifest-path", join(root, program, "Cargo.toml"), "--target", TRIPLE[target], "-e", "normal", "--prefix", "none", "--format", "{p}"], root);
     for (const c of linkedCrates(tree)) {
       const id = `${c.name} ${c.version}`;
       if (parts.has(id)) continue;

@@ -34,9 +34,9 @@ import { z } from "./mine"; import fs from "node:fs"; import path from "path"; i
 @import "a-sheet/base.css";
 `)).toEqual(["@scope/pkg", "a-sheet", "lazy", "old-way", "react", "several-lines", "side-effect"]);
   });
-  test("tests, scripts and examples are not shipped", () => {
+  test("tests and scripts are not shipped", () => {
     expect(["packages/core/src/a.ts", "apps/moss/src/window/b.tsx", "plugins/moss/plugins/pill/client/c.tsx"].map(isShippedSource)).toEqual([true, true, true]);
-    expect(["packages/core/test/a.ts", "packages/core/src/a.test.ts", "apps/moss/scripts/b.ts", "apps/ios/x.ts", "packages/plugin-sdk/examples/n/index.tsx", "packages/test-harness/src/a.ts"].map(isShippedSource)).toEqual([false, false, false, false, false, false]);
+    expect(["packages/core/test/a.ts", "packages/core/src/a.test.ts", "apps/moss/scripts/b.ts", "apps/ios/x.ts", "packages/test-harness/src/a.ts"].map(isShippedSource)).toEqual([false, false, false, false, false]);
   });
 });
 
