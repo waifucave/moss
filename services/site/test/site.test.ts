@@ -137,6 +137,14 @@ describe("the built site", () => {
     expect(out).not.toContain("Android, are still being built.");
   }, 60_000);
 
+  test("every page that tells of webhook routines says that the forwarder isn't running yet", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    for (const path of ["/", "/docs/first-bot/", "/docs/overview/", "/docs/privacy/", "/docs/routines/"]) {
+      const words = read(r, path).replace(/<[^>]+>/g, "").replace(/&#39;/g, "'");
+      expect([path, /forwarder[^.]*isn't running yet/.test(words)]).toEqual([path, true]);
+    }
+  }, 60_000);
+
   test("the package managers' lines show only once they are switched on", async () => {
     const r = await build("released-plain", { state: "released", homebrew: false, winget: false });
     const page = read(r, "/");

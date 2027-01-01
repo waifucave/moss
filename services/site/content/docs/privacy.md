@@ -131,6 +131,8 @@ A bot can answer with a map. It has no streets until you press **Show streets**:
 
 ## Webhook routines
 
+> WaifuCave's forwarder, which brings these calls to you, isn't running yet.
+
 A routine that starts when a service calls its webhook gets that call through a WaifuCave forwarder by default. The forwarder receives the call over an encrypted connection, seals it at once so only your environments can open it, and holds it until one of them takes it, for at most 7 days. While it seals the call, the forwarder sees it.
 
 ## Downloads you OK

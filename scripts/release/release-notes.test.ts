@@ -34,6 +34,13 @@ async function run(argv: string[], root: string): Promise<{ code: number; out: s
 }
 
 describe("the release's notes file (scripts/release/publish.ts)", () => {
+  test("the notes call a person's computer an environment, as the product does, in both languages", () => {
+    const dir = join(ROOT, "releases", "moss-notes"), files = readdirSync(dir).filter((f) => f.endsWith(".md"));
+    expect(files.length).toBeGreaterThan(0);
+    // "computer use" keeps its name.
+    for (const f of files) expect([f, readFileSync(join(dir, f), "utf8").match(/\b(your|own) computers?\b(?! use)|コンピューター(?!の?操作)/i)?.[0]]).toEqual([f, undefined]);
+  });
+
   test("the notes are the name line, the owner's file, then the bundled programs' section, in that order", () => {
     const text = releaseNotes(VERSION, "latest", "## What's in it\n\nthe owner's words\n");
     expect(text.startsWith(`MOSS ${VERSION}.\n\n## What's in it\n\nthe owner's words\n\n## Source of bundled programs`)).toBe(true);

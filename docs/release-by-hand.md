@@ -36,7 +36,7 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
 
 The whole day for version 1.111.1, by who does it. What each step checks is in [the steps, in order](#the-steps-in-order); this is the short way through them. The tag `v0.124.0` is taken by the app before MOSS, so the beta can't carry today's `VERSION`.
 
-If the forwarder for webhooks (`hooks.waifucave.com`) is deployed by then, take back what says that it isn't: a line under "Known limits" in the notes, in both languages, and one under "Webhooks" in `services/site/content/docs/routines.md`.
+If the forwarder for webhooks (`hooks.waifucave.com`) is deployed by then, take back what says that it isn't: a line under "Known limits" in the notes, in both languages; one under "Webhooks" in `services/site/content/docs/routines.md`; a sentence each in `first-bot.md`, `overview.md` and `privacy.md` beside it; the "Webhook routines" row in `services/site/src/landing.ts`; and the row of `services/site/test/site.test.ts` that holds those pages to it.
 
 Before, on any commit: the whole way without a release, a key or a tag, with the arm64 packages installed and started.
 
@@ -68,13 +68,15 @@ gh workflow run real-update.yml --ref <branch>
    export MOSS_MAC_IDENTITY="Developer ID Application: <name> (<team>)" APPLE_KEYCHAIN_PROFILE=<the notary profile>
    scripts/pinned-bun scripts/release/build.ts --channel beta --sign
    ```
-4. **Put together and looked at:**
+4. **Put together and looked at.** The release run has to have ended in success: the Windows files are kept before they are installed and checked, so they can be downloaded from a run that failed. In this block and step 6's the lines are chained with `&&`: paste each whole, and nothing after a line that fails runs.
 
    ```sh
-   test "$(gh run view <the release run> --json conclusion -q .conclusion)" = success      # the Windows files are kept before they are installed and checked
-   in=~/moss-1.111.1; gh run download <the release run> --dir "$in" -p 'moss-win-beta' -p 'moss-linux-x64-beta' -p 'moss-linux-arm64-beta'
-   dirs="apps/desktop/out/dist,$in/moss-win-beta,$in/moss-linux-x64-beta,$in/moss-linux-arm64-beta"
-   scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs" --dry-run --render-to "$in/render"
+   run="<the release run>" &&
+   test "$(gh run view "$run" --json conclusion -q .conclusion)" = success &&
+   in=~/moss-1.111.1 &&
+   gh run download "$run" --dir "$in" -p 'moss-win-beta' -p 'moss-linux-x64-beta' -p 'moss-linux-arm64-beta' &&
+   dirs="apps/desktop/out/dist,$in/moss-win-beta,$in/moss-linux-x64-beta,$in/moss-linux-arm64-beta" &&
+   scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs" --dry-run --render-to "$in/render" &&
    scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs"
    ```
 5. **The draft,** with the owner's yes. It signs the update files with the key in the keychain. Then install from the draft's own files on a Mac, a Windows PC and a Linux machine that aren't in use for anything else.
@@ -82,13 +84,14 @@ gh workflow run real-update.yml --ref <branch>
    ```sh
    scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs" --create-draft
    ```
-6. **The Android files,** signed in the owner's terminal ([how](#android-the-apk-on-the-website)), into the same draft. They come after the name scan of step 4, so they get their own first:
+6. **The Android files,** signed in the owner's terminal ([how](#android-the-apk-on-the-website)), into the same draft. They come after the name scan of step 4, so they get their own first. Give the signed folder's full path, without `~`:
 
    ```sh
-   scripts/pinned-bun -e 'import { runNameScan } from "./scripts/release/name-scan"; console.log(runNameScan(process.argv[1], { required: true }))' <the signed folder>
-   gh release upload v1.111.1 <the signed folder>/MOSS-1.111.1-android.apk <the signed folder>/MOSS-Code-1.111.1-android.apk <the signed folder>/SHA256SUMS-android.txt
+   signed="<the signed folder>" &&
+   scripts/pinned-bun -e 'import { runNameScan } from "./scripts/release/name-scan"; console.log(runNameScan(process.argv[1], { required: true }))' "$signed" &&
+   gh release upload v1.111.1 "$signed/MOSS-1.111.1-android.apk" "$signed/MOSS-Code-1.111.1-android.apk" "$signed/SHA256SUMS-android.txt"
    ```
-7. **Public.** The owner presses **Publish release** on GitHub, with **Set as a pre-release** ticked. From then on a push of other tags doesn't hide it from the apps.
+7. **Public.** The owner presses **Publish release** on GitHub, with **Set as a pre-release** ticked. The apps read GitHub's list of tags, ten a page and at most 100 pages, until they meet a version: tags pushed from then on hide it only once about a thousand are newer than it.
 8. **The README and the site,** in one step each, on a branch; then `main`, then the deploy with the contact's file:
 
    ```sh
@@ -109,7 +112,7 @@ Run from the repository root with the pinned Bun. Below, `B=scripts/pinned-bun`,
 
 1. **Owner** chooses the version, channel, date and destinations. Confirm the Linux domain and bucket before advertising them. Reserve the tap and arrange access to submit winget changes. Keep the site unreleased. Its version is the repository's `VERSION`.
 2. **Release manager** prepares the reviewed change with `"$B" run version:bump:to "$v"` and real notes in `releases/moss-notes/$v.md` from the template. After owner approval and merge, use a clean checkout of that exact main commit. Check VERSION and both package versions, a frozen dependency install, the pinned plugin inputs, package access, free disk space, the private name guard, SIP and the signing inputs above. Run `"$B" scripts/check-cimd-live.ts`, `"$B" scripts/release/feed-key.ts --check` and `"$B" scripts/release/linux-repo.ts key --check`. Resolve failures before building. Never regenerate a missing signing key as a fix.
-3. **Release manager** checks that [Installed update](../.github/workflows/real-update.yml) passed for this commit. It runs on `release/**` branches or by hand. Both apps must survive an upgrade, reinstall and rollback on each runner. The unsigned check downloads both packages from a local feed and uses the installers. It checks refusal of unsigned metadata and starts the two bundled Mac engines directly on separate runners. Only signed builds can prove the Mac engine switch and account continuity. Keep the signed update and real account checks in step 5. Then start the full **release** workflow on main with the approved channel and, independently, run `time "$B" scripts/release/build.ts --channel "$c" --sign` on the release Mac. Require green Mac, Windows, both Linux architectures and Linux repositories jobs, two accepted notarizations for the disk images, stapling, verification and the name scan. Keep the local output intact, including the unpacked apps. Budget for the reported 28 minutes plus verification and service waits. Record staging, packaging, notarization and scanning times separately. Under 20 minutes is unproven. Only the local sign-only path overlaps packaging after the host helper is ready. It produces no release feeds.
+3. **Release manager** checks that [Installed update](../.github/workflows/real-update.yml) passed for this commit. It runs on `release/**` branches or by hand. Both apps must survive an upgrade, reinstall and rollback on each runner. The unsigned check downloads both packages from a local feed and uses the installers. It checks refusal of unsigned metadata and starts the two bundled Mac engines directly on separate runners. Only signed builds can prove the Mac engine switch and account continuity. Keep the signed update and real account checks in step 5. Then start the full **release** workflow on main with the approved channel and, independently, run `time "$B" scripts/release/build.ts --channel "$c" --sign` on the release Mac. Require green Mac, Windows, both Linux architectures and Linux repositories jobs, and the four that install and check the Windows files (`release · win, installed` with `rest`, `one-copy-over`, `one-copy-step` and `one-copy-alone`), two accepted notarizations for the disk images, stapling, verification and the name scan. Keep the local output intact, including the unpacked apps. Budget for the reported 28 minutes plus verification and service waits. Record staging, packaging, notarization and scanning times separately. Under 20 minutes is unproven. Only the local sign-only path overlaps packaging after the host helper is ready. It produces no release feeds.
 4. **Release manager** downloads `moss-win-$c`, `moss-linux-x64-$c` and `moss-linux-arm64-$c` into separate folders. Verify each SHA256SUMS listing in its own folder and compare all BUILD-COMMIT files with the approved SHA. Set `dirs` to the comma-separated local `apps/desktop/out/dist` and those three folders. Exclude the unsigned CI Mac build. Keep `moss-linux-repo-$c` separately as `repo` and compare every deb and rpm there with its build. Run `"$B" scripts/release/publish.ts --channel "$c" --from "$dirs" --dry-run --render-to "$out"` in a fresh output folder. Inspect both apps, all four targets, feeds, notes, casks and manifests. Repeat without `--dry-run --render-to "$out"` for main ancestry, DMG and name checks. The sealed-core proof runs only at draft creation.
 5. **Tester** uses disposable environments with saved test work. On Apple silicon, Windows x64, Ubuntu and Fedora x64 and arm64, install each app alone, then both in either order. Check first launch, one shared engine, login, a bot, a coding session and a plugin. Test an older supported copy beside the candidate. Start an update with a reply running and an unsaved edit, then save and finish. Check a single restart and resumed work. Interrupt download, exhaust staging space and restart during placement separately. Reopen after restoring space and network. Check bot history, sessions, settings and pairing. Update just one paired environment, test both directions, then update the other. Remove one app and reopen the other, then [remove both and reinstall with data kept](../services/site/content/docs/uninstall.md). Record any missing platform proof. A first public version has no previous public feed to upgrade from. Rehearse with the [test twins](claude/release.md) and repeat on the first real update.
 6. **Owner** alone authorizes `"$B" scripts/release/publish.ts --channel "$c" --from "$dirs" --create-draft`. Confirm sealed-core proof, draft target, release notes, prerelease flag, filenames and signature companions. If interrupted, inspect the existing draft and compare all files before proceeding. Publish manually only after review. Verify the public tag, downloads, hashes and channel from a clean environment. A beta does not advance stable. For promotion, preview `"$B" scripts/release/publish.ts --promote "$v"`, then add `--yes` with approval. Confirm latest feeds and signatures alongside beta. A fresh install of promoted bytes can inherit beta.
