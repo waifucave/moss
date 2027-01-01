@@ -31,6 +31,7 @@ class FakeCodeTools : CodeTools {
     override suspend fun updatePlugin(id: String) = PluginResult.Card
     override suspend fun pinPlugin(id: String, pinned: Boolean) = PluginResult.Applied
     override suspend fun pluginScope(id: String, scope: String?) = PluginResult.Applied
+    override suspend fun pluginPlace(id: String, place: String) = PluginResult.Applied
     override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = PluginResult.Applied
     override suspend fun optOut(id: String, computer: String, out: Boolean) = PluginResult.Applied
     override suspend fun signOut(id: String, index: Int) = PluginResult.Card
@@ -75,7 +76,7 @@ class FakeCodeTools : CodeTools {
         fun of(key: String, input: Int, output: Int, usd: Double?, reported: Double? = null) =
             TokenAmount(key, (input * part).toLong(), (output * part).toLong(), usd?.times(part), reported = reported?.takeIf { from == 0L }?.times(part))
         return when (by) {
-            "source" -> listOf(of("claude-code", 758_000, 74_000, null), of("codex", 535_000, 41_000, null), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, 0.04))
+            "source" -> listOf(of("claude-code", 758_000, 74_000, null).copy(inPlan = true), of("codex", 535_000, 41_000, null), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, 0.04))
             "model" -> listOf(of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, 3.35).copy(speed = AnswerSpeed(62.3, 1430, 120)), of("moss-cloud/haiku", 640_000, 57_000, 0.0), of("unknown", 535_000, 41_000, null))
             "bot" -> listOf(of("-", 1_375_000, 129_000, 2.35, 2.35), of("alpha", 1_200_000, 120_000, 3.1, 1.0), of("luna", 90_000, 8000, 0.0))
             "computer" -> listOf(of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05))
@@ -141,7 +142,7 @@ class FakeCodeTools : CodeTools {
     }
     override suspend fun pointed(tab: String, of: PageChoice, on: String?): PartWords { if (pageAway) error("away"); if (pageChanged) throw PageChanged(); pointedAt += of; return PartWords("Download\nas a table", "main > section") }
     override suspend fun showAs(tab: String, stream: String, device: PageDevice?, on: String?) { if (pageAway) error("away"); shownAs += device; onShowAs(device) }
-    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession", "saveFile", "browserPoint", "browserDevice")))
+    override val controls = kotlinx.coroutines.flow.MutableStateFlow(PhoneControls(setOf("private", "worktree", "terminals", "archive", "plugins", "outside", "toolPreview", "fileSearch", "libraryCreate", "indexApproval", "deleteSession", "deleteSideChats", "saveFile", "browserPoint", "browserDevice")))
     var privateStart: suspend (String, String?, String?) -> String = { _, _, _ -> error("No linked environment") }
     var privateClose: (String) -> Unit = {}
     override suspend fun startPrivate(computer: String, model: String?, effort: String?): String {

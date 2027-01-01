@@ -168,6 +168,8 @@ public actor FakeEngineClient: EngineClient {
         case codeQuestionsOver
         /// A coding session that plans: its finished plan waits, an earlier one is over.
         case codePlan
+        /// The coding session c1 ended its turn with a card: where things stand, a question and its answers (the second in Japanese, four of them).
+        case closingCard, closingCardJa
         /// Paired; two chats among the sessions, one still without a title.
         case chats
         /// The same, the first chat with two versions.
@@ -743,7 +745,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.warningConversation()
-            noticeList = SampleData.warningNotices + SampleData.notices.suffix(1)
+            noticeList = SampleData.warningNotices + [SampleData.keyedNotice]
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -827,7 +829,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; r.waiting = nil; return r }
             for id in ["c2", "c3", "c5", "c6"] {
-                conversations[id] = SampleData.sessionMessages(for: "c2").enumerated().map { i, m in var m = m; m.id = "\(id)#\(i * 3 + 1)"; return m }
+                conversations[id] = SampleData.sessionMessages(for: "c2").enumerated().flatMap { i, m -> [ChatMessage] in
+                    var m = m; m.id = "\(id)#\(i * 3 + 1)"
+                    // Its turn begins behind the person's message, as an environment says it.
+                    return m.role == .user ? [m, .quiet(.began, id: "\(id)#\(i * 3 + 2)", at: m.at)] : [m]
+                }
             }
             conversations["c4"] = []
         case .codePlan:
@@ -835,6 +841,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; if r.id == "c1" { r.level = "plan:ask-risky" }; return r }
             conversations["c1"] = SampleData.codePlan
+        case .closingCard, .closingCardJa:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { $0.id == "c1" ? SampleData.withClosing($0, japanese: scenario == .closingCardJa) : $0 }
+            conversations["c1"] = SampleData.closingTurn(japanese: scenario == .closingCardJa)
         case .codeQuestionsOver:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1555,6 +1566,7 @@ public actor FakeEngineClient: EngineClient {
         return ToolPictures(items: [])
     }
     public func phoneControls() async throws -> PhoneControls {
+        if scenario == .sideChats { return PhoneControls(features: ["deleteSideChats"], privateChats: []) }
         guard scenario == .work || ProcessInfo.processInfo.arguments.contains("-everyPlace") else { throw SessionPanelUnavailable() }
         // What only some environments have: where every place is asked for.
         let rare = ProcessInfo.processInfo.arguments.contains("-everyPlace") ? ["simulator", "talk"] : []
@@ -1633,12 +1645,12 @@ public actor FakeEngineClient: EngineClient {
     public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
         // A longer period has more of it.
         let part = from == 0 ? 6 : Double(to - from) / 604_800_000
-        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?, _ speed: UsageTotals.Speed? = nil, reported: Double? = nil) -> UsageTotals.Total {
+        func of(_ key: String, _ input: Double, _ output: Double, _ cost: Double?, _ speed: UsageTotals.Speed? = nil, reported: Double? = nil, inPlan: Bool? = nil) -> UsageTotals.Total {
             // Of all time some of it is a provider's own word; of a week all of it is reckoned.
-            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part }, speed: speed, reportedUsd: from == 0 ? reported.map { $0 * part } : nil)
+            .init(key: key, inputTokens: Int64(input * part), outputTokens: Int64(output * part), costUsd: cost.map { $0 * part }, speed: speed, reportedUsd: from == 0 ? reported.map { $0 * part } : nil, inPlan: inPlan)
         }
         switch group {
-        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, reported: 0.04)])
+        case "source": return UsageTotals(groups: [of("claude-code", 758_000, 74_000, nil, inPlan: true), of("codex", 535_000, 41_000, nil), of("moss", 2_040_000, 208_000, 5.41), of("opencode", 117_000, 7000, 0.04, reported: 0.04)])
         case "model": return UsageTotals(groups: [of("anthropic/claude-opus", 2_275_000, 232_000, 5.45, .init(tokensPerSecond: 62.3, firstWordMs: 1430, answers: 120), reported: 3.35), of("moss-cloud/haiku", 640_000, 57_000, 0), of("unknown", 535_000, 41_000, nil)])
         case "bot": return UsageTotals(groups: [of("-", 1_375_000, 129_000, 2.35, reported: 2.35), of("alpha", 1_200_000, 120_000, 3.1, reported: 1), of("luna", 90_000, 8000, 0)])
         case "computer": return UsageTotals(groups: [of("Laptop", 275_000, 28_000, 0.4), of("Studio", 2_300_000, 221_000, 5.05)])
@@ -1734,6 +1746,18 @@ public actor FakeEngineClient: EngineClient {
     }
     public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? (id == "c1" ? "c3" : "c1") : nil }
+    public private(set) var cardsPutAway: [(session: String, card: String)] = []
+    public func putAway(_ id: String, card: String) async throws {
+        try await maybeFail()
+        cardsPutAway.append((id, card))
+        if sessionList.contains(where: { $0.id == id && $0.closing?.id == card }) { closingGoes(id) }
+    }
+    /// The person wrote or put it away.
+    private func closingGoes(_ session: String) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session && $0.closing != nil }) else { return }
+        sessionList[i].closing = nil; sessionList[i].needsYou = nil
+        emit(.sessionChanged(sessionList[i]))
+    }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         SessionOutputs(items: [.init(id: "Test report.html", name: "Test report.html", kind: "page")], more: 0)
     }
@@ -1866,8 +1890,8 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var deletedCodingSessions: [String] = []
     public func deleteCodingSession(_ id: String, confirmed: Bool) async throws -> [String] {
         try await maybeFail()
-        guard confirmed, scenario == .work, !privateChats.contains(id),
-              sessionList.contains(where: { $0.id == id && $0.canDeleteFromCode }) else { throw SessionEditUnavailable() }
+        guard confirmed, scenario == .work || scenario == .sideChats, !privateChats.contains(id),
+              sessionList.contains(where: { $0.id == id && ($0.canDeleteFromCode || $0.sideOf != nil) }) else { throw SessionEditUnavailable() }
         deletedCodingSessions.append(id)
         sessionList.removeAll { $0.id == id }
         conversations[id] = nil
@@ -1960,6 +1984,7 @@ public actor FakeEngineClient: EngineClient {
         conversations[session, default: []].append(m)
         if loseAnswer { loseAnswer = false; throw Failure("No answer") }
         emit(.message(subject: session, m))
+        closingGoes(session)
         let isBot = botList.contains { $0.mainSession == session }
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
         statusLines[session] = line
@@ -2457,7 +2482,7 @@ public actor FakeEngineClient: EngineClient {
             let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
             return answeredQuestions.contains(q.callId) ? nil : q
         }
-        guard let q = SampleData.questions[asksNow && session == "c2" ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
+        guard let q = SampleData.questions[asksNow && Self.spokenIn.contains(session) ? "c4" : session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
     }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
@@ -3137,17 +3162,18 @@ public actor FakeEngineClient: EngineClient {
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
     private var asksNow = false
+    private static let spokenIn = ["c2", "c3"]
     /// Once the microphone is on (a scripted ear): an answer begins and ends, a bot's card and a session's question come, and one more message.
     private func comesWhileSpeaking() async {
         while !ScriptedEar.began { try? await Task.sleep(for: .milliseconds(100)) }
-        let sessions = ["s_alpha", "c2"]
+        let sessions = ["s_alpha"] + Self.spokenIn
         for s in sessions { statusLines[s] = "Thinking"; emit(.statusLine(subject: s, line: "Thinking")) }
         try? await Task.sleep(for: .seconds(2))
         for s in sessions { finishTurn(session: s, reply: "This answer is done.") }
         try? await Task.sleep(for: .seconds(1))
         asksNow = true
         raise(SampleData.cards[0])
-        emit(.questionChanged(subject: "c2"))
+        for s in Self.spokenIn { emit(.questionChanged(subject: s)) }
         try? await Task.sleep(for: .seconds(2))
         for s in sessions { finishTurn(session: s, reply: "One more message.") }
     }

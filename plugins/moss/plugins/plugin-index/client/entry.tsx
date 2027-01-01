@@ -273,6 +273,7 @@ export function toDetail(
     ...(more.local !== undefined ? { local: more.local } : {}),
     log: more.log ?? [],
     pinned: d.pinned,
+    ...(d.place === undefined ? {} : { place: d.place }),
     updates: d.provenance.index !== undefined || d.provenance.npm !== undefined,
     agents,
     notifies: d.capabilities.includes("notify") && d.id.split("/")[0] !== MOSS_TREE,
@@ -820,6 +821,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
           onSignIn={(index) => act(() => signIn(id, index))}
           onSignOut={(index) => act(() => core.call("plugin.auth.signOut", { id, index }), S.signOutAsked)}
           onPin={(pinned) => act(() => core.call("plugin.pin", { id, pinned }))}
+          onPlace={(place) => act(() => core.call("plugin.setPlace", { id, place }))}
           onMute={(muted) => act(() => core.call("notify.setMuted", { pluginId: id, muted }))}
           onSetting={(key, value, asks) => act(() => core.call("plugin.settings.set", { id, key, value }), asks ? S.settingAsked : undefined)}
           {...(adultConfirmed !== undefined ? { adultConfirmed } : {})}

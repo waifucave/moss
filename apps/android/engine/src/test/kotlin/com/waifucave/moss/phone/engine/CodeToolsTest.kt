@@ -201,6 +201,12 @@ class CodeToolsTest {
         assertEquals(PluginResult.Card, calls.signOut("notes", 0))
     }
 
+    @Test fun aClosingCardIsPutAwayByItsOwnId() = runBlocking {
+        val asked = mutableListOf<Pair<String, Map<String, Any?>>>()
+        EngineCalls({ method, p -> asked += method to mapOf("id" to p["id"].str(), "card" to p["card"].str(), "keys" to p.keys.toSet()); Decode.parse("""{"ok":true}""") }) { it }.putAway("c1", "k1")
+        assertEquals(listOf("session.putAway" to mapOf("id" to "c1", "card" to "k1", "keys" to setOf("id", "card"))), asked)
+    }
+
     @Test fun proposalOnlySendsTheDecisionAndItsIdentity() = runBlocking {
         val calls = EngineCalls({ method, p ->
             assertEquals("session.answerProposal", method)
@@ -343,8 +349,9 @@ class CodeToolsTest {
     }
 
     @Test fun theReportedPartOfACostIsRead() = runBlocking {
-        val calls = EngineCalls({ _, _ -> Decode.parse("""{"groups":[{"key":"a","inputTokens":5,"outputTokens":2,"costUsd":0.5,"reportedUsd":0.2},{"key":"b","inputTokens":1,"outputTokens":1,"costUsd":0.1}]}""") }) { it }
-        assertEquals(listOf(0.2, null), calls.usage(null, 0, 9, "source").map { it.reported })
+        val calls = EngineCalls({ _, _ -> Decode.parse("""{"groups":[{"key":"a","inputTokens":5,"outputTokens":2,"costUsd":0.5,"reportedUsd":0.2},{"key":"b","inputTokens":1,"outputTokens":1,"costUsd":0.1},{"key":"c","inputTokens":1,"outputTokens":1,"inPlan":true}]}""") }) { it }
+        assertEquals(listOf(0.2, null, null), calls.usage(null, 0, 9, "source").map { it.reported })
+        assertEquals(listOf(false, false, true), calls.usage(null, 0, 9, "source").map { it.inPlan })
     }
 
     @Test fun usageIsAskedForOneBotOnlyWhereOneIsNamed() = runBlocking {

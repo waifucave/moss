@@ -184,6 +184,7 @@ internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, /**
     val c = MossTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        SheetOverFaces()
         Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).testTag(tag)) {
             if (title != null) {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

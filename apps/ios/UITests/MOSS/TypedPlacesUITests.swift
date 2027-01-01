@@ -139,6 +139,42 @@ final class TypedPlacesUITests: XCTestCase {
         XCTAssertEqual(element(app, "bot-top-name").label, "さくら 🌸")
     }
 
+    /// A long address in Settings stands there whole, on lines of its own; Return saves it and is no letter of it.
+    func testALongAddressIsReadWholeAndReturnSavesIt() { for look in ["light", "dark"] { longAddress(look) } }
+    func testALongAddressIsReadWholeAndReturnSavesItLargest() { longAddress("largest") }
+    private func longAddress(_ look: String) {
+        let app = launch(["-screen", "settings", "-settingsTab", "opensky"] + (look == "dark" ? ["-dark"] : [])
+            + (look == "largest" ? ["-UIPreferredContentSizeCategoryName", AuditRunner.largest] : []))
+        let field = app.textFields.matching(NSPredicate(format: "label == %@", "Your proxy's address")).firstMatch
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 40))
+        // Whole on the screen, its last line too: that one is tapped.
+        let screen = app.windows.firstMatch.frame
+        func stands() -> Bool { field.exists && field.frame.minY > screen.minY + 100 && field.frame.maxY < screen.maxY - 60 && field.isHittable }
+        for _ in 0..<15 where !stands() { app.swipeUp(velocity: .slow) }
+        if !stands() { picture("address-not-found-\(look)") }
+        XCTAssertTrue(stands(), "the address is on the page")
+        let before = field.frame.height
+        let whole = "socks5://proxy.workshop-in-the-old-harbour.example:1080"
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (field.value as? String ?? "").count) + whole)
+        XCTAssertEqual(field.value as? String, whole)
+        XCTAssertGreaterThan(field.frame.height, before + 10, "it goes on under itself")
+        let keys = app.keyboards.firstMatch.frame
+        // The strip of suggestions over the keys, which the keyboard's own frame leaves out.
+        let strip: CGFloat = app.keys.firstMatch.frame.minY - keys.minY < 30 ? 44 : 0
+        print("IW ADDRESS \(look): field \(field.frame) keyboard \(keys) first key \(app.keys.firstMatch.frame)")
+        XCTAssertLessThanOrEqual(field.frame.maxY, keys.minY - strip + 1, "its end, where it is typed, stands over the keys and their suggestions")
+        let save = app.buttons["Save"].firstMatch
+        XCTAssertTrue(save.exists, "not saved yet")
+        picture("address-\(look)")
+        field.typeText("\n")
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "Return saved it")
+        XCTAssertEqual(field.value as? String, whole)
+        picture("address-saved-\(look)")
+        app.terminate()
+    }
+
     func testInstructionsNotSavedYetAreAskedAboutAndKept() {
         let app = launch(["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "bot", "-botTab", "instructions"])
         let words = element(app, "bot-instructions")

@@ -10,6 +10,7 @@
 | Plugins' tools, and `Glossary`, which loads the ones held back | `runtime-sdk/turn-loop/plugin-mcp.ts`, `runtime-sdk/turn-loop/glossary.ts` |
 | Read, Write, Edit, Bash and the like, on whichever computer the path names | `tree/tools.ts`, `tree/run-tool.ts` |
 | What an agent of another maker gets, through its bridge | `agents/bridge/tools.ts` |
+| The card an agent leaves as its turn ends (`WrapUp`): the session's log holds it, and `SessionView.closing` shows it | `agents/bridge/tools.ts`, `sessions/closing-card.ts` |
 | Hooks around each call | `runtime-sdk/turn-loop/hooks.ts` |
 | The names a model sees for a tool | `runtime-sdk/turn-loop/model-tool-names.ts` |
 | What may be read, written and run: the fence | `fence/fence.ts`, `fence/layout.ts`, and a file for each system beside them |

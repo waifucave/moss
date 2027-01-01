@@ -6,7 +6,7 @@ import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "
 import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
 import { pagesDir } from "../../mcp-apps/kept";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { AGENTS_METHODS, MOSS_METHODS, STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
@@ -14,7 +14,9 @@ import { hostForSync } from "../../daemon-session-sync";
 import { DurableSessionHost, HANDED_META } from "../../sessions/durable-host";
 import { SessionRecordSync } from "../../sync/session-records";
 import { hostOs } from "../../tree/names";
+import { memoryOf } from "../agent-memory";
 import { MoveHalves } from "../move-halves";
+import { sessionTempUnder } from "../../runtime-sdk/session-temp";
 import { readQuirksFile } from "../plugin-backends";
 import { SavedSessions } from "../saved-sessions";
 import { SessionMoves } from "../moves";
@@ -264,7 +266,7 @@ function remembered(w: W, id: string): void {
   const sid = readAgentRecord(w.p.a.mossHome, id)!.agentSessionId!;
   const m = w.memory.get(w.p.a)!;
   put(m.projects, { [`some-key/${sid}.jsonl`]: "{\"type\":\"user\"}\n", [`some-key/${sid}.provider-state.jsonl`]: "{}\n", [`some-key/${sid}/subagents/agent-1.jsonl`]: "{}\n", [`some-key/${sid}.lock`]: "1" });
-  put(m.temp, { [`k/${sid}/scratchpad/plan.txt`]: "plan", [`k/${sid}/tasks/t.output`]: "out" });
+  put(sessionTempUnder(m.temp, "k", sid), { "scratchpad/plan.txt": "plan", "tasks/t.output": "out" });
 }
 const settled = (w: W, id: string, ...o: (MoveState["state"] | SessionMoves)[]) => {
   const states = o.filter((x) => typeof x === "string");
@@ -272,6 +274,12 @@ const settled = (w: W, id: string, ...o: (MoveState["state"] | SessionMoves)[]) 
   return waitFor(() => { const s = moves.status(id); return s !== null && states.includes(s.state) ? s : undefined; }, `the move ${states.join(" or ")}`, 40_000);
 };
 const everything = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(dir.length + 1)).filter((f) => !f.includes(".git/")).sort() : []);
+
+/** What lies in the session's temp folder, and nothing lies beside it. */
+const inTemp = (temp: string, sid: string): string[] => {
+  const name = basename(sessionTempUnder(temp, "k", sid));
+  return everything(temp).map((f) => { const at = f.split("/").indexOf(name); expect(at).toBeGreaterThan(0); return f.split("/").slice(at + 1).join("/"); });
+};
 
 /** Exactly one of the two keeps it, both say which, and the other's is its copy. */
 function oneKeeper(w: W, id: string, where: string) {
@@ -292,6 +300,16 @@ async function moved(w: W): Promise<string> {
 }
 
 const ANSWER = `Take along:\n- \`~/Downloads/chair.obj\`: the model\n\nCan stay:\nnone\n\nNote to myself:\nThe legs are done.`;
+
+test("a session resumed over an update: what its agent keeps is found in its folder and in the one the older MOSS left", async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "moss-memory-"))), sid = crypto.randomUUID(), who = `moss-${process.getuid?.() ?? userInfo().username}`;
+  const dirs = { projects: join(base, "projects"), temp: join(base, "temp") };
+  mkdirSync(dirs.temp);
+  put(join(dirs.temp, who, who, "-Users-somebody-project", sid), { "scratchpad/before.txt": "before", "tasks/b1.output": "out" });
+  put(sessionTempUnder(dirs.temp, "-Users-somebody-project", sid), { "scratchpad/after.txt": "after" });
+  const { files } = await memoryOf(dirs, sid);
+  expect(files.map((f) => [f.rel, readFileSync(f.path, "utf8")]).sort()).toEqual([["scratch/after.txt", "after"], ["scratch/before.txt", "before"], ["tasks/b1.output", "out"]]);
+});
 
 describe("beside a session another environment keeps", () => {
   test("a side chat and a branch are made there, run there, and are here at once under the same id", async () => {
@@ -316,7 +334,7 @@ describe("beside a session another environment keeps", () => {
     const as = (device: string) => ({ caller: { kind: "user", client: "ios", device } }) as never;
     const { id: side } = await w.starts["session.sideChat"]!({ id }, as("paired")) as { id: string };
     expect([w.host.get(side)!.sideOf, w.host.get(side)!.level]).toEqual([id, "read-only"]);
-    const said = w.host.history(id).find((r) => r.type === "driver" && r.event["text"] === "Here.")!.seq;
+    const said = w.host.history(id).findLast((r) => r.type === "driver" && r.event["text"] === "Here.")!.seq;
     for (const from of [{}, { seq: said }]) {
       const { id: branch } = await w.starts["session.branch"]!({ id, place: "folder", ...from }, as("paired")) as { id: string };
       expect([w.host.get(branch)!.branchOf, w.host.get(branch)!.sideOf, w.host.get(branch)!.root]).toEqual([id, undefined, w.host.get(id)!.root]);
@@ -393,6 +411,7 @@ const ACTS = (id: string): [string, Record<string, unknown>, unknown][] => [
   ["session.resend", { session: id }, "the last turn did not fail"],
   ["session.answer", { id, callId: "nobody", answers: {} }, `no question nobody is waiting in ${id}`],
   ["session.openQuestions", { id }, { open: [] }],
+  ["session.putAway", { id, card: "gone" }, { ok: true }],
 ];
 
 describe("a session moved", () => {
@@ -425,7 +444,7 @@ describe("a session moved", () => {
     const sid = readAgentRecord(w.p.b.mossHome, id)!.agentSessionId!;
     const m = w.memory.get(w.p.b)!;
     expect(everything(m.projects).map((f) => f.split("/").slice(1).join("/"))).toEqual([`${sid}.jsonl`, `${sid}.provider-state.jsonl`, `${sid}/subagents/agent-1.jsonl`].sort());
-    expect(everything(m.temp).map((f) => f.split("/").slice(1).join("/"))).toEqual([`${sid}/scratchpad/plan.txt`, `${sid}/tasks/t.output`]);
+    expect(inTemp(m.temp, sid)).toEqual(["scratchpad/plan.txt", "tasks/t.output"]);
     // The first thing it hears there: where things lie, and its own note. It answers there, on its saved session.
     const heard = String((await waitFor(() => w.p.b.report("prompt")[0], "its first turn there"))["text"]);
     for (const part of ["This session moved from Studio to Laptop", there, "Downloads/chair.obj -> ", "The legs are done."]) expect(heard).toContain(part);
@@ -464,7 +483,7 @@ describe("a session moved", () => {
   test("large things of its agent's scratch that nobody named are shown unticked with their size; a ticked one goes, one that isn't stays, and its agent hears so", async () => {
     const w = world({ a: [[{ say: "Done." }], [{ say: "Kept." }]] });
     const id = await session(w);
-    const sid = readAgentRecord(w.p.a.mossHome, id)!.agentSessionId!, scratch = join(w.memory.get(w.p.a)!.temp, "k", sid, "scratchpad");
+    const sid = readAgentRecord(w.p.a.mossHome, id)!.agentSessionId!, scratch = join(sessionTempUnder(w.memory.get(w.p.a)!.temp, "k", sid), "scratchpad");
     const big = (file: string, mb: number) => { put(scratch, { [file]: "" }); truncateSync(join(scratch, file), mb * 1024 * 1024); };
     big("render.mov", 26);
     big("frames/1.png", 15);
@@ -477,7 +496,7 @@ describe("a session moved", () => {
     expect(ready.things.filter((t) => t.by === "scratch").map((t) => [t.name, t.kind, t.size, t.ticked])).toEqual([["frames", "folder", 30 * 1024 * 1024, false], ["render.mov", "file", 26 * 1024 * 1024, false]]);
     w.moves.go(id, ready.things.filter((t) => t.name === "render.mov").map((t) => t.id));
     expect((await settled(w, id, "done", "failed")).state).toBe("done");
-    expect(everything(w.memory.get(w.p.b)!.temp).map((f) => f.split("/").slice(2).join("/"))).toEqual(["scratchpad/named.bin", "scratchpad/plan.txt", "scratchpad/render.mov", "tasks/t.output"]);
+    expect(inTemp(w.memory.get(w.p.b)!.temp, sid)).toEqual(["scratchpad/named.bin", "scratchpad/plan.txt", "scratchpad/render.mov", "tasks/t.output"]);
     const heard = String((await waitFor(() => w.p.b.report("prompt")[0], "its first turn there"))["text"]);
     expect(heard.slice(heard.indexOf("These stayed on Studio:"))).toContain(`\n- ${join(realpathSync(scratch), "frames")}`);
     expect(heard).not.toContain("render.mov");

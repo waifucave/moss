@@ -37,7 +37,9 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools & { /** How a ses
   const tempOf = (session: string): string => {
     let dir = temps.get(session);
     if (dir === undefined) {
-      dir = mkdtempSync(join(tmpdir(), "moss-exec-"));
+      // A short name: a program puts its Unix sockets here, whose whole path may have 103 bytes on macOS, where the person's own
+      // temp folder takes 49 of them.
+      dir = mkdtempSync(join(tmpdir(), "mx-"));
       temps.set(session, dir);
     }
     return dir;

@@ -500,7 +500,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.closePrivate", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.closePrivate", "session.pin", "session.putAway", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "talk.list": { needs: ["sessions.read"], gesture: false },
   "talk.end": { needs: ["sessions.work"], gesture: true },
@@ -604,7 +604,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.options": { needs: ["sessions.start"], gesture: false },
   "agent.recent": { needs: ["sessions.start"], gesture: false },
   ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
-  ...Object.fromEntries(["plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut", "plugin.dev.add", "plugin.dev.remove", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "plugin.dev.renew", "notify.setMuted", "plugin.setEnabled"].map((m) => [m, { needs: ["plugins.manage"], gesture: true }])),
+  ...Object.fromEntries(["plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut", "plugin.dev.add", "plugin.dev.remove", "plugin.grant.remove", "plugin.setScope", "plugin.setPlace", "plugin.setComputers", "plugin.confirmAdult", "plugin.dev.renew", "notify.setMuted", "plugin.setEnabled"].map((m) => [m, { needs: ["plugins.manage"], gesture: true }])),
 };
 /** One active message action, as the part's own spot resolves it. */
 const PIN_ENTRY = [{ ref: "alpha#pin", pluginId: "alpha", fields: { title: "Pin", call: "pinReply" } }];
@@ -689,6 +689,7 @@ const WORST: Record<string, Worst> = {
   "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
   "session.programs": "read", // the names of the editors and terminals installed on this environment
   "session.pin": "harmless change", // an answer pinned in the person's own overview, or taken off
+  "session.putAway": "harmless change", // takes away the card an agent left as its turn ended; nothing is sent
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
   "session.closePrivate": "user's permission press", // deletes a private chat, which is known to its window alone; the engine refuses any other session
   "session.read": "harmless change", // takes the unread mark off the session the person has open
@@ -830,6 +831,7 @@ const WORST: Record<string, Worst> = {
   "plugin.dev.remove": "harmless change", // stops loading a development folder
   "plugin.grant.remove": "harmless change", // takes a picked file or folder back: the plugin no longer reaches it
   "plugin.setScope": "harmless change", // the user's own choice of where a plugin works (bots, agents, both); the manifest's stays the default
+  "plugin.setPlace": "harmless change", // the user's own choice of which of their devices its tools run on; the manifest's stays the default
   "plugin.setComputers": "harmless change", // ticks the computers a plugin's server runs on; code already OK'd, the core cards anything that moves a host
   "plugin.confirmAdult": "sealed card", // the user's own statement that they are 18 or older, only on the sealed card (main sets card)
   "plugin.dev.renew": "sealed card", // main sets card: another 24 hours of code that reloads asks on the development-folder card

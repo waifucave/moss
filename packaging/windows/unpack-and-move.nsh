@@ -20,6 +20,8 @@ Var /GLOBAL mossTry
 ; Only MOSS carries a second Electron tree. Copy the equal files from this
 ; installation, replacing any old version. A failed copy fails the install.
 !macro mossHostCopy REL
+  ; Removed first: the file there may be a second name of the other app's (engine one-copy), which a write would change.
+  Delete "$INSTDIR\resources\host\${REL}"
   System::Call 'kernel32::CopyFileW(w "$INSTDIR\${REL}", w "$INSTDIR\resources\host\${REL}", i 0) i .r0'
   ${If} $0 == 0
     SetErrorLevel 1
@@ -76,6 +78,21 @@ Var /GLOBAL mossTry
 
   CopyRest7za:
     !insertmacro mossHookLog "$INSTDIR: $mossName couldn't be moved into place, so the rest is copied"
+
+  ; What is still there under a name about to be copied goes first. A file there may be a second name of the other app's
+  ; (engine one-copy): a copy or an extract over it would write into both.
+    FindFirst $mossFind $mossName "$mossUnpack\*.*"
+  Clear7za:
+    StrCmp $mossName "" Cleared7za
+    StrCmp $mossName "." ClearNext7za
+    StrCmp $mossName ".." ClearNext7za
+    RMDir /r "$OUTDIR\$mossName"
+    Delete "$OUTDIR\$mossName"
+  ClearNext7za:
+    FindNext $mossFind $mossName
+    Goto Clear7za
+  Cleared7za:
+    FindClose $mossFind
 
   ; From here electron-builder's own part, over the same folder.
   StrCpy $R1 0

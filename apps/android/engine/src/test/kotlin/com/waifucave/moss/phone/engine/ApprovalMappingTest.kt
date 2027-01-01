@@ -15,7 +15,7 @@ import org.junit.Test
  * who stopped it and its command line; a note without one is the plain note it was.
  */
 class ApprovalMappingTest {
-    private fun item(approval: CApproval?) = SessionItem("s_alpha#7", "s_alpha", 7uL, 1_000L, false, ItemKind.Note("Command approval", "Approved: run it now.", approval))
+    private fun item(approval: CApproval?) = SessionItem("s_alpha#7", "s_alpha", 7uL, 1_000L, false, ItemKind.Note("Command approval", "Approved: run it now.", approval, null))
     private fun core(outcome: ApprovalOutcome, exit: Long? = null, by: String? = null) = CApproval("call_1", "Bash", "npm test\nrm x", outcome, exit, by, null)
     private fun map(a: CApproval?) = Typed.message(item(a), true) { null }
 

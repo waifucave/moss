@@ -173,6 +173,7 @@ enum Records {
                                        version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) },
                                        branchOf: r.branchOf, startedBy: r.startedBy,
                                        inputQuestion: r.inputQuestion.map { MossPhoneKit.InputQuestion(seq: $0.seq, start: $0.start, end: $0.end) })
+        row.closing = r.closing.map { MossPhoneKit.ClosingCard(id: $0.id, recap: $0.recap, ask: $0.ask, actions: $0.actions) }
         row.label = r.label; row.transcript = r.transcript; row.unread = r.unread ? true : nil
         row.turnTokens = r.turnTokens; row.pinsAt = r.pinsAt
         row.repository = r.repository
@@ -254,14 +255,18 @@ enum Records {
             note.failureDetails = details
             note.failureCode = code
             return .message(note)
-        case .warning(let warning, let text): return .message(.warning(Self.warning(warning), id: i.id, text: text, at: i.at))
+        case .warning(let warning, let text, let told):
+            var note = ChatMessage.warning(Self.warning(warning), id: i.id, text: text, at: i.at)
+            note.told = told.map(Self.told)
+            return .message(note)
         // A command that waited for the person carries its outcome: the conversation says it in the person's words; the words stay for a note it can't read.
         case .savedSecret(let name): return .message(ChatMessage.receipt(id: i.id, name: name, at: i.at))
-        case .note(let label, let text, let approval):
+        case .note(let label, let text, let approval, let told):
             guard let a = approval else {
                 guard !text.isEmpty else { return .other }
                 var note = ChatMessage.note(id: i.id, label: label, text: text, at: i.at)
                 note.reportOf = i.reportOf
+                note.told = told.map(Self.told)
                 return .message(note)
             }
             return .message(ChatMessage(id: i.id, role: .note, text: text, at: i.at, approval: Self.approval(a)))
@@ -282,7 +287,7 @@ enum Records {
             switch end { case .completed: how = .completed; case .failed: how = .failed; case .stopped: how = .stopped }
             return .message(.quiet(.ended(FinishedTask(title: title, end: how), task: task), id: i.id, at: i.at))
         case .retrying(let attempt, let most, let wait): return .retrying(TurnRetry(attempt: Int(attempt), most: Int(most), wait: Int64(clamping: wait)))
-        case .turnStep(let text): return .turnStep(text)
+        case .turnStep(let text, let told): return .turnStep(text, told: told.map(Records.told))
         case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
@@ -329,10 +334,15 @@ enum Records {
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
         MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file, shown: f.width.flatMap { w in f.height.map { CGSize(width: Double(w), height: Double($0)) } }, title: f.title, caption: f.caption)
     }
+    static func told(_ t: MossPhoneCore.Told) -> MossPhoneKit.Told {
+        MossPhoneKit.Told(key: t.key, names: Dictionary(t.names.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first }))
+    }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         var notice = MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
         notice.warning = n.warning.map(warning)
         notice.said = n.said
+        notice.told = n.told.map(told)
+        notice.toldSaid = n.toldSaid.map(told)
         return notice
     }
     static func settingValue(_ v: MossPhoneCore.SettingValue) -> MossPhoneKit.SettingValue {

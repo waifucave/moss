@@ -25,8 +25,23 @@ final class SmallestPhoneUITests: XCTestCase {
         app.launchArguments = arguments + ["-stillMotion", "-UIPreferredContentSizeCategoryName", AuditRunner.largest]
         app.launch()
     }
+    /// Where the session's menu can stand: from its button down to the message box. A row scrolled out of it is still in the tree, and a press there, beside
+    /// the menu, closes it.
+    private var menuRoom: CGRect?
+    /// The same for the menus of the list of sessions, the system's own: they end over its message box, and their entries go on below it unseen.
+    private var listRoom: CGRect?
     private func press(_ element: XCUIElement, for time: TimeInterval = 0, line: UInt = #line) {
         XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 40), "\(element)", line: line)
+        let box = item("chrome-composer")
+        if element.identifier == "session-more", box.exists {
+            let top = element.frame.maxY
+            menuRoom = CGRect(x: screen.minX, y: top, width: screen.width, height: box.frame.minY - top)
+            print("IW ROOM of the session's menu \(menuRoom!)")
+        }
+        if element.identifier == "sessions-more", box.exists {
+            listRoom = CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: box.frame.minY - screen.minY)
+            print("IW ROOM of the list's menus \(listRoom!)")
+        }
         if time > 0 { element.press(forDuration: time) } else { element.tap() }
     }
 
@@ -36,8 +51,9 @@ final class SmallestPhoneUITests: XCTestCase {
     private func entries(with some: [String]) throws -> [Entry] {
         let kinds: [XCUIElement.ElementType] = [.button, .switch, .toggle, .menuItem]
         func held(_ box: XCUIElementSnapshot) -> [Entry] {
-            // What our own rows scroll in, or the screen where they stand whole. The system's menu says nothing of its own.
-            let room = box.elementType == .collectionView ? nil : AuditRunner.descendants(box).first { $0.elementType == .scrollView }?.frame ?? screen
+            // What our own rows scroll in, or the screen where they stand whole. The system's menu says nothing of its own: its frame is as tall as the screen.
+            let own = AuditRunner.descendants(box).first { $0.elementType == .scrollView }?.frame ?? screen
+            let room = box.elementType == .collectionView ? listRoom : box.identifier == "session-menu" ? menuRoom.map { $0.intersection(own) } ?? own : own
             return AuditRunner.descendants(box).filter { kinds.contains($0.elementType) && !$0.label.isEmpty && !$0.frame.isEmpty }
                 .map { Entry(label: $0.label, frame: $0.frame, room: room, overKeys: box.identifier == "attachment-card") }.sorted { $0.frame.minY < $1.frame.minY }
         }
@@ -147,14 +163,20 @@ final class SmallestPhoneUITests: XCTestCase {
         press(app.buttons["sessions-more"].firstMatch)
     }
     func testTheListsMenu() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         list()
         try reach("list", holds: "New session", ends: ["New session", "Back", "Search", "Settings"], then: "More")
-        try reach("list-more", holds: "Library", ends: ["Library", "Account"], then: "Account")
+        try reach("list-more", holds: "Library", ends: ["Library", "Account"])
+    }
+    func testTheListsAccount() throws {
+        try XCTSkipUnless(code, "a menu of MOSS Code")
+        list()
+        try bring("More", known: ["New session"])
+        try bring("Account", known: ["Library"])
         try reach("list-account", holds: "Usage", ends: ["Usage", "Phone apps"])
     }
     func testTheListsView() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         list()
         try bring("View", known: ["New session"])
         try reach("list-view", holds: "Priority", ends: ["Priority", "Session tabs"])
@@ -162,7 +184,7 @@ final class SmallestPhoneUITests: XCTestCase {
 
     /// With every entry there is, the ways back and forward too, and what its rows open.
     func testTheSessionsMenu() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         open(["-screen", "session", "-scenario", "branches", "-open", "c1", "-everyPlace"])
         press(app.buttons["sidebar-open"].firstMatch)
         see("Move the settings page")
@@ -178,7 +200,7 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     func testAHeldAnswer() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         open(["-screen", "session", "-scenario", "branches", "-open", "c2", "-everyPlace"])
         let answer = labelled("Starting with profile")
         XCTAssertTrue(answer.waitForExistence(timeout: 40))
@@ -188,10 +210,30 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     func testANewSessionsChoices() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "a menu of MOSS Code")
         open(["-screen", "home", "-scenario", "chats"])
         press(app.buttons["Permission mode"].firstMatch)
         try reach("permission", holds: "Use environment settings", ends: ["Use environment settings", "Fully automatic"])
+    }
+
+    /// The function keys, at the end of the row over the keyboard: twelve, whatever the person has.
+    func testTheTerminalsFunctionKeys() throws {
+        try XCTSkipUnless(code, "a menu of MOSS Code")
+        open(["-screen", "session", "-open", "c3", "-scenario", "work"])
+        press(app.buttons["session-more"].firstMatch)
+        try bring("More", known: ["Files"])
+        try bring("Terminal", known: ["Terminal", "Browser"])
+        press(app.buttons["New terminal"].firstMatch)
+        XCTAssertTrue(app.staticTexts["terminal-screen"].firstMatch.waitForExistence(timeout: 10))
+        let first = app.buttons["Esc"].firstMatch, all = app.buttons["F1–F12"].firstMatch
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        // Along the row of keys itself: a finger drawn over the keyboard writes a word.
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: screen.width - 40, dy: first.frame.midY))
+        for _ in 0..<25 where !(all.exists && all.isHittable && screen.contains(all.frame)) {
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: 100 - screen.width, dy: 0)), withVelocity: .default, thenHoldForDuration: 0.1)
+        }
+        press(all)
+        try reach("function-keys", holds: "F1", ends: ["F1", "F12"])
     }
 
     // MARK: Both
@@ -228,7 +270,7 @@ final class SmallestPhoneUITests: XCTestCase {
 
     /// A held message: the reactions over it and what can be done with it stand on the screen whole. It doesn't scroll.
     func testAHeldMessage() throws {
-        guard !code else { return }
+        try XCTSkipIf(code, "a menu of MOSS")
         open(["-screen", "conversation", "-open", "ember"])
         press(labelled("platform 3, not 5"), for: 1)
         XCTAssertTrue(app.buttons["Another reaction"].waitForExistence(timeout: 10))
@@ -241,7 +283,7 @@ final class SmallestPhoneUITests: XCTestCase {
     }
 
     func testAHeldPlace() throws {
-        guard !code else { return }
+        try XCTSkipIf(code, "a menu of MOSS")
         open(["-screen", "conversation", "-open", "alpha"])
         press(app.buttons["More"].firstMatch)
         press(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'place-'")).firstMatch, for: 1)

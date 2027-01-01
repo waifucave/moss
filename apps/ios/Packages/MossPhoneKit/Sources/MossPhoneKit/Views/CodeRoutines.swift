@@ -166,9 +166,9 @@ private struct ScheduleEditor: View {
             .disabled(form.saving)
             .navigationTitle(form.original == nil ? phoneText("New routine") : phoneText("Edit routine")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { BarButton(words: phoneText("Cancel"), sign: .close, large: letters.isAccessibilitySize) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(form.original == nil ? phoneText("Create") : phoneText("Save")) { Task { if await form.save() { dismiss() } } }
+                    BarButton(words: form.original == nil ? phoneText("Create") : phoneText("Save"), sign: .check, large: letters.isAccessibilitySize) { Task { if await form.save() { dismiss() } } }
                         .disabled(!form.canSave).accessibilityLabel(form.original == nil ? phoneText("Create routine") : phoneText("Save"))
                         .accessibilityIdentifier("code-routine-save")
                 }
@@ -184,7 +184,7 @@ private struct ScheduleEditor: View {
                             }.padding().frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .navigationTitle("Folder")
-                        .toolbar { Button("Cancel") { self.place = nil } }
+                        .toolbar { BarButton(words: phoneText("Cancel"), sign: .close, large: letters.isAccessibilitySize) { self.place = nil } }
                     }.tint(.primary)
                 }
             }
@@ -231,15 +231,18 @@ private struct ScheduleEditor: View {
                 }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-environment")
             } else { LabeledContent("Environment", value: Sealed.visible(form.draft.computer)) }
             if !form.folders.isEmpty {
-                Menu("Used before") {
+                Menu {
                     ForEach(form.folders, id: \.self) { root in
                         Button(Sealed.visible(String(root.dropFirst("home/\(form.draft.computer)/".count)))) { form.draft.root = root }
                     }
-                }.accessibilityIdentifier("code-routine-used")
+                } label: {
+                    // It fills its row: pressed anywhere on it, and read as one button.
+                    Text("Used before").padding(.horizontal, 20).padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.listRowInsets(EdgeInsets()).accessibilityIdentifier("code-routine-used")
             }
             Button("Browse folders and repositories") { place = NewSessionModel(client: client, computer: form.draft.computer, creatingProject: true) }
                 .disabled(form.draft.computer.isEmpty)
-            TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField("Working folder", text: $form.draft.root).fadesWhenLong(form.draft.root, keepsEnd: true).accessibilityLabel("Working folder").autocorrectionDisabled().textInputAutocapitalization(.never)
                 .accessibilityIdentifier("code-routine-folder")
         } header: { Text("Folder") } footer: { Text("Each run starts a session in this folder, with the environment’s time and approval level.") }
     }

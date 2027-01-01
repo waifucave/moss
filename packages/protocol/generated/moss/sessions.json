@@ -2283,6 +2283,41 @@
                   ],
                   "additionalProperties": false
                 },
+                "closing": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "recap": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 600
+                    },
+                    "ask": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    "actions": {
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "recap"
+                  ],
+                  "additionalProperties": false
+                },
                 "rebasedAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -3345,6 +3380,41 @@
                   "seq",
                   "start",
                   "end"
+                ],
+                "additionalProperties": false
+              },
+              "closing": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "recap": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 600
+                  },
+                  "ask": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "actions": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "recap"
                 ],
                 "additionalProperties": false
               },
@@ -8866,6 +8936,103 @@
         "additionalProperties": false
       }
     },
+    "session.ping": {
+      "doc": "`moss ping`: a notice from a script or a command on this computer to a bot or a session, wherever in the group it lives. It wakes it as a finished background command does, and is never the person's message. For a computer that is off it waits, and arrives once.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100000
+          },
+          "now": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,100}$"
+          }
+        },
+        "required": [
+          "to",
+          "text",
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "started",
+              "joined",
+              "queued",
+              "waiting",
+              "several"
+            ]
+          },
+          "targets": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "bot",
+                    "session"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "name",
+                "computer"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "state",
+          "targets"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.resend": {
       "doc": "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. Try again is available in the app and on the person's paired phone.",
       "owner": "D",
@@ -9654,6 +9821,52 @@
         },
         "required": [
           "pins"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.putAway": {
+      "doc": "Puts away the card a coding session's agent left as it ended its turn (`SessionView.closing`), by its id. Nothing is sent, and one that is gone already stays gone.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "card": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id",
+          "card"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -14597,7 +14810,7 @@
       }
     },
     "session.delete": {
-      "doc": "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
+      "doc": "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session or a side chat of one. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -15554,6 +15767,40 @@
                   "seq",
                   "start",
                   "end"
+                ]
+              },
+              "closing": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "recap": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 600
+                  },
+                  "ask": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "actions": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "recap"
                 ]
               },
               "rebasedAt": {
@@ -16739,6 +16986,32 @@
             "type": "string",
             "maxLength": 100000
           },
+          "told": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+              },
+              "names": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "key"
+            ]
+          },
           "approval": {
             "type": "object",
             "properties": {
@@ -16960,6 +17233,11 @@
                 "type": "string",
                 "maxLength": 81,
                 "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+              },
+              "sender": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
               }
             },
             "required": [
@@ -17865,6 +18143,32 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "told": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[a-z]+\\.[A-Za-z0-9]+$"
+              },
+              "names": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              }
+            },
+            "required": [
+              "key"
             ]
           }
         },

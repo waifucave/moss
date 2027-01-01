@@ -26,7 +26,7 @@
 //    runtime session's brand carries it, and `process-identity.ts` installs it process-wide for every
 //    call outside a session (C0, review S1). `providers/codex-config.ts`'s header table repeats it,
 //    pinned equal in `test/runtime-sdk/process-identity.test.ts`.
-//  - `tempRootName: "moss"` → `/private/tmp/moss-<uid>/moss-<uid>/<projectKey>/<uuid>/…`.
+//  - `tempRootName: "moss"` → `/private/tmp/moss-<uid>/<project>/<session>/…`, both short hashes (`session-temp.ts`).
 //  - `keychainService: keychainService(profile)` — profile-aware (`com.waifucave.moss.core`,
 //    dev `com.waifucave.moss.core.dev`); `auth/secret-store.ts`'s `SERVICE` resolves the same way,
 //    from the same `MOSS_PROFILE`, so the daemon's secret store and its brand never disagree.

@@ -72,10 +72,13 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
         DisposableEffect(model) { onDispose { sessions.keepSideDraft(model) } }
         val back = { listed = true; shown = null }
         var renaming by remember(open.id) { mutableStateOf(false) }
+        var deleting by remember(open.id) { mutableStateOf(false) }
         Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            ConversationScreen(model, cards, onBack = back, onRename = { renaming = true })
+            ConversationScreen(model, cards, onBack = back, onRename = { renaming = true },
+                onDelete = if (sessions.offersDeletion(open)) ({ deleting = true }) else null)
         }
         if (renaming) SessionActionPanel(open, sessions, CodeAction.Rename, {}) { renaming = false }
+        if (deleting) DeleteSessionDialog(open, sessions) { deleting = false }
     }
 }
 

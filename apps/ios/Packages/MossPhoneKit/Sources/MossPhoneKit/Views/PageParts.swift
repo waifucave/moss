@@ -59,6 +59,8 @@ struct PageTabs<Choice: Hashable>: View {
                     HStack(spacing: small ? 0 : 4) { tabs(at) }
                 }
                 .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled(!small)
+                // (Right under the clock's row the system's soft edge would lie over the tabs themselves.)
+                .scrollEdgeEffectHidden(true, for: .vertical)
                 // Where they go on past the strip's edge they fade there instead of being cut.
                 .contentMargins(.trailing, small ? 28 : 0, for: .scrollContent)
                 .mask { if small { HStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28) } } else { Rectangle().padding(-60) } }

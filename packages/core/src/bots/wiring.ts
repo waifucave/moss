@@ -48,6 +48,8 @@ import { forkToolDef } from "./fork-tool";
 import { WebhookIngress, type WebhookIngressOptions } from "../routines/webhooks";
 import { readUiSettings } from "../plugin-host/ui-settings";
 import { workshopToolDefs, type PluginWorkshop } from "../registry/workshop";
+import type { PluginContacts } from "../sessions/plugin-contacts";
+import { refuseWithoutPlugin, servedSession } from "../sessions/plugin-serves";
 import { appScreenshotToolDef, type AppScreenshotDeps } from "./app-screenshot";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -167,6 +169,8 @@ export interface BotSideOptions {
   workshop?: PluginWorkshop;
   /** `AppScreenshot` in a bot's own sessions: a look at a place in this computer's app (bots/app-screenshot.ts). */
   appScreenshot?: AppScreenshotDeps;
+  /** Whom a session may write to through its plugins (sessions/plugin-contacts.ts). */
+  contacts?: PluginContacts;
   /** A new bot's own beginning, and the plans its own routines spend (own-work.ts), where the routines run; absent: every new bot opens with its written greeting. */
   ownWork?: Pick<OwnWorkDeps, "plans" | "onAccount" | "usedUp" | "tell">;
   /** This computer's routines (§7): the engine runs when given. */
@@ -458,7 +462,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
       forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string; engine?: boolean }) => {
         const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
         if (view.kind === "bot") {
-          const runner = main.runner();
+          // A ping waits in the outbox for the environment that ran it last, while none is known to run the bots now; `outboxHooks`' route follows them.
+          const runner = main.runner() ?? (input.from === "notice" && input.ping !== undefined ? view.computer : undefined);
           if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no environment runs ${view.bot ?? view.id}'s conversation now`);
           // The report of an agent this computer keeps but another runs goes as the engine's notice (`placedAgentReport`).
           return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? placedAgentMessage(host, o.computer, input, meta) ?? sent);
@@ -673,7 +678,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(grants === undefined ? {} : { grants }),
     questions,
     tools: (sessionId) => {
-      const defs = botToolDefs({ host, bots, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }) }, sessionId);
+      const defs = botToolDefs({ host, bots, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }), ...(o.contacts === undefined ? {} : { contacts: o.contacts }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
       if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => host.unasked(sessionId) }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
@@ -720,6 +725,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         questions,
         ...(o.connectorTasks === undefined ? {} : { connectorQuestion: (session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }) => o.connectorTasks!.answer(session, callId, given) }),
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
+        mayPost: (pluginId: string, session: string) => refuseWithoutPlugin(o.registry, pluginId, servedSession(host, session), session),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
         ...(deps.there === undefined ? {} : { there: deps.there }), ...(deps.sentThere === undefined ? {} : { sentThere: deps.sentThere }),

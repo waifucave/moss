@@ -136,6 +136,20 @@ final class UsageLinesTests: XCTestCase {
         XCTAssertEqual(read.groups.map(\.basis), [.partly, .estimated])
     }
 
+    /// What comes with a plan has no price missing: beside paid use the sum is whole, alone the tokens are drawn.
+    func testWhatComesWithAPlan() throws {
+        let read = try JSONDecoder().decode(UsageTotals.self, from: Data(#"{"groups":[{"key":"a","inputTokens":300,"outputTokens":0,"inPlan":true}]}"#.utf8))
+        let plan = try XCTUnwrap(read.groups.first), paid = of("b", 100, 0, 0.3), free = of("c", 100, 0, 0), unknown = of("d", 100, 0, nil)
+        func all(_ groups: UsageTotals.Total...) -> UsageTotals { UsageTotals(groups: groups) }
+        XCTAssertEqual([read.headline(.cost).large, read.headline(.cost).beside], ["In your plan", "300 in · 0 out"])
+        XCTAssertEqual(read.headline(.tokens).beside, "300 in · 0 out · In your plan")
+        XCTAssertEqual(all(plan, free).drawn(.cost), .tokens)
+        XCTAssertEqual([all(plan, paid).headline(.cost).large, all(plan, paid).headline(.cost).beside], ["$0.30", "Estimated cost · 400 in · 0 out"])
+        XCTAssertNil(all(plan, paid).headline(.cost).note)
+        XCTAssertEqual(all(plan, paid).lines(by: .model).map(\.words), ["100 in · 0 out · Estimated cost $0.30", "300 in · 0 out · In your plan"])
+        XCTAssertEqual(all(plan, unknown).headline(.cost).large, "Not priced")
+    }
+
     func testCompactInBothLanguages() {
         XCTAssertEqual([999, 1000, 1290, 34_900, 999_950, 3_400_000_000].map { UsageWords.compact($0, language: "en") }, ["999", "1k", "1.2k", "34k", "999k", "3.4B"])
         XCTAssertEqual([9999, 12_000, 1_200_000, 230_000_000].map { UsageWords.compact($0, language: "ja") }, ["9999", "1.2万", "120万", "2.3億"])

@@ -160,6 +160,10 @@
                 "reportedUsd": {
                   "type": "number",
                   "minimum": 0
+                },
+                "inPlan": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -433,6 +437,10 @@
                 "reportedUsd": {
                   "type": "number",
                   "minimum": 0
+                },
+                "inPlan": {
+                  "type": "boolean",
+                  "const": true
                 },
                 "speed": {
                   "type": "object",

@@ -109,6 +109,22 @@ final class AppEndingTests: XCTestCase {
         XCTAssertTrue(view.isFirstResponder)
     }
 
+    /// A question opens over the page the moment the keys were asked for: they stay with the question's field.
+    func testAWatchedTabsKeysAskedForTooLateAreNotTaken() async throws {
+        let field = UITextField(), window = page(Text(verbatim: "page"))
+        defer { close(window) }
+        let keys = TabKeyboard.KeyInputView()
+        for view in [field, keys] { window.addSubview(view) }
+        keys.wants(true)
+        keys.wants(false)
+        XCTAssertTrue(field.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertFalse(keys.isFirstResponder)
+        keys.wants(true)
+        await until("the keys taken once the question is gone") { keys.isFirstResponder }
+    }
+
     func testAWatchedScreensKeysAreLetGoWhenControlEnds() async throws { try await letsGoOfTheKeys(screen: true) }
     func testAWatchedTabsKeysAreLetGoWhenItIsGivenBack() async throws { try await letsGoOfTheKeys(screen: false) }
 

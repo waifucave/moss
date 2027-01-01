@@ -96,12 +96,16 @@ These are open to a paired phone today and were not changed by the later doors:
   of none; a card one raises reaches it as any card does, a question does not. A side chat only reads, so it has no level and no mode to
   choose. Beginning one is a phone's too, from the
   session's menu, about an answer that is held (its words quoted over the question) or with `/btw`: the chat is made as the first question is sent
-  (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call); renaming and deleting one, and
-  sending an answer on to the session, stay on the person's computers.
+  (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call). Renaming one and, after "Delete?", deleting it are a phone's too;
+  sending an answer on to the session stays on the person's computers.
 - Go on from an answer in a new session, as the desktop does with "Branch off" (`session.branch {id, place, seq?}`): in the session's own folder or in a
   worktree of its own, held to what `agent.start` holds a phone to, and made on the environment that keeps the session. What an agent can do is read from
   `agent.backends` (`branches`: any finished answer, or the last one only; absent: it can't copy its conversation). The new session names the one it goes on
   from (`branchOf`), and stands under it in the list. An engine from before this refuses it, and the app shows its words.
+- Read the card an agent left as it ended its turn (`closing` in the session's view: where things stand and, with a question, up to four short answers),
+  and put it away (`session.putAway {id, card}`), done on the environment that keeps the session. An answer on it is no call of its own: the phone sends its
+  words as the person's message (`session.send`, signed as any). With a question it counts in `needsYou.questions`, and `session.openQuestions` doesn't
+  have it. An engine without it sends no `closing`.
 - What a coding session's message box does on the desktop, by the same calls: read what its agent takes after a `/`, whether a message joins the
   running turn, and the person's own messages still waiting (`session.offers {id}`, which changes nothing); take one of those back
   (`session.takeBack {id, seq}`) or send it now (`session.sendWaiting {id, seq}`); and make the conversation short (`session.compact {id}`). Each is done
@@ -227,7 +231,7 @@ gets no new controls. This describes the engine, independently of which phone bu
 
 With `deleteSession`, the phone asks “Delete?” and names the session, what goes with it and what stays. Only a yes sends
 `session.delete` with that ID and `confirm: true`. The current pairing is checked again. Only a listed coding session of the
-person is eligible. A private chat, a bot’s conversation, an unlisted child or a side chat cannot be selected. If another
+person is eligible and, with `deleteSideChats`, a side chat of one, after the same question. A private chat, a bot’s conversation or an unlisted child cannot be selected. If another
 environment keeps the session it must confirm deletion first. The desktop’s stop and cleanup run there and the usual
 `session_removed` events drop the affected rows. Nothing runs later simply because an offline environment came back.
 
@@ -287,7 +291,7 @@ operation. The phone releases the watch when it leaves the picture.
   person to approve its HTTPS address before the environment saves it or contacts it. Removal asks when installed plugins rely on it.
   `plugin.install` takes an index, package,
   built-in part or connector URL. The existing installation card still decides. `plugin.update` lists or asks on a card. Removing an index
-  and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setComputers` and `plugin.setOptedOut`
+  and `plugin.auth.signOut` use the card form. `plugin.pin`, `plugin.setScope`, `plugin.setPlace`, `plugin.setComputers` and `plugin.setOptedOut`
   are named changes. `session.connectorSignIn` starts the environment's own connector flow.
 
 ## What a phone still cannot do

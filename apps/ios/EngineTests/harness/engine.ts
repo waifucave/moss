@@ -356,6 +356,12 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       if (await set.exited !== 0) throw new Error("the simulator didn't change its appearance");
       return true;
     }
+    // The simulator's Reduce Motion, as its Settings write it: an app started after it has it.
+    case "lessMotion": {
+      const set = Bun.spawn(["xcrun", "simctl", "spawn", process.env.SIM || "booted", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", cmd.on === true ? "true" : "false"], { stdout: "ignore", stderr: "ignore" });
+      if (await set.exited !== 0) throw new Error("the simulator didn't take less motion");
+      return true;
+    }
     case "longChat":
       return longChat.make(ok, String(cmd.name), Number(cmd.messages));
     case "programs":

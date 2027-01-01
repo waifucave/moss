@@ -35,8 +35,10 @@
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
 import { SecretName, AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
+import { PACKING_LABEL } from "../agents/move-list";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
 import { savedRequestFailure } from "../projector/failure-words";
@@ -94,6 +96,9 @@ function replyFilesOfEvent(event: { type: string; [key: string]: unknown }): { f
   return parsed.success && parsed.data !== undefined ? { files: parsed.data } : {};
 }
 
+/** The call that leaves a card at a turn's end (`closing-card.ts`), as each make of agent names a tool of the session's bridge. */
+const WRAP_UP_CALL = /^(?:mcp__moss_[0-9a-f]{16}__|mcp\.moss_[0-9a-f]{16}\.|(?:Tool: )?moss_[0-9a-f]{16}[/.])WrapUp(?![A-Za-z_])/;
+
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
  *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
  *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
@@ -134,7 +139,8 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     case "agent_tool_call": {
       const id = s("id");
       const name = bridgeToolName(s("title")) || s("kind");
-      if (!id || !name) return undefined;
+      // The card shows what it said; the conversation keeps the agent's closing words alone.
+      if (!id || !name || WRAP_UP_CALL.test(s("title") ?? "")) return undefined;
       let argsJson = "{}";
       try {
         argsJson = JSON.stringify(event["rawInput"] ?? {}) ?? "{}";
@@ -210,10 +216,12 @@ export function onOf(on: MessageReplyOn | undefined, m: BotMessage | undefined):
 /** The label of what the person answered on a card about an app, as whoever asked is told of it. */
 export const APP_ACCESS_LABEL = "App access";
 /** Notes under these start no turn, and are written to the bot all the same: what became of a tab of its, a background command's end. */
-const TO_THE_BOT = new Set(["Routine paused", "Browser", "Screen", "Background command"]);
+const TO_THE_BOT = new Set(["Routine paused", "Background command"]);
 
 /** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
+/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
+export const PLAN_NOTE_LABEL = "Paused by itself";
 /** The label of the note that opens what another environment held before it followed the conversation here (`DurableSessionHost`), and of no other. */
 export const EARLIER_ON = "Earlier on ";
 
@@ -226,6 +234,13 @@ export const EARLIER_ON = "Earlier on ";
 const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
   input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined)
   || input.from === "notice" || input.from === "task" || (input.from === "note" && (input.by.kind !== "core" || TO_THE_BOT.has(input.label) || input.label.startsWith(EARLIER_ON)));
+
+/** What is written to a session's agent alone, in every kind of session: a screen or a tab of the person's or its own they took or gave back, a page they opened
+ *  there, what they did in its project, and what it is asked before a move. The person did it themselves, and the words are the agent's orders ("look again before
+ *  you act"). The agent reads every word; the conversation doesn't show them, live or read again. */
+const TO_THE_AGENT = new Set(["Browser", "Screen", "Project"]);
+const agentAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
+  (input.from === "notice" || input.from === "note" && input.by.kind === "core") && (TO_THE_AGENT.has(input.label) || input.label.startsWith(`${PACKING_LABEL} to `));
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
 export function readsSealed(caller: Caller): boolean {
@@ -249,8 +264,18 @@ function turnCompletedStopReason(reason: TurnEnd["reason"]): "end_turn" | "abort
   }
 }
 
+/** MOSS's own words to the person go to the apps with their key; the log keeps the English alone. */
+function withKey(event: WireEvent): WireEvent {
+  const { type, text, warning, label, from } = event;
+  if (typeof text !== "string") return event;
+  const plan = type === "note" && label === PLAN_NOTE_LABEL && (from as { kind?: unknown } | undefined)?.kind === "core";
+  if (!plan && type !== "continuity_warning") return event;
+  const told = toldOf(text, plan ? "plan" : typeof warning === "string" ? warning : undefined) ?? toldOf(text);
+  return told === undefined ? event : { ...event, told };
+}
+
 export function projectRecord(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
-  const event = eventOf(record, opts);
+  const said = eventOf(record, opts), event = said === undefined ? undefined : withKey(said);
   if (event === undefined || opts.kind !== "bot") return event;
   // A bot's own words and files, and the person's: with the message's id and what became of it (`MessageStamp`).
   const files = event.type === "reply_files" && typeof event["of"] === "string" ? event["of"] : undefined;
@@ -288,6 +313,7 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // An input put back in line repeats its earlier record, which the client was already shown: only that it waits again.
       if (record.requeues !== undefined) return { type: "message_delivery", ...envelope, messages: [record.requeues], state: "waiting" };
       if (opts.kind === "bot" && opts.botsOwn !== true && botAlone(record.input)) return undefined;
+      if (opts.botsOwn !== true && agentAlone(record.input)) return undefined;
       // (The person knows what they answered about an app: no conversation says it.)
       if (record.input.from === "notice" && record.input.label === APP_ACCESS_LABEL && opts.botsOwn !== true) return undefined;
       const event = inputEvent(record, envelope, threadId, opts);
@@ -440,7 +466,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
       return undefined;
     case "plugin":
       return {
-        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
+        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId, ...(input.sender === undefined ? {} : { sender: input.sender }) }, text: input.text,
         ...(input.app === undefined ? {} : { app: input.app }),
       };
     case "note":

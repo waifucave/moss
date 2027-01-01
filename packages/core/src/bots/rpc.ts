@@ -37,6 +37,7 @@ import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { STATUS_WORDS } from "@waifucave/moss-protocol/status-line";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 import { loadsFor } from "../local-model/loading";
 import { MODEL_LOADS_EVENT } from "../sync/live-turns";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
@@ -53,6 +54,7 @@ import { FileStager, refusedKind, sentRootOf, stageTargetOf, type StageLimits, t
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
+import { ping } from "../sessions/ping";
 import { CONNECTOR_CALL_PREFIX } from "../runtime-sdk/turn-loop/connector-tasks";
 import { composerModes, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { KeptThere } from "../sessions/kept-there";
@@ -62,6 +64,9 @@ import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-d
 export { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { pagePlaceOf, windowWords } from "../mcp-apps/window-words";
 import { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
+
+/** A step's words with their key: the app says them in its language. */
+function stepWords(text: string | null) { const told = text === null ? undefined : toldOf(text, "step"); return { text, ...(told === undefined ? {} : { told }) }; }
 
 export interface SessionsMethodsDeps {
   /** The person's message carried here from another of their environments (`sentThere`). */
@@ -111,6 +116,8 @@ export interface SessionsMethodsDeps {
   questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled" | "isPlan" | "settlePlan">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
+  /** Refuses what a plugin posts into a session that doesn't have it (`refuseWithoutPlugin`), as `conversation.send` and `note` do. */
+  mayPost?(pluginId: string, session: string): void;
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
    *  it): `session.stageFile` and `session.composerOffers` from a phone's connection are refused unless this says yes. */
   phoneMay?: PhoneMay;
@@ -556,7 +563,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // A code session's own line says one thing by itself: that the local model is being loaded. (A phone's app draws no steps in one.)
         const readsLive = v.kind !== "bot" && (ctx.caller.kind === "plugin" || transientFor(ctx.caller, "turn_step")) && !isPhoneCaller(ctx.caller);
         const loadingStep = (on: boolean): void => {
-          if (readsLive) stream!.send({ type: "turn_step", text: on ? STATUS_WORDS.loading : null, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+          if (readsLive) stream!.send({ type: "turn_step", ...stepWords(on ? STATUS_WORDS.loading : null), seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         };
         const offTransient = host.onTransient(id, (event) => {
           if (event.type === MODEL_LOADS_EVENT) { if (v.kind !== "bot") loadingStep(event["on"] === true); return; }
@@ -580,7 +587,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           session: id,
           now: () => deps.clock.now(),
           later: (ms, fn) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t); },
-          say: (text) => stream!.send({ type: "turn_step", text, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() }),
+          say: (text, own) => stream!.send({ type: "turn_step", ...(own ? stepWords(text) : { text }), seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() }),
         });
         const status = host.get(id)?.status;
         steps.begin(host.history(id, { afterSeq: Math.max(-1, host.length(id) - 1 - STEPS_BEHIND), limit: STEPS_BEHIND }), status === "prompting" || status === "cancelling");
@@ -619,6 +626,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       stream.follows.set(id, follow(v, since));
       return { lastSeq: Math.max(0, host.length(id) - 1) };
     }),
+
+    // A ping from this computer's command line: a name is looked up among every session listed here, the other environments' too.
+    [M.sessionPing.name]: handler(M.sessionPing, async (p) => ping(host, deps.computer, p, (v) => v.kind !== "bot" || (v.bot !== undefined && bots.has(v.bot)))),
 
     [M.sessionDetach.name]: handler(M.sessionDetach, async ({ id }, ctx) => {
       ctx.stream?.follows.get(id)?.();
@@ -680,6 +690,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (ctx.caller.kind !== "plugin") throw new MethodError(ERR.INVALID_REQUEST, "session.post is a plugin's (conversation.post)");
       const pluginId = ctx.caller.pluginId;
       reachable(id);
+      deps.mayPost?.(pluginId, id);
       const { seq } = kind === "note"
         ? await host.deliver(id, { from: "note", label: (label ?? pluginId).slice(0, 120), text, by: { kind: "plugin", pluginId } })
         : await host.deliver(id, { from: "plugin", pluginId, text });
@@ -801,6 +812,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionPins.name]: handler(M.sessionPins, async ({ id }, ctx) => {
       requireUser(ctx, "read pinned answers");
       return { pins: host.pins(id) };
+    }),
+
+    [M.sessionPutAway.name]: handler(M.sessionPutAway, async ({ id, card }, ctx) => {
+      requireUser(ctx, "put a card away");
+      host.putAwayClosing(id, card);
+      return { ok: true as const };
     }),
 
     [M.sessionSetIcon.name]: handler(M.sessionSetIcon, async ({ id, icon }, ctx) => {

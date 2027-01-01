@@ -293,7 +293,7 @@ final class ShopPictures: XCTestCase {
     }
 
     func testMakeADemoBot() throws {
-        guard !code else { return }
+        try XCTSkipIf(code, "a bot is made in MOSS")
         launch(); enter(); panel()
         app.buttons["new"].firstMatch.tap()
         let name = app.textFields["Name"].firstMatch
@@ -309,7 +309,7 @@ final class ShopPictures: XCTestCase {
     }
 
     func testDemoSessionPanels() throws {
-        guard code else { return }
+        try XCTSkipUnless(code, "the panels of a session: MOSS Code has them")
         launch(); enter()
         session("Make the start page faster").tap()
         XCTAssertTrue(says("It loaded every photo at once"))

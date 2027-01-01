@@ -190,6 +190,10 @@ val PICTURES = listOf(
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("card-held", FakeLaunch.of(Screen.session, Scenario.heldCard, openID = "c1")),
     code("questions-over", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1", scrollTop = true)),
+    code("closing-card", FakeLaunch.of(Screen.session, Scenario.closingCard, openID = "c1")),
+    code("closing-card-largest", FakeLaunch.of(Screen.session, Scenario.closingCard, openID = "c1"), fontScale = 2f),
+    code("closing-card-ja", FakeLaunch.of(Screen.session, Scenario.closingCardJa, openID = "c1")),
+    code("closing-card-list", FakeLaunch.of(Screen.search, Scenario.closingCard)),
     code("plan", FakeLaunch.of(Screen.session, Scenario.codePlan, openID = "c1")),
     code("questions-over-end", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1")),
     code("card-away", FakeLaunch.of(Screen.session, Scenario.cardAway, openID = "c1")),
@@ -447,6 +451,8 @@ val PICTURES = listOf(
     moss("warnings-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings)),
     moss("warnings-bell", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications"),
     moss("warnings-bell-open", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), waitFor = "Notifications", press = "notice-nw2"),
+    moss("warnings-ja-bell", FakeLaunch.of(Screen.notices, scenario = Scenario.warnings), press = "notice-nw3"),
+    moss("warnings-ja-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings), fontScale = 2f),
     moss("warnings-top", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings, scrollTop = true)),
     moss("warnings-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.warnings), fontScale = 2f),
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
@@ -1021,7 +1027,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "press-name" -> compose.onNodeWithTag("bot-top-title").performClick()
-                "notice-nw2" -> compose.onNodeWithTag(it).performClick()
+                "notice-nw2", "notice-nw3" -> compose.onNodeWithTag(it).performClick()
                 "hold-link" -> {
                     compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-s2").fetchSemanticsNodes().isNotEmpty() }
                     // The first line of its first bubble, on the link's words.
@@ -1138,7 +1144,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
-        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-warnings-ja", "moss-picture-card-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
+        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("code-closing-card-ja", "moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-picture-card-ja") || picture.name.startsWith("moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-tab") compose.waitUntil(10_000) { compose.onAllNodesWithText("Take over").fetchSemanticsNodes().isNotEmpty() }

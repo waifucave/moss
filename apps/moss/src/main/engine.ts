@@ -1,5 +1,5 @@
 import { notifierTells, personsCard, type CardStart } from "@waifucave/moss-protocol/card-starter";
-import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { saidWords, toldFrom, toldIn, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { joinWords } from "./needs-you";
 import { workPort } from "../../../../plugins/moss/plugins/screen-view/client/work/port";
 import type { WorkPort } from "../../../../plugins/moss/plugins/screen-view/client/work/work";
@@ -199,11 +199,12 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       ...(typeof e.code === "string" ? { failureCode: e.code } : {}),
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
-  // No internet: the model MOSS runs itself answered, or the message waits.
   // The runtime's own warning: that the conversation can't be saved any more, for one.
   if (e.type === "continuity_warning" && e.warning === "runtime_notice" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "note", text: saidWords(e.text.trim()).slice(0, 2_000), at };
-  if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: e.text, at };
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: saidWords(e.text.slice(0, 500)), at, warning: e.warning };
+  if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: toldWords(toldFrom(e.told), e.text), at };
+  const told = toldFrom(e.told), keyed = told === undefined ? {} : { told };
+  // No internet: the model MOSS runs itself answered, or the message waits. The window says these by their kind (`noticeText`), so they go as they came.
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at, warning: e.warning, ...keyed };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
   // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
@@ -222,10 +223,11 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "session_message") return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.engine.fromSession"), tone: "quiet", markdown: true } };
   if (e.type === "plugin_message") {
-    const from = e.from as { pluginId?: unknown } | undefined;
+    const from = e.from as { pluginId?: unknown; sender?: unknown } | undefined;
+    const sender = typeof from?.sender === "string" && from.sender !== "" ? ` · ${from.sender.slice(0, 120)}` : "";
     const plugin = typeof from?.pluginId === "string" && from.pluginId !== "" ? from.pluginId.slice(0, 80) : windowText("moss.bots.report.unnamedPlugin");
     // A plugin wrote it: plain text, as a plugin's note is.
-    return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.report.from", { name: plugin }), tone: "quiet", markdown: false } };
+    return { id, from: "report", text: body, at, report: { title: windowText("moss.bots.report.from", { name: `${plugin}${sender}` }), tone: "quiet", markdown: false } };
   }
   // A coding agent the bot started is up: its session's block, as the bot's own, where it stands in the chat. One that wasn't started
   // (`agent_start_refused`) is for the bot, which says itself what the person should know (the owner, 2026-12-24).
@@ -243,7 +245,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     if ((e.from as { kind?: unknown } | undefined)?.kind === "core") {
       if (label === "Saved secret" && /^[A-Za-z0-9._-]{1,96}$/.test(said)) return { id, from: "note", text: said, at, savedSecret: said };
       // The person's plan is nearly used up: no bot says it.
-      if (label === "Paused by itself" && said !== "") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan" };
+      if (label === "Paused by itself" && said !== "") return { id, from: "note", text: said.slice(0, 500), at, warning: "plan", ...keyed };
       // An older engine still sends the person two that only its bot needs.
       if (label === "Plugin stopped" || label.startsWith("Earlier on ")) return undefined;
     }
@@ -716,10 +718,10 @@ export class MossEngine {
     return { connection: this.connection.reason === undefined ? this.connection : { ...this.connection, reason: saidWords(this.connection.reason) }, ...(this.updateNow !== undefined ? { update: this.updateNow } : {}), ...(this.language ? { language: this.language } : {}), pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.smallNow ? { small: true as const } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: { ...this.pairingNow.row, ...(this.pairingNow.row.ended !== undefined ? { ended: saidWords(this.pairingNow.row.ended) } : {}) } } : {}), ...(this.chatPairResult ? { chatPairResult: { ...this.chatPairResult, ...(this.chatPairResult.ended !== undefined ? { ended: saidWords(this.chatPairResult.ended) } : {}) } } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: saidWords(HOST_DOWN_NOTICE) } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
-  /** The notices newest first, with how many are unseen. */
+  /** The notices newest first, with how many are unseen. The window says them in its language (`toldWords`). */
   private noticeView(): { unseen: number; items: NoticeRow[] } {
     const items = [...this.notices.values()].sort((a, b) => b.at - a.at);
-    return { unseen: items.filter((n) => !n.seen).length, items: items.map((n) => ({ ...n, text: saidWords(n.text), ...(n.said === undefined ? {} : { said: saidWords(n.said) }) })) };
+    return { unseen: items.filter((n) => !n.seen).length, items: items.map((n) => (n.warning !== undefined ? n : { ...n, text: saidWords(n.text), ...(n.said === undefined ? {} : { said: saidWords(n.said) }) })) };
   }
 
   /** How many pending cards MOSS knows that the router hasn't placed yet (anywhere): the smoke run waits for none. */
@@ -1054,15 +1056,16 @@ export class MossEngine {
 
   /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
   private noticeHeard(raw: unknown, gone: boolean): void {
-    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown; warning?: unknown; said?: unknown };
+    const n = (raw ?? {}) as { id?: unknown; kind?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown; warning?: unknown; said?: unknown; told?: unknown };
     if (typeof n.id !== "string") return;
     if (gone) { this.notices.delete(n.id); return; }
     if (typeof n.text !== "string" || typeof n.at !== "number") return;
     // Each name is a value, quoted and cut in the middle: never part of MOSS's sentence.
     const where = [n.where?.computer, n.where?.folder, n.where?.file, n.where?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
     const review = process.platform === "win32" && n.kind === "peer-folder-unchecked" && typeof n.where?.folder === "string" && n.where.folder !== "";
+    const told = toldIn(n.told);
     this.notices.set(n.id, { id: n.id, text: n.text, ...(review ? { reviewFolder: true } : {}), ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}),
-      ...(WARNINGS.has(n.warning as Warning) ? { warning: n.warning as Warning } : {}), ...(typeof n.said === "string" ? { said: n.said.slice(0, 500) } : {}), seen: n.seen === true });
+      ...(WARNINGS.has(n.warning as Warning) ? { warning: n.warning as Warning } : {}), ...(typeof n.said === "string" ? { said: n.said.slice(0, 500) } : {}), ...(told === undefined ? {} : { told }), seen: n.seen === true });
   }
 
   /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */
@@ -1425,7 +1428,7 @@ export class MossEngine {
     const bot = typeof e?.sessionId === "string" ? this.sessionBot.get(e.sessionId) : undefined;
     if (bot === undefined) return;
     if (e.type === "turn_step") {
-      const step = typeof e.text === "string" ? oneLine(e.text, 80) : null;
+      const told = toldFrom(e.told), step = typeof e.text !== "string" ? null : told === undefined ? oneLine(e.text, 80) : toldWords(told, oneLine(e.text, 80));
       if (step === "" || (this.steps.has(bot) && this.steps.get(bot) === step)) return;
       this.steps.set(bot, step);
       this.changed();
@@ -1830,7 +1833,7 @@ export class MossEngine {
   }
 
   async plugins(): Promise<PluginRow[] | { waiting: true }> {
-    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string; labels?: string[] }[] }>("plugins", "plugin.list");
+    const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string; labels?: string[]; place?: "attached" | "home" }[] }>("plugins", "plugin.list");
     if (list === undefined) return { waiting: true };
     const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
     const toolsOf = new Map<string, ToolRow[]>();
@@ -1852,7 +1855,7 @@ export class MossEngine {
       });
       toolsOf.set(p.pluginId, [...(toolsOf.get(p.pluginId) ?? []), ...rows]);
     }
-    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, labels: p.labels, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
+    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, labels: p.labels, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id), ...(p.place === undefined ? {} : { place: p.place }) }));
   }
 
   async setAvailability(server: string, tool: string, availability: ToolRow["availability"]): Promise<boolean> {

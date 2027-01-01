@@ -122,7 +122,7 @@ const namesBot = (params: unknown): boolean => obj(params).bot !== undefined;
 const PLUGINS_READS = ["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"] as const;
 const PLUGINS_ACTS = [
   "plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut",
-  "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "notify.setMuted", "plugin.setEnabled",
+  "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew", "plugin.grant.remove", "plugin.setScope", "plugin.setPlace", "plugin.setComputers", "plugin.confirmAdult", "notify.setMuted", "plugin.setEnabled",
 ] as const;
 /** The methods whose params are shaped as the Plugins page's (`pageParams`). */
 const PAGE_METHODS: ReadonlySet<string> = new Set<string>([...PLUGINS_READS, ...PLUGINS_ACTS, "plugin.settings.get", "plugin.settings.set"]);
@@ -213,6 +213,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.closePrivate": press(SESSIONS_WORK),
   // An answer pinned under it, or taken off.
   "session.pin": press(SESSIONS_WORK),
+  // The card an agent left as its turn ended, put away.
+  "session.putAway": press(SESSIONS_WORK),
   // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
   "session.read": read(SESSIONS_READ),
   // One session's own switches: its environment stays awake for it, a plugin off for it.

@@ -102,6 +102,28 @@ final class SayingUITests: XCTestCase {
         entry.tap()
     }
 
+    private static var picture: UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300)).image { page in
+            UIColor.systemTeal.setFill(); page.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
+            UIColor.white.setFill(); page.cgContext.fillEllipse(in: CGRect(x: 125, y: 75, width: 150, height: 150))
+        }
+    }
+
+    /// Out of another field (a form's in an answer) straight into the box: Paste is the box's from the first moment.
+    func testAPictureIsPastedStraightOutOfAnotherField() throws {
+        UIPasteboard.general.image = Self.picture
+        open(["-screen", "conversation", "-scenario", "visualReply"])
+        let name = item("visual-reply-v8").textFields["Name"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        for _ in 0..<8 where !name.isHittable { app.swipeUp(velocity: .slow) }
+        press(name)
+        name.typeText("Ann")
+        press(field)
+        paste()
+        XCTAssertTrue(app.buttons["Remove picture"].firstMatch.waitForExistence(timeout: 15), "the picture goes along")
+        XCTAssertEqual(name.value as? String, "Ann", "the form keeps its words")
+    }
+
     func testWordsAndAPictureArePasted() throws { try pasted(Self.looks) }
     func testWordsAndAPictureArePastedLargest() throws { try pasted(Self.largest) }
     private func pasted(_ looks: [String]) throws {
@@ -112,10 +134,7 @@ final class SayingUITests: XCTestCase {
             paste()
             let has = NSPredicate { _, _ in ((self.field.value as? String) ?? "").contains("The train leaves at 9:40") }
             XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: has, evaluatedWith: nil)], timeout: 10), .completed)
-            UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 300)).image { page in
-                UIColor.systemTeal.setFill(); page.fill(CGRect(x: 0, y: 0, width: 400, height: 300))
-                UIColor.white.setFill(); page.cgContext.fillEllipse(in: CGRect(x: 125, y: 75, width: 150, height: 150))
-            }
+            UIPasteboard.general.image = Self.picture
             paste()
             XCTAssertTrue(app.buttons["Remove picture"].firstMatch.waitForExistence(timeout: 15), "the picture goes along")
             XCTAssertTrue(((field.value as? String) ?? "").contains("The train leaves at 9:40"), "the words stay")

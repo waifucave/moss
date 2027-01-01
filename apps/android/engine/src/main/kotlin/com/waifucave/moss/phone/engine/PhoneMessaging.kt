@@ -16,6 +16,7 @@ import com.google.firebase.messaging.RemoteMessage
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.AlertDestination
 import com.waifucave.moss.phone.ui.ReplyNotification
+import com.waifucave.moss.phone.ui.alertBody
 import com.waifucave.moss.phonecore.Connection
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -108,7 +109,7 @@ internal object PhonePush {
         val tap = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = ReplyNotification.builder(ctx, channel)
             .setContentTitle(alert.text.getString("title"))
-            .setContentText(alert.text.getString("body")).setContentIntent(tap)
+            .setContentText(alertBody(ctx, alert.text.optJSONObject("told")?.optString("key"), alert.text.getString("body"))).setContentIntent(tap)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
         val about = alert.text.optString("bot").ifEmpty { alert.text.optString("session") }
         manager.notify(tag(alert.host, about), place(about, id), notification)

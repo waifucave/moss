@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect } from "react";
+import { Calm } from "../calm";
 import { FigurePage, type Heard } from "../figure";
 import { RENDERERS } from "../engine";
 
@@ -79,6 +80,39 @@ describe("the phones' page", () => {
     expect(document.documentElement.hasAttribute("data-moss-paused")).toBe(true);
     await p.tell({ type: "paused", paused: false });
     expect(document.documentElement.hasAttribute("data-moss-paused")).toBe(false);
+  });
+  test("stands still where less motion is asked for, from the start and as it changes, and is still told what to look like", async () => {
+    const p = page(), still = () => p.seen.props.at(-1)!.reducedMotion === true;
+    await p.tell({ ...START, calm: true });
+    expect([still(), document.documentElement.hasAttribute("data-moss-paused")]).toEqual([true, false]);
+    p.seen.cues.length = 0;
+    await p.tell({ type: "mood", mood: "working" });
+    expect(p.seen.cues.length).toBeGreaterThan(0);
+    await p.tell({ type: "calm", calm: false });
+    expect(still()).toBe(false);
+    await p.tell({ type: "calm", calm: true });
+    expect(still()).toBe(true);
+  });
+  test("takes the app's word for less motion, whatever its web view answers", () => {
+    // (Android's went on answering "less" after the person had asked for motion again.)
+    const w = { matchMedia: (media: string) => ({ media, matches: true, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList };
+    const calm = new Calm(w), less = w.matchMedia("(prefers-reduced-motion: reduce)");
+    let heard = 0;
+    less.addEventListener("change", () => { heard++; });
+    const answers = [less.matches];
+    for (const told of [true, false]) { calm.tell(told); answers.push(less.matches); }
+    expect([answers, heard, w.matchMedia("(prefers-color-scheme: dark)").matches]).toEqual([[false, true, false], 2, true]);
+  });
+  test("holds her pose while it is told to, and goes on after, unless nobody sees her", async () => {
+    const p = page(), stopped = () => document.documentElement.hasAttribute("data-moss-paused");
+    await p.tell(START);
+    await p.tell({ type: "hold", on: true });
+    expect(stopped()).toBe(true);
+    await p.tell({ type: "paused", paused: true });
+    await p.tell({ type: "hold", on: false });
+    expect(stopped()).toBe(true);
+    await p.tell({ type: "paused", paused: false });
+    expect(stopped()).toBe(false);
   });
   test("copies what stands for a second place while one shows her, and not where she rests", async () => {
     const p = page(), at = document.body.lastElementChild as HTMLElement;

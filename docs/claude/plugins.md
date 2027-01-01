@@ -33,6 +33,19 @@ A **point** is a place other plugins can add to. The engine owns some; a plugin 
 
 **Development folders** (`moss plugin dev <folder>`) reload on every change without a card, exist on this computer only, and switch off after 24 hours.
 
+## Where a plugin's servers run
+
+For makers: [where-it-runs.md](../../packages/plugin-sdk/docs/where-it-runs.md). A made-up plugin runs the whole of it in `plugin-host/tests/letters-plugin-host.test.ts`. No plugin is named in the engine for any of this.
+
+- **Two places.** A server on a device follows the session's attachment (`attached`, the default), or is used only from the session's own device (`home`). `computers/plugin-place.ts` is the one place that decides: the person's choice (`plugin.setPlace`, synced), then the server's `place`, then the plugin's, then `KNOWN_HOME`, then `attached`. Keep `KNOWN_HOME` short, each entry with its source and the day it was read.
+- **At home, a server is not listed to other devices and not served to them** (`PluginMcp.listing`, `McpRouter.serveHere`). The router runs its call on the session's device whatever the call names, and `ranElsewhereLine` (`tree/route.ts`) says so in the answer while the session is attached elsewhere.
+- **`process: "session"`** gives each session its own process (`PluginMcp`'s `#own`, `StdioMcpLauncher.openMcp(…, session)`), at most `SESSION_PROCESSES_MAX`; `sessionEnded` ends it. Its session's id is in `MOSS_SESSION` and, as for every server, in each call's `_meta["moss/session"]`.
+- **`outside.write`** (`host.outside` and a stdio server's `outside`) opens exactly the folders it names, in the fence of that process alone. The validator refuses shared folders, `registry/outside-homes.ts` the MOSS homes; a change asks again (`registry/changes.ts`). On Linux and Windows a plugin's process has no fence, so there the list only informs.
+- **A message in** is `conversation.send`, which goes the way every delivery goes (`DurableSessionHost.deliver`, as `moss ping` does): `from: "plugin"` with its `sender`, once per `id`. It reaches the bots and sessions of its own environment: no environment takes a plugin's message from another. One that doesn't have the plugin is refused, a note too (and `session.post`, a page's call for both): `sessions/plugin-serves.ts` is the one rule for that (turned off for the session, scope, `onlyBackends`), and the contacts and `sessions.names` ask it too.
+- **`sessions.names`** is a capability of its own for which sessions there are and when each begins and ends (`api.sessions.names`, `watchNames`); `sessions.read` reads what is said. It names what runs here now (`runsNowHere`: a bot's conversation only where the bots run), the bot of its conversation and side threads, and `usedAt`, the view's `updatedAt`. A scope change is a `plugin` change of the registry, so a watch hears it.
+- **A server is told the person's home** (`HOME`, `USERPROFILE` on Windows) as the host half is, in the sandbox too (`guardedMcpServer`); what it may open there stays the fence's.
+- **`session.contacts`** adds rows to `ListAgents` and `ListSessions` and takes `SendMessage` for `<plugin id>:<address>` (`sessions/plugin-contacts.ts`). The plugin's answers are read field by field. The approvals judge such a message as a call of that plugin's tool, never as one between sessions (`messageKnown` in `approvals/bot-check.ts`).
+
 ## What to watch for
 
 - **Nothing in the engine may know a plugin by its id.** If a plugin needs something, add a capability or a point that any plugin could use.

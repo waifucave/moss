@@ -2,7 +2,7 @@
 // a waiting one taken back or sent now. A session another environment keeps answers there. Throwaway homes only.
 import { afterEach, expect, test } from "bun:test";
 import { carried, PLAN_QUESTION, PLAN_START, SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
-import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { KeptThere } from "../../sessions/kept-there";
 import { doored } from "../../links/tests/doored";
@@ -36,7 +36,7 @@ async function setup() {
   }), () => kept, phoneMay);
   const call = async (spec: MethodSpec, params: unknown, caller = theApp) => spec.result.parse(await methods[spec.name]!(params, { caller }));
   const send = (text: string, wait?: true) => call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `m-${text}`, ...(wait ? { wait } : {}) } }) as Promise<{ seq: number }>;
-  return { b, call, send, there, folders, started, levels, questions };
+  return { b, call, send, driver, there, folders, started, levels, questions };
 }
 
 test("what the box can do, with the messages that wait; one taken back is gone, and its words come back", async () => {
@@ -76,6 +76,24 @@ test("a bot's conversation has none of these, and only the person has them", asy
   await s.b.shutdown();
 });
 
+test("the card an agent left as its turn ended is put away from the phone, by the person alone", async () => {
+  const s = await setup();
+  const phone = { kind: "user", client: "ios", device: "phone00000000000000" } as Caller;
+  await s.send("add the rows");
+  await flush();
+  s.b.host.leaveClosing("c_one", { recap: "The rows are in.", ask: "Publish the page?", actions: ["Publish it"] });
+  s.driver.end();
+  await flush();
+  const read = async () => ((await s.call(M.sessionGet, { id: "c_one" }, phone)) as { session: { closing?: { id: string; ask?: string }; needsYou?: { questions: number } } }).session;
+  const { closing } = await read();
+  expect(closing?.ask).toBe("Publish the page?");
+  expect(s.call(M.sessionPutAway, { id: "c_one", card: closing!.id }, { kind: "plugin", pluginId: "weather" } as Caller)).rejects.toThrow();
+  expect((await read()).closing).toEqual(closing);
+  expect(await s.call(M.sessionPutAway, { id: "c_one", card: closing!.id }, phone)).toEqual({ ok: true });
+  expect([(await read()).closing, (await read()).needsYou?.questions]).toEqual([undefined, 0]);
+  await s.b.shutdown();
+});
+
 test("a session another environment keeps is asked there", async () => {
   const s = await setup();
   const id = "c_there0001";
@@ -86,7 +104,7 @@ test("a session another environment keeps is asked there", async () => {
   s.there.length = 0;
   for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionChangeFolder, { folder: "home/Laptop/site" }], [M.sessionUnlinkPr, { url: "https://github.com/acme/tools/pull/13" }], [M.sessionSetStyle, { style: "default" }], [M.sessionSetManyAgents, { on: true }], [M.sessionSetCompactAt, { size: 500_000 }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
   expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setManyAgents", "session.setCompactAt"]);
-  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.takeBack", "session.sendWaiting"]) expect(carried(name)?.key).toBe("id");
+  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.takeBack", "session.sendWaiting", "session.putAway"]) expect(carried(name)?.key).toBe("id");
   await s.b.shutdown();
 });
 

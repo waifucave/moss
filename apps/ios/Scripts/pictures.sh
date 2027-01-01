@@ -292,6 +292,8 @@ code_table_pictures() {
 }
 
 picture_failure=0
+# A row meant for the device it runs on may not be skipped there: right_device <log> <iPhone|iPad>. (The base's own scripts may not know the question.)
+right_device() { [ "$LABEL" != after ] || python3 -I Scripts/ui-parts.py skips "$1" "$2" || { picture_failure=1; echo "@@FAIL a row was skipped on its own device"; }; }
 for AP in light dark; do
   picture_tests=(); picture_names=()
   xcrun simctl ui "$SIM" appearance "$AP" || exit 1
@@ -538,6 +540,10 @@ for AP in light dark; do
   shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions
   shoot $AP code $CODE questions-over -screen session -open c1 -scenario codeQuestionsOver -scrollTo 'c1#1'
   shoot $AP code $CODE plan -screen session -open c1 -scenario codePlan
+  shoot $AP code $CODE closing-card -screen session -open c1 -scenario closingCard
+  shoot $AP code $CODE closing-card-largest -screen session -open c1 -scenario closingCard -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE closing-card-ja -screen session -open c1 -scenario closingCardJa -moss.phone.language ja
+  shoot $AP code $CODE closing-card-list -screen sessions -scenario closingCard
   shoot $AP code $CODE questions-over-end -screen session -open c1 -scenario codeQuestionsOver
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
@@ -831,6 +837,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
   shoot $AP moss $MOSS warnings-bell -screen cards -scenario warnings
   shoot $AP moss $MOSS warnings-ja -screen conversation -scenario warnings -moss.phone.language ja
+  shoot $AP moss $MOSS warnings-ja-bell -screen cards -scenario warnings -moss.phone.language ja
   shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
   shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").
@@ -1206,6 +1213,7 @@ if { [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; } || [ "${PI
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "-only-testing:$wide_test" ${wide_args[@]+"${wide_args[@]}"} > "$DD/wide.log" 2>&1 || { picture_failure=1; echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
+  right_device "$DD/wide.log" iPad
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL wide copy"; }
   alone "$WIDE" "$SIM"
 fi
@@ -1295,6 +1303,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *remote-screen* ]]; then
         -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO "${only[@]}" > "$log" 2>&1 \
         || { picture_failure=1; echo "@@FAIL $S's screen on $device"; }
       grep -E "Test Case|error:|Executed|^REMOTE " "$log" | cut -c1-600 | tail -40
+      if [ "$device" = ipad ]; then right_device "$log" iPad; else right_device "$log" iPhone; fi
       bundle="$MOSS"; [ "$S" = MOSS ] || bundle="$CODE"
       container="$(xcrun simctl get_app_container "$udid" "$bundle.uitests.xctrunner" data)" && cp "$container"/tmp/*-remote-screen-"$device"-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL $S's screen on $device: no pictures"; }
       print_new
@@ -1395,15 +1404,19 @@ if [[ "${PICTURES_ONLY:-}" == *code-ipad-ring* ]] || { [ "$LABEL" = after ] && [
   [[ "$PICTURES_ONLY" == *code-ipad-agents* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testAgents" "-only-testing:MOSSCodeUITests/CodePadPictures/testAgentSummary")
   [[ "$PICTURES_ONLY" == *code-ipad-usage* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testUsage")
   [[ "$PICTURES_ONLY" == *code-ipad-ring* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPlanRing")
-  [[ "$PICTURES_ONLY" == *code-ipad-panels* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPanelsBesideTheChat")
+  [[ "$PICTURES_ONLY" == *code-ipad-panels* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testPanelsBesideTheChat" "-only-testing:MOSSCodeUITests/CodePadPictures/testSpeakingGoesOnBesideThePanel")
   [[ "$PICTURES_ONLY" == *code-ipad-window* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodePadPictures/testWindowOfASession")
-  [[ "$PICTURES_ONLY" == *code-ipad-rest* ]] && pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests")
+  # The page's size alone, or everything of that class.
+  if [[ "$PICTURES_ONLY" == *code-ipad-rest-page* ]]; then pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests/testAPageIsShownAsAPhones" "-only-testing:MOSSCodeUITests/CodeRestUITests/testASessionIsRenamed")
+  elif [[ "$PICTURES_ONLY" == *code-ipad-rest* ]]; then pad_tests+=("-only-testing:MOSSCodeUITests/CodeRestUITests"); fi
   [ "${#pad_tests[@]}" -gt 0 ] || pad_tests=("-only-testing:MOSSCodeUITests/CodePadPictures")
   xcrun simctl status_bar "$PAD" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$PAD" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "${pad_tests[@]}" > "$DD/code-ipad.log" 2>&1 || { picture_failure=1; echo "@@FAIL MOSS Code's iPad pictures"; tail -40 "$DD/code-ipad.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/code-ipad.log" | cut -c1-300 | tail -20
+  grep -E "swift:[0-9]+: error:" "$DD/code-ipad.log" | cut -c1-400
+  right_device "$DD/code-ipad.log" iPad
   container="$(xcrun simctl get_app_container "$PAD" "$CODE.uitests.xctrunner" data)" && cp "$container"/tmp/code-ipad-*.png "$OUT/" || { picture_failure=1; echo "@@FAIL MOSS Code's iPad copy"; }
   alone "$PAD" "$SIM"
 fi
@@ -1444,6 +1457,7 @@ if [[ "${PICTURES_ONLY:-}" == *pad-name* ]]; then
       -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
       -parallel-testing-enabled NO "${rows[@]}" > "$DD/pad-name.log" 2>&1 || { echo "@@FAIL the name, $LABEL"; if [ "$LABEL" = after ]; then picture_failure=1; tail -40 "$DD/pad-name.log" | cut -c1-400; fi; }
     grep -E "Test Case|error:|IW |^@@" "$DD/pad-name.log"
+    if [ "$on" = "$WIDE" ]; then right_device "$DD/pad-name.log" iPad; else right_device "$DD/pad-name.log" iPhone; fi
   done
   alone "$WIDE" "$SIM"
 fi

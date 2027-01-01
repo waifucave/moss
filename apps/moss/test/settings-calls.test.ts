@@ -6,6 +6,7 @@ describe("Settings' own calls", () => {
   test("applying a plugin update or changing its pin needs a press", () => {
     expect(SETTINGS_CALLS["plugin.update"]).toBe("press");
     expect(SETTINGS_CALLS["plugin.pin"]).toBe("press");
+    expect(SETTINGS_CALLS["plugin.setPlace"]).toBe("press");
     expect(settingsParams("plugin.update", { id: "maps" })).toEqual({ id: "maps", card: true });
     expect(settingsParams("plugin.update", { list: true, id: "maps" })).toEqual({ list: true });
   });

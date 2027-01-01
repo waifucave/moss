@@ -72,7 +72,7 @@ type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
   [{ of: "session", key: "id", chats: true }, "session.interrupt"],
-  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setManyAgents session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id" }, "session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.putAway session.sendWaiting session.unlinkPr session.setStyle session.setManyAgents session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
   [{ of: "session", key: "id", paired: "change a session's folders" }, "session.addFolder session.removeFolder session.changeFolder"],
   [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
@@ -90,7 +90,7 @@ const LINES: Lines = [
   // (What is sent with it is looked at here first; then it goes as its device signed it, within the time a send may take: links/bot-relay.ts.)
   [{ of: "session", key: "id", first: "press", older: "message" }, "session.send"],
   // (A page of this app speaking for the person, which the engine hands to session.send.)
-  [{ of: "here" }, "user.send"],
+  [{ of: "here" }, "user.send session.ping"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
   [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
@@ -229,7 +229,7 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer", writes: true }, "plugin.setEnabled"],
   // ---- the same on every environment, by a copy of it ----
   [{ of: "environment", by: "told" }, "plugin.settings.set plugin.remove plugin.auth.signIn signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
-  [{ of: "environment", by: "told", paired: "manage plugins" }, "plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list"],
+  [{ of: "environment", by: "told", paired: "manage plugins" }, "plugin.get plugin.setScope plugin.setPlace plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list"],
   [{ of: "here", paired: "manage plugin indexes" }, "plugin.index.list plugin.index.add plugin.index.remove plugin.index.search"],
   // ---- this device's own: its windows, its programs, its links ----
   [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit unlock.about unlock.enter ui.keyTaken computers.atWork computers.screenUse settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computer.peerFolders.review computers.mountStatus"],

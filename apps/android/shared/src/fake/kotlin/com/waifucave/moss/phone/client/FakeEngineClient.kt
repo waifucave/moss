@@ -119,6 +119,8 @@ class FakeEngineClient(
         codeQuestionsOver,
         /** A coding session that plans: its finished plan waits, one is over. */
         codePlan,
+        /** The agent of the coding session c1 left a card as its turn ended: a question with two answers; the same in Japanese, with four. */
+        closingCard, closingCardJa,
         /** Paired; Luna asks a call of two questions, answered together. */
         severalQuestions,
         /** Paired; the one card waiting is a plugin's OK card with a checkbox per child plugin. */
@@ -324,7 +326,11 @@ class FakeEngineClient(
             Scenario.branches -> {
                 cardList = mutableListOf()
                 sessionList.clear(); sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null, waiting = null) })
-                for (id in listOf("c2", "c3", "c5", "c6")) conversations[id] = SampleData.sessionMessages("c2").mapIndexed { i, m -> m.copy(id = "$id#${i * 3 + 1}") }.toMutableList()
+                for (id in listOf("c2", "c3", "c5", "c6")) conversations[id] = SampleData.sessionMessages("c2").flatMapIndexed { i, m ->
+                    // Its turn begins behind the person's message, as an environment says it.
+                    val said = m.copy(id = "$id#${i * 3 + 1}")
+                    if (said.role == MessageRole.user) listOf(said, quietLine(QuietLine.Began, "$id#${i * 3 + 2}", said.at)) else listOf(said)
+                }.toMutableList()
                 conversations["c4"] = mutableListOf()
             }
             Scenario.newReplies, Scenario.newRepliesDone -> {
@@ -435,6 +441,10 @@ class FakeEngineClient(
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.codeQuestionsOver -> { cardList = mutableListOf(); conversations["c1"] = SampleData.codeQuestionsOver.toMutableList() }
+            Scenario.closingCard, Scenario.closingCardJa -> {
+                cardList = mutableListOf(); conversations["c1"] = SampleData.closingTurn(scenario == Scenario.closingCardJa).toMutableList()
+                sessionList.replaceAll { if (it.id == "c1") SampleData.withClosing(it, scenario == Scenario.closingCardJa) else it }
+            }
             Scenario.codePlan -> {
                 cardList = mutableListOf(); conversations["c1"] = SampleData.codePlan.toMutableList()
                 val i = sessionList.indexOfFirst { it.id == "c1" }
@@ -1056,7 +1066,7 @@ class FakeEngineClient(
     val deletedCodingSessions = mutableListOf<String>()
     override suspend fun deleteCodingSession(id: String, confirmed: Boolean): List<String> {
         maybeFail()
-        check(confirmed && sessionList.any { it.id == id && it.canDeleteFromCode })
+        check(confirmed && sessionList.any { it.id == id && (it.canDeleteFromCode || it.sideOf != null) })
         check(id !in code.controls.value.privateChats)
         deletedCodingSessions.add(id)
         conversations.remove(id)
@@ -1150,6 +1160,15 @@ class FakeEngineClient(
         return count
     }
     override suspend fun clearTasks(id: String) { jobs.removeAll { !it.running } }
+    val putAway = mutableListOf<Pair<String, String>>()
+    override suspend fun putAway(id: String, card: String) { maybeFail(); putAway += id to card; if (sessionList.any { it.id == id && it.closing?.id == card }) closingGoes(id) }
+    /** The person wrote or put it away, here or on another device. */
+    fun closingGoes(session: String) {
+        val i = sessionList.indexOfFirst { it.id == session && it.closing != null }
+        if (i < 0) return
+        sessionList[i] = sessionList[i].copy(closing = null, needsYou = null)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
+    }
     val proposalAnswers = mutableListOf<Triple<String, String, Boolean>>()
     override suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? {
         proposalAnswers += Triple(id, proposal, start)
@@ -1318,6 +1337,7 @@ class FakeEngineClient(
         val m = ChatMessage(clientMessageId, MessageRole.user, text, clock()).answers(to?.let { ReplyLink(it.id, it.thread ?: it.id, ReplyLink.Said(it.role == MessageRole.user, it.text), on) })
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
+        closingGoes(session)
         val bot = botList.firstOrNull { it.mainSession == session }
         val line = if (bot != null) "${bot.name} is thinking" else "Working"
         statusLines[session] = line

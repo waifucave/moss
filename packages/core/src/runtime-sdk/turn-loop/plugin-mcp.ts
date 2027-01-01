@@ -56,7 +56,8 @@ import { macPart } from "../../registry/connector-list";
 import { toolDisplayTitle, displayText } from "../tool-display";
 import { hasPageEntry, hasUiMeta, showsPages, toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
 import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
-import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
+import type { Level, PluginPlace, ToolAvailability } from "@waifucave/moss-protocol";
+import { placeOf } from "../../computers/plugin-place";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { isConnectorServer } from "../../approvals/connector-tools";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
@@ -179,7 +180,13 @@ interface HostServerEntry {
   instructions?: string;
   perComputer?: boolean;
   scope?: "bots" | "agents" | "both";
+  place?: PluginPlace;
+  /** A `stdio` server with a process of its own for each session that calls it. */
+  process?: "session";
 }
+
+/** The most processes one such server has at once. Past it the one that has rested longest ends, and its session's next call starts another. */
+export const SESSION_PROCESSES_MAX = 32;
 
 /** How a tool is loaded when the person chose nothing for it: on demand, unless a plugin of MOSS's own tree says `preload` (computer use and the web search,
  *  which most conversations need). Any other plugin's `preload` is not followed: its tools would go with every message of every bot. */
@@ -552,7 +559,7 @@ export interface PluginMcpOptions {
   otherServers?(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string): readonly BotMcpServer[];
   /** The door to the plugins' `stdio` servers (lane J's `StdioMcpLauncher`: each open spawns the server fenced, a close
    *  stops it and releases what it held). Left out, `stdio` entries aren't served here. */
-  stdio?: Pick<PluginHost, "openMcp">;
+  stdio?: { openMcp(pluginId: string, server: string, session?: string): Promise<McpChannel> };
   /** The line plugins start in by themselves (`plugin-host/start-line.ts`); without it every listing starts at once. */
   starts?: Pick<StartLine, "run" | "ask">;
   /** What the plugins last answered (`kept-listings.ts`): one that doesn't run is listed by it and isn't started for that. Without it each is asked. */
@@ -664,6 +671,9 @@ interface Listed {
 function isLocal(entry: HostServerEntry): boolean {
   return entry.perComputer === true || entry.type === "stdio";
 }
+
+/** The session that asks, whichever environment it lives on. */
+const sessionOf = (as: Caller): string | undefined => (as.kind === "session" || as.kind === "peer" ? as.sessionId : undefined);
 
 /** A server's tools as a session of `kind` is offered them. */
 const allTools = (l: Listed): McpToolDef[] => (l.plain === undefined ? l.tools : [...l.tools, ...l.plain.filter((p) => !l.tools.some((t) => t.name === p.name))]);
@@ -836,10 +846,40 @@ export class PluginMcp {
     const keys = [...this.#want].filter(([, c]) => c.pluginId === pluginId).map(([key]) => key);
     if (keys.length > 0) this.#o.log?.(`plugin MCP ${pluginId}: its tree changed; its servers are listed again`);
     for (const key of keys) {
-      this.#clients.get(key)?.client.close();
-      this.#clients.delete(key);
+      this.#closeClients(key);
     }
     for (const key of keys) void this.#listOne(key);
+  }
+
+  /** The processes of the servers that have one for each session (`process: "session"`), by server and session. */
+  readonly #own = new Map<string, { key: string; session: string; client: ChannelClient; calls: number; at: number }>();
+  #ownKey(key: string, session: string): string { return `${key}\0${session}`; }
+
+  /** Closes what is open to a server here: its channel, and each session's own. */
+  #closeClients(key: string): void {
+    this.#clients.get(key)?.client.close();
+    this.#clients.delete(key);
+    for (const [id, c] of this.#own) if (c.key === key) { c.client.close(); this.#own.delete(id); }
+  }
+
+  /** A session is over (removed, or ended): the processes that were its own end with it. */
+  sessionEnded(session: string): void {
+    for (const [id, c] of this.#own) if (c.session === session) { c.client.close(); this.#own.delete(id); }
+  }
+
+  /** Runs `ask` on the channel this server answers `session` on: its own process, where the server has one for each session, else the one all share. */
+  async #on<T>(key: string, l: Listed, session: string | undefined, ask: (client: ChannelClient) => Promise<T>): Promise<T> {
+    if (l.entry.type !== "stdio" || l.entry.process !== "session" || session === undefined || this.#o.stdio === undefined) return ask(this.#client(key, l.plugin, l.name, l.entry.type));
+    const id = this.#ownKey(key, session), stdio = this.#o.stdio;
+    let c = this.#own.get(id);
+    if (c === undefined) {
+      const resting = [...this.#own].filter(([, x]) => x.key === key).sort(([, a], [, b]) => a.at - b.at);
+      for (const [old, x] of resting.slice(0, Math.max(0, resting.length - SESSION_PROCESSES_MAX + 1))) if (x.calls === 0) { x.client.close(); this.#own.delete(old); }
+      c = { key, session, calls: 0, at: 0, client: new ChannelClient(() => stdio.openMcp(l.plugin, l.name, session), this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS, undefined, !l.bundled, true, this.#o.clock) };
+      this.#own.set(id, c);
+    }
+    c.calls++;
+    try { return await ask(c.client); } finally { c.calls--; c.at = performance.now(); }
   }
 
   #client(key: string, plugin: string, name: string, type: HostServerEntry["type"] = "host"): ChannelClient {
@@ -1104,6 +1144,8 @@ export class PluginMcp {
       const instructions = await during("plugin MCP: a server's instructions read", () => this.#instructions(c));
       point("plugin MCP: listing instructions ready");
       const record = blocking("plugin MCP: listing registry lookup", () => this.#o.registry.get(c.pluginId));
+      // One with a process for each session was started for its list alone: no call goes to that process.
+      if ((c.value as HostServerEntry).process === "session") { client.close(); this.#clients.delete(key); }
       return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(marks ? {} : { unmarked: true as const }), ...(plain === undefined ? {} : { plain }), ...(instructions === undefined ? {} : { instructions }), ...(client.resources ? { resources: true as const } : {}) };
     } finally {
       cancelTimeout?.();
@@ -1130,12 +1172,7 @@ export class PluginMcp {
     let dropped = false;
     for (const key of [...this.#listed.keys()]) if (!want.has(key)) { this.#listed.delete(key); dropped = true; }
     if (dropped) this.#emitListing();
-    for (const [key, c] of this.#clients) {
-      if (!want.has(key)) {
-        c.client.close();
-        this.#clients.delete(key);
-      }
-    }
+    for (const key of new Set([...this.#clients.keys(), ...[...this.#own.values()].map((c) => c.key)])) if (!want.has(key)) this.#closeClients(key);
     for (const key of [...this.#failed]) if (!want.has(key)) this.#failed.delete(key);
     for (const key of [...this.#retries.keys()]) if (!want.has(key)) this.#clearRetry(key);
     this.#sayClashes();
@@ -1183,8 +1220,7 @@ export class PluginMcp {
     // What was expected and is not listed again here (its server left meanwhile) is let go; the rest is let go as its listing ends.
     for (const [key] of [...this.#expected]) if (!keys.includes(key) && this.#keyOf(key, pluginId, servers)) this.#release(key);
     for (const key of keys) {
-      this.#clients.get(key)?.client.close();
-      this.#clients.delete(key);
+      this.#closeClients(key);
       this.#relisting.add(key);
     }
     return Promise.all(keys.map((key) => this.#listOne(key).finally(() => { this.#relisting.delete(key); this.#release(key); }))).then(() => {});
@@ -1286,8 +1322,7 @@ export class PluginMcp {
         sub.off?.();
       }
       // The plugin left `running` under this try: its channel (if one opened) is let go.
-      this.#clients.get(key)?.client.close();
-      this.#clients.delete(key);
+      this.#closeClients(key);
       if (outcome === "stopped" || this.#stoppedOnPurpose(c.pluginId)) throw new ContractError("plugin_stopped", `plugin stopped: ${stopSaid(this.#o.host.status?.(c.pluginId)?.reason)}`);
       if (tries >= RELIST_TRIES || this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin's worker went again during the listing");
       await this.#hostRunning(c.pluginId);
@@ -1487,16 +1522,14 @@ export class PluginMcp {
           if (signIn !== undefined && before !== undefined) {
             this.#listed.set(key, { ...before, signIn });
             this.#emitListing();
-            this.#clients.get(key)?.client.close();
-            this.#clients.delete(key);
+            this.#closeClients(key);
           } else if ((err as { code?: unknown } | null)?.code === "plugin_stopped" && before !== undefined) {
             this.#listed.set(key, { ...before, stopped: err instanceof Error ? err.message : "plugin stopped" });
             this.#emitListing();
           } else {
             this.#listed.delete(key);
             this.#emitListing();
-            this.#clients.get(key)?.client.close();
-            this.#clients.delete(key);
+            this.#closeClients(key);
           }
         }
       } while (this.#againKeys.has(key));
@@ -1795,9 +1828,17 @@ export class PluginMcp {
   #placementOf(key: string, name: string = key): McpServerPlacement | undefined {
     const l = this.#listed.get(key);
     if (l === undefined) return undefined;
+    const home = this.#atHome(l.plugin, l.entry);
     if (!isLocal(l.entry)) return { name, kind: "remote", computers: [] };
     // Exactly the computers that tick it: none ticked (no OK card answered on any computer), or no list, runs it nowhere.
-    return { name, kind: "local", computers: [...(this.#o.computers?.(key) ?? [])] };
+    const computers = this.#o.computers?.(key) ?? [];
+    // (Used at home only: this one, whatever others have a copy.)
+    return home ? { name, kind: "local", computers: computers.filter((c) => c === this.#o.self()), home } : { name, kind: "local", computers: [...computers] };
+  }
+
+  /** Whether a server is used only from the environment its sessions live on (`computers/plugin-place.ts`), now. */
+  #atHome(plugin: string, entry: HostServerEntry): true | undefined {
+    return isLocal(entry) && placeOf(this.#o.registry, plugin, entry) === "home" ? true : undefined;
   }
 
   /** The `perComputer` servers the plugins declare, with their plugin, whether this computer ticks them or not: what
@@ -1915,7 +1956,7 @@ export class PluginMcp {
       }), opts?.keepOff === true);
       // Every tool of it turned off: the server is not offered at all (no empty block, no instructions about nothing).
       if (tools.length === 0 && offered.length > 0) continue;
-      out.push({ server, plugin: l.plugin, tools, ...(l.instructions === undefined ? {} : { instructions: l.instructions }), ...(p.kind === "local" ? { computers: p.computers } : {}), reachable: true });
+      out.push({ server, plugin: l.plugin, tools, ...(l.instructions === undefined ? {} : { instructions: l.instructions }), ...(p.kind === "local" ? { computers: p.computers } : {}), ...(p.home === true ? { atHome: true as const } : {}), reachable: true });
     }
     // Servers other computers run fill the names this one doesn't list. This computer's own listing wins, a server it
     // lists but scopes out for this kind included; a reserved name, or one this computer's registry gives to another
@@ -2028,7 +2069,7 @@ export class PluginMcp {
     const l = key === undefined ? undefined : this.#listed.get(key);
     if (key === undefined || l === undefined) throw new ContractError("not_found", "this environment doesn't serve that plugin's server");
     if (!this.#runsHere(key, { pluginId: l.plugin, value: l.entry } as Contribution)) throw new ContractError("not_found", "that plugin's server runs on another environment");
-    const r = await this.#client(key, l.plugin, l.name, l.entry.type).request("resources/read", { uri }, { as, pages: true, ...(o.signal === undefined ? {} : { signal: o.signal }), timeoutMs: 15_000 });
+    const r = await this.#on(key, l, sessionOf(as), (client) => client.request("resources/read", { uri }, { as, pages: true, ...(o.signal === undefined ? {} : { signal: o.signal }), timeoutMs: 15_000 }));
     const contents = isObject(r) && Array.isArray(r.contents) ? r.contents : [];
     // The client caps one message at 8 MiB as it reads (http: `HTTP_MCP_MESSAGE_MAX`, stdio: `STDIO_MCP_LINE_MAX`); a page the
     // reader and the bridge take is far smaller, so a body over this is refused here before anything copies it.
@@ -2038,7 +2079,7 @@ export class PluginMcp {
     // What a page needs (its domains, its ways to be shown) stands on it or on its entry in the server's list; what stands on the page counts.
     const bare = contents.find((c) => isObject(c) && c.uri === uri && c.mimeType !== undefined && !hasUiMeta(c._meta)) as Record<string, unknown> | undefined;
     if (bare !== undefined && uri === l.tools.find((t) => t.name === tool)?.ui?.resourceUri) {
-      const said = await this.#listedMeta(this.#client(key, l.plugin, l.name, l.entry.type), uri, as).catch(() => undefined);
+      const said = await this.#on(key, l, sessionOf(as), (client) => this.#listedMeta(client, uri, as)).catch(() => undefined);
       if (said !== undefined) bare._meta = said;
     }
     return contents.filter(isObject).slice(0, 8).map((c) => ({
@@ -2067,7 +2108,7 @@ export class PluginMcp {
    *  a per-computer `host` server of exactly that name, served under a key no other plugin here also reaches (`#keys`
    *  refuses every claimant of a shared key: `a-b/c`'s and `a/b-c`'s `x` are both `a-b-c-x`). The key always comes
    *  from this registry, never from the peer's strings. Undefined otherwise. */
-  known(plugin: string, name: string): { server: string; exposed: string; scope: "bots" | "agents" | "both" } | undefined {
+  known(plugin: string, name: string): { server: string; exposed: string; scope: "bots" | "agents" | "both"; home?: true } | undefined {
     const record = this.#o.registry.get(plugin);
     if (record === undefined || record.enabled !== true || (record.state !== "running" && record.state !== "stopped")) return undefined;
     if (!this.#okd(record)) return undefined;
@@ -2076,7 +2117,8 @@ export class PluginMcp {
     // A server scoped to its own bot isn't another computer's to serve: a listing can't carry whose bot it is.
     const scope = this.#scopeOf(plugin, hit.c.value as HostServerEntry);
     if (scope === "own-bot") return undefined;
-    return { server: hit.key, exposed: this.#exposed(hit.key, isBundledMoss(record)), scope };
+    // (`home`: another computer's copy of it is none of a session's here, so nothing of it is listed.)
+    return { server: hit.key, exposed: this.#exposed(hit.key, isBundledMoss(record)), scope, ...(this.#atHome(plugin, hit.c.value as HostServerEntry) ? { home: true as const } : {}) };
   }
 
   /** Whether the user's OK covers the plugin's folder as it is now: a bundled one is the core's own; a child carries
@@ -2111,7 +2153,8 @@ export class PluginMcp {
   listing(): PluginMcpListing[] {
     const out: PluginMcpListing[] = [];
     for (const [server, l] of this.#orderedListed()) {
-      if (!isLocal(l.entry)) continue;
+      // One used at home only is no other computer's to see: a session there has its own copy or none.
+      if (!isLocal(l.entry) || this.#atHome(l.plugin, l.entry)) continue;
       const scope = this.#scopeOf(l.plugin, l.entry);
       // Scoped to its own bot: served here only (a listing can't carry whose bot it is).
       if (scope === "own-bot") continue;
@@ -2206,8 +2249,7 @@ export class PluginMcp {
     if (l === undefined || server === undefined) throw new ContractError("not_installed", `no MCP server ${named}`);
     // Its tick may have gone since the listing: then nothing starts it here, and its channel closes.
     if (isLocal(l.entry) && !(this.#o.computers?.(server).includes(this.#o.self()) ?? false)) {
-      this.#clients.get(server)?.client.close();
-      this.#clients.delete(server);
+      this.#closeClients(server);
       throw new ContractError("not_installed", `the MCP server ${server} isn't ticked on this environment`);
     }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
@@ -2301,7 +2343,7 @@ export class PluginMcp {
     try {
       const stopped = session !== undefined && running !== undefined && this.#wordOf(server) !== undefined ? await this.#o.appAccess?.before?.({ as, session, input }) : undefined;
       if (stopped !== undefined) return { content: [{ type: "text", text: stopped }], isError: true };
-      r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(until === undefined ? {} : { signal: until }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS, ...(note === undefined ? {} : { notice: note, late: () => (noted ? (answer) => { settle(answer); void this.#keepLate(answer, outputs, had, callId, tmp); } : undefined) }) });
+      r = await this.#on(server, l, session, (client) => client.request("tools/call", params, { pages: shown, tasks: later !== undefined, schema: def?.inputSchema, as, ...(until === undefined ? {} : { signal: until }), timeoutMs: this.#o.callTimeoutMs ?? CALL_TIMEOUT_MS, ...(note === undefined ? {} : { notice: note, late: () => (noted ? (answer) => { settle(answer); void this.#keepLate(answer, outputs, had, callId, tmp); } : undefined) }) }));
       settle(r);
     } catch (err) {
       if (end?.signal.reason instanceof EndedOnScreen && signal?.aborted !== true) return { content: [{ type: "text", text: end.signal.reason.message }], isError: true };
@@ -2421,7 +2463,7 @@ export class PluginMcp {
       const looked = refs.length === 0 ? undefined : await this.#look(as, refs, signal);
       if (looked !== undefined && "refused" in looked) return looked;
       const sizes = refs.length === 0 ? {} : { [INPUT_SIZES_META]: refs.map((ref) => looked?.shown.get(ref) ?? null) };
-      const r = await this.#client(marks.server, l.plugin, l.name, l.entry.type).request("tools/call", { name: marks.cardLine, arguments: input, _meta: { [SESSION_META]: as.sessionId, ...sizes } }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: marks.costs === true ? PRICE_TIMEOUT_MS : CARD_LINE_TIMEOUT_MS });
+      const r = await this.#on(marks.server, l, as.sessionId, (client) => client.request("tools/call", { name: marks.cardLine, arguments: input, _meta: { [SESSION_META]: as.sessionId, ...sizes } }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: marks.costs === true ? PRICE_TIMEOUT_MS : CARD_LINE_TIMEOUT_MS }));
       if (!isObject(r)) return undefined;
       const meta = isObject(r._meta) ? r._meta : {};
       if (r.isError === true && meta[REFUSED_META] !== true) return undefined;
@@ -2443,7 +2485,7 @@ export class PluginMcp {
   offersResources(server: string): boolean {
     const key = this.#resolve(server, undefined);
     const l = key === undefined ? undefined : this.#listed.get(key);
-    return key !== undefined && l !== undefined && l.stopped === undefined && this.#runsHere(key, { pluginId: l.plugin, value: l.entry } as Contribution) && (this.#clients.get(key)?.client.resources === true || (l.kept === true && l.resources === true));
+    return key !== undefined && l !== undefined && l.stopped === undefined && this.#runsHere(key, { pluginId: l.plugin, value: l.entry } as Contribution) && (this.#clients.get(key)?.client.resources === true || ((l.kept === true || l.entry.process === "session") && l.resources === true));
   }
 
   async listResources(server: string, as: Caller, signal?: AbortSignal): Promise<{ resources: Resource[]; more: boolean }> {
@@ -2476,7 +2518,7 @@ export class PluginMcp {
     if (key === undefined || l === undefined || !this.offersResources(server)) throw new ContractError("not_found", `the connector ${server} offers no resources here`);
     try {
       if (l.signIn !== undefined) throw new ContractError("refused", l.signIn);
-      return await this.#client(key, l.plugin, l.name, l.entry.type).request(method, params, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: ABOUT_TIMEOUT_MS });
+      return await this.#on(key, l, sessionOf(as), (client) => client.request(method, params, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: ABOUT_TIMEOUT_MS }));
     } catch (err) {
       const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
       if (signIn === undefined) throw err;
@@ -2497,7 +2539,8 @@ export class PluginMcp {
     const as = { kind: "session", sessionId: o.session } as Caller;
     const schema = o.method === "tools/call" ? this.#listed.get(key)?.tools.find((t) => t.name === o.params.name)?.inputSchema : undefined;
     try {
-      return await this.#client(key, c.pluginId, this.#nameOf(c), (c.value as HostServerEntry).type).request(o.method, o.params, { tasks: true, as, schema, timeoutMs: o.method === "tools/call" ? CALL_TIMEOUT_MS : ABOUT_TIMEOUT_MS });
+      const l = this.#listed.get(key) ?? { plugin: c.pluginId, name: this.#nameOf(c), entry: c.value as HostServerEntry } as Listed;
+      return await this.#on(key, l, o.session, (client) => client.request(o.method, o.params, { tasks: true, as, schema, timeoutMs: o.method === "tools/call" ? CALL_TIMEOUT_MS : ABOUT_TIMEOUT_MS }));
     } catch (err) {
       const signIn = (c.value as HostServerEntry).type === "http" ? this.#o.signInNeeded?.(c.pluginId, this.#nameOf(c)) : undefined;
       if (signIn === undefined) throw err;
@@ -2528,6 +2571,8 @@ export class PluginMcp {
     this.#off();
     for (const c of this.#clients.values()) c.client.close();
     this.#clients.clear();
+    for (const c of this.#own.values()) c.client.close();
+    this.#own.clear();
     this.#listed.clear();
   }
 }

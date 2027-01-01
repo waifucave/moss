@@ -77,7 +77,7 @@ import type { PressRef } from "./press-bound";
 import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible, SEALED_LOOK_NOW } from "./sealed-pages";
-import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { alertWords, translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
@@ -2471,7 +2471,8 @@ function makePair(): Pair {
     const parsed = APP_METHODS.appNotify.params.safeParse(raw);
     if (!parsed.success) throw new Error("app.notify needs an id and a title");
     rememberAbout(parsed.data.id, parsed.data.session);
-    const r = notifications.notify({ ...parsed.data, ...(raw.urgent === true ? { urgent: true } : {}) }, front());
+    const { told, ...asked } = parsed.data;
+    const r = notifications.notify({ ...asked, ...alertWords(runtime.coreStrings().lang, { ...asked, told }), ...(raw.urgent === true ? { urgent: true } : {}) }, front());
     return { ok: true, ...r };
   });
   p.handle("app.atDesk", () => ({ active: atDesk.active(headless ? undefined : powerMonitor.getSystemIdleTime(), screenIsLocked) }));

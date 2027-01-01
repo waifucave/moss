@@ -200,3 +200,8 @@ extension CardOption {
         }
     }
 }
+
+/// The language the app speaks now, for what speaks outside its window (a push).
+public enum PhoneLanguage {
+    @MainActor public static var current: String { PhoneWords.current.language }
+}

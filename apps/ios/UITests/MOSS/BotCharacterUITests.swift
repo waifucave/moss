@@ -14,7 +14,8 @@ final class BotCharacterUITests: XCTestCase {
         let app = launch(["-character"]), top = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
         XCTAssertTrue(top.waitForExistence(timeout: 30))
         let stands = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Fox"), object: top)
-        XCTAssertEqual(XCTWaiter().wait(for: [stands], timeout: 60), .completed, "she didn't come: \(String(describing: top.value))")
+        // (The app itself waits 65 s for her page.)
+        XCTAssertEqual(XCTWaiter().wait(for: [stands], timeout: 80), .completed, "she didn't come: \(String(describing: top.value))")
         // Put away and brought back, she stands again.
         XCUIDevice.shared.press(.home)
         app.activate()
@@ -29,7 +30,7 @@ final class BotCharacterUITests: XCTestCase {
         app.launch()
         let card = app.buttons["computer-card"].firstMatch, top = app.descendants(matching: .any).matching(identifier: "bot-top-name").firstMatch
         func stands(_ when: String) {
-            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Fox"), object: top)], timeout: 60), .completed, "\(when): she isn't there: \(String(describing: top.value))")
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Fox"), object: top)], timeout: 80), .completed, "\(when): she isn't there: \(String(describing: top.value))")
         }
         XCTAssertTrue(card.waitForExistence(timeout: 60), app.debugDescription)
         stands("beside the card")

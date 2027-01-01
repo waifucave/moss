@@ -30,9 +30,12 @@ class BranchesTest {
 
     /** The desktop's rows (`beside.test.tsx`). */
     @Test fun whichAnswersANewSessionCanGoOnFrom() {
-        val all = listOf("u1" to 1, "a1" to 2, "u2" to 5, "a2" to 6, "a3" to 8).map { (t, n) -> ChatMessage("c#$n", if (t[0] == 'u') MessageRole.user else MessageRole.agent, t, 0) }
+        // "b" is the line that says a turn began. In the second turn the person wrote while it answered ("u3"), and it said more.
+        val all = listOf("u1" to 1, "b" to 2, "a1" to 3, "u2" to 5, "b" to 6, "a2" to 7, "u3" to 8, "a3" to 9).map { (t, n) ->
+            if (t == "b") quietLine(QuietLine.Began, "c#$n", 0) else ChatMessage("c#$n", if (t[0] == 'u') MessageRole.user else MessageRole.agent, t, 0)
+        }
         fun can(running: Boolean, from: BranchesFrom) = all.filter { m -> Branches.can(m, all, running, from) { it.id.substringAfter('#').toLong() } }.map { it.text }
-        assertEquals(listOf("a1", "a2", "a3"), can(false, BranchesFrom.answer))
+        assertEquals("a reply the turn went on after is no place to go on from", listOf("a1", "a3"), can(false, BranchesFrom.answer))
         assertEquals("a running turn's own aren't finished", listOf("a1"), can(true, BranchesFrom.answer))
         assertEquals("one that copies its conversation as it stands goes on from its end", listOf("a3"), can(false, BranchesFrom.end))
         assertEquals(emptyList<String>(), can(true, BranchesFrom.end))

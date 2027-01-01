@@ -58,6 +58,7 @@ internal fun ReportAnswerSheet(app: PhoneApp, to: String, answer: String, send: 
         scope.launch { sent = send(report); sending = false }
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+        SheetOverFaces()
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp).testTag("report-answer")) {
             Text(phoneText(AnswerReport.TITLE), style = MossType.title.copy(fontSize = 20.sp, lineHeight = 26.sp), color = c.text, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(16.dp))

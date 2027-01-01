@@ -352,6 +352,9 @@ pub struct SessionRow {
     /// A sentence of a reply, independent of the counts of cards that really wait.
     #[uniffi(default = None)]
     pub input_question: Option<InputQuestion>,
+    /// The card its agent left as it ended its turn (`SessionView.closing`).
+    #[uniffi(default = None)]
+    pub closing: Option<ClosingCard>,
     #[uniffi(default = None)]
     pub label: Option<String>,
     #[uniffi(default = None)]
@@ -418,6 +421,29 @@ pub struct InputQuestion {
     pub seq: i64,
     pub start: i64,
     pub end: i64,
+}
+
+/// The card an agent left as it ended its turn: where things stand, and at most one question with short answers. Gone once the person writes, puts it
+/// away (`session.putAway`), or a new turn begins.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ClosingCard {
+    /// What `session.putAway` names.
+    pub id: String,
+    pub recap: String,
+    #[uniffi(default = None)]
+    pub ask: Option<String>,
+    /// Answers to `ask`, the recommended one first: a press sends its words as the person's message, exactly as they are shown.
+    #[uniffi(default = [])]
+    pub actions: Vec<String>,
+}
+
+fn closing_card(v: &Value) -> Option<ClosingCard> {
+    let id = raw_str(v, "id").filter(|i| !i.is_empty() && i.len() <= 64 && !i.chars().any(unshown))?.to_string();
+    let recap = text(v, "recap", 600)?;
+    let ask = text(v, "ask", 240);
+    // Answers without their question say nothing.
+    let actions = if ask.is_none() { Vec::new() } else { arr(v, "actions").iter().take(4).filter_map(|a| a.as_str()).map(|a| sealed_escape(&a.chars().take(80).collect::<String>(), false)).filter(|a| !a.trim().is_empty()).collect() };
+    Some(ClosingCard { id, recap, ask, actions })
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -502,6 +528,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
             let end = int(q, "end")?;
             (seq >= 0 && start >= 0 && end > start).then_some(InputQuestion { seq, start, end })
         }),
+        closing: get(v, "closing").and_then(closing_card),
         chat: get(v, "chat").is_some_and(Value::is_object),
         // A malformed one never hides the chat: it stands as a chat of its own.
         version: get(v, "chat").and_then(|c| get(c, "version")).and_then(|c| {
@@ -661,9 +688,10 @@ pub enum ItemKind {
     /// A note (`note`). `approval` is the structured outcome of a bot's command that waited for the person (the core's
     /// "Command approval" note): the apps draw it in their own words and ignore `label` and `text` then.
     SavedSecret { name: String },
-    Note { label: Option<String>, text: String, approval: Option<CommandApproval> },
+    Note { label: Option<String>, text: String, approval: Option<CommandApproval>, told: Option<Told> },
     /// `continuity_warning` of a kind the person should know, or the engine's note about their plan: a card in a bot's conversation, a line in a coding session.
-    Warning { warning: WarningKind, text: String },
+    /// `told`: its words by their key, for this and the notes and steps of MOSS's own.
+    Warning { warning: WarningKind, text: String, told: Option<Told> },
     /// Something went wrong in the turn (`agent_error`).
     TurnError { text: String, shorten: bool, details: Option<String>, code: Option<String> },
     /// A turn ended (`turn_completed`): `end_turn`, `aborted`, `error`.
@@ -691,7 +719,7 @@ pub enum ItemKind {
     Thinking { block_id: String, live: bool, title: Option<String>, text: String, hidden: bool, truncated: bool, duration_ms: Option<i64> },
     /// What a bot is doing right now, in the engine's plain words, while its turn runs (`turn_step`, live only); none: it
     /// has answered, and there is no line until the next step.
-    TurnStep { text: Option<String> },
+    TurnStep { text: Option<String>, told: Option<Told> },
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
     /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
     /// `reply_to`, with the first one: the answer is a reply to that message.
@@ -1568,15 +1596,15 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "note" if raw_str(v, "label") == Some("Saved secret")
             && get(v, "from").and_then(|f| raw_str(f, "kind")) == Some("core")
             && raw_str(v, "text").is_some_and(secret_name) => ItemKind::SavedSecret { name: raw_str(v, "text")?.to_owned() },
-        "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")? },
-        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
-        "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")? },
+        "note" if is_plan_note(v) => ItemKind::Warning { warning: WarningKind::Plan, text: msg("text")?, told: get(v, "told").and_then(told_of) },
+        "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v), told: get(v, "told").and_then(told_of) },
+        "continuity_warning" if warning_kind(v).is_some() => ItemKind::Warning { warning: warning_kind(v)?, text: msg("text")?, told: get(v, "told").and_then(told_of) },
         "continuity_warning" if raw_str(v, "warning") == Some("connection_problem") => ItemKind::ConnectionProblem,
         "continuity_warning" if raw_str(v, "warning") == Some("compacted") => ItemKind::Compacted { tokens: int(v, "preTokens").filter(|n| *n > 0).map(|n| n as u64) },
         // Older phones can show the engine's exact words without knowing its warning code.
         // This includes project_rules_unfinished and the path of the project settings file.
         "continuity_warning" => match msg("text").filter(|s| !s.trim().is_empty()) {
-            Some(text) => ItemKind::Note { label: None, text, approval: None },
+            Some(text) => ItemKind::Note { label: None, text, approval: None, told: get(v, "told").and_then(told_of) },
             None => return other_item(v, kind_name, session, seq),
         },
         "bg_task_exited" => match task_ended(v) {
@@ -1626,10 +1654,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             _ => return other_item(v, kind_name, session, seq),
         },
         "turn_step" => match v.get("text") {
-            Some(Value::Null) => ItemKind::TurnStep { text: None },
+            Some(Value::Null) => ItemKind::TurnStep { text: None, told: None },
             // One line, at most the protocol's length.
             _ => match raw_str(v, "text").map(|t| sealed_escape(&cap_units(t, TURN_STEP_MAX).split_whitespace().collect::<Vec<_>>().join(" "), false)).filter(|t| !t.is_empty()) {
-                Some(text) => ItemKind::TurnStep { text: Some(text) },
+                Some(text) => ItemKind::TurnStep { text: Some(text), told: get(v, "told").and_then(told_of) },
                 None => return other_item(v, kind_name, session, seq),
             },
         },
@@ -3103,6 +3131,22 @@ pub const NOTICES_MAX: usize = 200;
 /// The longest a name is shown before it is cut in the middle (the desktop's `asName`).
 const NOTICE_NAME_MAX: usize = 40;
 
+/// One of the engine's own sentences by its key in the apps' lists and the names in it: the app says it in the person's language, or draws the English
+/// sentence that comes with it where it doesn't know the key.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct Told { pub key: String, pub names: Vec<ToldName> }
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ToldName { pub name: String, pub value: String }
+
+fn told(v: &Value, k: &str) -> Option<Told> { told_of(get(v, "told").and_then(|t| get(t, k))?) }
+
+fn told_of(t: &Value) -> Option<Told> {
+    let names = get(t, "names").and_then(Value::as_object);
+    let names = names.map(|m| m.iter().filter_map(|(n, x)| Some(ToldName { name: n.clone(), value: text_of(Some(x).filter(|x| x.is_string()), 400)? })).collect());
+    Some(Told { key: value(t, "key", 100)?, names: names.unwrap_or_default() })
+}
+
 /// One engine notice. `names` is the places it is about as the desktop shows them: each name (computer, folder, file,
 /// bot, in that order) in quotes and cut in the middle at 40 characters, joined by " · "; None when it names none.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -3122,6 +3166,9 @@ pub struct Notice {
     /// What a bot can't say itself: `text` is its few words, `said` the sentence under them.
     pub warning: Option<WarningKind>,
     pub said: Option<String>,
+    /// `text` and `said` by their keys; none from an older engine.
+    pub told: Option<Told>,
+    pub told_said: Option<Told>,
 }
 
 /// `notices.list`: the notices, newest first, and how many are unseen (counted over the notices read).
@@ -3185,7 +3232,7 @@ pub fn notice(v: &Value) -> Option<Notice> {
     let count = int(v, "count").filter(|c| *c >= 1).map_or(1, |c| c.min(u32::MAX as i64) as u32);
     let warning = if raw_str(v, "warning") == Some("plan") { Some(WarningKind::Plan) } else { warning_kind(v) };
     let said = crate::engine::text(v, "said", 500).filter(|t| !t.trim().is_empty());
-    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said })
+    Some(Notice { id, kind, text, names, more, first, at, count, seen: boolean(v, "seen").unwrap_or(false), warning, said, told: told(v, "text"), told_said: told(v, "said") })
 }
 
 /// A notice array read for display: the bad ones dropped, a repeated id kept once, at most `NOTICES_MAX`.
@@ -3683,7 +3730,7 @@ impl SessionItem {
                 opt(agent) + opt(backend) + text.len() + if let AgentEnd::Other { value } = end { value.len() } else { 0 },
             ItemKind::FromBot { bot, text } => opt(bot) + text.len(),
             ItemKind::SavedSecret { name } => name.len(),
-            ItemKind::Note { label, text, approval } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
+            ItemKind::Note { label, text, approval, .. } => opt(label) + text.len() + approval.as_ref().map_or(0, CommandApproval::size),
             ItemKind::TurnEnded { reason } => reason.len(),
             ItemKind::QuestionAsked { question } => question.size(),
             ItemKind::QuestionResolved { call_id, by, cause, end, answers, .. } =>
@@ -3693,7 +3740,7 @@ impl SessionItem {
             ItemKind::AgentOpened { agent, backend, computer, title } => agent.len() + opt(backend) + opt(computer) + opt(title),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
-            ItemKind::TurnStep { text } => opt(text),
+            ItemKind::TurnStep { text, .. } => opt(text),
             ItemKind::ReplyBubble { text, reply_to, .. } => text.len() + 1 + reply_size(reply_to),
             ItemKind::MessageChanged { message, text, .. } => message.len() + text.len() + 8,
             ItemKind::MessageReaction { message, piece, emoji, .. } => message.len() + piece.len() + opt(emoji) + 9,

@@ -16,6 +16,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { usedUpText } from "../../../packages/core/src/allowance-wait";
+import { planNearlyUsedWords } from "../../../packages/core/src/bots/own-work";
 import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { cardSay } from "../../../packages/core/src/approvals/card-words";
 import { priceLine, sendsLine, WHAT_IT_COSTS } from "../../../packages/core/src/runtime-sdk/turn-loop/plugin-extras";
@@ -31,6 +32,7 @@ import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
 const ANSWERS = ["The spinach and the leftover rice. I'd start Monday with a stir-fry that uses both.", "Done: a lentil curry on Tuesday, and the leftovers make Wednesday's lunch too.", "A chickpea wrap takes ten minutes and uses what's already open.", "About $64 with the pantry staples you already have.", "Chicken thighs instead: the same protein for about $9 less.", "The list is ready, grouped by shop aisle, with quantities for two."];
 const longText = (i: number): string => (i % 2 === 0 ? ASKS : ANSWERS)[Math.floor(i / 2) % 6]!;
+const PLAN_WORDS = planNearlyUsedWords({ usedPercent: 95, plan: "Claude", resetsAt: Date.UTC(2027, 0, 1, 18), timeZone: "UTC" });
 const out = process.argv.slice(2).find((a) => !a.startsWith("--"));
 const twice = process.env.MOSS_RENDER_SCENES?.startsWith("private-entry") === true || process.argv.includes("--2x") || ["paste-picture", "photo-row", "page-watch-before", "page-watch-after", "warnings-dismiss", "file-source"].includes(process.env.MOSS_RENDER_SCENES ?? "") || process.env.MOSS_RENDER_SCENES?.startsWith("site-") === true || process.env.MOSS_RENDER_SCENES?.startsWith("file-views") === true || process.env.MOSS_RENDER_SCENES?.startsWith("desktop-bar") === true || process.env.MOSS_RENDER_SCENES?.startsWith("triggers") === true;
 if (out === undefined || out === "") {
@@ -129,7 +131,7 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
   ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("warnings") ? { notices: ([
     ["waiting_for_internet", "No internet", "What you write is sent when the connection is back.", 60000],
     ["waiting_for_allowance", "MOSS Cloud is used up for today", "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", 200000],
-    ["plan", "95 % of your Claude plan is used", "The routines your bots made by themselves wait until it is new (18:00). Everything else goes on.", 400000],
+    ["plan", PLAN_WORDS.title, PLAN_WORDS.said, 400000],
     ["local_model", "The local model answers", "No internet: Gemma answers on this environment. Your own model is back when the connection is.", 580000],
     ["model_ended", "Claude Opus 5 has ended", "Claude Opus 5.6 answers from now on.", 590000],
   ] as const).map(([warning, text, said, ago]) => ({ id: `n-${warning}`, kind: `warning.${warning}`, warning, text, said, first: Date.now() - ago, at: Date.now() - ago, count: 1, seen: false })) } : {}),
@@ -209,7 +211,7 @@ const cardSetWatch = setInterval(() => {
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", clientMessageId: "warnings-1" });
       warn("model_ended", "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.");
       warn("local_model", "No internet: answered by Gemma on this environment. Your own model is back when the connection is.");
-      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (18:00). Everything else goes on." });
+      engine.say("juniper", { type: "note", from: { kind: "core" }, label: "Paused by itself", text: PLAN_WORDS.text });
       warn("waiting_for_allowance", usedUpText({ name: "MOSS Cloud", now: Date.now(), until: Math.ceil(Date.now() / 86_400_000) * 86_400_000, local: true }));
       warn("waiting_for_internet", WAITING_TEXT);
     }

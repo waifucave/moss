@@ -28,6 +28,8 @@ export interface UsageRow {
   costUsd?: number;
   /** The part of it the provider or the program itself reported. */
   reportedUsd?: number;
+  /** Without a cost because it comes with a plan the person has. */
+  inPlan?: true;
 }
 
 /** A plan reading from one of the user's own apps, by its own install. */
@@ -66,6 +68,8 @@ export interface UsageGroup {
   costUsd?: number;
   /** The part of it that was reported; the rest, all of it without this, was reckoned from a price list. */
   reportedUsd?: number;
+  /** No price is missing: what has no cost here comes with a plan, and nothing was paid for. */
+  inPlan?: true;
   /** By model: how fast it usually answers the bots. An engine from before it gives none. */
   speed?: UsualSpeed;
 }
@@ -128,8 +132,9 @@ export function formatCost(usd: number | undefined): string {
   return money(Math.round(usd), 0);
 }
 
-/** What some use cost: a sum, "Free" where there was use and it cost nothing, "not priced" where nobody knows. */
-export function costWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
+/** What some use cost: a sum, "Free" where there was use and it cost nothing, "In your plan" where nobody bills it, "not priced" where nobody knows. */
+export function costWords(g: { inputTokens: number; outputTokens: number; costUsd?: number; inPlan?: true }): string {
+  if (g.costUsd === undefined && g.inPlan === true) return t("moss.usage.inPlan");
   return g.costUsd === 0 && tokensOf(g) > 0 ? t("moss.usage.free") : formatCost(g.costUsd);
 }
 
@@ -146,7 +151,7 @@ export const costName = (basis: CostBasis | undefined): string =>
   t(basis === "estimated" ? "moss.usage.estimatedCost" : basis === "partly" ? "moss.usage.partlyEstimated" : "moss.usage.metric.cost");
 
 /** A sum that stands alone with its name: "Estimated cost $3.40", "$3.40, partly estimated"; a reported one is the sum. */
-export function namedCost(g: { inputTokens: number; outputTokens: number; costUsd?: number; reportedUsd?: number }): string {
+export function namedCost(g: { inputTokens: number; outputTokens: number; costUsd?: number; reportedUsd?: number; inPlan?: true }): string {
   const cost = costWords(g), basis = costBasis(g);
   return basis === "estimated" ? t("moss.usage.costEstimated", { cost }) : basis === "partly" ? t("moss.usage.costPartly", { cost }) : cost;
 }
@@ -357,6 +362,8 @@ export interface UsageTotals {
   costUsd?: number;
   /** The reported part of it. */
   reportedUsd?: number;
+  /** Nothing was paid for, and what has no cost comes with a plan. */
+  inPlan?: true;
   /** Some groups cost something and some have no price: the cost is a floor. */
   partlyPriced: boolean;
 }
@@ -367,15 +374,16 @@ export function totals(groups: readonly UsageGroup[]): UsageTotals {
   let cost: number | undefined;
   let reported: number | undefined;
   let unpriced = 0;
+  let planned = 0;
   for (const g of groups) {
     inputTokens += g.inputTokens;
     outputTokens += g.outputTokens;
-    if (g.costUsd === undefined) unpriced++;
+    if (g.costUsd === undefined) g.inPlan === true ? planned++ : unpriced++;
     else cost = (cost ?? 0) + g.costUsd;
     if (g.reportedUsd !== undefined) reported = (reported ?? 0) + g.reportedUsd;
   }
-  if (cost === 0 && unpriced > 0) cost = undefined;
-  return { inputTokens, outputTokens, costUsd: cost, ...(cost === undefined || reported === undefined ? {} : { reportedUsd: reported }), partlyPriced: cost !== undefined && unpriced > 0 };
+  if (cost === 0 && unpriced + planned > 0) cost = undefined;
+  return { inputTokens, outputTokens, costUsd: cost, ...(cost === undefined || reported === undefined ? {} : { reportedUsd: reported }), ...(cost === undefined && planned > 0 && unpriced === 0 ? { inPlan: true as const } : {}), partlyPriced: cost !== undefined && unpriced > 0 };
 }
 
 export interface DayBar {
@@ -388,6 +396,7 @@ export interface DayBar {
   outputTokens: number;
   costUsd?: number;
   reportedUsd?: number;
+  inPlan?: true;
 }
 
 /** Every day of the person's own (`timeZone`, the one the groups were asked for) from `from` to `to`, a day with no rows at 0: the chart's bars, oldest
@@ -397,7 +406,7 @@ export function dayBars(groups: readonly UsageGroup[], from: number, to: number,
   return ownDays(from, to, timeZone, maxDays).map((key) => {
     const g = byKey.get(key);
     const value = !g ? 0 : metric === "cost" ? (g.costUsd ?? 0) : tokensOf(g);
-    return { key, at: Date.parse(key), value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd, reportedUsd: g?.reportedUsd };
+    return { key, at: Date.parse(key), value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd, reportedUsd: g?.reportedUsd, inPlan: g?.inPlan };
   });
 }
 
@@ -408,6 +417,7 @@ export interface BreakdownRow {
   outputTokens: number;
   costUsd?: number;
   reportedUsd?: number;
+  inPlan?: true;
   partlyPriced?: boolean;
   speed?: UsualSpeed;
   /** Its share of the metric over the period, 0 to 1. */
@@ -432,11 +442,11 @@ export function breakdown(groups: readonly UsageGroup[], by: GroupBy, metric: Me
   const sum = sorted.reduce((s, g) => s + value(g), 0);
   const head = sorted.length > limit ? sorted.slice(0, limit - 1) : sorted;
   const tail = sorted.length > limit ? sorted.slice(limit - 1) : [];
-  const rows = head.map((g): BreakdownRow => ({ key: g.key, title: groupTitle(g.key, by), inputTokens: g.inputTokens, outputTokens: g.outputTokens, costUsd: g.costUsd, reportedUsd: g.reportedUsd, ...(by === "model" && g.speed !== undefined ? { speed: g.speed } : {}), share: sum > 0 ? value(g) / sum : 0 }));
+  const rows = head.map((g): BreakdownRow => ({ key: g.key, title: groupTitle(g.key, by), inputTokens: g.inputTokens, outputTokens: g.outputTokens, costUsd: g.costUsd, reportedUsd: g.reportedUsd, inPlan: g.inPlan, ...(by === "model" && g.speed !== undefined ? { speed: g.speed } : {}), share: sum > 0 ? value(g) / sum : 0 }));
   if (tail.length > 0) {
     const rest = totals(tail);
     const v = tail.reduce((s, g) => s + value(g), 0);
-    rows.push({ key: "\u0000other", title: t("moss.usage.other", { count: tail.length }), inputTokens: rest.inputTokens, outputTokens: rest.outputTokens, costUsd: rest.costUsd, reportedUsd: rest.reportedUsd, share: sum > 0 ? v / sum : 0 });
+    rows.push({ key: "\u0000other", title: t("moss.usage.other", { count: tail.length }), inputTokens: rest.inputTokens, outputTokens: rest.outputTokens, costUsd: rest.costUsd, reportedUsd: rest.reportedUsd, inPlan: rest.inPlan, share: sum > 0 ? v / sum : 0 });
   }
   return rows;
 }

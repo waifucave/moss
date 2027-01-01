@@ -542,11 +542,12 @@ struct ComposerView: View {
                     }
                     .accessibilityLabel(hint)
                     .accessibilityHint(phoneText(model.hint?.words ?? ""))
+                    .background { PicturePaste.Place(pastes: pastes).accessibilityHidden(true) }
                     // The system's field takes words alone. It is asked for once it has the keyboard, which is some frames later.
                     .task(id: focused && offers.pictures) {
                         guard focused, offers.pictures else { return }
                         for _ in 0..<30 {
-                            if let field = FieldCursor.responder { return pastes.serve(field) }
+                            if let field = FieldCursor.responder, pastes.isOwn(field) { return pastes.serve(field) }
                             do { try await Task.sleep(for: .milliseconds(30)) } catch { return }
                         }
                     }

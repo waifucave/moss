@@ -679,6 +679,45 @@ export interface SettingsApi {
 
 /** `conversation.read` gives the reads; `conversation.post` gives `note` and `send`, whose turn is the plugin's,
  *  never the user's. Sealed card fields never reach a plugin. */
+/** What `conversation.send` says of a message that came from outside. */
+export interface MessageFrom {
+  /** Who wrote it, in the plugin's own words (another agent's name, a chat's member), one line of at most 120 characters. */
+  sender?: string;
+  /** The message's own id, where it has one, at most 128 characters: sent twice under one id (after a crash, from two watchers), it arrives once. */
+  id?: string;
+}
+
+/** Someone a plugin's `session.contacts` handler can reach for a session. MOSS shows each as a row of `ListAgents` and `ListSessions`, marked with the plugin's
+ *  name, and gives it the address `<plugin id>:<address>`. The words are shown as the plugin's, one line each. */
+export interface Contact {
+  /** What the plugin calls it: at most 120 characters, without spaces. */
+  address: string;
+  /** At most 80 characters. */
+  name?: string;
+  /** What it is doing, in a word or two (at most 40 characters). */
+  status?: string;
+  /** What it is there for, at most 200 characters. */
+  about?: string;
+}
+
+/** The session a contact is asked for: the id its MCP tools hear as `_meta["moss/session"]`, the same after a restart. */
+export interface ContactAsker {
+  id: string;
+  kind: "bot" | "side-thread" | "agent" | "coding";
+  /** The bot whose session it is. */
+  bot?: string;
+}
+
+/** The export a `session.contacts` entry names. A plugin has one entry; MOSS asks it only for sessions that have the plugin from their own environment. */
+export interface ContactsHandler {
+  /** Whom this session can reach now, at most 100. MOSS waits 4 seconds. */
+  list(args: { session: ContactAsker }, ctx: HandlerContext): Contact[] | Promise<Contact[]>;
+  /** Takes one message of the session's for one of its addresses, which the session's approvals already allowed. `id` is this message's own. An answer comes back
+   *  with `conversation.send`. `refused`: nothing was sent, and why; `said`: one line for the sender. MOSS waits 120 seconds, and then tells the sender that it may have
+   *  arrived or not; answer once the message is on its way where you can. Calls for other sessions, and messages for this one, come meanwhile. */
+  send(args: { session: ContactAsker; address: string; text: string; summary?: string; id: string }, ctx: HandlerContext): void | { refused?: string; said?: string } | Promise<void | { refused?: string; said?: string }>;
+}
+
 export interface ConversationApi {
   list(filter?: { bot?: string; kinds?: SessionView["kind"][] }): Promise<SessionView[]>;
   get(session: string): Promise<SessionView>;
@@ -691,7 +730,10 @@ export interface ConversationApi {
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
   /** Starts no turn. A bot reads it with its next one, and its chat doesn't show it: the bot tells the person what matters. */
   note(session: string, note: { label?: string; text: string }): Promise<void>;
-  send(session: string, text: string): Promise<void>;
+  /** Hands a message to a session (a bot's or a coding one) by its id, or to a bot's conversation by the bot's id: it joins the running turn, or starts one that is
+   *  the plugin's, never the person's, and approvals stay as they are. The session is told the plugin's id and `sender`. Refused, with why, for one that doesn't have
+   *  the plugin: the person turned it off there, or its scope or `onlyBackends` leaves it out. */
+  send(session: string, text: string, about?: MessageFrom): Promise<void>;
   answer(session: string, callId: string, answers: Record<string, string>): Promise<void>;
 }
 
@@ -705,7 +747,29 @@ export interface SessionsApi {
    *  a session reads as empty. From a page alone. */
   history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
+  /** `sessions.names`, host halves only (absent in components): every session that runs on this environment now and has the plugin, a bot's too, those `conversation.send`
+   *  takes a message for. */
+  names?(): Promise<SessionName[]>;
+  /** `sessions.names`, host halves only (absent in components): each one that begins or ends from now on. Watch first, then read `names`, and none is missed. */
+  watchNames?(listener: (news: SessionNews) => void): Unsubscribe;
 }
+
+/** One session as `sessions.names` gives it: nothing of its work and nothing said in it. */
+export interface SessionName {
+  id: string;
+  kind: SessionView["kind"];
+  /** Its title, or its bot's name for a bot's conversation; absent until it has one. */
+  name?: string;
+  /** Whose it is, for a bot's conversation and its side threads (a routine's run is one): the bot's id. None for an agent a bot started. */
+  bot?: string;
+  /** `ended`: stopped, failed or archived. */
+  state: "working" | "idle" | "ended";
+  /** When it was last used, in milliseconds since 1970: when it last began or finished work. */
+  usedAt: number;
+}
+/** `began`: a new session, or one that goes on after it had ended, or has the plugin now. `ended`: it ended, was deleted, or doesn't have the plugin any more.
+ *  When another environment begins to run the bots, a bot's conversation ends here and begins there. */
+export interface SessionNews { event: "began" | "ended"; session: SessionName }
 
 /** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
 export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number; phone?: true }
@@ -1142,7 +1206,7 @@ export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageRow["source"]; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
   /** `day` is the date in `timeZone` (an IANA name; without it, the environment's own zone); a row with no bot or session groups under `-`. */
-  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number; /** The part of `costUsd` the provider itself reported; the rest is estimated. */ reportedUsd?: number; /** By model: how fast it usually answers the bots here (medians of the last four weeks). */ speed?: { tokensPerSecond?: number; firstWordMs?: number; answers: number } }[]>;
+  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number; /** The part of `costUsd` the provider itself reported; the rest is estimated. */ reportedUsd?: number; /** No cost, because it comes with a plan the person has. */ inPlan?: true; /** By model: how fast it usually answers the bots here (medians of the last four weeks). */ speed?: { tokensPerSecond?: number; firstWordMs?: number; answers: number } }[]>;
   watch(listener: (since: number) => void): Unsubscribe;
 }
 

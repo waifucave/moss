@@ -3,6 +3,7 @@
 import { FaceCanvas, faceMotion, type Mood } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
+import { stepWords } from "@waifucave/moss-plugin-sdk/ui";
 import type { BotFace } from "../../shared/view";
 
 /** Whether faces hold still (the renders; the system's reduced-motion setting is the kit's own default otherwise). */
@@ -22,6 +23,6 @@ export function Face(props: { name: string; face?: BotFace; mood: Mood; size: nu
 /** The mood in words for a bot row: one short phrase. While a turn runs it is what the bot is doing, in the status
  *  line's plain words without the detail ("Reading a file"); a tool's wire name is never shown. */
 export function MoodWords(props: { mood: Mood; tool?: string }) {
-  const words = statusPhrase({ state: props.mood, ...(props.tool !== undefined ? { tool: props.tool } : {}) }) ?? MOOD_WORDS[props.mood];
+  const phrase = statusPhrase({ state: props.mood, ...(props.tool !== undefined ? { tool: props.tool } : {}) }), words = phrase === undefined ? MOOD_WORDS[props.mood] : stepWords(phrase);
   return <span className={`mood mood--${props.mood}`} data-mood-words={props.mood}>{words}</span>;
 }

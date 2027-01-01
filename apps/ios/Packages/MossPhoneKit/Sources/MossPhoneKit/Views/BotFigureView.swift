@@ -55,6 +55,7 @@ struct BotInPanel: View {
     let mood: BotFaceView.Mood
     let pose: FaceAnimator.Frame?
     @Environment(\.drawerFacesPaused) private var hidden
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private struct Key: Equatable { var figure: ObjectIdentifier?, hidden: Bool }
 
     var body: some View {
@@ -63,8 +64,8 @@ struct BotInPanel: View {
             if let picture = figure?.small { InCircle(size: 40) { Image(uiImage: picture).resizable().scaledToFill() } }
             else { BotPicture(bot: bot, mood: mood, size: 40, inPanel: true, pose: pose, posed: true) }
         }
-        .task(id: Key(figure: figure.map { ObjectIdentifier($0) }, hidden: hidden)) {
-            guard let figure, !hidden else { return }
+        .task(id: Key(figure: figure.map { ObjectIdentifier($0) }, hidden: hidden || reduceMotion)) {
+            guard let figure, !hidden, !reduceMotion else { return }
             figure.row(shows: true)
             defer { figure.row(shows: false) }
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
@@ -96,7 +97,7 @@ struct BotHead: View {
     @State private var saves = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     private var rest: BotFigureModel.Rest {
-        .init(hidden: !seen || phase != .active || drawerPaused, saves: saves, still: reduceMotion || Motion.stillForTests)
+        .init(hidden: !seen || phase != .active || drawerPaused, saves: saves, still: Motion.stillForTests, calm: reduceMotion)
     }
     private var stands: Bool { figure?.state == .stands }
 
@@ -108,7 +109,7 @@ struct BotHead: View {
                 else { BotFaceView(name: bot.name, face: bot.face, mood: mood, size: size, tracksScroll: false).prepared(pose) }
             }
             if let figure, let web = figure.web {
-                InCircle(size: size) { FigureWeb(web: web) }.opacity(stands ? 1 : 0.01).allowsHitTesting(false).id(ObjectIdentifier(web))
+                InCircle(size: size) { FigureWeb(web: web, figure: figure) }.opacity(stands ? 1 : 0.01).allowsHitTesting(false).id(ObjectIdentifier(web))
             }
         }
         .frame(width: size, height: size)
@@ -130,8 +131,52 @@ struct BotHead: View {
 
 private struct FigureWeb: UIViewRepresentable {
     let web: WKWebView
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ view: WKWebView, context: Context) {}
+    let figure: BotFigureModel
+    func makeUIView(context: Context) -> FigurePlace {
+        let place = figure.placed()
+        return FigurePlace(web) { [weak figure] in figure?.covers($0, at: place) }
+    }
+    func updateUIView(_ view: FigurePlace, context: Context) {}
+    static func dismantleUIView(_ view: FigurePlace, coordinator: ()) { view.ends() }
+}
+
+/// Where her page stands. It says when another page lies over it, as a bot's own face knows it (`FaceCover`): she stops then, and goes on when it is gone.
+/// (A page over the whole screen takes this view out of its window.)
+@MainActor final class FigurePlace: UIView {
+    private var tell: ((Bool) -> Void)?
+    private var covered = false
+    private var looking: Task<Void, Never>?
+
+    init(_ web: WKWebView, _ tell: @escaping (Bool) -> Void) {
+        self.tell = tell
+        super.init(frame: .zero)
+        web.frame = bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(web)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func ends() { looking?.cancel(); looking = nil; tell = nil }
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        looking?.cancel()
+        looking = nil
+        look()
+        guard window != nil, tell != nil else { return }
+        looking = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: FaceCanvas.looksAgain)
+                guard let self, !Task.isCancelled else { return }
+                self.look()
+            }
+        }
+    }
+    private func look() {
+        let now = window == nil || FaceCover.covers(self)
+        guard now != covered else { return }
+        covered = now
+        tell?(now)
+    }
 }
 
 /// A chat's bot brings its character: asked for as the chat opens and when its record changed; gone with the chat.

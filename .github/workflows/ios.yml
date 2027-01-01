@@ -23,6 +23,10 @@ on:
         description: "With quick=true, space-separated Target/Class UI test names to run (for example 'MOSSUITests/ReplyWidthUITests MOSSCodeUITests/TabBarUITests'); empty runs no UI tests"
         type: string
         default: ""
+      repeat:
+        description: "With quick=true and only_tests: run each named test this many times (2-20) and report every result, to catch an intermittent failure; no second attempt"
+        type: string
+        default: ""
       pictures:
         description: "Also draw every screen of both apps before (apps/ios at pictures_base) and after (this head), both on Xcode 27 / iOS 27, and print the PNGs in the logs"
         type: boolean
@@ -179,6 +183,8 @@ jobs:
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_menus.py'
       - name: The rows of the script that writes down what keeps the Mac busy
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_mac_busy.py'
+      - name: The rows of the script that says why an app went away
+        run: python3 -I -m unittest discover -v -s Scripts -p 'test_app_crashes.py'
       - name: Simulator boot and test progress checks
         run: python3 -I -m unittest discover -v -s Scripts -p 'test_simulator.py'
       - *xcode
@@ -331,6 +337,12 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         run: python3 -I Scripts/simulator.py wallpapers
+      # The Mac's own reports of our apps' crashes: what ended the app, its last words, the crashed thread's frames. It fails nothing.
+      - &crashes
+        name: Why an app of ours went away
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 -I Scripts/app-crashes.py "$HOME/Library/Logs/DiagnosticReports" "$RUNNER_TEMP"/*.log
       # Stop what the failed step left running so the remaining steps can report.
       - name: End what the stopped tests left running
         if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
@@ -348,7 +360,7 @@ jobs:
         run: python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui.log"
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
-        run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
+        run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log" iPhone
       - name: Tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui.log" "${{ matrix.app }} ${{ matrix.part }}"
@@ -403,6 +415,7 @@ jobs:
           set -o pipefail
           python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/"$APP"_*.xctestrun)" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "-only-testing:${APP}UITests/SmallestPhoneUITests" -resultBundlePath "$RUNNER_TEMP/smallest.xcresult" | tee "$RUNNER_TEMP/smallest.log" | awk '/IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
           grep -qE "Executed [1-9][0-9]* test" "$RUNNER_TEMP/smallest.log" || { echo "::error::no test ran"; exit 1; }
+      - *crashes
       - name: Tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.smallest_ui.conclusion != 'skipped' }}
         run: Scripts/second-attempts.sh "$RUNNER_TEMP/smallest.log" "the smallest iPhone (${{ matrix.app }})"
@@ -429,6 +442,7 @@ jobs:
         timeout-minutes: 33
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
+          REPEAT: ${{ inputs.repeat }}
         run: |
           set -euo pipefail
           set -f
@@ -456,6 +470,10 @@ jobs:
             exit 0
           fi
           RETRY="-retry-tests-on-failure -test-iterations 2"
+          if [ -n "$REPEAT" ]; then
+            [[ "$REPEAT" =~ ^([2-9]|1[0-9]|20)$ ]] || { echo "::error::repeat must be 2 to 20"; exit 1; }
+            RETRY="-test-iterations $REPEAT -collect-test-diagnostics never"
+          fi
           # Each test gets xcodebuild's own execution-time allowance (300 s, 600 s at most), so a test that hangs fails by name at its
           # allowance instead of taking the job down unnamed. The filter prints as lines arrive (awk flushes every printed line; a
           # piped grep block-buffers and a run can print nothing for tens of minutes, 50507936025/50507938627).
@@ -490,6 +508,7 @@ jobs:
           for app in moss code; do
             [ -f "$RUNNER_TEMP/ui-quick-$app.log" ] && python3 -I Scripts/mac-busy.py report "$RUNNER_TEMP/busy.jsonl" "$RUNNER_TEMP/ui-quick-$app.log" || true
           done
+      - *crashes
       - name: Selected UI tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.quick_ui.conclusion != 'skipped' }}
         run: |
@@ -527,7 +546,8 @@ jobs:
           TALL_CARD_REPEAT: ${{ inputs.tall_card_repeat }}
         run: |
           set -o pipefail
-          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -only-testing:MOSSUITests/CardGateUITests/testATallCardOpenedAtItsBottomWaitsForItsHeading -test-iterations "$TALL_CARD_REPEAT" -run-tests-until-failure -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" | awk '/Test Case|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
+          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -only-testing:MOSSUITests/CardGateUITests/testATallCardOpenedAtItsBottomWaitsForItsHeading -test-iterations "$TALL_CARD_REPEAT" -run-tests-until-failure -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" | tee "$RUNNER_TEMP/cardgate.log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
+      - *crashes
       - name: Keep its results (screenshot and view hierarchy at the failure)
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -64,7 +64,10 @@ describe("MOSS Voice's provider entry (speak) and the core's voices entry (liste
     const said = "What's on my calendar?";
     const spoken = await bytesOf(await speak({ text: said, voice: VOICE, format: "pcm16-24k" }, context(fish)));
     const seen: { auth?: string | false }[] = [];
-    expect(await listen({ audio: spoken, format: "pcm16-16k", language: "en-US" }, context(fish, seen))).toEqual({ text: said, seconds: 2.2, costUsd: expect.closeTo((0.06 / 3_600) * 2.2, 9) });
+    // The price of the day: the list has another one from 2027 on.
+    const today = new Date().toISOString().slice(0, 10), hour = speechModelsOf("fish-audio")[0]!.recording.price.findLast((p) => p.from === undefined || p.from <= today)!.perHourUsd;
+    expect(hour).toBe(today < "2027-01-01" ? 0.06 : 0.16);
+    expect(await listen({ audio: spoken, format: "pcm16-16k", language: "en-US" }, context(fish, seen))).toEqual({ text: said, seconds: 2.2, costUsd: expect.closeTo((hour / 3_600) * 2.2, 9) });
     expect(seen).toEqual([{ auth: "fish-api-key" }]);
     expect(fish.calls.at(-1)).toMatchObject({ path: "/v1/asr", model: "transcribe-2-pro", billedModel: "transcribe-2-pro", status: 200 });
     // Anything else it doesn't know is the cassette's transcript.

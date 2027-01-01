@@ -71,8 +71,8 @@ internal val TokenAmount.namedCost get() = when (basis) {
     CostBasis.Partly -> phoneText("{0}, partly estimated", costWords)
     else -> costWords
 }
-/** A sum, that it was free, or that nobody knows its price. */
-internal val TokenAmount.costWords get() = if (usd == 0.0 && tokens > 0) phoneText("Free of charge") else usd?.let { UsageWords.money(it) } ?: phoneText("Not priced")
+/** A sum, that it was free, that it comes with a plan, or that nobody knows its price. */
+internal val TokenAmount.costWords get() = if (usd == 0.0 && tokens > 0) phoneText("Free of charge") else usd?.let { UsageWords.money(it) } ?: phoneText(if (inPlan) "In your plan" else "Not priced")
 internal val TokenAmount.words get() = "$tokenWords · $namedCost"
 private fun TokenAmount.value(by: UsageMeasure) = if (by == UsageMeasure.Cost) usd ?: 0.0 else tokens.toDouble()
 private fun TokenAmount.amount(by: UsageMeasure) = if (by == UsageMeasure.Tokens) phoneText("{0} tokens", UsageWords.compact(tokens)) else costWords
@@ -80,23 +80,24 @@ private fun TokenAmount.amount(by: UsageMeasure) = if (by == UsageMeasure.Tokens
 /** All together, and whether some of it has no known price: then the cost is at least this. */
 internal fun List<TokenAmount>.sum(): Pair<TokenAmount, Boolean> {
     val priced = mapNotNull { it.usd }
-    val unpriced = size > priced.size
+    val unpriced = any { it.usd == null && !it.inPlan }
+    val planned = any { it.usd == null && it.inPlan }
     // Free use beside use without a price: 0 would say it was all free.
-    val cost = if (priced.isEmpty()) null else priced.sum().takeUnless { it == 0.0 && unpriced }
-    return TokenAmount("", sumOf { it.input }, sumOf { it.output }, cost, reported = mapNotNull { it.reported }.takeIf { it.isNotEmpty() && cost != null }?.sum()) to (cost != null && unpriced)
+    val cost = if (priced.isEmpty()) null else priced.sum().takeUnless { it == 0.0 && (unpriced || planned) }
+    return TokenAmount("", sumOf { it.input }, sumOf { it.output }, cost, reported = mapNotNull { it.reported }.takeIf { it.isNotEmpty() && cost != null }?.sum(), inPlan = cost == null && planned && !unpriced) to (cost != null && unpriced)
 }
 
-/** Where all of it was free the cost draws no bars and shares of 0: how much was used says something. [models]: the same use by model. */
-internal fun List<TokenAmount>.drawn(by: UsageMeasure, models: List<TokenAmount> = this) = if (by == UsageMeasure.Cost && models.sum().first.usd == 0.0) UsageMeasure.Tokens else by
+/** Where all of it was free, or came with a plan, the cost draws no bars and shares of 0: how much was used says something. [models]: the same use by model. */
+internal fun List<TokenAmount>.drawn(by: UsageMeasure, models: List<TokenAmount> = this) = if (by == UsageMeasure.Cost && models.sum().first.let { it.usd == 0.0 || it.inPlan }) UsageMeasure.Tokens else by
 
 /** All together in the words of what is asked for: large, beside it, and what the cost leaves out. Told from [models], the same use by model, whatever
  *  the lines are by: a model has a price or none, so only these say whether the sum is all of it. */
 internal fun List<TokenAmount>.headline(by: UsageMeasure, models: List<TokenAmount>? = this): Triple<String, String, String?> {
     val missing = models.isNullOrEmpty() && isNotEmpty()
     val (sum, partly) = (if (missing) this else models.orEmpty()).sum()
-    val all = if (missing && sum.usd == 0.0) sum.copy(usd = null) else sum
+    val all = if (missing && (sum.usd == 0.0 || sum.inPlan)) sum.copy(usd = null, inPlan = false) else sum
     val note = if (missing) phoneText("Cost is incomplete. Usage by model couldn’t be loaded.") else phoneText("Some of it is not priced: the cost is at least this").takeIf { partly }
-    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null) all.tokenWords else all.words, note)
+    if (by == UsageMeasure.Tokens) return Triple(all.amount(by), if (all.usd == null && !all.inPlan) all.tokenWords else all.words, note)
     return Triple(all.costWords, all.basis?.let { it.title + " · " + all.tokenWords } ?: all.tokenWords, note)
 }
 

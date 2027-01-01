@@ -15,6 +15,7 @@ struct DirectorySheet: View {
     let sessions: SessionsListModel
     let pick: (SessionRow) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
     var body: some View {
         NavigationStack {
             Group {
@@ -30,7 +31,7 @@ struct DirectorySheet: View {
                 }
             }
             .navigationTitle(phoneText(place.rawValue)).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { dismiss() } } }
         }.tint(.primary)
     }
 }
@@ -304,7 +305,7 @@ struct UsageList: View {
                 ForEach(rows) { row in
                     VStack(alignment: .leading) {
                         Text(Date(timeIntervalSince1970: Double(row.at) / 1000), format: .dateTime.month().day().hour().minute()).font(.caption)
-                        line(row.model ?? PlanWords.source(row.source), UsageTotals.Total(key: "", inputTokens: row.inputTokens, outputTokens: row.outputTokens, costUsd: row.costUsd, reportedUsd: row.reportedUsd).words)
+                        line(row.model ?? PlanWords.source(row.source), UsageTotals.Total(key: "", inputTokens: row.inputTokens, outputTokens: row.outputTokens, costUsd: row.costUsd, reportedUsd: row.reportedUsd, inPlan: row.inPlan).words)
                     }
                 }
                 if loading { ProgressView() }

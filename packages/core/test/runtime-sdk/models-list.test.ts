@@ -26,11 +26,10 @@ describe("models.list", () => {
       const parsed = ModelListing.safeParse(m);
       if (!parsed.success) throw new Error(`${m.id}: ${parsed.error.message}`);
     }
-    // Every servable row is there: nothing was cut to fit. (The model MOSS runs itself is listed where this computer has it: `test/local-model`.)
+    // Every servable row is there, but one whose maker has ended it by today: nothing was cut to fit. (The model MOSS runs itself is listed where this computer has it: `test/local-model`.)
     const blockedProviders = new Set(catalog.providers.filter((p) => p.risk.class === "blocked" || p.scope !== "llm" || p.id === "local" || !canBeHad(p)).map((p) => p.id));
     // A mode the account's own list must show (the Codex tiers) is offered only once that list is read: none here.
-    // A model whose maker ended it is listed until that day and not from then on.
-    const servable = catalog.models.filter((r) => !blockedProviders.has(r.providerId) && r.status !== "blocked" && r.status !== "deprecated" && !modelEnded(r) && !toolsRefusedFor(r) && r.variant?.value.accountListed !== true);
+    const servable = catalog.models.filter((r) => !blockedProviders.has(r.providerId) && r.status !== "blocked" && !modelEnded(r) && !toolsRefusedFor(r) && r.variant?.value.accountListed !== true);
     expect(result.models.map((m) => m.id).sort()).toEqual(servable.map((r) => r.key).sort());
     expect(result.models.length).toBeGreaterThan(100);
     // Each row's efforts are the catalog's own, whole.

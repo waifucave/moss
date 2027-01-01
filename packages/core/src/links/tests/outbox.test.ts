@@ -132,6 +132,32 @@ describe("the outbox for other environments' sessions", () => {
     expect(sender.downSince!("Studio")).toBeUndefined();
   });
 
+  test("a ping for an environment that is off is kept across a restart here, and arrives once also when its answer was lost", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!, laptop = c.devices.get("Laptop")!, r = onceById();
+    let answers = 0;
+    // The first answer never comes back: taken there, and asked again.
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, async (...a) => {
+      const answer = await r.take(...a);
+      if (++answers === 1) throw new ContractError("timeout", "the answer was lost");
+      return answer;
+    }));
+    c.net.partition(studio.key.publicKey);
+    const dir = tempDir(), box = () => new LinkOutbox({ dir, now: () => clock.now(), retryFirstMs: 30, retryMaxMs: 60, offlineWindowMs: 50, send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
+    const first = box();
+    expect(await first.deliver("Studio", "c_studio1", { from: "notice", label: "ping, on Laptop", text: "Done", ping: "wait", deliveryId: "ping-0123456789" })).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
+    first.close();
+    expect(entries(dir)).toHaveLength(1);
+    const second = box();
+    stops.push(() => second.close());
+    second.attach({});
+    c.net.heal(studio.key.publicKey);
+    await until("the ping goes", () => second.waiting === 0);
+    expect([r.taken, answers]).toEqual([[{ session: "c_studio1", text: "Done", id: "ping-0123456789" }], 2]);
+    expect(entries(dir)).toEqual([]);
+  });
+
   test("a routine's result sent while the other environment is off is held, and arrives once when it comes back, in order", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
     stops.push(() => c.close());

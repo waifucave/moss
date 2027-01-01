@@ -582,8 +582,8 @@ public actor CoreEngineClient: EngineClient {
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             if app == .code, bot == nil, let began, began > 0 { emit(.turnClock(subject: session, at: began)) }
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
-        case .turnStep(let text):
-            emit(.turnStep(subject: session, text: text))
+        case .turnStep(let text, let told):
+            emit(.turnStep(subject: session, text: text, told: told))
         case .replyBubble(let text, let first, let answers):
             emit(.replyBubble(subject: session, text: text, first: first, answers: answers))
         case .turnEnded, .turnFailed:
@@ -2105,6 +2105,9 @@ public actor CoreEngineClient: EngineClient {
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? {
         struct Answer: Decodable { let session: String? }
         return try JSONDecoder().decode(Answer.self, from: try await boxCall("session.answerProposal", ["id": id, "proposal": proposal, "start": start], link())).session
+    }
+    public func putAway(_ id: String, card: String) async throws {
+        _ = try await boxCall("session.putAway", ["id": id, "card": card], link())
     }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         try JSONDecoder().decode(SessionOutputs.self, from: try await boxCall("session.outputs", ["id": id, "limit": 100], link()))

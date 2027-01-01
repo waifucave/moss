@@ -44,6 +44,7 @@ internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (
     var linked by remember { mutableStateOf<ConversationModel?>(null) }
     val openLinked: suspend (String) -> Boolean = { id -> linked = session(id); linked != null }
     ModalBottomSheet(onDismissRequest = onDone, sheetState = sheet, containerColor = drawerColor()) {
+        SheetOverFaces()
         CompositionLocalProvider(LocalOpenCardSession provides openLinked) {
             NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { onDone() }
         }
@@ -92,8 +93,8 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
             }
             items(notices.notices.warningsFirst, key = { "notice-" + it.id }) { n ->
                 val id = "notice-" + n.id; val tint = n.warning?.tint()
-                NotificationLine(id, PhoneWords.notice(n.warning?.code, n.text), "MOSS", open == id, still, { open = if (open == id) null else id }, tint, sign = { NotificationSign(if (n.warning == null) MossIcon.Info else MossIcon.Alert, tint) }) {
-                    n.said?.let { Text(PhoneWords.notice(n.warning?.code, it), style = MossType.chat, color = tint?.ink ?: c.text, modifier = Modifier.padding(bottom = 12.dp)) }
+                NotificationLine(id, PhoneWords.told(n.told, n.text, n.warning?.code), "MOSS", open == id, still, { open = if (open == id) null else id }, tint, sign = { NotificationSign(if (n.warning == null) MossIcon.Info else MossIcon.Alert, tint) }) {
+                    n.said?.let { Text(PhoneWords.told(n.toldSaid, it, n.warning?.code), style = MossType.chat, color = tint?.ink ?: c.text, modifier = Modifier.padding(bottom = 12.dp)) }
                     n.detail?.let { Text(it, style = MossType.line, color = c.quiet, modifier = Modifier.padding(bottom = 12.dp)) }
                     FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = if (tint == null) answerColours(null, true) else ButtonDefaults.filledTonalButtonColors(tint.ink.copy(alpha = .1f), tint.ink)) { Text(phoneText(NoticeWords.dismiss), style = MossType.chat) }
                 }

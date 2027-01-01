@@ -156,7 +156,7 @@ export function fieldPage(input: { language?: string; /** The card's kind: whose
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
     // One sentence is a sentence, not a list of one.
     if (input.value.type === "list" && field === "detail" && input.value.items.length === 1) return `<p class="text">${esc(sealedEscape(input.value.items[0]!))}</p>`;
-    if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
+    if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(cardField(field, i, kind, language)))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r, _, all) => `<dt>${esc(sealedEscape(cardRow(r, all, language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, language).value, r.name === true))}</dd>`).join("")}</dl>`;
   })(drawn);
   return page(input, input.field === "reason" ? CUT_LOOK + body : body, `seal-${input.field}`, true, SIZE_SCRIPT);
@@ -470,7 +470,7 @@ export function ownCardPage(input: {
       : value.type === "code"
         ? `<pre class="code"><code>${esc(sealedNow(name === "host" ? cardLeaves(value.code, input.language) : value.code))}</code></pre>`
         : value.type === "list"
-          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(input.kind === "plugin-ok" ? cardSentence(i, input.language) : i))}</li>`).join("")}</ul>`
+          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(input.kind === "plugin-ok" ? cardSentence(i, input.language) : cardField(name, i, input.kind, input.language)))}</li>`).join("")}</ul>`
           : `<dl class="rows">${value.rows.map((r, _, all) => `<dt>${esc(sealedNow(cardRow(r, all, input.language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, input.language).value, r.name === true))}</dd>`).join("")}</dl>`;
     return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, value), input.language)))}</h3>${body}</section>`;
   };

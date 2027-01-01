@@ -87,6 +87,12 @@ export type SessionView = {
     start: number;
     end: number;
   };
+  closing?: {
+    id: string;
+    recap: string;
+    ask?: string;
+    actions?: string[];
+  };
   rebasedAt?: number;
   archived?: boolean;
   archivedWhy?: string;
@@ -260,6 +266,7 @@ export type PluginSummary = {
   treeHash?: string;
   namespace: string;
   scope: ("bots" | "agents" | "both") | "own-bot";
+  place?: "attached" | "home";
   adult: boolean;
   children: string[];
   labels?: string[];
@@ -308,6 +315,7 @@ export type PluginDetail = {
   treeHash?: string;
   namespace: string;
   scope: ("bots" | "agents" | "both") | "own-bot";
+  place?: "attached" | "home";
   adult: boolean;
   children: string[];
   labels?: string[];

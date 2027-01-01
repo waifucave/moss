@@ -24,14 +24,18 @@ object Branches {
     fun places(row: SessionRow, from: BranchesFrom): List<BranchPlace> =
         if (row.branch != null && from == BranchesFrom.answer) listOf(BranchPlace.folder, BranchPlace.worktree) else listOf(BranchPlace.folder)
 
-    /** A running turn's own replies aren't finished; an agent that copies its conversation only as it stands goes on from the last one, once
-     *  it is at rest. */
+    /** A new session goes on from the last words of a turn that has ended: the engine refuses every other reply. [messages] is all that
+     *  is held, with the line that says a turn began. An agent that copies its conversation only as it stands goes on from the last reply,
+     *  once it is at rest. */
     fun can(m: ChatMessage, messages: List<ChatMessage>, running: Boolean, from: BranchesFrom, seq: (ChatMessage) -> Long?): Boolean {
-        fun said(m: ChatMessage) = m.role == MessageRole.agent || m.role == MessageRole.bot
-        if (!said(m) || m.text.isEmpty()) return false
-        val at = seq(m) ?: return false
+        // (Another agent's report, and the block of one it opened, wear the reply's role and are not its words.)
+        fun said(m: ChatMessage) = (m.role == MessageRole.agent || m.role == MessageRole.bot) && m.title == null && m.opened == null && m.text.isNotEmpty()
+        val place = messages.indexOfFirst { it.id == m.id }
+        if (!said(m) || seq(m) == null || place < 0) return false
         if (from == BranchesFrom.end) return !running && messages.lastOrNull(::said)?.id == m.id
-        if (!running) return true
-        return messages.lastOrNull { it.role == MessageRole.user }?.let(seq)?.let { at < it } ?: false
+        val after = messages.subList(place + 1, messages.size)
+        val next = after.indexOfFirst { it.quiet == QuietLine.Began }
+        if (after.subList(0, if (next < 0) after.size else next).any(::said)) return false
+        return !running || next >= 0
     }
 }

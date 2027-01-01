@@ -200,6 +200,7 @@ export const S = {
   get goBackComes() { return t("moss.composer.goBackComes"); },
   get goBackChanges() { return t("moss.composer.goBackChanges"); },
   goBackMore: (n: number) => t("moss.composer.goBackMore", { n }),
+  get closing() { return t("moss.composer.closing"); },
   get goBackGo() { return t("moss.composer.goBackGo"); },
   get goBackLeave() { return t("moss.composer.goBackLeave"); },
   get wentBack() { return t("moss.composer.wentBack"); },

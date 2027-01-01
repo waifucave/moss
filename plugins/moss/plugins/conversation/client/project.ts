@@ -1,4 +1,4 @@
-import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
+import { saidWords, toldFrom } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The core's session events as the view's items, so the view never reads the core's shapes directly. The events are
 // lane B's (on `lane/b-m0`):
@@ -209,6 +209,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let startedAt: number | undefined;
   let title: string | undefined;
   let streaming: string | undefined;
+  /** The running turn's latest words: its end makes them the turn's last (`BotItem.ends`). */
+  let lastWords: BotItem | undefined;
   let streams = 0;
   /** The error note the latest `turn_completed` made, while it is still the last item. */
   let failedNote: NoteItem | undefined;
@@ -293,6 +295,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_started":
+        lastWords = undefined;
         // The messages this turn starts with (the one that started it, then the notes that waited): no longer queued.
         for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
@@ -352,9 +355,11 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           if (seq !== undefined) open.seq = seq;
           if (files !== undefined) open.files = files;
           if (!pruneEmpty(open)) takeThread(open);
+          if (text !== "") lastWords = open;
         } else if (text.trim() !== "" || files !== undefined) {
           const item = add<BotItem>({ id: `m${key}`, kind: "bot", at, text, ...(seq !== undefined ? { seq } : {}), ...(files !== undefined ? { files } : {}) });
           takeThread(item);
+          if (text !== "") lastWords = item;
         }
         streaming = undefined;
         break;
@@ -536,6 +541,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "turn_completed": {
+        if (lastWords !== undefined) lastWords.ends = true;
+        lastWords = undefined;
         // A notification this turn never wrote up carries no run link into the next turn's reply.
         pendingThreads.length = 0;
         failedNote = undefined;
@@ -589,7 +596,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
         if (e.warning === "runtime_notice" && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text: saidWords(text), tone: "warning" });
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended" || e.warning === "project_rules_unfinished") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, notice: e.warning, ...(toldFrom(e.told) === undefined ? {} : { told: toldFrom(e.told)! }), tone: "info" });
         break;
       }
       case "agent_error": {
@@ -640,10 +647,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         break;
       }
       case "plugin_message": {
-        const from = e.from as { pluginId?: string } | undefined;
-        const id = from?.pluginId ?? "plugin";
+        const from = e.from as { pluginId?: string; sender?: string } | undefined;
+        const id = from?.pluginId ?? "plugin", sender = str(from?.sender);
         const app = e.app as { callId?: string } | undefined;
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: name("plugin", id) }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "plugin", id, name: `${name("plugin", id)}${sender ? ` · ${sender}` : ""}` }, text: str(e.text) ?? "", ...(app?.callId ? { app: { callId: app.callId } } : {}) }), seq, e);
         break;
       }
       case "agent_finished": {

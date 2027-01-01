@@ -83,9 +83,15 @@ describe("the Codex plan", () => {
     const fake = fakeCodex(bin, "ok", { primary: 12, secondary: 40, resetsAtSec: sec(NOW + 3_600_000) });
     let now = NOW;
     const { svc, home } = service({ codexExecutable: () => fake.path, now: () => now, codexAppServerEveryMs: 60_000 });
+    // Whether a session of that program comes with a plan: not before one was read, and only while a window of it is good.
+    expect(svc.onPlan("codex")).toBe(false);
     const plan = await svc.sourcePlan("codex");
     expect(plan.source).toBe("codex-app-server");
     expect(plan.planType).toBe("pro");
+    expect([svc.onPlan("codex"), svc.onPlan("opencode")]).toEqual([true, false]);
+    now += 30 * 86_400_000;
+    expect(svc.onPlan("codex")).toBe(false);
+    now = NOW;
     expect(plan.credits).toEqual({ hasCredits: true, unlimited: false, balance: "12" });
     expect(plan.windows.map((w) => [w.kind, w.usedPercent, w.stale])).toEqual([["five_hour", 12, false], ["weekly", 40, false]]);
     expect(plan.windows[0]!.resetsAt).toBe(sec(NOW + 3_600_000) * 1000);

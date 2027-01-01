@@ -39,6 +39,9 @@ export interface TurnUsageEvent {
 /** A list price for tokens the runtime didn't price (the inherited `UsagePricer`, over the model catalogs). */
 export type Pricer = (row: { provider?: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }) => number | undefined;
 
+/** Whether nobody bills this use, since it comes with a plan the person has: by its model's provider, or by the agent program that ran it. */
+export type InPlan = (of: { provider?: string; backend?: string }) => boolean;
+
 /** How many records one piece of the catch-up reads at most, and how many of them at a time from one log. */
 export const CATCH_UP_PIECE = 2_000;
 const CATCH_UP_PAGE = 200;
@@ -68,10 +71,14 @@ interface SessionInfo {
   private?: true;
   bot?: string;
   model?: string;
+  /** The agent program of a session here, where another program than MOSS's runs it. */
+  backend?: string;
   /** A side thread of one of the looks a bot had until 2026-12-29 (bots/own-work.ts): all of it is counted as what the bot did by itself. */
   own?: true;
 }
-const infoOf = (view: { bot?: string; model?: string; routine?: string; private?: boolean }): SessionInfo => ({
+/** `here`: this computer, for the agent program of a session of its own; left out where only whose the session is counts. */
+const infoOf = (view: { bot?: string; model?: string; backend?: string; computer?: string; routine?: string; private?: boolean }, here?: string): SessionInfo => ({
+  ...(view.backend === undefined || here === undefined || view.computer !== undefined && view.computer !== here ? {} : { backend: view.backend }),
   ...(view.private === true ? { private: true as const } : {}),
   ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }), ...(isOwnWork(view.routine) ? { own: true as const } : {}),
 });
@@ -135,6 +142,7 @@ export class MossUsageCounter {
   readonly #ledger: UsageLedger;
   readonly #host: DurableSessionHost;
   readonly #price: Pricer | undefined;
+  readonly #inPlan: InPlan | undefined;
   readonly #onChange: ((since: number) => void) | undefined;
   readonly #warn: (message: string) => void;
   /** Sessions whose current turn has its own `turn_usage` events. */
@@ -146,10 +154,11 @@ export class MossUsageCounter {
   readonly #behind = new Map<string, Behind>();
   #off: Unsubscribe | undefined;
 
-  constructor(opts: { ledger: UsageLedger; host: DurableSessionHost; price?: Pricer; onChange?: (since: number) => void; warn?: (message: string) => void }) {
+  constructor(opts: { ledger: UsageLedger; host: DurableSessionHost; price?: Pricer; inPlan?: InPlan; onChange?: (since: number) => void; warn?: (message: string) => void }) {
     this.#ledger = opts.ledger;
     this.#host = opts.host;
     this.#price = opts.price;
+    this.#inPlan = opts.inPlan;
     this.#onChange = opts.onChange;
     this.#warn = opts.warn ?? (() => {});
   }
@@ -160,14 +169,14 @@ export class MossUsageCounter {
     if (this.#off) return Promise.resolve();
     for (const view of this.#host.list()) {
       this.#behind.set(view.id, {
-        info: infoOf(view),
+        info: infoOf(view, this.#ledger.computer),
         ended: view.status === "stopped" || view.status === "failed",
       });
     }
     const off = this.#host.tap(({ record, view }) => {
       const behind = this.#behind.get(record.sessionId);
       if (behind !== undefined) { behind.ended = false; return; }
-      this.#count(record, infoOf(view));
+      this.#count(record, infoOf(view, this.#ledger.computer));
     }, { private: true });
     this.#off = off;
     this.#piece();
@@ -297,7 +306,7 @@ export class MossUsageCounter {
         ...(e.cacheWriteTokens === undefined ? {} : { cacheWriteTokens: e.cacheWriteTokens }),
         ...(e.costUsd === undefined ? {} : { costUsd: e.costUsd }),
         ...(e.reportedUsd === undefined ? {} : { reportedUsd: e.reportedUsd }),
-      })];
+      }, info)];
     }
     if (record.type === "turn_ended") {
       const had = this.#turnHasUsage.has(record.sessionId);
@@ -310,18 +319,19 @@ export class MossUsageCounter {
         ...(info.model === undefined ? {} : { model: info.model }),
         ...(providerOf(info.model) === undefined ? {} : { provider: providerOf(info.model)! }),
         inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-      })];
+      }, info)];
     }
     return [];
   }
 
-  #priced(row: LedgerRowInput): LedgerRowInput {
-    if (row.costUsd !== undefined || this.#price === undefined || row.model === undefined) return row;
-    const cost = this.#price({
+  #priced(row: LedgerRowInput, info: SessionInfo): LedgerRowInput {
+    if (row.costUsd !== undefined) return row;
+    const cost = row.model === undefined ? undefined : this.#price?.({
       ...(row.provider === undefined ? {} : { provider: row.provider }),
       model: row.model, inputTokens: row.inputTokens, outputTokens: row.outputTokens,
       cacheReadTokens: row.cacheReadTokens ?? 0, cacheWriteTokens: row.cacheWriteTokens ?? 0,
     });
-    return cost === undefined ? row : { ...row, costUsd: cost };
+    if (cost !== undefined) return { ...row, costUsd: cost };
+    return this.#inPlan?.({ ...(row.provider === undefined ? {} : { provider: row.provider }), ...(info.backend === undefined ? {} : { backend: info.backend }) }) === true ? { ...row, inPlan: true } : row;
   }
 }

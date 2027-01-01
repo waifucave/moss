@@ -185,11 +185,14 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
     val front = inFront()
     fun close() { root.pages = emptyList() }
     fun back() { root.pages = root.pages.dropLast(1) }
-    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MossTheme.colors.background) {
+    val column = LocalPanelColumn.current
+    val tab = PanelTab.Own(if (root.pages.firstOrNull()?.overview == true) CodePage.Overview else CodePage.Tasks)
+    val drawn: @Composable () -> Unit = {
         BackHandler(root.pages.size > 1, ::back)
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).padding(horizontal = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if (column == null) .9f else 1f)) {
+            if (column != null) PanelHead(tab, ::close, within = root.pages.size > 1)
+            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            if (column == null || root.pages.size > 1 || page.row != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (root.pages.size > 1) IconButton(onClick = ::back) { Icon(MossIcon.ArrowLeft.vector, phoneText("Back")) }
                 val title = when {
                     page.overview -> phoneText("Overview")
@@ -198,9 +201,9 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
                     else -> phoneText("Background tasks")
                 }
                 NameText(title, MossType.title, MossTheme.colors.text, Modifier.weight(1f))
-                TextButton(onClick = ::close) { Text(phoneText("Done")) }
+                if (column == null) TextButton(onClick = ::close) { Text(phoneText("Done")) }
             }
-            if (root.pages.size == 1 && page.row == null) PanelTabs(PanelTab.Own(if (page.overview) CodePage.Overview else CodePage.Tasks))
+            if (column == null && root.pages.size == 1 && page.row == null) PanelTabs(tab)
             key(page) {
                 LaunchedEffect(front) {
                     if (front) do {
@@ -216,7 +219,10 @@ private fun WorkSheet(row: SessionRow, root: WorkBoard, page: WorkPage, sessions
                 }
             }
         }
+        }
     }
+    if (column != null) Beside(column, drawn) else ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MossTheme.colors.background) { drawn() }
 }
 
 @Composable

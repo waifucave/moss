@@ -38,6 +38,8 @@ export const UsageRow = z.object({
   estimate: z.literal(true).optional(),
   /** The part of `costUsd` that the provider or the program itself reported. The rest, all of it without this, MOSS reckoned from a price list. */
   reportedUsd: z.number().nonnegative().optional(),
+  /** Without a cost because it comes with a plan the person has: nobody bills it. */
+  inPlan: z.literal(true).optional(),
 });
 export type UsageRow = z.infer<typeof UsageRow>;
 
@@ -102,6 +104,8 @@ export const USAGE_METHODS = {
         costUsd: z.number().nonnegative().optional(),
         /** The part of `costUsd` that was reported, not reckoned, as a row's is. */
         reportedUsd: z.number().nonnegative().optional(),
+        /** All of it that has no cost comes with a plan the person has, and nothing in it was paid for: no price is missing. */
+        inPlan: z.literal(true).optional(),
         /** By model, over all bots: how fast it usually answers them here. The medians of the last four weeks, whatever the period asked for, and how many answers they rest on. */
         speed: z.object({
           tokensPerSecond: z.number().positive().optional(),

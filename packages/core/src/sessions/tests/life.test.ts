@@ -10,6 +10,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionRecord, UserInput } from "../../contracts/session-host";
 import { CacheTimedCompaction, DEFAULT_COMPACTION_POLICY } from "../compaction";
 import { COMPACTION_HOLD_MAX_MS, CORE_ONLY_EVENT_TYPES, DurableSessionHost, interruptedCallOutput, type CompactReason } from "../durable-host";
+import type { Compacted } from "../../contracts/session-host";
 import { SessionGrants, USER_BROWSER_PARTITION_GRANT } from "../grants";
 import { acpRecordEvent, projectRecords } from "../wire";
 
@@ -30,18 +31,18 @@ const driverEvents = (records: SessionRecord[], type: string) => records.flatMap
 /** A driver that compacts when the host asks, until the test finishes it or the signal aborts. */
 class CompactingDriver extends FakeSessionDriver {
   readonly compactions: { reason: CompactReason; signal: AbortSignal }[] = [];
-  #finish?: (r: { compacted: boolean }) => void;
-  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }> {
+  #finish?: (r: Compacted) => void;
+  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted> {
     this.compactions.push(req);
     return new Promise((resolve) => {
       this.#finish = resolve;
       req.signal.addEventListener("abort", () => resolve({ compacted: false }), { once: true });
     });
   }
-  finishCompaction(compacted = true): void {
+  finishCompaction(compacted = true, more: Partial<Compacted> = {}): void {
     const f = this.#finish;
     this.#finish = undefined;
-    f?.({ compacted });
+    f?.({ compacted, ...more });
   }
 }
 
@@ -79,6 +80,17 @@ describe("compaction on the host's word (§6.3)", () => {
       { type: "compaction", phase: "started", reason: "user" },
       { type: "compaction", phase: "ended", reason: "user", outcome: "compacted" },
     ]);
+  });
+
+  test("what a compaction's summary used is recorded with it, before its end", async () => {
+    const { host } = hostOn();
+    const d = openBot(host);
+    const done = host.compact("b_alpha", "user");
+    await flush();
+    const row = { type: "turn_usage" as const, model: "openai/a", inputTokens: 500, outputTokens: 40, costUsd: 0.01 };
+    d.finishCompaction(true, { spent: [row] });
+    expect(await done).toBe("compacted");
+    expect(host.history("b_alpha").flatMap((r) => (r.type === "driver" && (r.event.type === "turn_usage" || r.event.type === "compaction") ? [r.event.type === "compaction" ? r.event["phase"] : r.event] : []))).toEqual(["started", row, "ended"]);
   });
 
   test("the user's message drops a cache-timed compaction and runs at once; another bot's message waits for it", async () => {
@@ -890,6 +902,11 @@ describe("an agent's live tab reads its ACP records as a code session's (item 90
     // Any other title as it was; a server that only looks like the bridge's keeps its name.
     expect(acpRecordEvent({ type: "agent_tool_call", id: "c3", kind: "execute", title: "bun test", status: "pending" })).toMatchObject({ name: "bun test" });
     expect(acpRecordEvent({ type: "agent_tool_call", id: "c4", kind: "other", title: "mcp__moss_xyz__t", status: "pending" })).toMatchObject({ name: "mcp__moss_xyz__t" });
+    // The call that leaves a card at a turn's end is no step of the conversation, as each make of agent names it; a tool of a connector's by that name is.
+    for (const title of ["mcp__moss_0123456789abcdef__WrapUp", "mcp.moss_0123456789abcdef.WrapUp", "moss_0123456789abcdef/WrapUp", "Tool: moss_0123456789abcdef/WrapUp"]) {
+      expect(acpRecordEvent({ type: "agent_tool_call", id: "c5", kind: "other", title, status: "pending", rawInput: { recap: "Done." } })).toBeUndefined();
+    }
+    expect(acpRecordEvent({ type: "agent_tool_call", id: "c6", kind: "other", title: "mcp__moss_0123456789abcdef__notes__WrapUp", status: "pending" })).toMatchObject({ name: "mcp__notes__WrapUp" });
     // The output the agent told reaches the result; without one, as before.
     expect(acpRecordEvent({ type: "agent_tool_call_update", id: "c1", status: "completed", output: "acme-pong: hi" })).toEqual({ type: "tool_result", callId: "c1", output: "acme-pong: hi", isError: false });
     expect(acpRecordEvent({ type: "agent_tool_call_update", id: "c1", status: "completed" })).toEqual({ type: "tool_result", callId: "c1", output: "", isError: false });

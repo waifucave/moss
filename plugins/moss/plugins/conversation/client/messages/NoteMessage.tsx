@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useDropWhole } from "../drop-whole";
-import { errorWords, noticeText, turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, toldWords, turnFailureText } from "@waifucave/moss-plugin-sdk/ui";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { IconError, IconInfo, IconPlug, IconWarning } from "../icons";
@@ -110,7 +110,7 @@ export function NoteMessage({ item, ctx }: { item: NoteItem; ctx: MessageContext
             {": "}
           </>
         )}
-        {again.state === "shortened" ? S.shortenedChat : <Preview text={item.notice !== undefined ? noticeText(item.notice, item.text) : turnFailureText(item.failureCode, item.text)} max={tone === "error" && !from ? 300 : Infinity} />}
+        {again.state === "shortened" ? S.shortenedChat : <Preview text={item.notice !== undefined ? toldWords(item.told, item.text, item.notice) : turnFailureText(item.failureCode, item.text)} max={tone === "error" && !from ? 300 : Infinity} />}
       </span>
       <DeliveryMark delivery={item.delivery} />
       {item.failureDetail && <details><summary>{S.failureDetails}</summary>{item.failureDetail}</details>}

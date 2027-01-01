@@ -2,8 +2,8 @@
 // every agent session it ever had, its side chats' and its agents' too, a chat's with its versions, a bot's. Another conversation's stay,
 // also where one was copied from the other. What can't be removed is said to be there still.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join, relative } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import { World, waitFor } from "../../agents/tests/world";
@@ -101,6 +101,18 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
     expect(gone.map(existsSync)).toEqual([false, false]);
     expect(existsSync(dirname(gone[0]!))).toBe(false); // nothing else was in it
     expect(existsSync(stays)).toBe(true);
+    expect(left(w.home)).toEqual([]);
+  });
+
+  test("a session resumed over an update: the folder the older MOSS left goes with it too, and another session's in the same project stays", async () => {
+    const w = world();
+    saved(w.home, uuid(1));
+    const temp = runtimeSessionTemp({ cwd: w.home, sessionId: uuid(1), brand: buildCoreBrand(undefined, w.home) })!;
+    const who = `moss-${process.getuid?.() ?? userInfo().username}`;
+    const old = (n: number) => join(realpathSync(process.env.MOSS_TMPDIR!), who, who, "-Users-somebody-project", uuid(n));
+    for (const n of [1, 2]) { mkdirSync(join(old(n), "scratchpad"), { recursive: true }); writeFileSync(join(old(n), "scratchpad", "plan.txt"), "plan"); }
+    await removeSavedSession(w.home, uuid(1));
+    expect([temp, old(1), old(2)].map(existsSync)).toEqual([false, false, true]);
     expect(left(w.home)).toEqual([]);
   });
 

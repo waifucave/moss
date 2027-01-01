@@ -50,6 +50,8 @@ public struct UsageTotals: Decodable, Sendable {
         var speed: Speed? = nil
         /// The part of the cost that the provider reported; the rest was reckoned.
         var reportedUsd: Double? = nil
+        /// No price is missing: what has no cost comes with a plan.
+        var inPlan: Bool? = nil
     }
     /// The medians of the last four weeks, whatever the period, and how many answers they rest on.
     struct Speed: Decodable, Sendable {
@@ -66,6 +68,7 @@ public struct CodeUsageRows: Decodable, Sendable {
         let model: String?
         let costUsd: Double?
         var reportedUsd: Double? = nil
+        var inPlan: Bool? = nil
     }
     let rows: [Row]
     let next: String?

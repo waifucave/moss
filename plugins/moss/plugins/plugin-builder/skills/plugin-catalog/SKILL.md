@@ -88,6 +88,7 @@ How to read it:
 
 - `webhook.ingress` (list, code, declared by moss/trigger-webhook): Ways for webhooks to reach a device: the waifucave forwarder, the user's cloud environment, a tunnel (§7).
 - `usage.sources` (list, code, declared by moss/usage): A tool of the user's installed on this environment whose usage MOSS reads: its plan windows (`plan`) and the token counts its own session files hold (`ingest`), through its own program and its own folders (`host.outside…
+- `session.contacts` (list, code, declared by core): Others a session may write to through the plugin, beside MOSS's own bots and sessions: rows in `ListAgents` and `ListSessions`, each marked with the plugin's name, and the addresses `SendMessage` hands to it (`ContactsH…
 - `island.line` (list, code, declared by island): Accepted and shown nowhere: MOSS's island, the bar at the top of the screen, is gone. A plugin that fills it installs and runs as before.
 
 ## Capabilities (`capabilities` in the manifest; each is a line on the OK card)
@@ -95,7 +96,7 @@ How to read it:
 | capability | what it lets | the OK card says | |
 | :- | :- | :- | :- |
 | `conversation.read` | Read every bot's conversations and follow them live (there is no per-bot grant yet); sealed card fields never reach it | reads your conversations with all your bots |  |
-| `conversation.post` | Leave any bot a note, which only the bot reads, or send any bot a message (there is no per-bot grant yet); a turn it starts is the plugin's, never the user's | leaves notes and sends messages to any of your bots |  |
+| `conversation.post` | Leave any bot or session a note, which only it reads, or send it a message, one from outside too, with who wrote it (there is no per-bot grant yet); a turn it starts is the plugin… | leaves notes and sends messages to any of your bots and sessions |  |
 | `memory.read` | Read bots' memories | reads your bots' memories |  |
 | `bots.read` | Read the list of every bot and their settings (there is no per-bot grant yet) | sees all your bots and their settings |  |
 | `routines.read` | Read the list of routines and their runs | sees your routines and their runs |  |
@@ -131,6 +132,7 @@ How to read it:
 | `account.read` | Read whether MOSS is signed in to an account, with which provider, and the account's id, name and email | sees the name and email of your MOSS account | a warning |
 | `commands.run` | From the composer it fills: list every running plugin's commands and, on the user's own press, run one as the user, with that plugin's own powers (a carded action still raises its… | runs your plugins' commands as you when you press a key in it | a warning |
 | `sessions.read` | Read the user's code sessions and follow them live, and nothing of bots' conversations; sealed card fields never reach it | reads your code sessions |  |
+| `sessions.names` | See which of the user's bots' and code sessions on this environment have the plugin: each one's id, name, kind, its bot, whether it is working, idle or has ended and when it was l… | sees which of your bots' and code sessions there are, by name, and when each begins and ends, but nothing said in them |  |
 | `sessions.start` | Start a session with a coding agent, on the user's own press, in a folder the user picked in the app's own dialog or one of the folders the user used recently (never a path the pl… | starts sessions with a coding agent, in a folder you pick or one you used recently without asking you again, and sees the names of the folders you used recently | a warning |
 | `sessions.work` | On the user's own press in its frame: switch the branch of a code session's folder, push that branch and make a pull request from it with the user's own GitHub sign-in on that env… | switches a code session's branch, publishes it as a pull request with your GitHub sign-in, and stops its background tasks, when you press its controls | a warning |
 | `sessions.delete` | On the user's own press in its frame, ask to delete one of the user's code sessions; the deletion is a sealed card the user answers, which the part cannot answer | asks to delete your code sessions when you press its controls (MOSS's own card asks you first) | a warning |
@@ -170,6 +172,7 @@ How to read it:
 - **usage.read**: `usage.plans` (both), `usage.rows` (both), `usage.summary` (both), `usage.watch` (both)
 - **notify**: `notify.send` (both)
 - **sessions.read**: `sessions.follow` (both), `sessions.get` (both), `sessions.history` (both), `sessions.list` (both), `sessions.watch` (both)
+- **sessions.names**: `sessions.names` (host), `sessions.watchNames` (host)
 - **activity.read.***: `activity.list` (both), `activity.watch` (both)
 - **picture.read.***: `pictures.list` (both), `pictures.open` (both), `pictures.watch` (both)
 - **tools.read**: `tools.read` (moss)

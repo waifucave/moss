@@ -74,7 +74,7 @@ data class OlderRow(val id: String, val title: String, val detail: String)
 data class OlderPage(val items: List<OlderRow>, val cursor: String?)
 data class OutsideChoices(val rows: List<OlderRow>, val failed: List<String>)
 /** [speed]: of a model, how fast it usually answers the bots. */
-data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null, val speed: AnswerSpeed? = null, /** The part of [usd] that the provider reported; the rest was reckoned. */ val reported: Double? = null)
+data class TokenAmount(val title: String, val input: Long, val output: Long, val usd: Double?, val at: Long? = null, val speed: AnswerSpeed? = null, /** The part of [usd] that the provider reported; the rest was reckoned. */ val reported: Double? = null, /** No price is missing: what has no cost comes with a plan. */ val inPlan: Boolean = false)
 /** The medians of the last four weeks, whatever the period, and how many answers they rest on. */
 data class AnswerSpeed(val tokensPerSecond: Double?, val firstWordMs: Long?, val answers: Long)
 data class UsagePage(val rows: List<TokenAmount>, val next: String?)
@@ -94,7 +94,9 @@ sealed interface PluginSourceChoice {
 }
 data class PluginListing(val title: String, val about: String, val source: PluginSourceChoice?, val installed: String? = null)
 data class PluginInfo(val version: String, val description: String, val scope: String, val pinned: Boolean, val tools: List<String>,
-    val computers: Map<String, List<String>>)
+    val computers: Map<String, List<String>>,
+    /** From where its tools on a device are used: `attached` or `home`. None: it has no tools there. */
+    val place: String? = null)
 fun validIndexAddress(url: String): Boolean = runCatching {
     val parsed = java.net.URI(url)
     parsed.scheme.equals("https", true) && !parsed.host.isNullOrEmpty() && parsed.rawUserInfo == null
@@ -132,6 +134,7 @@ interface CodeTools {
     suspend fun updatePlugin(id: String): PluginResult
     suspend fun pinPlugin(id: String, pinned: Boolean): PluginResult
     suspend fun pluginScope(id: String, scope: String?): PluginResult
+    suspend fun pluginPlace(id: String, place: String): PluginResult
     suspend fun pluginComputers(id: String, target: String, computers: List<String>): PluginResult
     suspend fun optOut(id: String, computer: String, out: Boolean): PluginResult
     suspend fun signOut(id: String, index: Int): PluginResult

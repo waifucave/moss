@@ -140,6 +140,21 @@ final class PagePointTests: XCTestCase {
         model.stop()
     }
 
+    /// The keys are the page's while the person holds it, and the question's while it asks for a size.
+    func testWhatIsTypedIntoTheSizeQuestionStaysThere() async throws {
+        let c = FakeEngineClient(scenario: .work)
+        let (_, model) = try await watched(c)
+        XCTAssertFalse(model.typesInPage)
+        await model.takeOver()
+        await until("live") { model.canResize }
+        XCTAssertTrue(model.typesInPage)
+        model.asksSize = true
+        XCTAssertFalse(model.typesInPage)
+        model.asksSize = false
+        XCTAssertTrue(model.typesInPage)
+        model.stop()
+    }
+
     func testThePageIsShownAsAPhonesAndAgainAfterAnotherWatch() async throws {
         let c = FakeEngineClient(scenario: .work)
         let (_, model) = try await watched(c)

@@ -296,6 +296,117 @@ describe("the main environment", () => {
     }, 20_000);
   }
 
+  /** What is asked of the service from `since` on, without the renews: where the bots went. */
+  const moves = (w: Awaited<ReturnType<typeof computers>>, since: number) => w.service.log.slice(since).filter((l) => !l.endsWith(" renew"));
+  const SLOW_LEASE = { ttlMs: 9_000, ttlSec: 9, nudgeWaitMs: 1_000 }; // (a request to the service may take 1.5 s here)
+
+  test("a word to take the bots from before the environment held them doesn't count once it lets them go: they go to the one the person chose", async () => {
+    // The Studio takes the Laptop for the main one and asks it to take them. The Laptop's loop is at its renew and hasn't come to that word when the
+    // person chooses the Studio; it goes on right after the Laptop let go.
+    let hold = false;
+    let goOn: (() => void) | undefined;
+    const w = await computers(["Studio", "Laptop"], (name, scope) => name !== "Laptop" ? scope : {
+      ...scope,
+      op: async (op, epoch, ttl) => {
+        if (op === "renew" && hold) { hold = false; await new Promise<void>((r) => (goOn = r)); }
+        const r = await scope.op(op, epoch, ttl);
+        if (op === "release") { goOn?.(); await Bun.sleep(300); }
+        return r;
+      },
+    }, undefined, undefined, SLOW_LEASE);
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct());
+    hold = true;
+    await waitFor(() => goOn !== undefined);
+    let heard = false;
+    w.c.devices.get("Laptop")!.transport.onNotify("link.lease.take", () => { heard = true; });
+    await (await w.c.devices.get("Studio")!.transport.connect(w.id("Laptop"))).notify("link.lease.take", {});
+    await waitFor(() => heard);
+    const since = w.service.log.length;
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    expect(moves(w, since)).toEqual([`${w.id("Laptop")} release`, `${w.id("Studio")} acquire`]);
+  }, 20_000);
+
+  test("the word of one that held the bots earlier, not last, is not the holder's: they go to the one the person chose", async () => {
+    let between: (() => Promise<void>) | undefined;
+    const w = await computers(["Studio", "Laptop", "Server", "Mini"], (name, scope) => name !== "Laptop" ? scope : {
+      ...scope,
+      op: async (op, epoch, ttl) => {
+        const r = await scope.op(op, epoch, ttl);
+        if (op === "release") await between?.();
+        return r;
+      },
+    }, [["Studio", "Laptop"], ["Laptop", "Server"], ["Server", "Mini"]], undefined, SLOW_LEASE);
+    await w.n("Mini").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Mini" && w.n("Server").mc.lease.lastHolder() === w.id("Mini"));
+    // The Server doesn't reach the service while the Laptop has them: it never reads that.
+    w.service.cutOff(w.id("Server"));
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct() && w.n("Server").mc.choice.current() === w.id("Laptop"));
+    between = async () => {
+      w.service.cutOff(w.id("Server"), false);
+      await (await w.c.devices.get("Mini")!.transport.connect(w.id("Server"))).notify("link.lease.take", {});
+      await w.n("Server").mc.lease.refresh();
+      await Bun.sleep(300);
+    };
+    const since = w.service.log.length;
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    expect(moves(w, since)).toEqual([`${w.id("Laptop")} release`, `${w.id("Studio")} acquire`]);
+  }, 20_000);
+
+  test("an environment that asked for the bots to be taken, held them and let them go was not asking for that: they go to the one the person chose", async () => {
+    // The Server is at a read and hasn't come to the Laptop's word when the Laptop takes the bots itself; it goes on right after the Laptop let go.
+    let gate: Promise<void> | undefined;
+    let waiting = false;
+    let goOn: () => void = () => undefined;
+    const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => name === "Server" ? {
+      ...scope, read: async () => { if (gate) { waiting = true; await gate; } return scope.read(); },
+    } : name !== "Laptop" ? scope : {
+      ...scope,
+      op: async (op, epoch, ttl) => {
+        const r = await scope.op(op, epoch, ttl);
+        if (op === "release") { gate = undefined; goOn(); await Bun.sleep(300); }
+        return r;
+      },
+    }, [["Studio", "Laptop"], ["Laptop", "Server"]], undefined, SLOW_LEASE);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Server").mc.lease.lastHolder() === w.id("Studio"));
+    gate = new Promise<void>((r) => (goOn = r));
+    await waitFor(() => waiting);
+    await (await w.c.devices.get("Laptop")!.transport.connect(w.id("Server"))).notify("link.lease.take", {});
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct() && w.n("Server").mc.choice.current() === w.id("Laptop"));
+    const since = w.service.log.length;
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    expect(moves(w, since)).toEqual([`${w.id("Laptop")} release`, `${w.id("Studio")} acquire`]);
+  }, 20_000);
+
+  test("a wait to take the bots over from before the environment held them ends with that: they go to the one the person chose", async () => {
+    let slow = false;
+    const w = await computers(["Studio", "Laptop"], (name, scope) => name !== "Studio" ? scope : {
+      ...scope, op: async (op, epoch, ttl) => { if (op === "acquire" && slow) await Bun.sleep(1_300); return scope.op(op, epoch, ttl); },
+    }, undefined, undefined, { ...SLOW_LEASE, nudgeWaitMs: 1_200 });
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    // Let go of with no word: the Laptop asks the Studio to take them, and begins to wait.
+    let asked = false;
+    w.c.devices.get("Studio")!.transport.onNotify("link.lease.take", () => { asked = true; });
+    await w.n("Studio").mc.lease.release();
+    await w.n("Laptop").mc.lease.refresh();
+    await waitFor(() => asked);
+    // In that time the person chooses the Laptop, and then the Studio, which takes a while to have them.
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Studio").mc.choice.current() === w.id("Laptop"));
+    slow = true;
+    const since = w.service.log.length;
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    expect(moves(w, since)).toEqual([`${w.id("Laptop")} release`, `${w.id("Studio")} acquire`]);
+  }, 20_000);
+
   test("the person chooses another environment while the bots are on their way back to the one chosen before: they go to the new one at once", async () => {
     let asked = false;
     const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => name !== "Server" ? scope : {

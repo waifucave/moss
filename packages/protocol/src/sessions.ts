@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
+import { Told } from "./told";
 import {
   AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, KeptFileId, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
@@ -18,6 +19,7 @@ import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TY
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
+import { PingResult } from "./ping";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply, MessageReplyOn } from "./messages";
 import { SEND_SUMMARY_MAX, SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
@@ -258,6 +260,23 @@ export const PLAN_KEEP = "Keep planning";
 export const SessionPlanning = z.object({ then: utf16(32, 1), follows: z.literal(true).optional() });
 export type SessionPlanning = z.infer<typeof SessionPlanning>;
 
+/** The card an agent leaves as it ends its turn (its `WrapUp`): the most of its words, and of the answers it offers. */
+export const CLOSING_RECAP_MAX = 600;
+export const CLOSING_ASK_MAX = 240;
+export const CLOSING_ANSWER_MAX = 40;
+export const CLOSING_ANSWERS_MAX = 4;
+export const ClosingCard = z.object({
+  /** What `session.putAway` names. */
+  id: utf16(64, 1),
+  /** Where things stand, in the agent's words. */
+  recap: utf16(CLOSING_RECAP_MAX, 1),
+  /** The one question the person has to decide. Absent: there is none, and nothing waits for them. */
+  ask: utf16(CLOSING_ASK_MAX, 1).optional(),
+  /** Short answers to it, the recommended one first: a press sends its words as the person's own message. Only beside `ask`. */
+  actions: z.array(utf16(CLOSING_ANSWER_MAX, 1)).min(1).max(CLOSING_ANSWERS_MAX).optional(),
+});
+export type ClosingCard = z.infer<typeof ClosingCard>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -319,6 +338,9 @@ export const SessionView = z.object({
   /** A question in the agent's own words. Half-open UTF-16 range of the exact sentence in assistant_message at seq.
    *  No reply text in the session list, and no card, notification or change to the agent's running state. */
   inputQuestion: z.object({ seq: z.number().int().nonnegative(), start: z.number().int().nonnegative(), end: z.number().int().positive() }).optional(),
+  /** The card a coding session's agent left as it ended its last turn: gone once the person writes or puts it away (`session.putAway`), or a new
+   *  turn begins. With its question it is one of `needsYou.questions`; `session.openQuestions` doesn't have it, since nobody waits on it. */
+  closing: ClosingCard.optional(),
   /** When this computer's copy last forked from the computer running the session and was cut back to follow it: what
    *  this computer held from there was kept aside and went to that computer, which shows it after its own, marked late
    *  ("Earlier on <computer>"). A client reads the history again when it changes. */
@@ -1332,6 +1354,21 @@ export const SESSIONS_METHODS = {
     result: z.object({ seq: z.number().int().nonnegative() }),
     doc: "The user's message: it interrupts a bot's main conversation at once; it needs a live connection to the computer running the bot (`BOT_ASLEEP`).",
   }),
+  sessionPing: defineMethod({
+    name: "session.ping", owner: "D", roles: ["cli"],
+    chat: NOT_A_SETTING.talk,
+    params: z.object({
+      /** A bot's or a session's id or name. */
+      to: utf16(200, 1),
+      text: utf16(100_000, 1),
+      /** Joins a running turn instead of waiting for its end. */
+      now: z.boolean().optional(),
+      /** The caller's id for this ping, the same when it asks again: it arrives once. */
+      id: z.string().regex(/^[A-Za-z0-9_-]{8,100}$/),
+    }),
+    result: PingResult,
+    doc: "`moss ping`: a notice from a script or a command on this computer to a bot or a session, wherever in the group it lives. It wakes it as a finished background command does, and is never the person's message. For a computer that is off it waits, and arrives once.",
+  }),
   sessionResend: defineMethod({
     name: "session.resend", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
@@ -1442,6 +1479,12 @@ export const SESSIONS_METHODS = {
     params: SessionParams,
     result: z.object({ pins: z.array(z.object({ seq: z.number().int().nonnegative(), at: z.number(), text: utf16(200) })).max(50) }),
     doc: "A coding session's pinned answers, the oldest pin first, each with its first line and when it was said.",
+  }),
+  sessionPutAway: defineMethod({
+    name: "session.putAway", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, card: utf16(64, 1) }), result: Ok,
+    doc: "Puts away the card a coding session's agent left as it ended its turn (`SessionView.closing`), by its id. Nothing is sent, and one that is gone already stays gone.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -1889,13 +1932,13 @@ export const SESSIONS_METHODS = {
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
      *  app the engine raises its sealed card naming what goes, and deletes on its yes alone; in their own terminal
      *  `confirm: true` is the CLI's typed confirmation. A paired phone asks first and may delete only a listed coding
-     *  session. The desktop's separate rule for deleting a bot's conversation is unchanged. */
+     *  session or a side chat of one. The desktop's separate rule for deleting a bot's conversation is unchanged. */
     name: "session.delete", owner: "D", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
     roleParams: { remote: z.strictObject({ id: SessionId, confirm: z.literal(true) }) },
     result: DeletionResult,
-    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
+    doc: "Deletes a session with its transcript, side chats, versions, staged and received files, outputs, agent transcripts, runtime state and logs. The person confirms on the paired phone before deleting one listed coding session or a side chat of one. A bot's conversation requires the desktop or CLI. Each deletion emits session_removed.",
   }),
 } as const;
 
@@ -2090,6 +2133,8 @@ export const NoteEvent = sessionEvent("note", {
   ]),
   label: utf16(120),
   text: utf16(100_000),
+  /** The words by their key, where they are MOSS's own to the person. */
+  told: Told.optional(),
   /** The core's "Command approval" note only: how the command stands. */
   approval: CommandApprovalNote.optional(),
   /** A Code background task's final report, shown inside the corresponding exit row. */
@@ -2100,7 +2145,8 @@ export const NoteEvent = sessionEvent("note", {
  *  `ui/message`, which is never the user's, whatever key press or click came with it (§5.5). The turn it starts is the
  *  plugin's; shown with the plugin's name (`from.kind: "plugin"`). */
 export const PluginMessageEvent = sessionEvent("plugin_message", {
-  from: z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId }),
+  /** `sender`: who wrote it, where the plugin hands over a message from outside. The plugin's own word. */
+  from: z.object({ kind: z.literal("plugin"), pluginId: AnyPluginId, sender: utf16(120, 1).optional() }),
   text: utf16(1_000_000),
   /** An MCP Apps page's message: the tool call whose page sent it. */
   app: z.object({ callId: utf16(128, 1) }).optional(),
@@ -2112,7 +2158,7 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
  *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
  *  client that hears none (an older engine) shows its own words. For a code session only that the model MOSS runs itself is
  *  being loaded, and `null` when it is there. */
-export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
+export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable(), /** The same words by their key; a title the model gave its own work has none. */ told: Told.optional() });
 /** The next whole bubbles of the answer a bot is writing: it comes like messages from a person, each when it is whole. `text` is
  *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
  *  client that starts to follow in the middle). Live only, sent as `turn_step` is; the answer itself (`assistant_message`)

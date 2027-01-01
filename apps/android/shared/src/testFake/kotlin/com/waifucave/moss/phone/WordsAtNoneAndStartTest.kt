@@ -38,9 +38,10 @@ class WordsAtNoneAndStartTest {
         val said = MutableSharedFlow<EngineEvent>(extraBufferCapacity = 8)
         val client = object : EngineClient by fake { override fun events() = merge(fake.events(), said) }
         compose.setContent { MossApp(client, start.launch) }
+        fun box() = compose.onAllNodesWithTag("composer-input").fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(10_000) { box() }
         compose.onNodeWithTag("composer-input").performTextInput("keep me")
         val computer = runBlocking { fake.pairedComputer() }!!
-        fun box() = compose.onAllNodesWithTag("composer-input").fetchSemanticsNodes().isNotEmpty()
         // The engine says "none in use" also when others remain but the next can't be opened. (Each change of screen is waited for.)
         compose.runOnIdle { said.tryEmit(EngineEvent.HostChanged(null)) }
         compose.waitUntil(10_000) { !box() }

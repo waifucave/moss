@@ -57,7 +57,7 @@ import { backgroundTaskIds, leftRunning, type MountWrites } from "../../mount/wr
 import { namedPaths, touchesLiveFolders } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
-import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
+import type { Compacted, SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
 import type { BotSessionContext } from "../../bots/service";
 import type { Clock } from "../../contracts/clock";
 import { SystemClock } from "../../clock/system-clock";
@@ -84,7 +84,8 @@ import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, ty
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import type { AnswerMeter, SessionMeter } from "../../usage/answer-speed";
-import { ReportedCost } from "../../usage/reported-cost";
+import type { TurnUsageEvent } from "../../usage/counter";
+import { TurnCost } from "../../usage/turn-cost";
 import { ToolCalls, type SessionToolCount } from "../../usage/tool-calls";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
@@ -128,7 +129,7 @@ import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
 import { windowsDriveHint } from "../../fence/win-network-drive";
 import { noNetworkHint } from "./network-hint";
-import { TreeRouter, bashFailed, elsewhereHint, pluginPlace, shellModeOf, treeBashFailed, type ShellMode, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import { TreeRouter, bashFailed, elsewhereHint, pluginPlace, shellModeOf, treeBashFailed, type ShellMode, type PluginRunsAt, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
 import { AttachmentBook } from "../../tree/computer-tools";
 import { insideEnginePlace } from "../../tree/engine-places";
 import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type RoutedOutcome, type TreeHandOffTools } from "../../tree/door";
@@ -630,8 +631,8 @@ export interface IncarnationLife {
 interface Incarnation {
   toolCalls?: ToolCalls;
   meter?: AnswerMeter;
-  /** What its provider says its turns cost. */
-  cost?: ReportedCost;
+  /** What its turns use and cost. */
+  cost?: TurnCost;
   names: ReturnType<typeof botModelNames>;
   query: Query;
   life: IncarnationLife;
@@ -1414,13 +1415,13 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** Resolve the current host at invocation without changing the registered tools. */
-  #placeFor(server: BotMcpServer, tool: string): { at: string } | { line: string } | undefined {
+  #placeFor(server: BotMcpServer, tool: string): PluginRunsAt | undefined {
     const router = this.#router;
     if (router === undefined || router.shell !== "attached") return undefined;
     if (server.computers === undefined) return { at: router.attachedTo };
     const self = this.#d.tree?.directory.self() ?? this.#ctx.computer;
     const t = server.tools.find((x) => x.name === tool);
-    return pluginPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory }, t?.followsAttach === true);
+    return pluginPlace({ self, phone: router.attachedPhone?.name, attached: router.attachedTo, computers: server.computers, directory: this.#d.tree?.directory }, t?.followsAttach === true, server.atHome === true);
   }
 
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
@@ -3267,7 +3268,6 @@ export class BotSessionDriver implements SessionDriver {
     if (main && msg.type === "result" && (t === undefined || t.ended)) {
       void Promise.resolve().then(() => this.#d.holds?.releaseSession(this.#ctx.sessionId)).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: releasing holds failed: ${err instanceof Error ? err.message : String(err)}`));
     }
-    const costs = main && msg.type === "result" ? (inc.cost ??= new ReportedCost()).of(msg) : [];
     if (t === undefined || t.ended) return;
     if (main && t.foreign === 0 && !t.startTaken && takesTurnInput(msg)) {
       t.startTaken = true;
@@ -3289,7 +3289,7 @@ export class BotSessionDriver implements SessionDriver {
       // a call that was cancelled, timed out or never reported; it goes now, never onto a later call.
       inc.displays.clear();
       inc.apps.clear();
-      for (const c of costs) t.ctl.record({ ...c });
+      for (const row of (inc.cost ??= new TurnCost()).of(msg)) t.ctl.record({ ...row });
       const usage = msg.usage as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined;
       t.usage.inputTokens += (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0);
       t.usage.outputTokens += usage?.output_tokens ?? 0;
@@ -3994,7 +3994,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#releasePromptHolds("interrupt");
   }
 
-  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<{ compacted: boolean; nothing?: true }> {
+  async compact(req: { reason: "cache" | "full" | "user"; signal: AbortSignal }): Promise<Compacted> {
     if (this.#stopped || req.signal.aborted) return { compacted: false };
     // A compaction is a model request: none while the pause holds or this computer doesn't run the bot (lane D's host
     // asks `mayStart` first too).
@@ -4002,7 +4002,7 @@ export class BotSessionDriver implements SessionDriver {
     return this.#whileWorking(() => this.#compact(req.signal));
   }
 
-  async #compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {
+  async #compact(signal: AbortSignal): Promise<Compacted> {
     const state = this.#readState();
     if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false, nothing: true };
     const inc = await this.#openAlone();
@@ -4012,6 +4012,7 @@ export class BotSessionDriver implements SessionDriver {
     await this.#hooks.compactBefore(this.#hookSession).catch(() => {});
     if (signal.aborted) return { compacted: false };
     let off: (() => void) | undefined;
+    let spent: TurnUsageEvent[] = [];
     const aborted = new Promise<"aborted">((resolve) => {
       const on = () => resolve("aborted");
       signal.addEventListener("abort", on, { once: true });
@@ -4020,8 +4021,10 @@ export class BotSessionDriver implements SessionDriver {
     try {
       // The host can move on before the runtime's own compaction settles.
       const compact = this.#whileWorking(() => during("bot runtime: compaction", shorten));
-      const r = await Promise.race([compact.then(() => "done" as const), aborted]);
+      const r = await Promise.race([compact, aborted]);
       if (r === "aborted") return { compacted: false };
+      // The next turn begins a new runtime, which adds up from nothing: what the summary cost is told now, where the runtime says it.
+      spent = (inc.cost ??= new TurnCost()).of(r as { modelUsage?: unknown });
     } catch (err) {
       // The runtime keeps the last exchanges as they are: a conversation of no more than those has nothing to shorten.
       if ((err as { code?: unknown } | null)?.code === "nothing_to_compact") return { compacted: false, nothing: true };
@@ -4034,7 +4037,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#rebuild = true;
     this.#textsForgotten();
     await this.#hooks.compactAfter(this.#hookSession).catch(() => {});
-    return { compacted: true };
+    return { compacted: true, ...(spent.length === 0 ? {} : { spent }) };
   }
 
   goesOn(): boolean { return (this.#inc?.tasks.size ?? 0) > 0 || this.#children.running; }

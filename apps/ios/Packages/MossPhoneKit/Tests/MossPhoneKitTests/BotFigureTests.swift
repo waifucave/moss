@@ -14,7 +14,8 @@ final class BotFigureTests {
     deinit { try? FileManager.default.removeItem(at: folder); FigureFiles.folder = kept }
 
     private func alpha(_ portrait: String? = nil) -> Bot { var b = SampleData.bots[0]; b.portrait = portrait; return b }
-    private func until(_ what: @autoclosure () -> Bool, seconds: Double = 30) async throws { let end = Date().addingTimeInterval(seconds); while !what(), Date() < end { try await Task.sleep(for: .milliseconds(30)) } }
+    /// (Longer than the app's own patience with her page, 65 s: where the web view takes long to start, a row sees what the app makes of it.)
+    private func until(_ what: @autoclosure () -> Bool, seconds: Double = 80) async throws { let end = Date().addingTimeInterval(seconds); while !what(), Date() < end { try await Task.sleep(for: .milliseconds(30)) } }
     private func made(_ c: SampleCharacter? = SampleCharacter(), of bot: String = "alpha", metered: Bool = false) async -> (BotFigureModel, FakeEngineClient) {
         let client = FakeEngineClient(scenario: .quiet)
         await client.setCharacter(c, of: bot, portrait: nil)
@@ -161,11 +162,52 @@ final class BotFigureTests {
         #expect(model.paused && model.state == .stands)
         model.rests(.init())
         #expect(!model.paused)
+        // A page over her place stops her whatever the chat asks for, and she goes on only once neither keeps her.
+        let older = model.placed()
+        model.covers(true, at: older)
+        #expect(model.paused)
+        model.rests(.init(calm: true))
+        model.rests(.init())
+        #expect(model.paused)
+        model.rests(.init(hidden: true))
+        model.covers(false, at: older)
+        #expect(model.paused)
+        model.rests(.init())
+        #expect(!model.paused)
+        // The chat's top is made anew: she has a newer place, and the older one's word as it goes doesn't stop her.
+        let newer = model.placed()
+        model.covers(true, at: older)
+        #expect(!model.paused)
+        model.covers(true, at: newer)
+        #expect(model.paused)
+        model.covers(false, at: newer)
+        #expect(!model.paused)
         model.rests(.init(still: true))
         #expect(model.paused && model.state == .stands)
+        // With less motion asked for her page goes on: she stands still in it, and looks as her bot does.
+        model.rests(.init(calm: true))
+        #expect(!model.paused && model.state == .stands)
         // And when it is saved again, her page goes: her picture stands.
         model.rests(.init(saves: true))
         #expect(model.state == .rests && model.web == nil)
+    }
+
+    @Test func aPageThatTakesHersOutOfItsWindowStopsHer() async throws {
+        var told: [Bool] = []
+        let place = FigurePlace(WKWebView()) { told.append($0) }, window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200)), under = UIViewController()
+        defer { window.isHidden = true; window.rootViewController = nil; place.ends() }
+        window.rootViewController = under
+        window.isHidden = false
+        place.frame = CGRect(x: 60, y: 60, width: 64, height: 64)
+        under.view.addSubview(place)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(told.last != true, "seen")
+        place.removeFromSuperview()
+        try await until(told.last == true)
+        #expect(told.last == true, "out of its window")
+        under.view.addSubview(place)
+        try await until(told.last == false)
+        #expect(told.last == false, "back in it")
     }
 
     @Test func theRowInThePanelShowsTheSameDrawing() async throws {
@@ -183,6 +225,12 @@ final class BotFigureTests {
         #expect(model.small !== first)
         // Nothing is to move: the still picture stands there.
         model.rests(.init(still: true))
+        #expect(model.small == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.small == nil)
+        model.rests(.init())
+        try await until(model.small != nil)
+        model.rests(.init(calm: true))
         #expect(model.small == nil)
         try await Task.sleep(for: .milliseconds(300))
         #expect(model.small == nil)

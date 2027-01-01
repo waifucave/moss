@@ -592,6 +592,7 @@ private struct WorkPanel: View {
     /// A column beside the chat, and no sheet over it.
     var beside = false
     @Environment(\.windowTop) private var windowTop
+    @Environment(\.dynamicTypeSize) private var letters
     @Environment(\.scenePhase) private var scene
     /// The last one, while the sheet goes.
     @State private var last: WorkBoard.Place?
@@ -601,11 +602,16 @@ private struct WorkPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             let open = board.openTabs
-            if let place, place.isTab, open.count > 1 {
-                PageTabs(items: open.map { ($0.id, $0.tabTitle) }, picked: Binding(get: { place.id }, set: { id in board.showing = open.first { $0.id == id } }), small: true,
-                         close: { id in if let tab = open.first(where: { $0.id == id }) { board.closeTab(tab) } })
-                    .padding(.horizontal, 12).padding(.top, beside ? windowTop + 4 : 10)
-                    .accessibilityIdentifier("panel-tabs")
+            if let place, beside {
+                // One row, as on the desktop: the tabs, and at its end the button that hides the panel, at the height of the chat's own top buttons.
+                HStack(alignment: .top, spacing: 8) {
+                    tabs(open, place).frame(maxWidth: .infinity, alignment: .leading)
+                    if place != .panels { RoundButton(icon: .plus, label: phoneText("Panels")) { board.showing = .panels } }
+                    RoundButton(icon: .panel, label: phoneText("Hide the panel")) { board.leave() }.accessibilityIdentifier("hide-panel")
+                }
+                .padding(.leading, 12).padding(.trailing, 16).padding(.top, windowTop).padding(.bottom, 4)
+            } else if let place, place.isTab, open.count > 1 {
+                tabs(open, place).padding(.horizontal, 12).padding(.top, 10)
             }
             ZStack {
                 ForEach(open.filter { visited.contains($0.id) || $0 == place }) { tab in
@@ -627,6 +633,12 @@ private struct WorkPanel: View {
         .modifier(WorkFileConfirmation(board: board))
         .modifier(LeavesSheetForCard(sheet: !beside))
         .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} }
+    }
+
+    private func tabs(_ open: [WorkBoard.Place], _ place: WorkBoard.Place) -> some View {
+        PageTabs(items: open.map { ($0.id, $0.tabTitle) }, picked: Binding(get: { place.id }, set: { id in board.showing = open.first { $0.id == id } }), small: true,
+                 close: { id in if let tab = open.first(where: { $0.id == id }) { board.closeTab(tab) } })
+            .accessibilityIdentifier("panel-tabs")
     }
 
     private func page(_ place: WorkBoard.Place) -> some View {
@@ -660,13 +672,20 @@ private struct WorkPanel: View {
                 }
             }
             .toolbar {
-                if place.id != "panels" {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(phoneText("Panels"), moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
+                if beside {
+                    // Its tab says its name already.
+                    if place.isTab { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) } }
+                } else {
+                    if place.id != "panels" {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(phoneText("Panels"), moss: .panel) { board.showing = .panels }.labelStyle(.iconOnly)
+                        }
                     }
+                    ToolbarItem(placement: .confirmationAction) { BarButton(words: phoneText("Done"), sign: .check, large: letters.isAccessibilitySize) { board.leave() } }
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { board.leave() } }
             }
+            // (The overview has a button of its own there.)
+            .toolbar(beside && place.isTab && place != .overview ? .hidden : .automatic, for: .navigationBar)
         }
     }
 }

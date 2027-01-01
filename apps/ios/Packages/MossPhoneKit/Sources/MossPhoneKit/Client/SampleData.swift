@@ -267,8 +267,14 @@ public enum SampleData {
     public static let notices: [EngineNotice] = [
         EngineNotice(id: "n3", text: "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", first: ago(600), at: ago(120)),
         EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
-        EngineNotice(id: "n1", text: "A file was moved aside because another environment changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
+        EngineNotice(id: "n1", text: "Your theme and text size were changed on two of your environments at about the same time; the ones from the environment shown are kept.", names: "\"Laptop\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
+    /// The plain one of them as an engine sends it, with its key.
+    static var keyedNotice: EngineNotice {
+        var n = notices[notices.count - 1]
+        n.told = Told(key: "said.yourWereChangedOnTwoOf", names: ["a": "theme and text size"])
+        return n
+    }
 
     /// What a bot or a coding session said before it went to the computer.
     static func usesComputer(role: MessageRole) -> [ChatMessage] {
@@ -333,7 +339,7 @@ public enum SampleData {
             ChatMessage(id: "w2", role: .user, text: "Is it still on time?", at: ago(600)),
             .warning(.modelEnded, id: "w3", text: "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.", at: ago(590)),
             .warning(.localModel, id: "w4", text: "No internet: answered by Gemma on this environment. Your own model is back when the connection is.", at: ago(580)),
-            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (18:00). Everything else goes on.", at: ago(400)),
+            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on.", at: ago(400)),
             .warning(.allowance, id: "w6", text: "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
             .warning(.internet, id: "w7", text: "No internet. This is sent when the connection is back.", at: ago(100)),
         ]
@@ -343,7 +349,7 @@ public enum SampleData {
     public static let warningNotices: [EngineNotice] = [
         .warning(.internet, id: "nw1", title: "No internet", said: "What you write is sent when the connection is back.", at: ago(100)),
         .warning(.allowance, id: "nw2", title: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
-        .warning(.plan, id: "nw3", title: "95 % of your Claude plan is used", said: "The routines your bots made by themselves wait until it is new (18:00). Everything else goes on.", at: ago(400)),
+        .warning(.plan, id: "nw3", title: "95 % of your Claude plan is used", said: "The routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on.", at: ago(400)),
         .warning(.localModel, id: "nw4", title: "The local model answers", said: "No internet: Gemma answers on this environment. Your own model is back when the connection is.", at: ago(580)),
         .warning(.modelEnded, id: "nw5", title: "Claude Opus 5 has ended", said: "Claude Opus 5.6 answers from now on.", at: ago(590)),
     ]

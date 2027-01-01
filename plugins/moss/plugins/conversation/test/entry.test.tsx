@@ -7,9 +7,10 @@ import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PluginApi } from "@waifucave/moss-plugin-sdk";
+import { EMPTY_STRINGS, setWindowStrings, toldWords } from "@waifucave/moss-plugin-sdk/ui";
 import { besideIt, ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
-import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
+import type { ApprovalItem, BotItem, NoteItem, ToolItem } from "../client/types";
 
 afterEach(cleanup);
 
@@ -64,6 +65,15 @@ describe("project", () => {
     expect(notes("waiting_for_internet")).toMatchObject([{ tone: "info" }]);
     expect(notes("project_rules_unfinished")).toMatchObject([{ tone: "info", notice: "project_rules_unfinished" }]);
     expect(notes("compacted")).toEqual([]);
+  });
+
+  test("a project's rules that a cut-short save left unfinished are told in the window's language", () => {
+    setWindowStrings({ lang: "ja", strings: {} });
+    try {
+      const [note] = project([ev("turn_started"), ev("continuity_warning", { warning: "project_rules_unfinished", text: "/a/.claude/settings.json couldn't be finished after a save of it was cut short, so this project's rules in it, what it never allows among them, may not apply here. Check that file." })]).items;
+      const { text, notice, told } = note as NoteItem;
+      expect(toldWords(told, text, notice)).toStartWith("/a/.claude/settings.jsonの保存が途中で止まり");
+    } finally { setWindowStrings(EMPTY_STRINGS); }
   });
 
   test("a call the core cut off (a stop, a restart) reads as interrupted, not failed, and nothing runs after the turn's end", () => {
@@ -1018,6 +1028,19 @@ describe("a reply's own ways on", () => {
     cleanup();
     await draw({ onBranch: () => {}, branchFrom: "end" });
     expect(branches()).toBe(1);
+  });
+
+  test("a reply the turn went on after isn't offered, a message folded in under it or not: a new session goes on from a turn's last words", async () => {
+    const did: unknown[] = [];
+    seq = 0;
+    // The person wrote while it answered; the turn took the message, worked and said more.
+    const folded = [ev("user_message", { text: "Which wood?" }), ev("turn_started"), ev("assistant_message", { text: WORDS }), ev("user_message", { text: "And the legs?" }),
+      ev("tool_call", { callId: "c1", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "c1", output: "", isError: false }), ev("assistant_message", { text: "Ash." }), ev("turn_completed", { stopReason: "end_turn" })];
+    const api = fakeApi({ sessions: { history: async () => ({ events: folded, hasMore: false }), follow: () => () => undefined, list: async () => [], get: async () => ({ id: "side", kind: "coding" }) } } as never);
+    render(<TestLayer runtime={runtimeWith({ api: () => api, core: () => fakeCore({}), sessionKind: () => "coding" })}><ConversationEntry props={{ bot: { id: "b", name: "MOSS" }, session: "side", onBranch: (at: number) => did.push(at), branchFrom: "answer" } as never} /></TestLayer>);
+    await act(() => settle(20));
+    for (const b of document.querySelectorAll<HTMLElement>('[data-beside="branch"]')) fireEvent.click(b);
+    expect(did).toEqual([7]);
   });
 
   test("in a side chat a press sends the answer to the main conversation as the person's message; a no says why", async () => {

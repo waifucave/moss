@@ -523,6 +523,8 @@ public struct SettingsScreen: View {
                 try? await Task.sleep(for: .milliseconds(350))
                 withAnimation { proxy.scrollTo(focus, anchor: .center) }
             }
+            // One that is typed in and grows keeps its end over the keys.
+            .environment(\.settingGrew) { id in Task { @MainActor in withAnimation { proxy.scrollTo(id, anchor: .bottom) } } }
         }
         .navigationTitle(phoneText(section?.title ?? SettingsModel.sectionTitle(for: id)))
         .navigationBarTitleDisplayMode(.inline)
@@ -634,12 +636,19 @@ private struct KeyField: View {
     }
 }
 
+extension EnvironmentValues {
+    /// A setting's field became taller under the person's fingers.
+    @Entry var settingGrew: (String) -> Void = { _ in }
+}
+
 struct SettingEntryRow: View {
     @State private var report: String?
     @Bindable var model: SettingsModel
     let entry: SettingsEntry
     let onHelp: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.settingGrew) private var grew
+    @FocusState private var typed: Bool
 
     private var editable: Bool { model.canEdit(entry) }
     private var hereLine: String? { entry.change == .here ? entry.hereLine : nil }
@@ -648,6 +657,15 @@ struct SettingEntryRow: View {
     private var saysItsState: Bool { entry.id == "model.localFiles" }
     /// An address, and what stands over it: beside their labels a phone would cut both.
     private var ownLine: Bool { entry.id == "coding.startLevel" || entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
+
+    /// The one setting of more than a line: Return starts a new one, Save keeps it.
+    private var manyLines: Bool { entry.id == "coding.instructions" }
+    /// A value of one line, typed in a field that grows: Return is no letter of it and saves it (`done`), and a break that was pasted in goes. Nil: there is none.
+    static func oneLine(_ old: String, _ new: String) -> (words: String, done: Bool)? {
+        guard new.contains(where: \.isNewline) else { return nil }
+        if ComposerView.returned(old, new) { return (old, true) }
+        return (new.split(whereSeparator: \.isNewline).joined(separator: " "), false)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -758,21 +776,30 @@ struct SettingEntryRow: View {
                 let dirty = currentDraft != storedText
                 rowLayout(under: ownLine) {
                     if editable {
-                        HStack(spacing: 8) {
+                        // At the largest letters the value has the row's whole width, so that its end stays over the keyboard.
+                        let beside = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
+                        beside {
                             TextField(
                                 phoneText(entry.title),
                                 text: Binding(get: { model.draft(for: entry) }, set: { model.setDraft($0, for: entry) }),
                                 prompt: Text("Value").foregroundStyle(Theme.subtle),
-                                // The one setting of more than a line: Return starts a new one, Save keeps it.
-                                axis: entry.id == "coding.instructions" ? .vertical : .horizontal
+                                axis: .vertical
                             )
                             // With a prompt, a field is named by that ("Value"): it says which setting it is.
                             .accessibilityLabel(phoneText(entry.title))
-                            .lineLimit(entry.id == "coding.instructions" ? 6 : 1)
+                            // A long value goes on under itself, whole at any size of letters.
+                            .lineLimit(1...(manyLines ? 6 : 40))
+                            .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(ownLine || dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             .frame(minHeight: ownLine ? 44 : nil)
-                            .submitLabel(.done)
-                            .onSubmit { Task { await model.setText(entry, text: model.draft(for: entry)) } }
+                            .submitLabel(manyLines ? .return : .done)
+                            .focused($typed)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { was, now in if typed, now > was { grew(entry.id) } }
+                            .onChange(of: currentDraft) { old, new in
+                                guard !manyLines, new != storedText, let line = Self.oneLine(old, new) else { return }
+                                model.setDraft(line.words, for: entry)
+                                if line.done { Task { await model.setText(entry, text: line.words) } }
+                            }
                             if dirty {
                                 Button("Save") { Task { await model.setText(entry, text: model.draft(for: entry)) } }
                                     .buttonStyle(.plain)

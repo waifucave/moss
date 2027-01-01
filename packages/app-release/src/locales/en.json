@@ -575,6 +575,8 @@
     "moss.card.s.start": "Start {a}?",
     "moss.card.s.start2": "start {a}",
     "moss.card.s.sendThisMessageToAnotherSession": "send this message to another session",
+    "moss.card.s.sendThisMessageThroughAPlugin": "send this message through a plugin",
+    "moss.card.s.itSeesWhichSessionsThereAre": "It sees which of your bots' and code sessions there are, by name, and when each begins and ends. It reads nothing that is said in them.",
     "moss.card.s.startAnotherSession": "start another session",
     "moss.card.s.startAnotherSessionOn": "start another session on {a}",
     "moss.card.s.startAnotherSessionWhichWorksBy": "start another session, which works by itself",

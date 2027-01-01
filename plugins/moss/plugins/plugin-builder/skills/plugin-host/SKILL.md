@@ -71,6 +71,20 @@ its `start(api)` was given (a call's own `ctx.api` ends with the call). MOSS arm
 host half starts, so `arm` replaces what it had. A plugin with triggers runs in the background on every environment, and
 its OK card says so. The trigger example in plugin-examples is complete.
 
+### Messages in, and others to write to
+
+`api.conversation.send(id, text, { sender, id })` (`conversation.post`) hands a message from outside to a session by its id, or to
+a bot by its own: it joins the running turn or starts one, as your plugin's message from `sender`, never the user's. With an
+`id` it arrives once. `"host": { "start": "each" }` starts the host half with MOSS, so it can watch for such messages.
+A session or bot that doesn't have your plugin (turned off there, or left out by `scope` or `onlyBackends`) is refused, with why.
+With `sessions.names`, `api.sessions.names()` lists those that run here and have it (`id`, `kind`, `name`, `state`, `usedAt`, and `bot` for a bot's conversation and side threads) and
+`api.sessions.watchNames(({ event, session }) => …)` says when one `began` or `ended`; neither reads what is said.
+
+`"session.contacts": [{ "id": "pals", "handler": "contacts" }]` adds others a session can write to: the export's `list({ session })`
+gives rows (`address`, `name`, `status`, `about`) for `ListAgents` and `ListSessions`, and its `send({ session, address, text, id })`
+takes what `SendMessage` sends to `<your id>:<address>`. Only sessions that have your plugin from their own device are asked for,
+and a message to one asks as your tools do. One entry a plugin.
+
 ### Tools that drive a page
 
 One host module may serve the plugin's page (`ui`) and an MCP server (`mcp`) over the same state, so a bot's tool call
@@ -304,6 +318,9 @@ folders of the user's it reads, in its manifest (a top-level plugin, with `proce
   reads them (read only); the keychain's files, the tools' credential files and the coding agents' sign-ins
   (`~/.codex/auth.json`, `~/.claude/.credentials.json` …) stay out of reach inside them: read a tool's usage through
   the tool, never its token.
+- `write`: folders it reads, changes and deletes in, at most eight, for files another program must find too (your own data
+  goes into the plugin's data folder). As `read`, and never a folder many programs share (`~/Documents`, `~/Library`,
+  `~/.config`, `~/.ssh`): name your own folder in it. A `stdio` server names its own (`outside: { write }`).
 - The OK card names every program, one line each, and every folder, with a warning: "It runs this program of yours
   outside MOSS's sandbox, with whatever arguments it chooses and your own access (…): codex." and "It reads these
   folders of yours outside its sandbox: ~/.codex.". A change to either list asks for the OK again, a narrowing too,

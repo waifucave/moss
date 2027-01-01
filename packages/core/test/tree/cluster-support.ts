@@ -115,6 +115,7 @@ export class ClusterDevices implements DeviceRegistry {
 }
 
 export interface ClusterOptions {
+  keptTimes?: ComputerNodeOptions["keptTimes"];
   /** It holds other environments' calls to their folders whatever the level, as a system whose levels open nothing (`fence/open-level.ts`). */
   held?: boolean;
   /** A device list of the test's own, with the device ids it gives (`deviceIds`). */
@@ -147,11 +148,16 @@ export interface ClusterOptions {
 }
 
 export class Cluster {
-  readonly net = new FakeLinkNetwork();
+  readonly net: FakeLinkNetwork;
   readonly computers = new Map<string, TestComputer>();
   // The native realpath, as the holder's: on Windows it gives long names where the JS one keeps `RUNNER~1`.
   readonly #root = realpathSync.native(mkdtempSync(join(tmpdir(), "lane-j-cluster-")));
   readonly #keys = new Map<string, { publicKey: string; devices: ClusterDevices }>();
+
+  /** `features`: what each environment names in its hello; none, as an older MOSS. */
+  constructor(o: { features?: readonly string[] } = {}) {
+    this.net = new FakeLinkNetwork(o);
+  }
 
   /** A computer on its own temp home, paired with every computer already here (each a desktop that runs the core),
    *  unless the test brings its own device list. */
@@ -206,6 +212,7 @@ export class Cluster {
       ...(reviewer ? { reviewer } : {}), ...(opts.patchStep ? { patchStep: opts.patchStep } : {}), ...(opts.patchJournal ? { patchJournal: opts.patchJournal } : {}),
       ...(terminals ? { terminals } : {}),
       ...(mcp ? { mcp } : {}),
+      ...(opts.keptTimes ? { keptTimes: opts.keptTimes } : {}),
       lease: lease ?? null,
       ...(cloud ? { cloud } : {}),
       ...(memoryChanged ? { memoryChanged } : {}),
