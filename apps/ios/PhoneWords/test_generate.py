@@ -10,7 +10,9 @@ class Controls(unittest.TestCase):
         labels = json.loads(source.read_text(encoding='utf-8'))
         # What an environment with an older MOSS says of itself: known here so that it can be translated.
         older = {'this computer is locked or showing a Windows security prompt; the view comes back when it closes',
-                 'waiting for someone at the computer to allow it'}
+                 'waiting for someone at the computer to allow it',
+                 # Computer use in a bot's thinking line, by this one wording (the desktop apps' env-words tests name it too).
+                 'Using the computer'}
         self.assertLessEqual(older, set(labels))
         self.assertEqual([s for s in labels if s not in older and re.search(r'\bcomputers?\b(?![- ]use\b)', s, re.I)], [])
 
