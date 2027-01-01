@@ -130,6 +130,47 @@ describe("the local model's release, the newest in the list and a pre-release", 
   });
 });
 
+describe("more newer tags than GitHub lists on a page", () => {
+  const list = (tags: string[]) => `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${tags.map((tag) => `<entry><id>${tag}</id><link rel="alternate" type="text/html" href="https://github.com/waifucave/moss/releases/tag/${tag}"/><title>${tag}</title><content>notes</content></entry>`).join("")}</feed>`;
+  const LIST = "/waifucave/moss/releases.atom";
+  const ten = (from: number) => Array.from({ length: 10 }, (_, i) => `mark-${from + i}`);
+  const beta = (files: Record<string, string>, publicKey: string) => {
+    const ex = fakeExecutor(files);
+    const p = new VerifiedMossGitHubProvider(
+      { provider: "github", owner: "waifucave", repo: "moss" } as never,
+      { channel: "beta", allowPrerelease: true, currentVersion: "1.0.0", fullChangelog: false } as never,
+      { executor: ex, platform: "darwin", isUseMultipleRangeRequest: false } as never,
+    );
+    (p as unknown as { executor: unknown }).executor = verifyingExecutor(ex, publicKey, MOSS_APP_FEED_PREFIX);
+    return { ex, p };
+  };
+
+  test("a beta behind twenty of them is found on the third page, and nothing of theirs is asked for", async () => {
+    const key = generateFeedKey();
+    const files = release(key.privateKey);
+    files[LIST] = list(ten(0));
+    files[`${LIST}?after=mark-9`] = list(ten(10));
+    files[`${LIST}?after=mark-19`] = list(["mark-20", "v1.2.3"]);
+    files[`${DL}/moss-beta-mac.yml`] = feed("MOSS");
+    files[`${DL}/moss-beta-mac.yml.sig`] = signFeed("moss-beta-mac.yml", new TextEncoder().encode(feed("MOSS")), key.privateKey);
+    const { ex, p } = beta(files, key.publicKey);
+    expect((await p.getLatestVersion()).version).toBe("1.2.3");
+    expect(ex.asked.filter((u) => u.includes("/download/mark-"))).toEqual([]);
+  });
+
+  test("a version on the first page asks for no second one; a repository with none says so, as before", async () => {
+    const key = generateFeedKey();
+    const files = release(key.privateKey);
+    files[`${DL}/moss-beta-mac.yml`] = feed("MOSS");
+    files[`${DL}/moss-beta-mac.yml.sig`] = signFeed("moss-beta-mac.yml", new TextEncoder().encode(feed("MOSS")), key.privateKey);
+    const first = beta(files, key.publicKey);
+    await first.p.getLatestVersion();
+    expect(first.ex.asked.filter((u) => u.startsWith(LIST))).toEqual([LIST]);
+    const none = beta({ [LIST]: list(ten(0)), [`${LIST}?after=mark-9`]: list([]) }, key.publicKey);
+    await expect(none.p.getLatestVersion()).rejects.toThrow("No published versions");
+  });
+});
+
 describe("the shared code runs in Electron's Node", () => {
   test("no Bun API in the package's sources (both apps' main processes run them)", () => {
     const dir = join(import.meta.dir, "..", "src");
