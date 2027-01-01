@@ -155,14 +155,15 @@ struct PhotoPanel: View {
         Capsule().fill(.white).frame(width: 52, height: 5).shadow(color: .black.opacity(0.35), radius: 3)
             .padding(.top, 7).frame(width: 150, height: 44, alignment: .top).contentShape(.rect)
             // A press on the handle itself is never the photo's under it. Apple's picker runs outside the app and takes every touch where the app draws nothing: so a breath of colour.
-            .overlay(alignment: .top) { Button(action: turn) { Color.black.opacity(0.01).frame(width: 76, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityHidden(true) }
+            .overlay(alignment: .top) {
+                Button(action: turn) { Color.black.opacity(0.01).frame(width: 76, height: 44).contentShape(.rect) }.buttonStyle(.plain)
+                    .accessibilityLabel(tall ? phoneText("Show fewer photos") : phoneText("Show more photos")).accessibilitySortPriority(1)
+            }
             .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { pull = -$0.translation.height }.onEnded { drag in
                 let way = -drag.predictedEndTranslation.height
                 if !tall, way < -90 { pull = 0; close(); return }
                 withAnimation(motion) { if way > 70 { pulled = true } else if way < -70 { pulled = false; writing = false; search = nil }; pull = 0 }
             })
-            .accessibilityElement().accessibilityLabel(tall ? phoneText("Show fewer photos") : phoneText("Show more photos")).accessibilityAddTraits(.isButton).accessibilitySortPriority(1)
-            .accessibilityAction { turn() }
     }
 
     @ViewBuilder private var foot: some View {
@@ -262,16 +263,17 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         var most: Int
         /// At a keyboard's height the picker sets five small photos in a row; once closer it is three, and once closer again a single one. It hears that only when it has come
         /// up, and its view is empty until then; a step that comes while another runs is lost. As long as Apple's note about private access isn't answered it has three by itself. It doesn't say how
-        /// many it shows: so it is brought as close as it goes, with two steps more than that takes, and from there one back. After that, or after five seconds whatever it did, it is shown.
+        /// many it shows: so it is brought as close as it goes, with more steps than that takes, and from there one back. Then it is shown.
         func opens(_ p: PHPickerViewController) {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }
-                func loads(_ v: UIView) -> Bool { !v.isHidden && v.alpha > 0 && ((v as? UIActivityIndicatorView)?.isAnimating == true || v.subviews.contains(where: loads)) }
+                let began = ContinuousClock.now
                 for _ in 0..<125 {
                     try? await Task.sleep(for: .milliseconds(40))
                     guard let p else { return }
-                    if deep(p.view) > 2, !loads(p.view) { break }
+                    if deep(p.view) > 2 { break }
                 }
+                let up = ContinuousClock.now
                 try? await Task.sleep(for: .milliseconds(view.again ? 450 : 250))
                 // Told before it had come up it can miss its colour, and shows its checks in the app's own.
                 p?.view.tintColor = nil
@@ -280,7 +282,9 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                     if let p { go(p) }
                     try? await Task.sleep(for: .milliseconds(250))
                 }
-                for _ in 0..<4 { await step { $0.zoomIn() } }
+                // Once up it listens soon on a quick phone and late on a slow one: for as long as twice what it took to come up, a second at least, four at most.
+                let end = up + min(.seconds(4), max(.seconds(1), (up - began) * 2))
+                repeat { await step { $0.zoomIn() } } while ContinuousClock.now < end
                 await step { $0.zoomOut() }
                 view.ready = true
             }
