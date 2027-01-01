@@ -541,7 +541,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     }
 
     var body: some View {
-        Group {
+        // (A stack of its own, no `Group`: that would hand what follows to each of the two, and the one that leaves as the other comes would say that the card is gone.)
+        VStack(alignment: .leading, spacing: 0) {
             if asOne {
                 VStack(alignment: .leading, spacing: 12) {
                     words.frame(maxWidth: .infinity, alignment: .leading)
