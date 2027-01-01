@@ -23,9 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w412dp-h1800dp-mdpi")
 class AnswerSpacingTest(private val largest: Boolean) {
     companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "largest={0}") fun letters() = listOf(arrayOf<Any>(false), arrayOf<Any>(true)) }
-    @get:Rule(order = 1) val compose = createAndroidComposeRule<ComponentActivity>()
-    /** What the last change still has to say on the app's main loop is said before the next test begins, which has the same loop. */
-    @get:Rule(order = 0) val loop = object : org.junit.rules.ExternalResource() { override fun after() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val s = "s_ember"
     private val day = AskQuestion("ask_day", text = "Which day?", options = listOf(AskQuestion.Option("Friday"), AskQuestion.Option("Saturday")))

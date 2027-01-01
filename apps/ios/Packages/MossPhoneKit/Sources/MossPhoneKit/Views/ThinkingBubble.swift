@@ -63,6 +63,8 @@ struct ThinkingBubble: View {
         .overlay { if moves { StepLight().padding(.trailing, -ChatRhythm.horizontal) } }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .frame(minWidth: 48, alignment: .leading)
+        // In the chat the whole bubble is read, with whose it is (`ReadsAsTurn`): its words aren't an element beside it.
+        .accessibilityHidden(room != nil)
         .modifier(AroundScreen(screen: screen))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room?.thinkingSize = $0 }
         .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }

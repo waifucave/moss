@@ -41,7 +41,8 @@ struct AroundScreen: ViewModifier {
         .background(Theme.botBubble).clipShape(BubbleRim.shape)
         // Always there, so it grows with the bubble.
         .overlay { BubbleRim.line.opacity(round ? 1 : 0) }
-        .contentShape(BubbleRim.shape).onTapGesture { screen?.open() }
+        // What takes the press lies over it, and is there only while the computer is used: a bubble that takes one is an element of its own to a screen reader.
+        .overlay { if let screen { Color.clear.contentShape(BubbleRim.shape).onTapGesture { screen.open() }.accessibilityHidden(true) } }
         .allowsHitTesting(screen != nil)
         .animation(reduceMotion || Motion.stillForTests ? nil : WrittenStep.animation, value: round)
     }
