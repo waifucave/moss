@@ -20,6 +20,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { buildSite } from "../src/build";
 import { readConfig, withSwitches } from "../src/config";
+import { withoutSize } from "../src/downloads";
 import { serveSite } from "../src/serve";
 
 const arg = (name: string) => {
@@ -176,6 +177,8 @@ const builds = {
   unreleased: await buildSite({ out: join(scratch, "unreleased"), config: withSwitches(base, { state: "unreleased" }) }),
   released: await buildSite({ out: join(scratch, "released"), config: withSwitches(base, {
     state: "released",
+    // About what the files weigh, until a release's own sizes are in sizes.json.
+    sizes: Object.fromEntries(withoutSize(base.release.version, base.repository, {}, { desktop: true, phones: true }).map((n) => [n, n.endsWith(".apk") ? 60e6 : n.endsWith(".AppImage") ? 1_015e6 : 840e6])),
     // What only the owner can say, made up: who answers for the policy, and where a phone app is got.
     contact: { name: "Example Maker", address: "1 Sample Street, Sampletown", email: "privacy@example.com", since: "2030-01-02" },
     phones: { state: "released", apple: { moss: "https://testflight.apple.com/join/sample1", code: "https://testflight.apple.com/join/sample2" } },
