@@ -140,6 +140,7 @@ struct ComposerView: View {
     private var tall: Bool { wide && twoRow }
     /// Past the size where the row's controls stop growing the model's name has a row of its own over them.
     private var largest: Bool { textSize > ComposerMetrics.fieldCap }
+    private var largestLines: Int { bounds.height < 700 ? 1 : bounds.height < 850 ? 2 : bounds.height < 900 ? 3 : 5 }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
     /// The model's own name as the engine lists it (its speed is chosen in the sheet, not spelled in the label).
     private var modelName: String? {
@@ -535,7 +536,7 @@ struct ComposerView: View {
                     .textFieldStyle(.plain)
                     .font(.body)
                     // (At the largest sizes more lines of an open coding session's box would leave the keys no room.)
-                    .lineLimit(1...(tall && largest ? (bounds.height < 700 ? 2 : 3) : tall || spoken ? 5 : grows ? lines : 1))
+                    .lineLimit(1...(tall && largest ? largestLines : tall || spoken ? 5 : grows ? lines : 1))
                     // As tall as its lines at the width it has now: it is measured again when the box widens with the keys.
                     .fixedSize(horizontal: false, vertical: grows)
                     .focused($focused)

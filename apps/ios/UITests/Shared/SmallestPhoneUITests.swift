@@ -264,7 +264,8 @@ final class SmallestPhoneUITests: XCTestCase {
         func stands(_ on: XCUIElement, _ what: String) {
             Thread.sleep(forTimeInterval: 1.5)
             AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-box-\(what)", header: nil)
-            for (name, one) in [("the field", field), ("the plus", app.buttons["Add to message"].firstMatch), ("Send", app.buttons["Send"].firstMatch)] + (code ? [("the model", app.buttons["composer-model"].firstMatch)] : []) {
+            // (The keyboard has a key named Send too.)
+            for (name, one) in [("the field", field), ("the plus", app.buttons["Add to message"].firstMatch), ("Send", bar.buttons["Send"].firstMatch)] + (code ? [("the model", app.buttons["composer-model"].firstMatch)] : []) {
                 print("IW BOX \(what) \(name) \(one.frame) over \(on.frame)")
                 XCTAssertTrue(one.exists && one.isHittable, "\(name) takes a press over the \(what)")
                 XCTAssertGreaterThanOrEqual(one.frame.minY, screen.minY, "\(name) over the \(what)"); XCTAssertLessThanOrEqual(one.frame.maxY, on.frame.minY + 1, "\(name) over the \(what)")

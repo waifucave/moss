@@ -81,6 +81,7 @@ struct PhotoPanel: View {
     @Environment(\.pageBounds) private var bounds
     @Environment(\.chatHead) private var head
     @Environment(\.dynamicTypeSize) private var letters
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var pulled = false
     /// How far the handle is pulled up now.
@@ -117,7 +118,7 @@ struct PhotoPanel: View {
     private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
-        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: UIColor(tint), tall: tall, search: words, again: searches > 0)
+        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0)
             .id(searches)
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
@@ -146,16 +147,22 @@ struct PhotoPanel: View {
             .task { try? await Task.sleep(for: .milliseconds(500)); heard = true }
     }
 
+    /// The colour as a fixed one: the system's own blue counts as none given for Apple's picker, which then takes the app's accent.
+    private var mark: UIColor { UIColor(cgColor: UIColor(tint).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)).cgColor) }
+    private func turn() { withAnimation(motion) { if tall { pulled = false; writing = false; search = nil } else { pulled = true } } }
+
     private var handle: some View {
         Capsule().fill(.white).frame(width: 52, height: 5).shadow(color: .black.opacity(0.35), radius: 3)
             .padding(.top, 7).frame(width: 150, height: 44, alignment: .top).contentShape(.rect)
+            // A press on the handle itself is never the photo's under it.
+            .overlay(alignment: .top) { Color.clear.frame(width: 76, height: 44).contentShape(.rect).onTapGesture { turn() } }
             .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { pull = -$0.translation.height }.onEnded { drag in
                 let way = -drag.predictedEndTranslation.height
                 if !tall, way < -90 { pull = 0; close(); return }
                 withAnimation(motion) { if way > 70 { pulled = true } else if way < -70 { pulled = false; writing = false; search = nil }; pull = 0 }
             })
             .accessibilityElement().accessibilityLabel(tall ? phoneText("Show fewer photos") : phoneText("Show more photos")).accessibilityAddTraits(.isButton).accessibilitySortPriority(1)
-            .accessibilityAction { withAnimation(motion) { if tall { pulled = false; writing = false; search = nil } else { pulled = true } } }
+            .accessibilityAction { turn() }
     }
 
     @ViewBuilder private var foot: some View {
