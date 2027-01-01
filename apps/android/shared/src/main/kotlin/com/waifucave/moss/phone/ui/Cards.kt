@@ -486,12 +486,12 @@ fun CardView(
                 val does = when (option.kind) { CardOption.Kind.approve -> phoneText("Approves this request"); CardOption.Kind.deny -> phoneText("Refuses this request"); else -> phoneText("Answers this request") }
                 FilledTonalButton(
                     onClick = { if (ready(option)) onAnswer(option) }, enabled = !busy && ready(option), modifier = m.semantics {
-                        contentDescription = if (option.rememberAlways) phoneText("{0}, and remember", option.phoneLabel) else option.phoneLabel
+                        contentDescription = if (option.rememberAlways) phoneText("{0}, and remember", card.phoneLabelOf(option)) else card.phoneLabelOf(option)
                         stateDescription = does
                     },
                     // An answer of a kind of its own waits like an approval, and claims no colour.
                     colors = answerColours(accent, quiet = option.kind != CardOption.Kind.approve),
-                ) { Text(Sealed.visible(option.phoneLabel), style = MossType.chat, color = if (option.kind == CardOption.Kind.other && ready(option)) c.text else Color.Unspecified) }
+                ) { Text(Sealed.visible(card.phoneLabelOf(option)), style = MossType.chat, color = if (option.kind == CardOption.Kind.other && ready(option)) c.text else Color.Unspecified) }
             }
             if (options.size > 2 || always != null || large) Column(verticalArrangement = Arrangement.spacedBy(
                 // 8 dp between two answers: a button keeps 48 dp of touch, which already leaves that much until its words are larger.

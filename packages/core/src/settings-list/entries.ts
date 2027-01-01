@@ -147,6 +147,9 @@ export interface SettingsSources {
   /** Who may unlock this Mac without a card (approvals/unlock-always.ts), by name, and taking it away from one. Nothing here gives it. */
   unlockWho?(): { holder: string; name: string }[];
   takeUnlock?(holder: string): Promise<void>;
+  /** The bots that may answer macOS's questions here without a card (approvals/system-question.ts), in the same way. */
+  questionWho?(): { holder: string; name: string }[];
+  takeQuestion?(holder: string): Promise<void>;
   /** Whether the apps the person allowed can still be looked at while this Mac is locked, and the switch; undefined where that doesn't work. */
   whileLocked?(): boolean | undefined;
   setWhileLocked?(on: boolean): Promise<void>;
@@ -350,14 +353,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
     const { model, explicit, effort, efforts } = s.jobs!.get(role);
     return { id, role, title, effortTitle, model, explicit, effort, efforts };
   });
-  return { self, jobs, reviewWay: s.reviewWay?.(), zone: s.zone?.read(), browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, unlockWho: s.unlockWho?.() ?? [], whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  return { self, jobs, reviewWay: s.reviewWay?.(), zone: s.zone?.read(), browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, unlockWho: s.unlockWho?.() ?? [], questionWho: s.questionWho?.() ?? [], whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "setReviewWay" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "takeUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "setReviewWay" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "takeUnlock" | "takeQuestion" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -782,6 +785,12 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     choices: [{ value: "who", title: cut(state.unlockWho.map((w) => w.name).join(", "), 200) }, ...state.unlockWho.slice(0, 63).map((w) => ({ value: w.holder, title: cut(`Remove ${w.name}`, 200) }))],
     value: "who", belongs: "computer", rule: "open",
   }, async (value) => { if (value !== "who") await s.takeUnlock?.(value as string); });
+  if (state.questionWho.length > 0) put({
+    id: OPENSKY_ROWS.questionWho, section: APP_ACCESS_SECTION, title: "May answer macOS", apps: BOTH, kind: "choice",
+    help: `You chose Always allow on their card. They answer macOS's questions on ${self.name} without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.`,
+    choices: [{ value: "who", title: cut(state.questionWho.map((w) => w.name).join(", "), 200) }, ...state.questionWho.slice(0, 63).map((w) => ({ value: w.holder, title: cut(`Remove ${w.name}`, 200) }))],
+    value: "who", belongs: "computer", rule: "open",
+  }, async (value) => { if (value !== "who") await s.takeQuestion?.(value as string); });
   if (state.unlockKept) put({
     id: OPENSKY_ROWS.unlock, section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.`, apps: BOTH, kind: "choice",
     choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }], value: "kept", belongs: "computer", rule: "open",

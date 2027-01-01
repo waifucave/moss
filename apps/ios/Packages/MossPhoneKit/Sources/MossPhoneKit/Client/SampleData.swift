@@ -565,6 +565,25 @@ public enum SampleData {
                       line: "Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done.", acts: ["reason"])
         return c
     }()
+    /// A question of macOS that a bot needs answered (`approvals/question-card.ts`), and the card that says macOS wants the press at the Mac itself.
+    public static let questionCard: Card = {
+        var c = accessCard(8, app: "", row: AccessAbout.questionRow, access: "foreground")
+        c.fields["title"] = .text("Answer macOS on Studio?")
+        c.fields["reason"] = .text("Alpha: “I need it to run the tests you asked for.”")
+        c.fields["detail"] = .text("macOS: “claude” is an app downloaded from the Internet. Are you sure you want to open it?")
+        c.options = [CardOption(id: "b0", kind: .approve, label: "Cancel"), CardOption(id: "b1", kind: .approve, label: "Open"), CardOption(id: "always", kind: .approve, label: "Always allow"), CardOption(id: "no", kind: .deny, label: "Not now")]
+        c.say = .init(ask: "Answer macOS on Studio?", labels: ["reason": "Why", "detail": "macOS asks"], always: "Always allow counts for Alpha on Studio. MOSS can then open programs and give them access to this Mac without asking you.", said: ["title", "computer"], title: "Answer macOS on Studio?",
+                      line: "Alpha wants the answer “Open”.", acts: ["detail", "reason"])
+        return c
+    }()
+    public static let questionStaysCard: Card = {
+        var c = questionCard
+        c.fields["title"] = .text("Press it at the Mac"); c.fields["reason"] = nil
+        c.options = [CardOption(id: "ok", kind: .deny, label: "OK")]
+        c.say = .init(ask: "Press it at the Mac", labels: c.say?.labels ?? [:], always: nil, said: ["title", "computer"], title: "Press it at the Mac",
+                      line: "macOS wants this pressed at the Mac itself. The question is still on Studio's screen.", acts: ["detail"])
+        return c
+    }()
     public static let unlockAbout = UnlockAbout(computer: "Delta", field: true, ask: String(repeating: "0", count: 24), key: String(repeating: "A", count: 43))
     /// The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`).
     static func browserCard(_ n: Int, ask: String, note: String, row: String, options: [CardOption]) -> Card {
@@ -972,6 +991,10 @@ public enum SampleData {
                         help: "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
                         apps: ["moss", "moss-code"], kind: "choice",
                         choices: [SettingChoice(value: .text("who"), title: "Juniper, Notes"), SettingChoice(value: .text("bot:juniper"), title: "Remove Juniper"), SettingChoice(value: .text("session:s_notes"), title: "Remove Notes")],
+                        value: .text("who"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "opensky:question.who", section: "opensky", title: "May answer macOS",
+                        help: "You chose Always allow on their card. They answer macOS's questions on Studio without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.",
+                        apps: ["moss", "moss-code"], kind: "choice", choices: [SettingChoice(value: .text("who"), title: "Juniper"), SettingChoice(value: .text("bot:juniper"), title: "Remove Juniper")],
                         value: .text("who"), belongs: .computer, change: .yes, asOf: studioAt),
                     SettingsEntry(id: "opensky:unlock", section: "opensky", title: "Password to unlock this Mac",
                         help: "Kept on Studio alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",

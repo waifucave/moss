@@ -13,7 +13,7 @@ import { cardAsk, cardField, cardLeaves, cardRow, cardSentence, cardWord } from 
 
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, accessShownHtml, QUESTION_BUTTON_ID, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SCRIPT, commandInOneLineHtml, esc, sealedButtonHtml, sealedPage, shellLinesHtml } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
@@ -273,9 +273,9 @@ export function previewHtml(s: CardSummary, language?: string): string {
  *  card, which draws the boxes, forward. Deny still answers from the part. */
 export const REVIEW_IN_MOSS_TEXT = "Review in MOSS";
 export const REVIEW_OPENED_TEXT = "Opened in MOSS's window: tick the boxes there.";
-export function buttonPage(input: { language?: string; cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; review?: boolean; look?: SealedLook; /** What a menu's row does, under its label. */ says?: string; remember?: "always"; /** One of the card's other plain approves, beside its primary one: drawn quiet, so no two buttons look the same. */ secondary?: boolean; tokens?: Readonly<Record<string, TokenValue>> }): string {
+export function buttonPage(input: { language?: string; cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; review?: boolean; look?: SealedLook; /** What a menu's row does, under its label. */ says?: string; remember?: "always"; /** One of the card's other plain approves, beside its primary one: drawn quiet, so no two buttons look the same. */ secondary?: boolean; /** Its label is macOS's own word: as it is, in any window. */ asIs?: boolean; tokens?: Readonly<Record<string, TokenValue>> }): string {
   const glyph = input.look === "check" || input.look === "cross" || input.look === "open" ? GLYPHS[input.look] : undefined;
-  const body = `${sealedButtonHtml({ option: input.option, kind: input.kind, label: cardWord(input.label, input.language), ...(input.look !== undefined ? { look: input.look } : {}), ...(glyph !== undefined ? { glyph } : {}), quiet: input.remember === "always" || input.secondary === true, ...(input.review === true ? { review: true } : {}), ...(input.says !== undefined ? { says: input.says } : {}), mac: process.platform === "darwin" })}
+  const body = `${sealedButtonHtml({ option: input.option, kind: input.kind, label: input.asIs === true ? input.label : cardWord(input.label, input.language), ...(input.look !== undefined ? { look: input.look } : {}), ...(glyph !== undefined ? { glyph } : {}), quiet: input.remember === "always" || input.secondary === true, ...(input.review === true ? { review: true } : {}), ...(input.says !== undefined ? { says: input.says } : {}), mac: process.platform === "darwin" })}
 <p class="state" data-state="waiting" role="status"></p>`;
   const script = `(() => {
   const b = window.mossSealed;
@@ -693,12 +693,14 @@ export function ownCardPage(input: {
   // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined) {
     const entry = input.unlock === undefined ? "" : unlockEntryHtml(input.unlock, { escape: sealedEscape, esc, word: (t) => cardWord(t, input.language) });
-    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="${entry !== "" && o.kind === "approve" ? "submit" : "button"}" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(cardWord(labelOf(o.label), input.language)))}</span>`}</button>`;
+    const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="${entry !== "" && o.kind === "approve" ? "submit" : "button"}" class="seal-button"${asks && !ofMac(o.id) ? ' data-own="yes"' : quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(ofMac(o.id) ? labelOf(o.label) : cardWord(labelOf(o.label), input.language)))}</span>`}</button>`;
+    // A question of macOS: its buttons keep macOS's own words, and none of them is drawn as the one to press. MOSS's own answers are both quiet, so none is taken for one of macOS's.
+    const asks = input.access.mark === "question", ofMac = (id: string): boolean => asks && QUESTION_BUTTON_ID.test(id);
     const { shown, more } = splitOptions(offered);
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}${entry === "" ? "" : UNLOCK_ENTRY_CSS}</style>
 <main class="own own-access">
 <header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, word: (t) => cardSentence(t, input.language), ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
-${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(cardWord(MORE_OPTIONS_TEXT, input.language))}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
+${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(cardWord(MORE_OPTIONS_TEXT, input.language))}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${accessShownHtml(shown, asks, (o) => button(o, asks || o !== shown[0]))}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>${entry === "" ? "" : "</form>"}
 </main>`, "seal-own", true, script);
   }

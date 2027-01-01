@@ -227,6 +227,14 @@ test("the pairing words and the password's field are asked for in Japanese, with
     ["The password kept on Studio is no longer right. Nothing was typed. Enter it again.", "Studioに保存したパスワードは正しくなくなりました。何も入力していません。もう一度入力してください。"], ["Studio stayed locked. Unlock it yourself.", "Studioはロックされたままです。ご自身でロックを解除してください。"],
   ]) expect(cardSentence(said!, "ja")).toBe(japanese!);
   expect(cardWord("Unlock once", "ja")).toBe("今回だけ解除");
+  // What the card about a question of macOS says once it was answered, or given for always.
+  for (const [said, japanese] of [
+    ["Fern may answer macOS on Studio from now on. Choose the answer to this question yourself.", "今後はFernがStudioでmacOSの質問に答えます。今回の質問にはご自身で答えてください。"],
+    ["macOS wants this pressed at the Mac itself. The question is still on Studio's screen.", "この質問にはMac本体で答える必要があります。質問はStudioの画面に表示されたままです。"],
+    ["macOS's question on Studio changed in the meantime.", "StudioでのmacOSの質問は、その間に変わりました。"], ["macOS's question on Studio is no longer open.", "StudioでのmacOSの質問はもう表示されていません。"],
+    ["Something lies over macOS's question on Studio.", "StudioでmacOSの質問に別のものが重なっています。"], ["Studio is locked, with macOS's question behind the lock.", "Studioはロックされていて、macOSの質問はその後ろにあります。"],
+    ["MOSS can't tell whether the answer was pressed on Studio.", "Studioで答えが押されたかどうか、MOSSには分かりません。"], ["Nothing was pressed", "何も押していません"], ["Press it at the Mac", "Mac本体で押してください"], ["Look at the Mac", "Macを確認してください"],
+  ]) expect(cardSentence(said!, "ja")).toBe(japanese!);
 });
 
 test("the sentence of a card with names in it is Japanese for every kind of act, with who asks, what for and where; only the names stay", () => {

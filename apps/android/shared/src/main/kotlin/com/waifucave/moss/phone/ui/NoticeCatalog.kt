@@ -182,6 +182,9 @@ internal object NoticeCatalog {
         "step.tidyingUpTheWorkFolder" to Pair("Tidying up the work folder", listOf<String>()),
     )
     val headings = mapOf(
+        "Nothing was pressed" to "何も押していません",
+        "Press it at the Mac" to "Mac本体で押してください",
+        "Look at the Mac" to "Macを確認してください",
         "Read a file?" to "ファイルを読み取りますか？",
         "Read files?" to "複数のファイルを読み取りますか？",
         "Search a folder?" to "フォルダを検索しますか？",
@@ -429,6 +432,7 @@ internal object NoticeCatalog {
         Triple("Accept a new key for ", "?", "{a}の新しいキーを承認しますか？"),
         Triple("Download ", "'s adapter?", "{a}のアダプタをダウンロードしますか？"),
         Triple("Start an untested ", "?", "動作を確認していない{a}を開始しますか？"),
+        Triple("Answer macOS on ", "?", "{a}でmacOSの質問に答えますか？"),
         Triple("Use ", " instead?", "代わりに{a}を使いますか？"),
         Triple("Sign out of ", "?", "{a}からログアウトしますか？"),
         Triple("Open ", " again?", "{a}を開き直しますか？"),

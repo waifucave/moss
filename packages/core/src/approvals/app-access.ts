@@ -29,7 +29,9 @@ import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
 import type { BrowserWord, CardWhy } from "./browser-choice";
+import type { QuestionCard } from "./question-card";
 import type { LockWord } from "./screen-lock";
+import type { QuestionWord } from "./system-question";
 import { plainOf } from "./strings";
 import type { UnlockQuestion } from "./unlock-card";
 import { writeAll } from "../sessions/durable-io";
@@ -100,11 +102,18 @@ export interface AccessAsker {
   there?: AccessThere;
   /** A routine's own run: over by the time a later word comes, and read by nobody. */
   quiet?: true;
+  /** Of a routine's run or a copy of a bot at a task: the bot's own conversation, where the person looks. What asks about this Mac itself (its lock, a
+   *  question of macOS) asks there, and outlives the run. */
+  home?: AccessAsker;
+  /** What asks, where the person knows it by a name: the routine, or the task. */
+  by?: string;
   /** Of a coding session's helper: the session it works for, whose "Always allow" to unlock this environment is its own too (unlock-always.ts). */
   top?: string;
   /** What the person calls its conversation on another environment, and that environment. */
   named?: string;
   device?: string;
+  /** Of a bot on another environment: it may ask for the answer to a question of macOS (system-question.ts). */
+  questions?: true;
 }
 
 /** Where the card of another environment's conversation shows: there. Each question is asked again as it comes (one that is open already
@@ -122,10 +131,15 @@ export interface AccessThere {
   word?(what: BrowserWord, id: string, name: string): void;
   /** The conversation waits for the person to unlock this environment's screen, or no longer, and what it hears then (screen-lock.ts). Left out with an
    *  environment that is older. */
-  lock?(waits: boolean, word?: LockWord): void;
+  lock?(waits: boolean, word?: LockWord, by?: string): void;
   /** The card that asks to unlock this environment's screen shows there, or goes (unlock-card.ts). Left out with an environment that is older. */
   unlock?(q: UnlockQuestion): Promise<void>;
   unlockGone?(ask: string): void;
+  /** The card about a question of macOS here shows there, or goes, and what its conversation hears later (system-question.ts). Left out with an environment
+   *  that is older. */
+  question?(q: QuestionCard): Promise<void>;
+  questionGone?(ask: string): void;
+  questionWord?(w: QuestionWord): void;
 }
 
 /** One row of the list in Settings. */

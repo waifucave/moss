@@ -506,6 +506,20 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             say = CardSay(title, card.say!!.labels, "Always allow counts for Alpha on Delta.", said = setOf("title", "computer"), title = title,
                 line = "Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done.", acts = listOf("reason")))
     }
+    /** A question of macOS that a bot needs answered (`approvals/question-card.ts`), and the card that says macOS wants the press at the Mac itself. */
+    val questionCard = accessCard(8, "", QUESTION_ROW, access = "foreground").let { card ->
+        val title = "Answer macOS on Studio?"
+        card.copy(fields = card.fields + ("title" to SealedValue.Text(title)) + ("reason" to SealedValue.Text("Alpha: “I need it to run the tests you asked for.”")) +
+            ("detail" to SealedValue.Text("macOS: “claude” is an app downloaded from the Internet. Are you sure you want to open it?")),
+            options = listOf(CardOption("b0", CardOption.Kind.approve, "Cancel"), CardOption("b1", CardOption.Kind.approve, "Open"), CardOption("always", CardOption.Kind.approve, "Always allow"), CardOption("no", CardOption.Kind.deny, "Not now")),
+            say = CardSay(title, mapOf("reason" to "Why", "detail" to "macOS asks"), "Always allow counts for Alpha on Studio. MOSS can then open programs and give them access to this Mac without asking you.",
+                said = setOf("title", "computer"), title = title, line = "Alpha wants the answer “Open”.", acts = listOf("detail", "reason")))
+    }
+    val questionStaysCard = questionCard.let { card ->
+        val title = "Press it at the Mac"
+        card.copy(fields = card.fields - "reason" + ("title" to SealedValue.Text(title)), options = listOf(CardOption("ok", CardOption.Kind.deny, "OK")),
+            say = card.say!!.copy(ask = title, always = null, title = title, line = "macOS wants this pressed at the Mac itself. The question is still on Studio's screen.", acts = listOf("detail")))
+    }
     val unlockAbout = UnlockAbout("Delta", true, "0".repeat(24), "A".repeat(43))
     const val wrongPassword = "That isn't Delta's password. Nothing was typed."
     const val changedPassword = "The password kept on Delta is no longer right. Nothing was typed. Enter it again."

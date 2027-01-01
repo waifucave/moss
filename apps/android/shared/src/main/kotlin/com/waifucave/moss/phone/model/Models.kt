@@ -583,6 +583,8 @@ data class UnlockAbout(
     fun asksFor(option: CardOption) = field && option.kind == CardOption.Kind.approve && !(kept && option.id == "always")
 }
 const val UNLOCK_ROW = "opensky:unlock-screen"
+/** A question of macOS that a bot needs answered (engine: `approvals/question-card.ts`). */
+const val QUESTION_ROW = "opensky:system-question"
 
 /** The characters a card's path leaves out (`HIDING` in the engine's `approvals/strings.ts`): controls, format characters, joiners, fillers and variation marks. */
 private val HIDING = Regex("[\\p{Cc}\\p{Cf}\\u034F\\u115F\\u1160\\u17B4\\u17B5\\u180B-\\u180F\\u2028\\u2029\\u2060-\\u206F\\u3164\\uFE00-\\uFE0F\\uFFA0\\uFFF0-\\uFFFB\\x{E0000}-\\x{E0FFF}]")

@@ -8,7 +8,9 @@ import android.os.LocaleList
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.CardOption
+import com.waifucave.moss.phone.model.QUESTION_ROW
 import org.json.JSONObject
 import java.util.Locale
 
@@ -112,9 +114,20 @@ private val DOWNLOAD_LINES = listOf(
     "It can't be saved in {0}. See whether that disk works and MOSS may write there.",
 )
 
-/** What the environment says on a card that asks to unlock its screen, and of its two rows in Settings: each line is known whole, by its fixed parts, and the
+/** What the environment says on a card that asks to unlock its screen or about a question of macOS there, and of their rows in Settings: each line is known whole, by its fixed parts, and the
  *  names in it stay as they are. The one about "this session" stands before the one with a bot's name. */
 private val UNLOCK_LINES = listOf(
+    "Always allow counts for {0} on {1}. MOSS can then open programs and give them access to this Mac without asking you.",
+    "{0} may answer macOS on {1} from now on. Choose the answer to this question yourself.",
+    "macOS wants this pressed at the Mac itself. The question is still on {0}'s screen.",
+    "macOS's question on {0} changed in the meantime.",
+    "macOS's question on {0} is no longer open.",
+    "Something lies over macOS's question on {0}.",
+    "{0} is locked, with macOS's question behind the lock.",
+    "MOSS can't tell whether the answer was pressed on {0}.",
+    "Answer macOS on {0}?",
+    "{0} wants the answer “{1}”.",
+    "You chose Always allow on their card. They answer macOS's questions on {0} without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.",
     "Always allow counts for this session on {0}.",
     "Always allow counts for {0} on {1}.",
     "{0} needs {1}'s screen, and it is locked. MOSS types your password and locks {2} again when {3} is done.",
@@ -131,12 +144,12 @@ internal fun unlockWords(said: String): String {
     for ((line, pattern) in UNLOCK_LINES) pattern.matchEntire(said)?.let { return PhoneWords.text(line, it.groupValues.drop(1).toTypedArray()) }
     return phoneText(said)
 }
-internal val UNLOCK_ROWS = setOf("opensky:unlock", "opensky:unlock.who")
+internal val UNLOCK_ROWS = setOf("opensky:unlock", "opensky:unlock.who", "opensky:question.who")
 
 /** A choice of one of the environment's settings, as this phone says it. */
 internal fun choiceWords(setting: String, said: String): String {
-    // Who may unlock a Mac: their names, and "Remove" with one.
-    if (setting == "opensky:unlock.who") return if (said.startsWith("Remove ")) phoneText("Remove {0}", said.removePrefix("Remove ")) else said
+    // Who may unlock a Mac, or answer macOS there: their names, and "Remove" with one.
+    if (setting == "opensky:unlock.who" || setting == "opensky:question.who") return if (said.startsWith("Remove ")) phoneText("Remove {0}", said.removePrefix("Remove ")) else said
     if (setting != "model.localFiles") return phoneText(said)
     for (line in DOWNLOAD_LINES) {
         val fixed = line.replace("{1}", "{0}").split("{0}")
@@ -206,6 +219,12 @@ internal fun cardRowWords(label: String, value: String): Pair<String, String> = 
     label.endsWith(" says") -> PhoneWords.text("{0} says", arrayOf(label.removeSuffix(" says"))) to (if (label != "MOSS Pictures says") value else value.split(" · ").joinToString(" · ") { saidAs(QUOTE_PARTS, it) ?: it })
     else -> label to value
 }
+
+/** A button of macOS's own question (`QUESTION_BUTTON_ID` in the engine's protocol) keeps macOS's word for it, in any language. */
+internal fun Card.phoneLabelOf(option: CardOption): String = if (ofMacOS(option)) option.label else option.phoneLabel
+
+/** One of macOS's own buttons, on a card about a question of macOS; the card's other answers are MOSS's. */
+internal fun Card.ofMacOS(option: CardOption): Boolean = accessRow == QUESTION_ROW && Regex("b[0-5]").matches(option.id)
 
 /** Only the app's own controls are translated, and only for the corresponding kind of answer. */
 internal val CardOption.phoneLabel: String

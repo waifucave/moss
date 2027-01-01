@@ -15,6 +15,9 @@ enum AlertCatalog {
         "alert.relays": "中継",
     ]
     static let headings: [String: String] = [
+        "Nothing was pressed": "何も押していません",
+        "Press it at the Mac": "Mac本体で押してください",
+        "Look at the Mac": "Macを確認してください",
         "Read a file?": "ファイルを読み取りますか？",
         "Read files?": "複数のファイルを読み取りますか？",
         "Search a folder?": "フォルダを検索しますか？",
@@ -262,6 +265,7 @@ enum AlertCatalog {
         ("Accept a new key for ", "?", "{a}の新しいキーを承認しますか？"),
         ("Download ", "'s adapter?", "{a}のアダプタをダウンロードしますか？"),
         ("Start an untested ", "?", "動作を確認していない{a}を開始しますか？"),
+        ("Answer macOS on ", "?", "{a}でmacOSの質問に答えますか？"),
         ("Use ", " instead?", "代わりに{a}を使いますか？"),
         ("Sign out of ", "?", "{a}からログアウトしますか？"),
         ("Open ", " again?", "{a}を開き直しますか？"),

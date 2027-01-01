@@ -133,6 +133,17 @@ describe("the apps in the settings list", () => {
     expect(await world([], { more: { unlockWho: () => [], takeUnlock: async () => {} } }).shown()).toEqual([]);
   });
 
+  test("the bots that may answer macOS are one row in the same place: each can be taken away, and nothing in it gives it to anybody", async () => {
+    const who = [{ holder: "bot:alpha", name: "Alpha" }], taken: string[] = [];
+    const w = world([], { more: { questionWho: () => who, takeQuestion: async (h) => { taken.push(h); who.splice(0); } } });
+    const [row] = await w.shown();
+    expect([row!.id, row!.title, row!.kind, row!.value, row!.belongs]).toEqual(["opensky:question.who", "May answer macOS", "choice", "who", "computer"]);
+    expect(row!.choices).toEqual([{ value: "who", title: "Alpha" }, { value: "bot:alpha", title: "Remove Alpha" }]);
+    for (const value of ["always", "bot:beta", true]) await expect((async () => w.list.set(w.app, { computer: "Studio", id: "opensky:question.who", value }))()).rejects.toThrow();
+    await w.list.set(w.app, { computer: "Studio", id: "opensky:question.who", value: "bot:alpha" });
+    expect([taken, await w.shown()]).toEqual([["bot:alpha"], []]);
+  });
+
   test("a row's own line stands behind its question mark", async () => {
     const [mouse, browser] = await world([{ ...rows()[0]!, help: "Not in this session." }, rows()[1]!]).shown();
     expect([mouse!.help, browser!.help]).toEqual(["Not in this session.", undefined]);

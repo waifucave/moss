@@ -630,6 +630,10 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-unlock -screen conversation -scenario unlockScreen
     shoot $AP moss $MOSS card-unlock-kept -screen conversation -scenario unlockKept
     shoot $AP moss $MOSS card-unlock-wrong -screen conversation -scenario unlockWrong
+    shoot $AP moss $MOSS card-macos -screen conversation -scenario macosAsks
+    shoot $AP moss $MOSS card-macos-ja -screen conversation -scenario macosAsks -moss.phone.language ja
+    shoot $AP moss $MOSS card-macos-largest -screen conversation -scenario macosAsks -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+    shoot $AP moss $MOSS card-macos-stays -screen conversation -scenario macosStays
     shoot $AP moss $MOSS card-browser -screen conversation -scenario browserAsks
     shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
     shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions

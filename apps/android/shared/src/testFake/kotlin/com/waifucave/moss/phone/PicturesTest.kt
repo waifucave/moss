@@ -419,6 +419,10 @@ val PICTURES = listOf(
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
     moss("60-card-unlock", FakeLaunch.of(Screen.conversation, scenario = Scenario.unlockScreen)),
+    moss("60-card-macos", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosAsks)),
+    moss("60-card-macos-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosAsks)),
+    moss("60-card-macos-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosAsks), fontScale = 2f),
+    moss("60-card-macos-stays", FakeLaunch.of(Screen.conversation, scenario = Scenario.macosStays)),
     moss("60-card-unlock-kept", FakeLaunch.of(Screen.conversation, scenario = Scenario.unlockKept)),
     moss("60-card-unlock-wrong", FakeLaunch.of(Screen.conversation, scenario = Scenario.unlockWrong)),
     moss("60-card-browser", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserAsks)),
@@ -1146,7 +1150,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             if (picture.name.endsWith("-ja")) compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }
             compose.waitForIdle()
         }
-        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("code-closing-card-ja", "moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-picture-card-ja") || picture.name.startsWith("moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
+        if (picture.name.startsWith("code-own-") && picture.name.endsWith("-ja") || picture.name in setOf("code-closing-card-ja", "moss-77-private-entry-ja", "moss-host-opensky-ja", "moss-60-card-macos-ja", "moss-bot-conversation-ja", "moss-bot-conversation-help-ja", "moss-picture-card-ja") || picture.name.startsWith("moss-warnings-ja")) { compose.runOnIdle { com.waifucave.moss.phone.ui.PhoneWords.choose("ja") }; compose.waitForIdle() }
         // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
         if (picture.name.startsWith("moss-library") && "swiped" !in picture.name) compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= if (picture.name == "moss-library") 5 else 2 }
         if (picture.name == "moss-place-screen-tab") compose.waitUntil(10_000) { compose.onAllNodesWithText("Take over").fetchSemanticsNodes().isNotEmpty() }

@@ -53,7 +53,7 @@ import { BotHead } from "./BotHead";
 import { bridge, dividerTime, receiveFiles, workPort } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
-import { CardFrame } from "../cards/CardFrame";
+import { CardFrame, roomForCard } from "../cards/CardFrame";
 import type { SecretPrompt } from "@waifucave/moss-protocol";
 import { SavedSecret, SecretEntry } from "./SecretEntry";
 import type { Attached, Attachment, ShownFile, BotRow, CardRow, HeldBubble, Message, QuestionState, MossView } from "../../shared/view";
@@ -1424,7 +1424,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
         </p>
       ) : null}
       <UltraThinMaterial surface="composer" className="composer__box" {...(props.card !== undefined ? { "data-asking": "" } : {})}>
-        {props.card !== undefined ? <CardFrame key={props.card.id} card={props.card} boxed height={Math.max(14, boxHigh.current - 32)} room={Math.round((Number(document.documentElement.dataset.room) || window.innerHeight) * 0.62)} /> : <>
+        {props.card !== undefined ? <CardFrame key={props.card.id} card={props.card} boxed height={Math.max(14, boxHigh.current - 32)} room={roomForCard(Number(document.documentElement.dataset.room) || window.innerHeight)} /> : <>
         {!props.compact && (images.length > 0 || files.length > 0) ? (
           <div className="staged" role="list" aria-label={windowText("moss.bots.attached")}>
             {images.map((i) => <Staged key={i.id} item={i} onRemove={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }} />)}

@@ -269,14 +269,14 @@ public struct CardView: View {
                     let rests = busy || card.away != nil || !ready(option) || (!quiet && unopened > 0)
                     VStack(alignment: .leading, spacing: 4) {
                         Button { onAnswer(option) } label: {
-                            Text(Sealed.visible(option.phoneLabel)).frame(maxWidth: .infinity)
+                            Text(Sealed.visible(card.phoneLabel(of: option))).frame(maxWidth: .infinity)
                                 .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
                         }
                         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
                         .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
                         .controlSize(.regular)
                         .disabled(rests)
-                        .accessibilityLabel(option.rememberAlways ? phoneText("{0}, and remember", option.phoneLabel) : option.phoneLabel)
+                        .accessibilityLabel(option.rememberAlways ? phoneText("{0}, and remember", card.phoneLabel(of: option)) : card.phoneLabel(of: option))
                         .accessibilityHint(option.kind == .approve ? phoneText("Approves this request") : quiet ? phoneText("Refuses this request") : phoneText("Answers this request"))
                     }
                 }

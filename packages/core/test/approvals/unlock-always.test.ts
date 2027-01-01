@@ -1,6 +1,6 @@
 // Who may unlock this Mac without a card (approvals/unlock-always.ts): the list's file, and what goes with the last one.
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UNLOCK_HOLDERS_MAX, UnlockAlways, fileUnlockHolders, unlockHolder } from "../../src/approvals/unlock-always";
@@ -51,6 +51,14 @@ test("the kept password goes with the last one, and only then; a failure is told
   fails = true;
   await expect(a.take("bot:alpha")).rejects.toThrow("couldn't be deleted");
   expect([a.list(), changed]).toEqual([[], 6]);
+});
+
+test("the bots that may answer macOS's questions stand in a file of their own, and neither list is the other's", () => {
+  const home = mkdtempSync(join(tmpdir(), "moss-always-")), at = (file?: "question-always.json") => new UnlockAlways({ store: fileUnlockHolders(home, file), now: () => 5 });
+  try {
+    at("question-always.json").give({ session: "s_alpha", bot: "alpha", waits: false }, "Alpha");
+    expect([at("question-always.json").list().map((h) => h.holder), at().list(), readdirSync(join(home, "rules"))]).toEqual([["bot:alpha"], [], ["question-always.json"]]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("as many as one row in Settings lists: the oldest goes first", () => {

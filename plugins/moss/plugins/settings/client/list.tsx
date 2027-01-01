@@ -208,7 +208,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
       // Where it stands isn't something to pick: it is said, and what can be done about it are buttons.
-      if (entry.id === "model.localFiles" || entry.id === "opensky:unlock" || entry.id === "opensky:unlock.who") {
+      if (entry.id === "model.localFiles" || entry.id === "opensky:unlock" || entry.id === "opensky:unlock.who" || entry.id === "opensky:question.who") {
         const all = entry.choices ?? [], stands = all.find((c) => c.value === entry.value)?.title ?? "";
         // Under the row's name where it and the buttons together would leave the name no room. (A Japanese letter is as wide as two others.)
         const long = all.map((c) => c.title).join("").replace(/[^\x00-\xff]/g, "xx").length > 60;

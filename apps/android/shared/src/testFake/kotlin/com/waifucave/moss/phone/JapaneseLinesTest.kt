@@ -3,6 +3,7 @@ package com.waifucave.moss.phone
 import org.junit.After
 import org.junit.Assert.assertEquals
 import com.waifucave.moss.phone.ui.choiceWords
+import com.waifucave.moss.phone.ui.phoneLabelOf
 import com.waifucave.moss.phone.ui.phoneText
 import com.waifucave.moss.phone.ui.unlockWords
 import com.waifucave.moss.phone.ui.PhoneWords
@@ -18,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.MossTheme
@@ -66,6 +68,17 @@ class JapaneseLinesTest {
             unlockWords("Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done."))
         assertEquals("A line nobody knows", unlockWords("A line nobody knows"))
         assertEquals(listOf("Keptを外す", "Kept"), listOf(choiceWords("opensky:unlock.who", "Remove Kept"), choiceWords("opensky:unlock.who", "Kept")))
+    }
+
+    @Test fun theLinesOfAQuestionOfMacOSAreSaidAndItsButtonsStayAsTheyAre() {
+        PhoneWords.bind(compose.activity, "ja-JP")
+        val card = SampleData.questionCard
+        assertEquals("StudioでmacOSの質問に答えますか？", unlockWords("Answer macOS on Studio?"))
+        assertEquals("Alphaは「Open」という答えを希望しています。", unlockWords("Alpha wants the answer “Open”."))
+        assertEquals("「常に許可」はStudioでのAlphaだけに適用されます。以後MOSSは、確認なしでアプリを開いたり、このMacへのアクセスを許可したりできます。", unlockWords(card.say!!.always!!))
+        assertEquals("この質問にはMac本体で答える必要があります。質問はStudioの画面に表示されたままです。", unlockWords("macOS wants this pressed at the Mac itself. The question is still on Studio's screen."))
+        assertEquals(listOf("Cancel", "Open", "常に許可", "今はしない"), card.options.map { card.phoneLabelOf(it) })
+        assertEquals("Keptを外す", choiceWords("opensky:question.who", "Remove Kept"))
     }
 
     @Test fun theMessageBoxesOwnCommandsHaveJapanese() {

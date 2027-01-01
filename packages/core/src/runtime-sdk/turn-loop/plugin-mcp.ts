@@ -606,7 +606,7 @@ export interface PluginMcpOptions {
     meta: string;
     version: number;
     takes?: Readonly<Record<string, boolean>>;
-    answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<AppAccessReply>;
+    answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null>; /** A request of this side's to the same server, also once the call is over. */ request(method: string, params: Record<string, unknown>): Promise<unknown> }): Promise<AppAccessReply>;
     /** The server's word about a session that asked before; no call of it runs now. */
     notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
     /** The server these sessions asked is gone. */
@@ -906,6 +906,10 @@ export class PluginMcp {
           const said = await this.#cards.under(`${key}\0${session}`, () => access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
+          }, request: async (method, params) => {
+            // (The server as it is when this is asked: it may have been started anew since, or be another version's.)
+            if (this.#closed || this.#want.get(key) === undefined) throw new ContractError("closed", "the plugin is off");
+            return this.#client(key, plugin, name, type).request(method, params, { timeoutMs: 30_000 });
           } }));
           if (typeof said === "string" || "accept" in said) return said;
           running.refusals.add(said.refused);

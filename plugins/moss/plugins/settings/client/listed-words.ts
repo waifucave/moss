@@ -42,7 +42,7 @@ export function sentence(text: string): string {
 /** Whose words an entry has: the engine's or a bundled plugin's. Another plugin's are its own. */
 const OURS = /^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots|browser|telemetry|key|tools|opensky|bot)[.:]|^plugin:(?:moss\/|alpha\.|office\.)/;
 /** Titles that are a name: an app's, a provider's, a plugin's. OpenSky's own rows and the two that stand for the person's things are said. */
-const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlock|unlock\.who|foreground|browser-extension)$)/;
+const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlock|unlock\.who|question\.who|foreground|browser-extension)$)/;
 /** Choices that are names. */
 const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
 
@@ -86,7 +86,7 @@ export function listedWords(entry: ListedSetting, computer?: string): ListedSett
     ...(entry.hereLine ? { hereLine: sentence(entry.hereLine) } : {}),
     // How something stands is said too; the main environment's is its name.
     ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: id === "ui.deviceTimeZone" ? windowText("moss.settings.jobChoice.deviceClock", { zone: entry.value }) : sentence(entry.value) } : {}),
-    ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "opensky:unlock.who" ? (c.value === "who" ? c.title : windowText("moss.settings.remove", { name: c.title.replace(/^Remove /, "") })) : id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
+    ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "opensky:unlock.who" || id === "opensky:question.who" ? (c.value === "who" ? c.title : windowText("moss.settings.remove", { name: c.title.replace(/^Remove /, "") })) : id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
   };
 }
 /** Only the two complete formats sent by the model lists of the two clouds. Keep the

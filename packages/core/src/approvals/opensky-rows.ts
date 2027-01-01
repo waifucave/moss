@@ -11,6 +11,8 @@ export const OPENSKY_ROWS = {
   locked: `${APP_ACCESS_ID_PREFIX}locked`,
   /** Who may unlock the Mac without a card. */
   unlockWho: `${APP_ACCESS_ID_PREFIX}unlock.who`,
+  /** Which bots may answer macOS's questions on the Mac without a card. */
+  questionWho: `${APP_ACCESS_ID_PREFIX}question.who`,
   /** The password it unlocks the Mac with. */
   unlock: `${APP_ACCESS_ID_PREFIX}unlock`,
 } as const;

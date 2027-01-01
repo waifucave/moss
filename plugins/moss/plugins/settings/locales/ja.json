@@ -543,6 +543,7 @@
     "moss.settings.list.botsAndAgentsCanStillLook": "ボットとエージェントは許可済みのアプリを見たりメニューを使ったりできます。クリックや文字入力はロック解除まで待ちます。",
     "moss.settings.list.passwordToUnlockThisMac": "このMacのロック解除用パスワード",
     "moss.settings.list.mayUnlockThisMac": "このMacのロックを解除できる相手",
+    "moss.settings.list.mayAnswerMacos": "macOSの質問に答えられるボット",
     "moss.settings.list.kept": "保存済み",
     "moss.settings.list.delete": "削除",
     "moss.settings.list.whatBotsAndAgentsOnThis": "この環境のボットとエージェントが確認なしでできる操作です。",

@@ -6,10 +6,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,8 +19,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -56,12 +61,12 @@ class PermissionBoxTest {
     /** The model's own clock, which holds a card back for a moment as it comes. */
     private var clock = 0L
 
-    private fun open(vararg waiting: com.waifucave.moss.phone.model.Card, dark: Boolean = false) {
+    private fun open(vararg waiting: com.waifucave.moss.phone.model.Card, dark: Boolean = false, letters: Float = 1f) {
         waiting.forEach(fake::raise)
         model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
         cards = CardsModel(fake, PhoneApp.moss, { SampleData.now }, com.waifucave.moss.phone.vm.SteadyClock { clock })
         runBlocking { cards.load() }
-        compose.setContent { MossTheme(dark) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
+        compose.setContent { MossTheme(dark) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true, LocalDensity provides Density(LocalDensity.current.density, letters)) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { model.messages.isNotEmpty() }
         settle()
     }
@@ -120,6 +125,33 @@ class PermissionBoxTest {
         settle()
         for (answer in listOf("Allow once", "Always allow, and remember", "Deny")) compose.onNodeWithContentDescription(answer).assertIsDisplayed().assertIsEnabled()
     }
+
+    /** A question of macOS with the largest letters, on a small phone: its answers stand under its words, and each is reached by scrolling. */
+    @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun everyAnswerToAQuestionOfMacOSIsReachedWithTheLargestLetters() {
+        open(SampleData.questionCard, letters = 2f)
+        for (answer in listOf("Cancel", "Always allow", "Not now", "Open")) compose.onNodeWithContentDescription(answer).performScrollTo().assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Open").performClick()
+        settle()
+        assertEquals(listOf(SampleData.questionCard.id to "b1"), fake.answered)
+    }
+
+    /** On a question of macOS only its own buttons are filled; "Always allow" is as quiet as "Not now", and both stand a little apart under them. */
+    private fun ownAnswersAreQuiet(dark: Boolean) {
+        open(SampleData.questionCard, dark = dark)
+        val fill = CardPalette.answer("coral", dark)!!.toArgb()
+        fun ground(answer: String): Int {
+            val img = compose.onNodeWithContentDescription(answer).captureToImage()
+            return IntArray(img.width * img.height).also { img.readPixels(it) }.toList().groupingBy { it }.eachCount().maxBy { it.value }.key
+        }
+        assertEquals(listOf(fill, fill), listOf("Cancel", "Open").map(::ground))
+        assertEquals(ground("Not now"), ground("Always allow"))
+        assertTrue(ground("Always allow") != fill)
+        fun box(answer: String) = compose.onNodeWithContentDescription(answer).getBoundsInRoot()
+        assertTrue(box("Always allow").top - box("Open").bottom > box("Open").top - box("Cancel").bottom + 4.dp)
+    }
+    @Test fun mossAnswersToAQuestionOfMacOSAreQuietOnLight() = ownAnswersAreQuiet(false)
+    @Test fun mossAnswersToAQuestionOfMacOSAreQuietOnDark() = ownAnswersAreQuiet(true)
 
     private fun allowIs(name: String, dark: Boolean) {
         open(first, dark = dark)

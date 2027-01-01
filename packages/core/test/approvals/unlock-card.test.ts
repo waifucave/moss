@@ -1,11 +1,12 @@
 // The card that asks the person to unlock a locked Mac for a bot or an agent (approvals/screen-lock.ts, approvals/unlock-card.ts), here and where the
 // conversation is on another environment. MOSS Screen is a stand-in, the passwords are made up, and no screen is locked or unlocked.
 import { afterEach, describe, expect, test } from "bun:test";
-import { APP_ACCESS_UNLOCK, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK, SETTINGS_LIST_METHODS as M, type Card } from "@waifucave/moss-protocol";
-import { AccessLink, type AccessConversation } from "../../src/approvals/app-access-link";
+import { APP_ACCESS_UNLOCK, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK, LINK_FEATURE_SYSTEM_QUESTION, SETTINGS_LIST_METHODS as M, type Card } from "@waifucave/moss-protocol";
+import { AccessLink, partsOfPeerSession, type AccessConversation } from "../../src/approvals/app-access-link";
 import { AccessQuestion, AppAccess, accessRowId, type AccessAsker } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { askedLine, declinedLine, lockedLine, ScreenLock, unlockedLine, type ScreenLockOptions } from "../../src/approvals/screen-lock";
+import type { QuestionTurn } from "../../src/approvals/system-question";
 import { UnlockAlways, type UnlockHolder } from "../../src/approvals/unlock-always";
 import { openPassword, sealPassword, UnlockCards } from "../../src/approvals/unlock-card";
 import { FakeClock } from "../../src/contracts/fakes/clock";
@@ -59,8 +60,9 @@ class FakeMac implements ScreenOpener {
 }
 
 /** One environment with its broker, its cards and, with `mac`, its screen. */
-function environment(name: string, mac?: FakeMac, more: { agentWaitMs?: number; againMs?: number; display?: ScreenLockOptions["display"] } = {}) {
+function environment(name: string, mac?: FakeMac, more: { agentWaitMs?: number; againMs?: number; display?: ScreenLockOptions["display"]; unasked?: true; turn?: ScreenLockOptions["turn"] } = {}) {
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic" });
+  if (more.unasked === true) broker.setUnasked(() => true);
   broker.setBotNames((id) => (id === "alpha" ? "Alpha" : undefined));
   const cards: Card[] = [], settled: string[] = [], told: [string, string][] = [], waits: (string | undefined)[] = [], blind: boolean[] = [], waiting = new Set<string>();
   broker.watch((e) => { if (e.type === "requested") cards.push(e.card); else settled.push(e.outcome); });
@@ -478,8 +480,91 @@ describe("\"Always allow\"", () => {
   });
 });
 
+describe("the screen locked for what the bot does by itself", () => {
+  /** When the person last wrote to Alpha. */
+  let said = 1;
+  const HOME = { session: "s_alpha", bot: "alpha", waits: false } as const, LATER = askedLine("Delta", false, true);
+  const run = (session: string): AccessAsker => ({ session, bot: "alpha", waits: false, quiet: true });
+  const world = () => {
+    said = 1;
+    const mac = new FakeMac();
+    return { mac, e: environment("Delta", mac, { unasked: true, turn: async (who) => ({ alone: true, said, ...(who.quiet === true ? { home: HOME, by: "Look after the game" } : {}) }) }) };
+  };
+
+  test("a routine's run brings one card in the bot's conversation, which says which routine needs it; its next run brings no second one", async () => {
+    const { mac, e } = world();
+    expect(await e.lock.ready(APP, run("s_run1"))).toBe(LATER);
+    e.lock.turnEnded("s_run1");
+    e.lock.sessionEnded("s_run1");
+    expect(await e.lock.ready(APP, run("s_run2"))).toBe(LATER);
+    expect([e.cards.length, e.settled, mac.steps]).toEqual([1, [], []]);
+    expect(e.cards[0]).toMatchObject({ session: "s_alpha", bot: "alpha", expiresAt: null, say: { title: "Unlock Delta?" } });
+    expect(text(e.cards[0]!, "reason")).toBe("Alpha · Look after the game");
+  });
+
+  test("answered after the run ended, it is opened once; the bot's conversation hears it, and it is locked again once that is done", async () => {
+    const { mac, e } = world();
+    await e.lock.ready(APP, run("s_run"));
+    e.lock.sessionEnded("s_run");
+    await e.enter(e.cards[0]!, PASSWORD);
+    await e.answer(e.cards[0]!, "unlock");
+    expect([mac.steps, e.told]).toEqual([["enter", "unlock typed"], [["s_alpha", unlockedLine("Delta", "Look after the game")]]]);
+    expect(await e.lock.ready(APP, HOME)).toBeUndefined();
+    e.lock.turnEnded("s_alpha");
+    await turns(10);
+    expect([mac.steps.at(-1), mac.locked]).toEqual(["lock", true]);
+  });
+
+  test("a run that still goes hears it too, and it isn't locked before that is done", async () => {
+    const { mac, e } = world();
+    await e.lock.ready(APP, run("s_run"));
+    await e.enter(e.cards[0]!, PASSWORD);
+    await e.answer(e.cards[0]!, "unlock");
+    expect(e.told.map((t) => t[0])).toEqual(["s_alpha", "s_run"]);
+    expect(await e.lock.ready(APP, HOME)).toBeUndefined();
+    expect(await e.lock.ready(APP, run("s_run"))).toBeUndefined();
+    e.lock.turnEnded("s_alpha");
+    await turns(10);
+    expect(mac.locked).toBe(false);
+    e.lock.turnEnded("s_run");
+    await turns(10);
+    expect(mac.locked).toBe(true);
+  });
+
+  test("a turn the bot began itself brings the card, also where that turn shows no other", async () => {
+    const { e } = world();
+    expect(await e.lock.ready(APP, HOME)).toBe(askedLine("Delta"));
+    expect(e.cards).toHaveLength(1);
+  });
+
+  test("\"Not now\" holds for the later runs, until the person writes to the bot or the screen was open once", async () => {
+    const { mac, e } = world();
+    await e.lock.ready(APP, run("s_run1"));
+    await e.answer(e.cards[0]!, "no");
+    e.lock.turnEnded("s_alpha");
+    expect(await e.lock.ready(APP, run("s_run2"))).toBe(declinedLine("Delta"));
+    expect(e.cards).toHaveLength(1);
+    said = 2;
+    expect(await e.lock.ready(APP, run("s_run3"))).toBe(LATER);
+    await e.answer(e.cards[1]!, "no");
+    expect(await e.lock.ready(APP, run("s_run4"))).toBe(declinedLine("Delta"));
+    e.byHand();
+    mac.locked = true;
+    expect(await e.lock.ready(APP, run("s_run5"))).toBe(LATER);
+    expect(e.cards).toHaveLength(3);
+  });
+
+  test("the person unlocks it themselves: the card goes", async () => {
+    const { e } = world();
+    await e.lock.ready(APP, run("s_run"));
+    e.lock.sessionEnded("s_run");
+    e.byHand();
+    expect([e.settled, e.told]).toEqual([["withdrawn"], [["s_alpha", unlockedLine("Delta", "Look after the game")]]]);
+  });
+});
+
 describe("where nobody can be asked", () => {
-  test("an environment that nothing can open keeps the plain line, and so does a routine's own run", async () => {
+  test("an environment that nothing can open keeps the plain line, and so does a run whose conversation nobody here knows", async () => {
     const mac = new FakeMac(), e = environment("Delta");
     const none = new ScreenLock({ display: { need: async () => "locked", waitFor: () => {}, forget: () => {}, ended: () => {} }, computer: () => "Delta", tell: () => {}, waits: () => {} });
     expect(await none.ready(APP, bot)).toBe(lockedLine("Delta", true));
@@ -501,22 +586,23 @@ describe("where nobody can be asked", () => {
 });
 
 describe("a conversation on another environment", () => {
-  function world(features: readonly string[] = [LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK]) {
+  function world(features: readonly string[] = [LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK], turn?: (session: string) => QuestionTurn) {
     const net = new FakeLinkNetwork(), mac = new FakeMac();
     const names: Record<string, string> = { dev_beta: "Beta", dev_delta: "Delta" };
     const said: string[] = [];
-    const here: Record<string, boolean> = {};
+    const here: Record<string, boolean> = {}, links: Record<string, AccessLink> = {};
     const end = (device: string, m?: FakeMac, conversations: Record<string, AccessConversation> = {}) => {
-      const e = environment(names[device]!, m), transport = net.endpoint(device);
+      const e = environment(names[device]!, m, turn === undefined ? {} : { turn: async (who) => { const at = partsOfPeerSession(who.session)!; return links[device]!.questionAsker(at.device, at.session); } }), transport = net.endpoint(device);
       const waits: (string | undefined)[] = [];
       const link = new AccessLink({
         transport, mayCall: () => true, features: () => features, access: e.access, conversation: (s) => conversations[s], nameOf: (d) => names[d], broker: () => e.broker,
-        tell: (s, t) => e.told.push([s, t]), lock: e.lock, unlockCards: e.unlockCards, named: () => "Alpha", called: (s) => (s === "s_notes" ? "Notes" : "Alpha"), always: e.always, still: (w) => here[w.bot ?? w.session!] !== false, waitsForUnlock: (_s, c) => waits.push(c),
+        tell: (s, t) => e.told.push([s, t]), lock: e.lock, unlockCards: e.unlockCards, ...(turn === undefined ? {} : { questionTurn: turn }), named: () => "Alpha", called: (s) => (s === "s_notes" ? "Notes" : "Alpha"), always: e.always, still: (w) => here[w.bot ?? w.session!] !== false, waitsForUnlock: (_s, c) => waits.push(c),
       });
+      links[device] = link;
       closing.push(() => link.close());
       return { ...e, link, far: waits };
     };
-    const beta = end("dev_beta", undefined, { s_alpha: { bot: "alpha", waits: false }, s_helper: { agent: "MOSS Code", waits: false, top: "s_notes" } }), delta = end("dev_delta", mac);
+    const beta = end("dev_beta", undefined, { s_alpha: { bot: "alpha", waits: false }, ...(turn === undefined ? {} : { s_run: { bot: "alpha", waits: false } }), s_helper: { agent: "MOSS Code", waits: false, top: "s_notes" } }), delta = end("dev_delta", mac);
     return { mac, net, here, beta, delta, said, act: async (session = "s_alpha") => delta.lock.ready(APP, (await delta.link.asker("dev_beta", session))!) };
   }
 
@@ -537,6 +623,41 @@ describe("a conversation on another environment", () => {
     w.beta.link.turnEnded("s_alpha");
     await turns(25);
     expect(w.mac.locked).toBe(true);
+  });
+
+  test("a routine's run there brings one card in the bot's conversation there; answered once the run is over it is opened here, and \"Not now\" holds until the person writes", async () => {
+    let said = 1;
+    const w = world([LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK, LINK_FEATURE_SCREEN_UNLOCK, LINK_FEATURE_SYSTEM_QUESTION], (s) => ({ bot: "alpha", said, alone: true, ...(s === "s_run" ? { quiet: true, main: "s_alpha", by: "Look after the game" } : {}) }));
+    const LATER = askedLine("Delta", false, true);
+    expect(await w.act("s_run")).toBe(LATER);
+    w.beta.link.sessionEnded("s_run");
+    await settle();
+    expect(await w.act("s_run")).toBe(LATER);
+    await settle();
+    expect([w.beta.cards.map((c) => [c.session, text(c, "reason")]), w.beta.settled]).toEqual([[["s_alpha", "Alpha · Look after the game"]], []]);
+    await w.beta.answer(w.beta.cards[0]!, "no");
+    w.beta.link.turnEnded("s_alpha");
+    await settle();
+    expect(await w.act("s_run")).toBe(declinedLine("Delta"));
+    said = 2;
+    expect(await w.act("s_run")).toBe(LATER);
+    w.beta.link.sessionEnded("s_run");
+    await settle();
+    const c = w.beta.cards[1]!;
+    await w.beta.enter(c, PASSWORD);
+    await w.beta.answer(c, "unlock");
+    expect([w.beta.cards.length, w.mac.locked, w.beta.told.at(-1)]).toEqual([2, false, ["s_alpha", unlockedLine("Delta", "Look after the game")]]);
+  });
+
+  test("a \"Not now\" there holds until a turn there is over", async () => {
+    const w = world();
+    await w.act();
+    await settle();
+    await w.beta.answer(w.beta.cards[0]!, "no");
+    expect(await w.act()).toBe(declinedLine("Delta"));
+    w.beta.link.turnEnded("s_alpha");
+    await settle();
+    expect(await w.act()).toBe(askedLine("Delta"));
   });
 
   test("a phone seals it itself: the environment in between passes on what only the locked Mac opens", async () => {
