@@ -3,6 +3,8 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
@@ -113,6 +115,23 @@ class SessionChangeUiTest {
         compose.onNodeWithText("music · Source unavailable").assertExists()
         compose.onNodeWithTag("plugin-update").performClick()
         compose.onNodeWithText("That version is incomplete.").assertExists()
+    }
+
+    @Test fun acknowledgedSwitchesKeepTheirValuesWhenTheListCantBeReadAgain() {
+        val sent = mutableListOf<SessionOption>()
+        val client = object : EngineClient by FakeEngineClient() {
+            override suspend fun sessionOptions(id: String): SessionOptions {
+                if (sent.isNotEmpty()) error("offline")
+                return SessionOptions(false, listOf(SessionConnector("notes", "Notes", true)))
+            }
+            override suspend fun setSessionOption(id: String, change: SessionOption) { sent.add(change) }
+        }
+        val sessions = SessionsListModel(client)
+        val row = SampleData.sessions.first { it.id == "c2" }
+        compose.setContent { MossTheme { SessionActionPanel(row, sessions, CodeAction.Options, archived = {}, close = {}) } }
+        compose.onNodeWithTag("session-awake").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithTag("connector-notes").assertIsOn().performClick().assertIsOff()
+        assertEquals(listOf(SessionOption.Awake(true), SessionOption.Connector("notes", false)), sent)
     }
 
     @Test fun aRefusedRenameShowsTheEnvironmentsWords() {

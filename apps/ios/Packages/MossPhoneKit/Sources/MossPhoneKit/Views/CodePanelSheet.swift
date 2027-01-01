@@ -116,10 +116,25 @@ struct SessionOptionsList: View {
     @State private var refused = false
     @State private var refusal: String?
 
+    @State private var optionsRead = 0
+
     private func set(_ change: SessionOption) {
         Task {
-            do { try await model.setOption(session: session, change) } catch { refusal = (error as? EnvironmentRefused)?.words; refused = true }
-            if let now = try? await model.options(session: session) { options = now }
+            do {
+                try await model.setOption(session: session, change)
+                // The change was acknowledged. A failed refresh must not put the old switch back.
+                switch change {
+                case .awake(let on): options?.awake = on
+                case .connector(let id, let on):
+                    if let index = options?.connectors.firstIndex(where: { $0.id == id }) { options?.connectors[index].on = on }
+                }
+            } catch {
+                refusal = (error as? EnvironmentRefused)?.words
+                refused = true
+            }
+            optionsRead += 1
+            let read = optionsRead
+            if let now = try? await model.options(session: session), read == optionsRead { options = now }
         }
     }
 

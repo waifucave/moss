@@ -1927,6 +1927,7 @@ public actor FakeEngineClient: EngineClient {
         return .saved(FileStamp(size: data.count, modified: sample.modified))
     }
     public func options(session: String) async throws -> SessionOptions {
+        if optionsBySession[session] != nil, ProcessInfo.processInfo.arguments.contains("-optionsAway") { throw Failure("offline") }
         try await maybeFail()
         return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true),
             .init(id: "walks", name: "Walks", on: true, pages: [.init(id: "walks_overview", name: "Weekly distance")])])

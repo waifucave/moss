@@ -34,6 +34,20 @@ final class CodeOrganizationUITests: XCTestCase {
         AuditRunner.printScreen("code-branch", header: nil)
     }
 
+    func testAnAcknowledgedSwitchStaysOnWhenTheListCantBeReadAgain() {
+        let app = menu("chat1", "chats", extra: ["-optionsAway"])
+        let options = app.buttons["Options"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        options.tap()
+        let row = app.switches["session-awake"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        let toggle = row.switches.firstMatch.exists ? row.switches.firstMatch : row
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.tap()
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: toggle)
+        XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 10), .completed)
+    }
+
     func testChatOptionsAndExport() {
         let app = menu("chat1", "chats")
         let options = app.buttons["Options"].firstMatch
