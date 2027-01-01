@@ -301,7 +301,7 @@ public struct ConversationScreen: View {
                         let screen = screenInBubble, stays = screenStays
                         HStack {
                             if topBot != nil {
-                                ThinkingBubble(step: model.stepLine ?? (stays ? nil : phoneText("Thinking")), room: room, screen: screen)
+                                ThinkingBubble(step: model.stepLine ?? (stays ? nil : phoneText("Thinking")), room: room, screen: screen, speaker: speaker)
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(stays ? ChatRoom.thinkingScreen : ChatRoom.thinking, $0) }
                                     .modifier(MakesRoom(place: places[ChatRoom.thinking]?.end ?? BubblePlace(), room: room))
