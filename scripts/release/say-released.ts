@@ -6,7 +6,7 @@
 //       there is no release
 //   bun scripts/release/say-released.ts --phones --from <the folder sign-release.sh wrote> --android-sha256 <fingerprint> [--testflight-moss <link>] [--testflight-code <link>]
 //       the phones' apps: the APKs' sizes, their certificate's fingerprint and the TestFlight links, and site.json's phone switch. An app without a link
-//       says "Not out yet" on the site; the same command gives it one later.
+//       says "Not out yet" on the site; the same command gives it one later. The README stops saying that the phone apps are being built.
 //
 // `--from` names the folders with the release's own files, for the version VERSION names.
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -36,7 +36,7 @@ const DOWNLOAD = "https://moss.waifucave.com/#download", GUIDE = "services/site/
 /** What the README says before the first release, and what in its place from then on. */
 export const README_WORDS: readonly { before: string; after: (beta: boolean) => string }[] = [
   {
-    before: `> **In development.** There is no public release yet. The first one will bring both desktop apps; the phone apps are still being built. The [installation guide](${GUIDE}) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.`,
+    before: `> **In development.** There is no public release yet. The first one will bring both desktop apps. The [installation guide](${GUIDE}) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.`,
     after: (beta) => `> ${beta ? "**This is a beta.** " : ""}[Download MOSS and MOSS Code](${DOWNLOAD}) for macOS, Windows and Linux.${beta ? " Some things will break: [tell us](https://github.com/waifucave/moss/issues) when they do." : ""} The [installation guide](${GUIDE}) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.`,
   },
   {
@@ -44,6 +44,19 @@ export const README_WORDS: readonly { before: string; after: (beta: boolean) => 
     after: () => `1. [Download](${DOWNLOAD}) MOSS, MOSS Code or both, and [install](${GUIDE}) them. To build them yourself, start at [First build](CONTRIBUTING.md#first-build).`,
   },
 ];
+
+const RUNS_ON = "They run on macOS, Windows and Linux", ONE_ENGINE = "Use one or both: on each environment they share one engine, which keeps working when you close the window.";
+/** The README's first paragraph on the phones, by site.json's `phones.state`: what it says while their apps aren't out, and once they are. */
+export const README_PHONES = {
+  building: `${RUNS_ON}. ${ONE_ENGINE} The phone apps for iPhone and Android are still being built.`,
+  out: `${RUNS_ON}, and on iPhone and Android. ${ONE_ENGINE}`,
+};
+
+export function readmePhones(readme: string, out: boolean): string {
+  const now = [README_PHONES.building, README_PHONES.out].find((t) => readme.includes(t));
+  if (now === undefined) throw new Error("the README's first paragraph no longer says where the apps run as scripts/release/say-released.ts holds it");
+  return readme.replace(now, out ? README_PHONES.out : README_PHONES.building);
+}
 
 /** The README once there is a release. One that says so already stays as it is, but for the word beta. */
 export function readmeReleased(readme: string, beta: boolean): string {
@@ -70,22 +83,27 @@ export function main(argv: readonly string[], root: string): number {
     if (dirs.length === 0) throw new Error("--from names the folders with the release's files");
     const before = JSON.parse(readFileSync(sizes, "utf8")) as Sizes;
     const write: [string, string][] = [];
+    // The README says of the phones what site.json says once this step is through.
+    const said = (text: string, siteText: string): string => readmePhones(text, (JSON.parse(siteText) as SiteJson).phones.state === "released");
     if (argv.includes("--phones")) {
       const print = value("--android-sha256")?.toUpperCase();
       if (print === undefined || !/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(print)) throw new Error("--android-sha256 is the certificate's fingerprint as sign-release.sh prints it: 32 pairs with colons");
       const links = { moss: value("--testflight-moss"), code: value("--testflight-code") };
       for (const l of Object.values(links)) if (l !== undefined && !/^https:\/\/testflight\.apple\.com\/join\/\w+$/.test(l)) throw new Error("a TestFlight link is https://testflight.apple.com/join/…");
       write.push([sizes, `${JSON.stringify(withSizes(version, phoneFiles(version), dirs, before), null, 2)}\n`]);
-      write.push([site, siteWith(readFileSync(site, "utf8"), (s) => {
+      const next = siteWith(readFileSync(site, "utf8"), (s) => {
         s.phones.state = "released";
         s.phones.androidSha256 = [print];
         for (const app of ["moss", "code"] as const) if (links[app] !== undefined) s.phones.apple[app] = links[app];
-      })]);
+      });
+      write.push([site, next]);
+      write.push([readme, said(readFileSync(readme, "utf8"), next)]);
     } else {
       const channel: Channel = parseChannel(value("--channel") ?? "beta"), beta = channel === "beta";
       write.push([sizes, `${JSON.stringify(withSizes(version, desktopFiles(version), dirs, before), null, 2)}\n`]);
-      write.push([site, siteWith(readFileSync(site, "utf8"), (s) => { s.release.state = "released"; s.release.beta = beta; })]);
-      write.push([readme, readmeReleased(readFileSync(readme, "utf8"), beta)]);
+      const next = siteWith(readFileSync(site, "utf8"), (s) => { s.release.state = "released"; s.release.beta = beta; });
+      write.push([site, next]);
+      write.push([readme, said(readmeReleased(readFileSync(readme, "utf8"), beta), next)]);
     }
     for (const [path, text] of write) writeFileSync(path, text);
     console.log(`say-released: ${version}: ${write.map(([p]) => p.slice(root.length + 1)).join(", ")} changed; read the difference, commit it, then deploy the site`);

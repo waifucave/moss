@@ -5,9 +5,9 @@
   </picture>
 </p>
 
-**MOSS** is an app for talking with bots that do things for you. **MOSS Code** is an app for working with coding agents. Both work across all your devices: a bot or a session on one can be used from the others, and can work on them too. They run on macOS, Windows and Linux, and on iPhone and Android. Use one or both: on each environment they share one engine, which keeps working when you close the window.
+**MOSS** is an app for talking with bots that do things for you. **MOSS Code** is an app for working with coding agents. Both work across all your devices: a bot or a session on one can be used from the others, and can work on them too. They run on macOS, Windows and Linux. Use one or both: on each environment they share one engine, which keeps working when you close the window. The phone apps for iPhone and Android are still being built.
 
-> **In development.** There is no public release yet. The first one will bring both desktop apps; the phone apps are still being built. The [installation guide](services/site/content/docs/install.md) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.
+> **In development.** There is no public release yet. The first one will bring both desktop apps. The [installation guide](services/site/content/docs/install.md) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.
 
 <p align="center">
   <picture>

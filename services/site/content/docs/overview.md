@@ -70,7 +70,7 @@ Almost everything outside the engine is a plugin: model providers, tools, voices
 | Windows | 11 | x64 |
 | Linux | Ubuntu 26.04 LTS, current Fedora | x64 and arm64 |
 
-You can pair your environments, so a bot can work on any of them, and use both apps from [iPhone, iPad and Android](/docs/phones/), which come as apps of their own.
+You can pair your environments, so a bot can work on any of them. The [phone apps](/docs/phones/), for iPhone, iPad and Android, are still being built.
 
 Each conversation is you and one bot. Several bots can't be in one conversation; they work together by messaging each other.
 
