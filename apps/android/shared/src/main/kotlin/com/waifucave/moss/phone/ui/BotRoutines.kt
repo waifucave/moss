@@ -150,7 +150,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, isOpen: Boolean, o
         "bot-removed" -> phoneText("Bot removed")
         "duplicate" -> phoneText("A copy of another routine")
         else -> phoneText(r.state.replaceFirstChar { it.uppercase() })
-    }) + r.madeWords.orEmpty() + (if (r.runs != null && r.brought != null) phoneText("{0} of {1} runs brought something", r.brought, r.runs) else "") + r.pausedWhy.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
+    }) + r.madeWords.orEmpty() + (if (r.runs != null && r.brought != null) phoneText("{0} of {1} runs brought something", r.brought, r.runs) else "")).filter { it.isNotEmpty() }.joinToString(", ")
     Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").semantics { if (said.isNotEmpty()) stateDescription = said }.then(if (edits) Modifier.clickable(enabled = model.busy != r.id, role = Role.Button, onClickLabel = phoneText("Edit"), onClick = onEdit) else Modifier).heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { Icon((if (r.state == "paused" && !r.didntRun) MossIcon.Pause else if (r.schedule != null) MossIcon.Clock else MossIcon.Bolt).vector, null, Modifier.size(22.dp), tint = c.text) }
@@ -223,8 +223,6 @@ internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onNow: (suspend (R
                 KeptField("$kept/instructions", model.instructions, { model.instructions = it }, of = model, base = model.loaded.orEmpty(), label = phoneText("What it does"))
                 KeptField("$kept/line", model.line, { model.line = it }, of = model, base = model.routine.schedule.orEmpty(), label = phoneText("When"))
                 NameField(model.name, { model.name = it }, phoneText("Name"), fields, Modifier.fillMaxWidth().testTag("routine-name"), enabled = !model.checking)
-                // Why it is paused, or didn't run.
-                model.routine.pausedWhy?.let { Text(it, color = c.secondary, style = MossType.footnote, modifier = Modifier.testTag("routine-why")) }
                 model.webhook?.let { Address(it.url) }
                 val trigger = model.trigger
                 if (model.isNew) {

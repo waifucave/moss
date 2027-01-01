@@ -1634,24 +1634,24 @@ describe("the side panel's routines", () => {
     expect([...r.container.querySelectorAll("[data-routine] .side__words")].map((x) => x.children.length)).toEqual([1, 1, 1, 1, 1]);
     expect(r.container.querySelector(".agents__note")).toBeNull();
     await click(r.container.querySelector("[data-routine] [data-routine-edit]"));
-    expect(r.container.querySelector("[data-routine-why]")?.textContent).toBe("on Laptop");
+    expect(r.container.querySelector("[data-routine-on]")?.textContent).toBe("on Laptop");
   });
 
-  test("a time in another zone than the person's says which, until another is chosen; a skipped one says why it didn't run and runs again at a new time", async () => {
+  test("a time in another zone than the person's says which, until another is chosen; a skipped one runs again at a new time", async () => {
     const { e, engine } = await setup();
     const r = render(h(SidePanel, { bot: engine.view().bots.find((b) => b.id === "fern")!, onClose: () => {} }));
     const row = (id: string) => r.container.querySelector(`[data-routine="${id}"]`)!;
     await until(() => row("fern-notes") !== null);
     const said = (id: string): string => row(id).querySelector(".agents__open")!.getAttribute("aria-description")!;
     expect(said("fern-notes")).toMatch(/^Weekdays at .+ · New York time$/);
-    expect(said("fern-birthday")).toBe("Once · It didn't run: its environment was asleep. Its bot is told as soon as it can work.");
+    expect(said("fern-birthday")).toBe("Once");
     // Nobody paused it: it has the clock, as one that is on.
     const mark = (id: string): string => row(id).querySelector(".agents__mark")!.innerHTML;
     expect(mark("fern-birthday")).toBe(mark("fern-notes"));
     // Its only time has passed: another time starts it, and nothing is there to resume.
     await click(row("fern-birthday").querySelector("[data-routine-edit]"));
     expect(row("fern-birthday").querySelector("[data-routine-form]")).not.toBeNull();
-    expect(row("fern-birthday").querySelector("[data-routine-why]")?.textContent).toMatch(/^It didn't run: /);
+    expect(row("fern-birthday").textContent).not.toContain("didn't run");
     expect(row("fern-birthday").querySelector("[data-routine-resume], [data-routine-pause], [data-routine-run]")).toBeNull();
     // It opens in "Once", with its day and its time; moved to a new one it is on again.
     const birthday = (what: string): HTMLInputElement => row("fern-birthday").querySelector(`[data-routine-${what}]`)!;

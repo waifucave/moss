@@ -262,7 +262,7 @@ const whenWords = (r: RoutineRow): string => [
   r.once === true ? (r.nextRunAt === undefined ? windowText("moss.bots.named.once") : windowText("moss.bots.named.onceAt", { time: onceAt(r.nextRunAt, r.zone) })) : r.schedule === r.scheduleSpec ? scheduleWords(r.schedule) : r.schedule,
   // (Every so often is the same everywhere.)
   r.zone === undefined || r.zone === Intl.DateTimeFormat().resolvedOptions().timeZone || r.schedule.startsWith("every ") ? "" : windowText("moss.bots.pages.zoneTime", { zone: zoneName(r.zone) }),
-  r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" || didntRun(r) ? "" : STATE_WORDS[r.state], r.pausedWhy ?? "",
+  r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.state === "active" || didntRun(r) ? "" : STATE_WORDS[r.state],
 ].filter(Boolean).join(" · ");
 
 /** All there is to say of it beside its name, for who has the row read out. */
@@ -558,8 +558,7 @@ function RoutineForm(props: { bot: string; /** The bot's name. */ name: string; 
   return (
     <form className="routine__form" data-routine-form onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <label>{windowText("moss.bots.name")}<input data-routine-name {...unsaved(name !== r.name)} autoFocus={fresh} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></label>
-      {/* Where it runs when that is another environment, and why it is paused or didn't run. */}
-      {r.on !== undefined || r.pausedWhy !== undefined ? <small className="routine__note" data-routine-why>{[r.on === undefined ? "" : windowText("moss.bots.pages.onEnvironment", { on: r.on }), r.pausedWhy ?? ""].filter(Boolean).join(" · ")}</small> : null}
+      {r.on === undefined ? null : <small className="routine__note" data-routine-on>{windowText("moss.bots.pages.onEnvironment", { on: r.on })}</small>}
       {fresh && (props.starts.length > 0 || missing) ? <label>{windowText("moss.bots.routine.starts")}
         <select data-routine-start disabled={saving} value={kind} onChange={e => { setKind(e.target.value); setWhy(undefined); }}>
           <option value="schedule">{windowText("moss.bots.schedule")}</option>

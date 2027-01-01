@@ -157,7 +157,7 @@ struct BotRoutines: View {
         let bot = model.bot, on = r.state == "active"
         let when = r.triggers.map { Sealed.visible($0.type == "schedule" ? RoutineSchedule($0.summary).words(locale: PhoneWords.current.locale, zone: r.zone) : $0.words) }.joined(separator: ", ")
         let did = r.lately.map { phoneText("{0} of {1} runs brought something", $0.brought, $0.runs) } ?? ""
-        let said: [String] = [when, r.zoneWords ?? "", on || r.didntRun ? "" : state(r.state), r.madeWords ?? "", did, r.pausedWhy.map { Sealed.visible($0) } ?? ""]
+        let said: [String] = [when, r.zoneWords ?? "", on || r.didntRun ? "" : state(r.state), r.madeWords ?? "", did]
         return HStack(spacing: 12) {
             MossGlyph(r.state == "paused" && !r.didntRun ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
@@ -245,8 +245,6 @@ struct RoutineEditor: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("routine-name").disabled(model.checking)
                     } header: { FormHeader(model.isNew ? phoneText("New for {0}", bot.name) : phoneText("Name")) }
-                    // Why it is paused, or didn't run.
-                    if let why = model.routine.pausedWhy { note(Sealed.visible(why)) }
                     if let hook = model.webhook { address(hook.url) }
                     whatStarts
                     Section {
