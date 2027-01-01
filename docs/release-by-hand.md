@@ -34,7 +34,9 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
 
 ## The day of the beta
 
-The whole day for version 1.111.1, by who does it. What each step checks is in [the steps, in order](#the-steps-in-order); this is the short way through them. The tag `v0.124.0` is the last Winter's, so the beta can't carry today's `VERSION`.
+The whole day for version 1.111.1, by who does it. What each step checks is in [the steps, in order](#the-steps-in-order); this is the short way through them. The tag `v0.124.0` is taken by the app before MOSS, so the beta can't carry today's `VERSION`.
+
+If the forwarder for webhooks (`hooks.waifucave.com`) is deployed by then, take back what says that it isn't: a line under "Known limits" in the notes, in both languages, and one under "Webhooks" in `services/site/content/docs/routines.md`.
 
 Before, on any commit: the whole way without a release, a key or a tag, with the arm64 packages installed and started.
 

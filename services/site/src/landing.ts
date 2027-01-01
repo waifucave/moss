@@ -143,7 +143,7 @@ function canDo(): Html {
 <li><strong>Commands</strong><span>Run them on your environment. Harmless ones at once; what looks risky asks you.</span></li>
 <li><strong>The web</strong><span>Search it and read pages.</span></li>
 <li><strong>A browser of its own</strong><span>It works in the background, and you can watch it beside the conversation.</span></li>
-<li><strong>Routines</strong><span>Jobs on a schedule, when a web page changes, or when a webhook arrives.</span></li>
+<li><strong>Routines</strong><span>Jobs on a schedule, before an appointment, or when a web page changes.</span></li>
 <li><strong>Your apps and services</strong><span>Notion, Google, Slack, GitHub, your Mac's Calendar and Mail, and <a href="/docs/connectors/">many more</a>, once you connect them.</span></li>
 <li><strong>Other bots, coding agents</strong><span>It can message your other bots, and hand a coding job to an agent.</span></li>
 <li><strong>Talking</strong><span>With a voice plugin and your own key for it, it speaks its replies and listens while you hold the talk button.</span></li>

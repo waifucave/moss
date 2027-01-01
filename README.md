@@ -20,7 +20,7 @@
 
 - **Talk to a bot.** Each bot has [one conversation](services/site/content/docs/conversation.md) that goes on, its own instructions, and a [memory](services/site/content/docs/memory.md) it keeps.
 - **Give it work.** A bot reads and changes files, runs commands, [reads web pages](services/site/content/docs/web-fetch.md) and hands coding work to an agent.
-- **Let it keep an eye on things.** A [routine](services/site/content/docs/routines.md) runs on a schedule, when a web page changes or when a service calls it. Ask for one in your own words.
+- **Let it keep an eye on things.** A [routine](services/site/content/docs/routines.md) runs on a schedule, before an appointment or when a web page changes. Ask for one in your own words.
 - **Let it use your apps.** With the built-in OpenSky, a bot works in the [apps and browsers](services/site/content/docs/approvals.md#using-your-apps) on your environment. It asks for each app, until you choose to always allow it.
 - **Speak instead of typing.** Set up a [voice](services/site/content/docs/voice.md), hold the microphone button, and hear the reply.
 

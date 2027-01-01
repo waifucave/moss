@@ -151,6 +151,8 @@ A routine can't wait for mail in Apple Mail: each look would open the app. For G
 
 ## Webhooks
 
+> WaifuCave's forwarder, which brings these calls to you, isn't running yet. Until it is, the bot says that there is no address.
+
 A routine with `webhook: true` among its triggers has an address a service can call, such as GitHub when you push or a monitoring service when something breaks. The bot gives you the address when it makes the routine, and the routine's form shows it. On your environment, choose **Copy with key** to copy the address and key the service needs. Whoever has that can start the routine; copying it again makes a new key, and the earlier one stops working. The routine's key is kept in your system's secret store, never in the file.
 
 Calls that come while a run is still going wait: one more run starts when it ends, with all of them in order. Up to 20 can wait. After that the earliest are left out, and the bot is told how many.
