@@ -96,6 +96,7 @@ internal fun WorkspacePage(page: CodePage, sessions: SessionsListModel, row: Ses
                                     sessions.beyond(scope) { message.send { words, id2 -> code.tellProject(id, words, id2).let { (told, missed) -> ProjectMessage.Delivery(told, missed) } } }
                                 }) { Text(phoneText("Send to all")) }
                                 if (message.sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                message.refusal?.let { CodeNote(it) }
                                 message.report?.let { CodeNote(phoneText("Sent to {0}.", it.told) + if (it.missed.isEmpty()) "" else phoneText(" Not confirmed for ") + it.missed.joinToString()) }
                                 if (message.unconfirmed && message.report == null) CodeNote(phoneText("The environment didn’t confirm the request. Check the project before trying again."))
                             }
@@ -166,22 +167,41 @@ private fun Notes(code: CodeTools, op: SheetOperation) {
         val kept = LocalKeptForms.current
         CodeRead(current, { code.note(current.first, current.second) }) { text ->
             val place = remember(kept, current) { UnsavedNotes.place(kept?.hostID, current.first, current.second) }
+            var saved by remember(text, place) { mutableStateOf(text) }
             var words by remember(text, place) { mutableStateOf(UnsavedNotes.open(place, text).first) }
             var changed by remember(text, place) { mutableStateOf(UnsavedNotes.open(place, text).second) }
-            fun write(next: String) { words = next; UnsavedNotes.wrote(place, text, next) }
+            fun write(next: String) { words = next; UnsavedNotes.wrote(place, saved, next) }
             CodeField(current.second ?: phoneText("Instructions"), words, "note-editor", false) { write(it) }
             if (changed) {
                 CodeNote(phoneText("This file changed since you wrote this. Saving replaces it with your words."))
-                TextButton({ write(text); changed = false }) { Text(phoneText("Discard my changes")) }
+                TextButton({ write(saved); changed = false }) { Text(phoneText("Discard my changes")) }
             }
-            Button(enabled = !op.busy && words != text && words.length <= 65536, onClick = {
-                op.run { code.saveNote(current.first, current.second, words); UnsavedNotes.forget(place); selected = null }
+            Button(enabled = !op.busy && words != saved && words.length <= 65536, onClick = {
+                val sent = words
+                op.run {
+                    code.saveNote(current.first, current.second, sent)
+                    saved = sent
+                    changed = false
+                    UnsavedNotes.forget(place)
+                    UnsavedNotes.wrote(place, sent, words)
+                    if (words == sent && selected == current) selected = null
+                }
             }) { Text(phoneText("Save")) }
             if (current.second != null) {
                 var removing by remember { mutableStateOf(false) }
-                TextButton({ removing = true }) { Text(phoneText("Delete note")) }
+                TextButton({ removing = true }, enabled = !op.busy) { Text(phoneText("Delete note")) }
                 if (removing) AlertDialog(onDismissRequest = { removing = false }, title = { Text(phoneText("Delete {0}?", current.second)) },
-                    confirmButton = { TextButton({ op.run { code.saveNote(current.first, current.second, null); selected = null } }) { Text(phoneText("Delete")) } },
+                    confirmButton = { TextButton({
+                        removing = false
+                        val before = words
+                        op.run {
+                            code.saveNote(current.first, current.second, null)
+                            if (words == before) {
+                                UnsavedNotes.forget(place)
+                                if (selected == current) selected = null
+                            }
+                        }
+                    }) { Text(phoneText("Delete")) } },
                     dismissButton = { TextButton({ removing = false }) { Text(phoneText("Cancel")) } })
             }
         }
@@ -229,9 +249,9 @@ private fun CodingSchedules(sessions: SessionsListModel, session: SessionRow?, o
             if (r.running == null) TextButton(enabled = !op.busy, onClick = { op.run { open(code.runRoutine(r)) } }) { Text(phoneText("Run now")) }
             else TextButton(enabled = !op.busy, onClick = { update { code.stopRoutine(r) } }) { Text(phoneText("Stop run")) }
             var deleting by remember { mutableStateOf(false) }
-            TextButton({ deleting = true }) { Text(phoneText("Delete routine")) }
+            TextButton({ deleting = true }, enabled = !op.busy) { Text(phoneText("Delete routine")) }
             if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text(phoneText("Delete {0}?", r.name)) },
-                confirmButton = { TextButton({ update { code.deleteRoutine(r) } }) { Text(phoneText("Delete")) } },
+                confirmButton = { TextButton({ deleting = false; update { code.deleteRoutine(r) } }) { Text(phoneText("Delete")) } },
                 dismissButton = { TextButton({ deleting = false }) { Text(phoneText("Cancel")) } })
             details.runs.forEach { run ->
                 SheetRow("${run.outcome} · ${java.util.Date(run.at)}", run.summary, false, "routine-run") {

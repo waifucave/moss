@@ -140,13 +140,64 @@ final class CodeHuntUITests: XCTestCase {
     }
 
     /// The sample project's page, by the list's search. Two rows: one walk through both outlasts a row's time on a busy machine.
-    private func openProject() -> XCUIElement {
-        launch(["-screen", "sessions", "-scenario", "work"])
+    private func openProject(_ extra: [String] = []) -> XCUIElement {
+        launch(["-screen", "sessions", "-scenario", "work"] + extra)
         search("shop")
         press("search-project-c3")
         let bar = app.navigationBars["Shop"].firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 15))
         return bar
+    }
+
+    func testARefusedProjectChangeKeepsTheDraft() {
+        _ = openProject(["-workspaceRefused"])
+        app.segmentedControls.buttons["Context"].firstMatch.tap()
+        press("Edit project")
+        let name = app.textFields["Name"].firstMatch
+        type(" 2", in: name)
+        let draft = name.stringValue
+        press("Save")
+        for _ in 0..<4 where !app.staticTexts["The project is finished."].exists { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["The project is finished."].waitForExistence(timeout: 10))
+        for _ in 0..<4 where !name.isHittable { app.swipeDown() }
+        XCTAssertEqual(name.stringValue, draft)
+    }
+
+    func testARefusedProjectMessageKeepsTheDraft() {
+        _ = openProject(["-workspaceRefused"])
+        let field = app.descendants(matching: .any)["project-message"].firstMatch
+        for _ in 0..<4 where !field.isHittable { app.swipeUp() }
+        type("Review the draft", in: field)
+        for _ in 0..<4 where !app.buttons["Send to all sessions"].firstMatch.isHittable { app.swipeUp() }
+        press("Send to all sessions")
+        XCTAssertTrue(app.staticTexts["The project is finished."].waitForExistence(timeout: 10))
+        XCTAssertEqual(field.stringValue, "Review the draft")
+    }
+
+    func testRefusedInstructionsKeepTheWords() {
+        launch(["-screen", "sessions", "-scenario", "threeHosts", "-everyPlace", "-workspaceRefused"])
+        search("Instructions")
+        press("Instructions and memory")
+        press("Personal instructions")
+        let field = app.textViews.firstMatch
+        type("Check the draft", in: field)
+        press("Save")
+        XCTAssertTrue(app.staticTexts["The folder is read only."].waitForExistence(timeout: 10))
+        XCTAssertEqual(field.stringValue, "Check the draft")
+    }
+
+    func testARefusedPauseKeepsTheSchedule() {
+        launch(CodePanels.list + ["-workspaceRefused"])
+        CodePanels(app: app).newRoutine()
+        type("Morning review", in: app.textFields["code-routine-name"].firstMatch)
+        type("Look at the draft", in: app.descendants(matching: .any)["code-routine-instructions"].firstMatch)
+        press("code-routine-save")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Morning review'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        row.tap()
+        press("Pause schedule")
+        XCTAssertTrue(app.staticTexts["The routine is busy."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Pause schedule"].firstMatch.exists)
     }
 
     func testAProjectsChangesStayUnderASwipe() {

@@ -1549,6 +1549,7 @@ public actor FakeEngineClient: EngineClient {
         return row
     }
     public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The routine is busy.") }
         let current = try await codeSchedule(row)
         switch action {
         case .pause(let paused): schedules[row.key]?.routine.state = paused ? "paused" : "active"
@@ -1577,6 +1578,7 @@ public actor FakeEngineClient: EngineClient {
         return ProjectPage(project: sampleProject, sessions: members, suggestions: [.init(title: "Review", text: "Check the latest changes.")])
     }
     public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The project is finished.") }
         guard sampleProject.id == original.id else { throw SessionPanelUnavailable() }
         _ = try updated.patch(from: original)
         sampleProject = updated
@@ -1591,6 +1593,7 @@ public actor FakeEngineClient: EngineClient {
         emit(.sessionChanged(sessionList[i]))
     }
     public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The project is finished.") }
         let members = try await codeProject(id).sessions.filter { $0.archived != true }
         return ProjectDelivery(told: members.count, missed: [])
     }
@@ -1601,6 +1604,7 @@ public actor FakeEngineClient: EngineClient {
         instructionEdits[(project ?? "") + "/" + (note ?? "")] ?? ""
     }
     public func saveInstructions(project: String?, note: String?, text: String?) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The folder is read only.") }
         instructionEdits[(project ?? "") + "/" + (note ?? "")] = text
     }
     public func exportMessages(_ id: String) async throws -> [ChatMessage] { conversations[id] ?? [] }

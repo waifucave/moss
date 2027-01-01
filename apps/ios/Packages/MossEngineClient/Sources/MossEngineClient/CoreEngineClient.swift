@@ -2244,14 +2244,14 @@ public actor CoreEngineClient: EngineClient {
         switch action {
         case .pause(let paused):
             params["patch"] = ["paused": paused]
-            _ = try await boxCall("coderoutines.edit", params, c)
+            _ = try await saidWhy("coderoutines.edit", params, c)
         case .run:
             struct Result: Decodable { let session: String }
-            return try JSONDecoder().decode(Result.self, from: try await boxCall("coderoutines.runNow", params, c)).session
-        case .remove: _ = try await boxCall("coderoutines.delete", params, c)
-        case .stop: _ = try await boxCall("coderoutines.stop", params, c)
+            return try JSONDecoder().decode(Result.self, from: try await saidWhy("coderoutines.runNow", params, c)).session
+        case .remove: _ = try await saidWhy("coderoutines.delete", params, c)
+        case .stop: _ = try await saidWhy("coderoutines.stop", params, c)
         case .open(let session):
-            _ = try await boxCall("coderoutines.openRun", ["computer": row.computer, "session": session], c)
+            _ = try await saidWhy("coderoutines.openRun", ["computer": row.computer, "session": session], c)
             return session
         }
         return nil
@@ -2266,17 +2266,17 @@ public actor CoreEngineClient: EngineClient {
     public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
         let c = try await link()
         guard let params = try JSONSerialization.jsonObject(with: updated.patch(from: original)) as? [String: Any] else { throw SessionPanelUnavailable() }
-        _ = try await boxCall("projects.edit", params, c)
+        _ = try await saidWhy("projects.edit", params, c)
     }
     public func openMember(_ id: String, session: String) async throws {
-        _ = try await boxCall("projects.openSession", ["project": id, "session": session], link())
+        _ = try await saidWhy("projects.openSession", ["project": id, "session": session], link())
     }
     public func moveMember(_ session: String, to project: String?) async throws {
         let c = try await link()
-        _ = try await boxCall("projects.moveSession", ["session": session, "project": project.map { $0 as Any } ?? NSNull()], c)
+        _ = try await saidWhy("projects.moveSession", ["session": session, "project": project.map { $0 as Any } ?? NSNull()], c)
     }
     public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
-        let data = try await boxCall("projects.tell", ["id": id, "text": words, "clientMessageId": message], link())
+        let data = try await saidWhy("projects.tell", ["id": id, "text": words, "clientMessageId": message], link())
         return try JSONDecoder().decode(ProjectDelivery.self, from: data)
     }
     public func instructionFolders() async throws -> AgentInstructions {
@@ -2295,7 +2295,7 @@ public actor CoreEngineClient: EngineClient {
         var params: [String: Any] = ["text": text.map { $0 as Any } ?? NSNull()]
         if let project { params["project"] = project }
         if let note { params["note"] = note }
-        _ = try await boxCall("coding.set", params, c)
+        _ = try await saidWhy("coding.set", params, c)
     }
 
     public func nextMessages(_ id: String) async throws -> [String] {

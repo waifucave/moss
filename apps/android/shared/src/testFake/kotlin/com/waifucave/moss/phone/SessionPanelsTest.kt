@@ -2,6 +2,9 @@ package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +23,84 @@ import org.junit.Test
 @org.robolectric.annotation.Config(sdk = [35])
 class SessionChangeUiTest {
     @get:org.junit.Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun workspace(tools: CodeTools, page: CodePage) {
+        val client = object : EngineClient by FakeEngineClient() { override val code = tools }
+        val sessions = SessionsListModel(client)
+        compose.setContent {
+            MossTheme {
+                com.waifucave.moss.phone.ui.BottomSheet(null, "test-workspace", {}) {
+                    com.waifucave.moss.phone.ui.WorkspacePage(page, sessions, null, {}, null, close = {})
+                }
+            }
+        }
+    }
+
+    @Test fun typingAfterSaveStaysInTheEditor() {
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val sent = mutableListOf<String?>()
+        val code = object : CodeTools by FakeCodeTools() {
+            override suspend fun saveNote(project: String?, name: String?, text: String?) { sent.add(text); answer.await() }
+        }
+        workspace(code, CodePage.Memory)
+        compose.onNodeWithTag("all-instructions").performClick()
+        val field = compose.onNodeWithTag("note-editor")
+        field.performTextReplacement("One")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("One"), sent)
+        field.performTextReplacement("One two")
+        answer.complete(Unit)
+        compose.waitForIdle()
+        field.assertTextContains("One two")
+        compose.onNodeWithText("Save").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("One", "One two"), sent)
+    }
+
+    @Test fun refusingToDeleteANoteLeavesItsWordsAndShowsWhy() {
+        val code = object : CodeTools by FakeCodeTools() {
+            override suspend fun notes() = listOf(ProjectNote("Garden", "Garden", null, listOf("plan")))
+            override suspend fun note(project: String?, name: String?) = "Read first"
+            override suspend fun saveNote(project: String?, name: String?, text: String?) { throw EnvironmentRefused("The folder is read only.") }
+        }
+        workspace(code, CodePage.Memory)
+        compose.onNodeWithTag("memory-note").performScrollTo().performClick()
+        compose.onNodeWithText("Delete note").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Delete").assertDoesNotExist()
+        compose.onNodeWithText("The folder is read only.").assertExists()
+        compose.onNodeWithTag("note-editor").assertTextContains("Read first")
+    }
+
+    @Test fun aRefusedProjectMessageKeepsItsWords() {
+        val code = object : CodeTools by FakeCodeTools() {
+            override suspend fun tellProject(id: String, text: String, message: String): Pair<Long, List<String>> =
+                throw EnvironmentRefused("The project is finished.")
+        }
+        workspace(code, CodePage.Projects)
+        compose.onNodeWithTag("project-select").performScrollTo().performClick()
+        compose.onNodeWithTag("tell-all").performScrollTo().performTextReplacement("Review the draft")
+        compose.onNodeWithTag("tell-all-send").performScrollTo().performClick()
+        compose.onNodeWithText("The project is finished.").assertExists()
+        compose.onNodeWithTag("tell-all").assertTextContains("Review the draft")
+    }
+
+    @Test fun refusingToDeleteARoutineReturnsToTheForm() {
+        val row = CodingRoutine("one", "Studio", "Review", "0 9 * * *", "home/Studio/code", "moss-code", instructions = "Review the draft")
+        val code = object : CodeTools by FakeCodeTools() {
+            override suspend fun routines() = CodingRoutines(listOf(row), emptyList())
+            override suspend fun routine(row: CodingRoutine) = CodingRuns(row, emptyList())
+            override suspend fun deleteRoutine(row: CodingRoutine) { throw EnvironmentRefused("Stop the run first.") }
+        }
+        workspace(code, CodePage.Routines)
+        compose.onNodeWithTag("routine-open").performScrollTo().performClick()
+        compose.onNodeWithText("Delete routine").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Delete").assertDoesNotExist()
+        compose.onNodeWithText("Stop the run first.").assertExists()
+        compose.onNodeWithTag("routine-name").assertExists()
+    }
 
     @Test fun anUpdateCheckAndAnUpdateShowTheirOwnRefusals() {
         val code = object : CodeTools by FakeCodeTools() {

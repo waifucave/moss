@@ -25,6 +25,7 @@ internal class SheetOperation(private val scope: CoroutineScope) {
             try { task() }
             catch (e: CancellationException) { throw e }
             catch (e: EnvironmentRefused) { notice = e.words }
+            catch (e: SettingsRefused) { notice = e.words }
             catch (_: Exception) { notice = failure }
             finally { busy = false }
         }

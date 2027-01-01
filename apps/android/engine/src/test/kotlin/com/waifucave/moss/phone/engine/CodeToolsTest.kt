@@ -8,6 +8,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeToolsTest {
+    @Test fun refusalsOfChangesKeepTheEnvironmentsWords() = runBlocking {
+        val calls = EngineCalls({ _, _ -> throw EngineRpcError(-32001L, "The folder is read only.") }) { it }
+        suspend fun refused(act: suspend () -> Unit) {
+            try { act(); fail("the change was refused") }
+            catch (e: EnvironmentRefused) { assertEquals("The folder is read only.", e.words) }
+        }
+        refused { calls.saveNote("one", "notes", "a change") }
+        refused { calls.moveToProject("one", null) }
+        refused { calls.tellProject("one", "Please check", "id") }
+        refused { calls.setStyle("one", "plain") }
+        refused { calls.openRun("Studio", "one") }
+    }
+
     @Test fun anUpdateThatNeedsAChoiceOrFailedSaysWhy() = runBlocking {
         var result = """{"updated":[],"offered":[{"id":"notes","to":"2","why":"new"}],"failed":[{"id":"music","to":"","why":"Source unavailable"}]}"""
         val calls = EngineCalls({ _, _ -> Decode.parse(result) }) { it }
