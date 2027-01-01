@@ -83,7 +83,8 @@ class BranchesTest {
         val rows = c.sessions()
         val made = rows.first { it.id == id }
         assertEquals("c2" to "Move the settings page to the new form (branch)", made.branchOf to made.title)
-        assertEquals(listOf(MessageRole.user, MessageRole.agent), c.history(id, null, 50).messages.map { it.role })
+        // (Between the two the turn begins, which a chat doesn't show.)
+        assertEquals(listOf(MessageRole.user, MessageRole.note, MessageRole.agent), c.history(id, null, 50).messages.map { it.role })
         // In the list it stands under the session it goes on from.
         assertEquals("c2", SessionNest.upper(made, rows)?.id)
     }
