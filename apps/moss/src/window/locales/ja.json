@@ -810,6 +810,7 @@
     "moss.bots.engine.listeningAgain": "前の言葉を文字に変換中です。終わってから、もう一度長押ししてください。",
     "moss.bots.engine.again": "うまくいきませんでした。もう一度長押しして話してください。",
     "moss.bots.engine.noAttachment": "添付ファイルを利用できません。いったん外して添付し直してください。",
+    "moss.bots.engine.attachmentsGone": "ほかのメッセージへの添付が多すぎたため、ここの添付は外れました。もう一度添付してください。",
     "moss.bots.engine.nothingSend": "送信する内容がありません。",
     "moss.bots.engine.nothingReact": "リアクションを付けるメッセージがありません。",
     "moss.bots.engine.name": "ボットに名前を付けてください。",

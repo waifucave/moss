@@ -772,8 +772,9 @@ function Archived({ rev }: { rev: number }) {
   const leaving = Array.isArray(bots) && bots.some((b) => going.has(b.id));
   useEffect(() => {
     if (!leaving) return;
-    const t = setInterval(() => void load(), 1_500);
-    return () => clearInterval(t);
+    // (As long as a card of the person's may stand unanswered, and no longer.)
+    const t = setInterval(() => void load(), 1_500), over = setTimeout(() => clearInterval(t), 5 * 60_000);
+    return () => { clearInterval(t); clearTimeout(over); };
   }, [leaving]);
   /** The ones on their way back, until the list says so: a second press is the same press, not a bot that can't come back. */
   const coming = useRef(new Set<string>());

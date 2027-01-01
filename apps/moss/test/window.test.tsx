@@ -1423,7 +1423,7 @@ describe("the composer and dropped things", () => {
     r.unmount();
   });
 
-  test("an eleventh file in one message is said, a chip's x and another bot shown both tell main to let go of the ids", async () => {
+  test("an eleventh file in one message is said, a chip's x and the composer going away both tell main to let go of the ids", async () => {
     const { fireEvent } = await import("@testing-library/react");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const composer = r.container.querySelector("[data-composer]")!;

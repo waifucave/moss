@@ -12,6 +12,14 @@ export interface AccountSignInEngine {
 
 const notSecure = (): string => saidWords("The sign-in page wasn't opened, because its address isn't a secure web address.");
 
+/** A secure address, or one of a server on this computer, which has none. */
+function opens(address: string): boolean {
+  try {
+    const u = new URL(address);
+    return u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname));
+  } catch { return false; }
+}
+
 /** What goes on from a sign-in by the same press, as the window's buttons promise it (one press pays for one change). */
 export interface SignInThen {
   /** The provider is reached with the person's account, which isn't signed in yet: that sign-in starts too. */
@@ -30,8 +38,7 @@ export async function startSignIn(engine: SignInEngine, pluginId: string, index:
   const r = await engine.signIn(pluginId, index, key);
   if ("ok" in r) return r;
   if (r.authorizeUrl !== undefined) {
-    // (A server of this computer's own has no secure address.)
-    if (!/^(?:https:\/\/|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])[:/])/.test(r.authorizeUrl)) return { ok: false, why: notSecure() };
+    if (!opens(r.authorizeUrl)) return { ok: false, why: notSecure() };
     open(r.authorizeUrl);
     return { state: r.state };
   }

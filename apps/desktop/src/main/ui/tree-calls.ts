@@ -393,7 +393,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The one settings list (G1, protocol/src/settings-list.ts; role app and userOnly): the settings part reads every environment's
   // entries and a long choice list, and changes one entry on the person's own press. The engine holds each entry to its owner's
   // rule. Served to the bundled settings part alone (`SETTINGS_PART`, routeCall), never to another holder of `app.settings`;
-  // a page's `confirmed` is never taken: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
+  // a page's `confirmed` is never taken for a level: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
+  // Only the local model's fresh download takes the answer given in its row (`settingsSet`).
   "settings.list": read(APP_SETTINGS),
   "settings.choices": read(APP_SETTINGS),
   "settings.icon": read(APP_SETTINGS),
@@ -1025,7 +1026,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   return got;
 }
 
-/** `settings.set` from the settings part: its environment, entry and value only (a page's `confirmed` is dropped). A raise to
+/** `settings.set` from the settings part: its environment, entry and value only (a page's `confirmed` is dropped, but for the local model's fresh download). A raise to
  *  Fully automatic (the entry's choice marked `confirm`, not its value now, as the engine lists it) goes only after main's own
  *  question and the person's yes, which alone sends `confirmed: true`; a no sends nothing. */
 async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<unknown> {

@@ -1,11 +1,11 @@
-// What the person picked or dropped for the composer, kept by main until it is sent, removed or its composer goes away (the window
+// What the person picked or dropped for a bot's message, kept by main until it is sent, removed or the window goes away (the window
 // holds only names and ids, never a path or bytes). Pure file reads: no Electron here, so it is tested on its own.
 //
 //  - A PNG, JPEG or WebP (by its first bytes, never its ending) the engine's request can carry goes as a picture; any other file, and a larger picture, goes as a file for
 //    the engine to carry (`user.send`'s `files`). A picture that falls to a file for its size comes back with a plain `note`.
 //  - All of a message's pictures travel in one request (`fitPictures`): while together they don't fit, the largest goes as its file,
 //    and one that was pasted, which has none, is made smaller.
-//  - An id leaves when the window says so (`release`: a chip's x, or its composer going away), when a send takes it, or, as a floor
+//  - An id leaves when the window says so (`release`: a chip's x, its composer going away, or more kept for other bots' messages than fit), when a send takes it, or, as a floor
 //    that never refuses, when the store is over its bound: the OLDEST goes (the window's own bounds, 8 pictures and 10 files in a
 //    message, are lower than the store's, so a floor eviction only ever drops what the window already forgot).
 import { randomUUID } from "node:crypto";

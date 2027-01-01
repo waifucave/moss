@@ -1306,7 +1306,7 @@ describe("the account's sign-in and sign-out", () => {
 
   test("a provider reached with the account is turned on and the account's page opens, by one press", async () => {
     let presses = 1;
-    const c = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, takeGesture: () => presses-- > 0 } as never);
+    const c = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, takeGesture: () => presses-- > 0 });
     expect(await c.run).toEqual({ opened: true });
     expect(c.sent).toEqual([["plugin.auth.signIn", { id: "moss/model-moss-cloud", index: 0 }], ["account.signIn", { provider: "google" }]]);
     expect(c.opened).toHaveLength(1);

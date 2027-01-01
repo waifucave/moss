@@ -157,6 +157,25 @@ test("what is attached to one bot's message is there again after a look at anoth
   expect([sent, names()]).toEqual([[["p"], ["p"]], []]);
 });
 
+test("more attached to other bots' messages than MOSS holds: the longest left gives its own back and says so there", async () => {
+  const c = await chat(), released: string[] = [];
+  let at = "a";
+  c.api.releaseAttachments = (ids) => { released.push(...ids); };
+  c.api.pickAttachments = async () => Array.from({ length: 6 }, (_, i) => ({ id: at + i, name: `${at}${i}.txt`, kind: "file" as const }));
+  const pick = () => act(async () => { fireEvent.click(c.r.container.querySelector('[aria-label="Attach files"]')!); });
+  const held = () => c.r.container.querySelectorAll(".staged__item").length;
+  await pick();
+  await c.change(fern);
+  at = "b";
+  await pick();
+  await c.change({ ...fern, id: "moth", name: "Moth" });
+  expect(released).toEqual(["a0", "a1", "a2", "a3", "a4", "a5"]);
+  await c.change(fern);
+  expect([held(), c.r.container.querySelector(".composer__why")]).toEqual([6, null]);
+  await c.change(kite);
+  expect([held(), c.r.container.querySelector(".composer__why")?.textContent]).toEqual([0, "Too much was attached to other messages, so what was attached here is gone. Attach it again."]);
+});
+
 test("the first message on each same-named file carries the file in front", async () => {
   const c = await chat(), attached: (number | undefined)[] = [];
   c.api.handFile = async () => {};
