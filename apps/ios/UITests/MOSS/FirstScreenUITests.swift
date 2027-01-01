@@ -155,6 +155,7 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertTrue(opened.waitForExistence(timeout: 15))
     }
 
+    @MainActor
     func testSearchOpensTheMessageItFound() {
         let app = launch(["-screen", "home"])
         XCTAssertTrue(app.buttons["drawer-open"].waitForExistence(timeout: 30))
