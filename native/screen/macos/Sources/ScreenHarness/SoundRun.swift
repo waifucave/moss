@@ -3,9 +3,9 @@ import AudioToolbox
 import ScreenCore
 
 /// Whose sound a viewer hears (`screen-harness sound`, a runner only): apps that each play a tone of their own, one of them with a helper that plays another,
-/// one through WebKit and, where there is one, Chrome; and what of it the helper sends for everything, for the app in front and for one app.
+/// one through WebKit and one through Chromium (Electron); and what of it the helper sends for everything, for the app in front and for one app.
 enum SoundRun {
-    static let tones: [(name: String, hz: Double)] = [("first", 440), ("firsts_helper", 620), ("second", 1000), ("webkit", 1400), ("chrome", 1800)]
+    static let tones: [(name: String, hz: Double)] = [("first", 440), ("firsts_helper", 620), ("second", 1000), ("webkit", 1400), ("browser", 1800)]
 
     static func run(card: Card) {
         func row(_ k: String, _ v: Any) { Harness.row("sound_\(k)", "\(v)") }
@@ -68,24 +68,36 @@ enum SoundRun {
         let again = ear.hears(9, after: 4)
         check("opened_again_it_is_heard_again", again == ["second"], "\(again.sorted()), not open: \(said("soundGone") ?? "?")")
 
-        // A browser whose sound is a helper's. Started as it is, for macOS would ask about opening a downloaded app, and nothing else opens behind that question.
-        let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"), browser = Process()
-        let html = Fixture.folder.appendingPathComponent("tone.html")
-        try? Fixture.page(1800).write(to: html, atomically: true, encoding: .utf8)
-        browser.executableURL = chrome
-        browser.arguments = ["--user-data-dir=\(Fixture.folder.path)/chrome", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--use-mock-keychain", html.absoluteString]
-        browser.standardError = FileHandle.nullDevice
-        if (try? browser.run()) != nil {
-            want([["n": 10, "kbps": 96, "from": "all"], ["n": 11, "kbps": 96, "from": "app", "app": "com.google.Chrome"]])
+        // A browser whose sound is a helper's, as Chrome's and MOSS's own are: Electron, where the run names one.
+        if let path = ProcessInfo.processInfo.environment["SOUND_ELECTRON"] {
+            let page = Fixture.folder.appendingPathComponent("browser")
+            try? FileManager.default.createDirectory(at: page, withIntermediateDirectories: true)
+            try? Fixture.page(1800).write(to: page.appendingPathComponent("tone.html"), atomically: true, encoding: .utf8)
+            try? "{\"main\":\"main.js\"}".write(to: page.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+            try? """
+            const { app, BrowserWindow } = require("electron");
+            app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+            app.whenReady().then(() => new BrowserWindow({ width: 200, height: 120 }).loadFile("tone.html"));
+            """.write(to: page.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
+            open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data"])
+            want([["n": 10, "kbps": 96, "from": "all"], ["n": 11, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
             var everything = Set<String>()
-            for _ in 0..<15 where !everything.contains("chrome") { everything = ear.hears(10, after: 1) }
-            let h = ear.hears(11, after: 2)
-            row("chrome_plays", "\(everything.sorted()), listed \(names())")
-            if everything.contains("chrome") { check("only_chrome", h == ["chrome"] && names().contains("Google Chrome"), "\(h.sorted()); of everything \(everything.sorted())") }
-            browser.terminate()
-        } else { row("chrome_plays", "no Chrome here") }
+            for _ in 0..<20 where !everything.contains("browser") { everything = ear.hears(10, after: 1) }
+            let h = ear.hears(11, after: 2), listed = names()
+            check("only_a_browser", h == ["browser"] && listed.contains("Electron"), "\(h.sorted()); of everything \(everything.sorted()), listed \(listed)")
+            end("com.github.Electron")
+        }
+        // An app that another program started itself, and not macOS: how it is then is macOS's affair, and only said here.
+        end("com.example.second-tone")
+        let child = Process()
+        child.executableURL = Fixture.program(second)
+        child.arguments = ["tone", "1000", me]
+        try? child.run()
+        want([["n": 12, "kbps": 96, "from": "app", "app": "com.example.second-tone"]])
+        row("an_app_started_by_another_program", "\(ear.hears(12, after: 4).sorted()), listed \(names())")
+        child.terminate()
         want([])
-        let none = ear.hears(9, after: 1.5).union(ear.last(11))
+        let none = ear.hears(9, after: 1.5).union(ear.last(12))
         check("none", none.isEmpty, "\(none.sorted())")
         // macOS's own question for a permission would be a window of one of these.
         row("questions_on_the_screen", questions())
