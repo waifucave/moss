@@ -9,9 +9,9 @@ export const SHORT_MINUTES = 15;
 export const TYPICAL_FILE = join(import.meta.dir, "short-first.typical.json");
 /** The jobs that only say how the others went, and the short report. */
 const SUMS = /^(gate|lane gate|short tests\b.*)$/;
-/** Their job needs the packages job's product, so they can't start at once. */
-export const AFTER_ANOTHER: readonly string[] = ["packages-installed", "stock-ubuntu-26"];
-const AFTER_NAMES = /^(packages installed · |stock ubuntu 26\.04 sandbox$)/;
+/** Their job needs another job's product (the packages, the Windows installers), so they can't start at once. */
+export const AFTER_ANOTHER: readonly string[] = ["packages-installed", "stock-ubuntu-26", "installers-windows", "installers-windows-one-copy"];
+const AFTER_NAMES = /^(packages installed · |stock ubuntu 26\.04 sandbox$|installers · win \(NSIS(\)$|, one copy: ))/;
 
 type Pattern = string;
 /** The parts whose changes wait for every test of theirs, the long ones too (the owner, 2026-12-24). A path ending in `/` or `-` is a prefix. */
