@@ -202,9 +202,9 @@ internal fun AccessCard(
             first.forEach { button(it, Modifier.fillMaxWidth()) }
         } else if (unlock && first.size > 2 && LocalConfiguration.current.screenHeightDp < SHORT_SCREEN) {
             // On a short screen those that fit beside each other share a row, so "Not now" stays in view too.
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // (By the whole label's width: a row that counts its longest word would break it.)
-                first.forEach { button(it, Modifier.weight(1f).width(IntrinsicSize.Max)) }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // (Each as wide as its words: in equal parts of a row "Always allow" would break.)
+                first.forEach { button(it, Modifier) }
             }
         } else if (first.size > 2 || (first.size > 1 && rest.isNotEmpty())) {
             // Three answers in view, or two and more behind: a row is too narrow for them.
