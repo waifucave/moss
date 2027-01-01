@@ -3133,7 +3133,7 @@ public actor FakeEngineClient: EngineClient {
         if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
         if ProcessInfo.processInfo.arguments.contains("-comesWhileSpeaking"), !playing { playing = true; Task { await comesWhileSpeaking() } }
         if scenario == .computer { Task { await playComputer() } }
-        if scenario == .seenLater, !playing { playing = true; Task { try? await Task.sleep(for: .seconds(15)); wentOut("seen5", in: "s_alpha") } }
+        if scenario == .seenLater, !playing, !ProcessInfo.processInfo.arguments.contains("-stillMotion") { playing = true; Task { try? await Task.sleep(for: .seconds(15)); wentOut("seen5", in: "s_alpha") } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }

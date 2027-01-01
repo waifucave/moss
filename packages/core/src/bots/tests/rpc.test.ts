@@ -332,6 +332,23 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("a phone hears that its message's turn began, then that its request went out, and reads the same in the conversation's page", async () => {
+    const { b, call } = await setup();
+    const d = Object.assign(b.drivers.for("b_alpha"), { tellsSent: true as const });
+    const live: WireEvent[] = [];
+    await call(M.sessionAttach, { id: "b_alpha" }, thePhone, { stream: { send: (e: WireEvent) => { if (e.type !== "turn_step") live.push(e); }, follows: new Map() } });
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "hi", clientMessageId: "s" } }, thePhone);
+    await flush();
+    const mine = live.find((e) => e.type === "user_message")!.seq;
+    const started = { type: "turn_started", messages: [mine], tellsSent: true }, out = { type: "message_delivery", messages: [mine], state: "taken" };
+    expect(live.slice(-1)).toMatchObject([started]);
+    d.sent(1);
+    await flush();
+    expect(live.slice(-2)).toMatchObject([started, out]);
+    expect((await call(M.sessionHistory, { id: "b_alpha", limit: 500 }, thePhone)).events.slice(-2)).toMatchObject([started, out]);
+    await b.shutdown();
+  });
+
   test("what a bot is doing goes to the person's app and phone in words, never to the CLI or a plugin, and never into the log", async () => {
     const { b, call } = await setup();
     await call(M.sessionSend, { id: "b_alpha", message: { text: "start an OpenCode agent on ember", clientMessageId: "s" } });

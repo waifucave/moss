@@ -12,10 +12,11 @@ final class SeenLaterUITests: XCTestCase {
         func message(_ prefix: String) -> XCUIElement {
             transcript.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
         }
-        let newest = message("You: Can you also save"), over = message("You: Keep both drafts")
+        let newest = message("You: Can you also save"), over = message("You: Keep both drafts"), thinking = message("Alpha: Thinking")
         XCTAssertTrue(newest.waitForExistence(timeout: 10))
         XCTAssertFalse(newest.label.contains("Seen"), "its turn runs, and its request did not go out yet")
-        let before = over.frame
+        XCTAssertTrue(thinking.waitForExistence(timeout: 10))
+        let before = over.frame, under = thinking.frame
         let seen = transcript.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "You: Can you also save", ". Seen")).firstMatch
         XCTAssertTrue(seen.waitForExistence(timeout: 40))
         // Its springs stand by then.
@@ -24,6 +25,7 @@ final class SeenLaterUITests: XCTestCase {
         let went = before.minY - over.frame.minY
         XCTAssertGreaterThan(went, 8, "the bubbles over the mark went up by its height")
         XCTAssertLessThan(went, 30)
+        XCTAssertEqual(thinking.frame.maxY, under.maxY, accuracy: 1, "what stands under the mark stays")
         XCTAssertFalse(app.buttons["jump-to-end"].exists)
     }
 }
