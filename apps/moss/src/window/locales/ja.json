@@ -856,6 +856,8 @@
     "moss.bots.pages.ahead": "このMOSS（リリース{release}）はエンジンより新しいため、切り替えをリクエストしています…",
     "moss.bots.pages.behind": "このエンジンに接続するにはMOSSのリリース{version}が必要です。",
     "moss.bots.pages.folder": "フォルダはメッセージに添付できません。中のファイルを選んでください。",
+    "moss.bots.attach.batchLimit": "添付されませんでした。一度に選択できるのは{limit}件までです。",
+    "moss.bots.report.shortened": "冒頭のみ表示しています。",
     "moss.bots.pages.wordsInBox": "{why} 入力欄にメッセージを残しました。",
     "moss.bots.pages.pictureLimit": "1通に添付できる画像は{limit}枚までです。",
     "moss.bots.pages.imageRetry": "現在「{name}」を添付できません。テキストだけを送るには、もう一度送信を押してください。",

@@ -673,7 +673,7 @@ export interface MossBridge {
   pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 5.8 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
-  pickAttachments(): Promise<Attached[]>;
+  pickAttachments(): Promise<Attached[] | { why: string }>;
   /** Files dropped or pasted, including pictures without paths. Main keeps them as it does the dialog's. */
   dropAttachments(files: readonly File[]): Promise<Attached[] | { why: string }>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */

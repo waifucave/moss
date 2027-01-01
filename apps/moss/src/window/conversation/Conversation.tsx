@@ -1297,6 +1297,7 @@ function Composer(props: { /** Conversation's. */ smallStop?: { current: (() => 
     receiving.current++;
     try {
       const items = await bridge().pickAttachments();
+      if (!Array.isArray(items)) { if (draftBot.current === props.bot.id) setWhy(items.why); return; }
       if (draftBot.current !== props.bot.id) bridge().releaseAttachments(items.map(item => item.id));
       else take(items);
     } catch { if (draftBot.current === props.bot.id) setWhy(windowText("moss.bots.pages.attachmentFailed")); }

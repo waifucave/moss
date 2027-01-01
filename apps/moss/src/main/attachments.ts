@@ -57,6 +57,8 @@ export interface Taken { id: string; name: string; kind: "image" | "file"; note?
 
 /** Enough for the current message and the next batch before the window releases the extras. */
 export const STORE_FILES_MAX = 20;
+export const batchProblem = (count: number): string | undefined =>
+  count > STORE_FILES_MAX ? windowText("moss.bots.attach.batchLimit", { limit: STORE_FILES_MAX }) : undefined;
 export const STORE_IMAGES_MAX = USER_SEND_PICTURES_MAX + STORE_FILES_MAX;
 
 export class PickedAttachments {
@@ -93,7 +95,8 @@ export class PickedAttachments {
   }
 
   async takeDrop(items: readonly Dropped[], small: (path: string) => Promise<string | undefined>, thumbnail: (bytes: Buffer) => string | undefined, shrink: Shrink = () => undefined): Promise<Taken[] | { why: string }> {
-    if (items.length > STORE_FILES_MAX) return { why: "Try attaching fewer files at once." };
+    const why = batchProblem(items.length);
+    if (why) return { why };
     const got: Taken[] = [];
     const refuse = (why: string) => { this.release(got.map((t) => t.id)); return { why }; };
     for (const item of items) {

@@ -52,7 +52,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PAGE_SCHEME, PageFrames } from "./page-frames";
-import { fitPictures, PickedAttachments, STORE_FILES_MAX, type Taken, smallerCopy } from "./attachments";
+import { batchProblem, fitPictures, PickedAttachments, type Taken, smallerCopy } from "./attachments";
 import { USER_SEND_PICTURES_MAX } from "@waifucave/moss-protocol/raster-picture";
 import { Editors, EDITOR_SCHEME } from "./editors";
 import { Figures, FIGURE_SCHEME } from "./figures";
@@ -498,7 +498,9 @@ function placeOpened(): void {
   if (lastBot === undefined || !engine.hasBot(lastBot)) return;
   const { files, folders } = sorted(openedWaiting.splice(0));
   if (files.length === 0 && folders.length === 0) return;
-  handTo(lastBot, files.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; }),
+  const why = batchProblem(files.length);
+  if (why) return handTo(lastBot, [], why);
+  handTo(lastBot, files.flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; }),
     folders.length > 0 ? windowText("moss.bots.pages.folder") : undefined);
 }
 /** The menu on MOSS's icon: the Mac's Dock menu, Windows' tasks. Its lines only open a bot, or the panel a new one is made in. */
@@ -1352,7 +1354,8 @@ function wireBridge(): void {
       if (panel) panel.picking = false;
     });
     if (r.canceled) return [];
-    return takeAll(r.filePaths.slice(0, STORE_FILES_MAX));
+    const why = batchProblem(r.filePaths.length);
+    return why ? { why } : takeAll(r.filePaths);
   });
   // A pasted screenshot may have only bytes. Its thumbnail goes back, and the original stays here until Send.
   handle("moss:drop-attachments", (_w, a) => {
