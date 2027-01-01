@@ -179,7 +179,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         }, Decode.text(o["notice"])?.let(clean))
     }
     override suspend fun openPage(id: String, url: String, tab: String?) =
-        requireNotNull(call("session.openPage", p("id" to id, "url" to url, "tab" to tab))["tab"]["id"].str())
+        requireNotNull(change("session.openPage", p("id" to id, "url" to url, "tab" to tab))["tab"]["id"].str())
 
     private fun info(o: JsonElement?): TurnInfo {
         val group = o["manyAgents"]
@@ -192,7 +192,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun turnInfo(id: String) = info(call("session.get", p("id" to id))["session"])
     override suspend fun dismissQuestion(id: String, seq: Long) {
-        check(call("session.read", p("id" to id, "dismissQuestion" to seq))["ok"].bool() == true)
+        check(change("session.read", p("id" to id, "dismissQuestion" to seq))["ok"].bool() == true)
     }
     private fun pr(o: JsonElement?): PullRequest? {
         val n = o["number"].long() ?: return null
@@ -214,7 +214,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         check(change("session.unlinkPr", p("id" to id, "url" to url))["ok"].bool() == true)
     }
     override suspend fun markSeen(id: String, path: String, mark: String, seen: Boolean) {
-        check(call("session.markSeen", p("id" to id, "path" to path, "mark" to mark, "seen" to seen))["ok"].bool() == true)
+        check(change("session.markSeen", p("id" to id, "path" to path, "mark" to mark, "seen" to seen))["ok"].bool() == true)
     }
     override suspend fun diffLines(id: String, path: String, base: String?, target: String?, from: Long, to: Long) =
         requireNotNull(call("session.diffLines", p("id" to id, "path" to path, "base" to base, "target" to target,

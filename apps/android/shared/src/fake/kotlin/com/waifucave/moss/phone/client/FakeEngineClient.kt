@@ -876,6 +876,8 @@ class FakeEngineClient(
     private val hostCards = mutableMapOf<String, HostRequest<*>>()
     /** Tests: an older MOSS that doesn't know what else can start a routine. */
     fun knowsStarts(knows: Boolean) { hostState.knowsStarts = knows }
+    /** Tests: a device of the person's that is off is on. */
+    fun turnOn(device: String) = hostState.turnOn(device)
     /** Tests: a service a routine can wait for is connected, wherever that was done. */
     fun connectService(plugin: String) { hostState.connected += plugin }
     /** Tests: an older MOSS that keeps these pages to its own window. */

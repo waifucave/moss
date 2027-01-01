@@ -30,6 +30,14 @@ class CodeToolsTest {
         refused { calls.clearTasks("one") }
         refused { calls.pin("one", 3, true) }
         refused { calls.answerProposal("one", "p", true) }
+        refused { calls.markSeen("one", "notes", "mark", true) }
+        refused { calls.openPage("one", "http://localhost:3000", null) }
+        refused { calls.dismissQuestion("one", 3) }
+        refused { calls.closeTerminal("one", "tab") }
+        refused { calls.stopClone("Studio", "clone") }
+        refused { calls.unlinkPr("one", "https://github.com/waifucave/moss/pull/1") }
+        refused { calls.setCompactAt("one", 32_000) }
+        refused { calls.connectorSignIn("one", "issues") }
     }
 
     @Test fun anUpdateThatNeedsAChoiceOrFailedSaysWhy() = runBlocking {

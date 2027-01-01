@@ -430,7 +430,7 @@ private fun SignIns(plugin: HostPlugin, model: SettingsModel, here: String) {
             FadingDetailRow(auth.name ?: plugin.name, auth.words)
             if (auth.signedIn && model.app == PhoneApp.code && model.there == null && "plugins" in model.client.code.controls.collectAsState().value.features) {
                 TextButton(enabled = !op.busy, onClick = {
-                    op.run { op.notice = model.client.code.signOut(plugin.id, auth.index).words; host.loadSignIns(plugin.id) }
+                    op.run { op.notice = phoneText(model.client.code.signOut(plugin.id, auth.index).words); host.loadSignIns(plugin.id) }
                 }) { Text(phoneText("Sign out")) }
             }
         }
