@@ -25,7 +25,7 @@ export type Op = Record<string, unknown> & { op: string };
 export const videoMessage = (frame: Uint8Array): Uint8Array => encodeWire(WIRE_VIDEO, frame);
 export const configFrame = (width = 2880, height = 1800): Uint8Array => encodeStreamFrame({ kind: "config", codec: "h264", width, height, codecString: "avc1.640033" });
 /** One packet of the computer's sound (`SCREEN_FRAME_SOUND`), as the helper writes it. */
-export const soundFrame = (timestamp: number, opus = [9, 9]): Uint8Array => { const f = frameBytes(false, timestamp, opus); f[1] = 7; return f; };
+export const soundFrame = (timestamp: number, opus = [9, 9], n = 0): Uint8Array => { const f = frameBytes(false, timestamp, opus); f[1] = 7; f[2] = n; return f; };
 export const frameBytes = (key: boolean, timestamp: number, data = [0, 0, 0, 1, key ? 0x65 : 0x41, 7]): Uint8Array => encodeStreamFrame({ kind: "frame", key, timestamp, data: new Uint8Array(data) });
 
 /** The helper's end of the wire, in memory: it answers `displays`, `start`, `stop` and `shutdown` as the real one does and records everything it was sent. */
@@ -43,6 +43,8 @@ export class FakeHelper {
   clipboard = false;
   /** It can send what the computer plays, and says so. */
   sound = false;
+  /** It can send one app's, and several at once, and says so. */
+  appSounds = false;
   /** Said in the same moment as `ready`, as the real helper's first pointer is. */
   first: (Record<string, unknown> & { ev: string })[] = [];
   /** The helper never says `ready`. */
@@ -72,7 +74,7 @@ export class FakeHelper {
       },
       kill: () => { if (this.io === io) this.exit(null); },
     };
-    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242, ...(this.clipboard ? { clipboard: true } : {}), ...(this.sound ? { sound: true } : {}) }, ...this.first));
+    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242, ...(this.clipboard ? { clipboard: true } : {}), ...(this.sound ? { sound: true } : {}), ...(this.appSounds ? { soundApps: true } : {}) }, ...this.first));
     return proc;
   };
 

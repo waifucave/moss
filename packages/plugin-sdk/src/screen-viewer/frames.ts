@@ -3,7 +3,7 @@
 // Both the MOSS Code plugin and MOSS's window use this one reader and writer.
 // It imports the protocol's TYPES only: MOSS's window bundles this, and the protocol's root pulls in every schema. The few constants it needs
 // are written here, and a test holds each to the protocol's own.
-import type { ScreenControlEvent, ScreenControlMark, ScreenControlStats, ScreenInput, ScreenLimit, ScreenViewerClip, ScreenViewerNote } from "@waifucave/moss-protocol";
+import type { ScreenControlEvent, ScreenControlMark, ScreenControlStats, ScreenInput, ScreenLimit, ScreenSoundApp, ScreenViewerClip, ScreenViewerNote } from "@waifucave/moss-protocol";
 
 export const FRAME_VERSION = 1;
 export const FRAME_HEADER_BYTES = 16;
@@ -18,6 +18,9 @@ export const TEXT_MAX = 1024;
 export const FLAG_KEYFRAME = 1;
 /** The most a notice line shows, in UTF-16 code units (`ScreenControlNotice`'s own limit). */
 export const NOTICE_MAX = 256;
+
+/** The most apps listed whose sound can be had (`SCREEN_SOUND_APPS_MAX`). */
+export const SOUND_APPS_MAX = 12;
 
 const utf8 = new TextEncoder();
 const text = new TextDecoder();
@@ -90,7 +93,7 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
       const path = PATHS.find((p) => p === body.path);
       const limit = LIMITS.find((l) => l === body.limit);
       return path !== undefined && num(body.fps) && num(body.kbps) && num(body.maxKbps)
-        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}), ...(body.locked === true ? { locked: true as const } : {}), ...(body.otherUser === true ? { otherUser: true as const } : {}), ...(body.clip === true ? { clip: true as const } : {}), ...(body.sound === true ? { sound: true as const } : {}) } }
+        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}), ...(body.locked === true ? { locked: true as const } : {}), ...(body.otherUser === true ? { otherUser: true as const } : {}), ...(body.clip === true ? { clip: true as const } : {}), ...(body.sound === true ? { sound: true as const } : {}), ...soundFromOf(body.soundFrom) } }
         : undefined;
     }
     if (body !== undefined && body !== null && body.ev === "mark") return num(body.id) && num(body.at) ? { kind: "mark", mark: { ev: "mark", id: body.id, at: body.at } } : undefined;
@@ -105,6 +108,15 @@ const num = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 function sharpOf(v: unknown): { sharp?: { png: string; scale: number } } {
   const s = v as Record<string, unknown> | undefined | null;
   return s !== undefined && s !== null && typeof s.png === "string" && s.png.length > 0 && s.png.length <= 2 * 1024 * 1024 && num(s.scale) && s.scale > 1 && s.scale <= 8 ? { sharp: { png: s.png, scale: s.scale } } : {};
+}
+
+/** Whose sound can be had there, as the protocol's `soundFrom` says it; an app that isn't one is left out. */
+function soundFromOf(v: unknown): Pick<ScreenControlStats, "soundFrom"> {
+  const s = v as { apps?: unknown; gone?: unknown } | undefined | null;
+  if (s === undefined || s === null || !Array.isArray(s.apps)) return {};
+  const word = (x: unknown, max: number): x is string => typeof x === "string" && x.length > 0 && x.length <= max;
+  const apps = (s.apps as (Partial<ScreenSoundApp> | null)[]).filter((a): a is ScreenSoundApp => word(a?.app, 256) && word(a?.name, 80)).slice(0, SOUND_APPS_MAX).map(({ app, name }) => ({ app, name }));
+  return { soundFrom: { apps, ...(s.gone === true ? { gone: true as const } : {}) } };
 }
 
 /** A cursor event as the protocol's `ScreenControlEvent` says it, or undefined for anything else. */

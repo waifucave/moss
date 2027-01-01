@@ -996,8 +996,9 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
         case .sharpCursorShape(let shapeId, let png, let scale, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY), scale: scale)
         case .notice(let text): return .notice(text)
         case .briefNotice(let text): return .notice(text, brief: true)
-        case .session(let sound, let clip, let path, let limit, let locked, let otherUser):
-            return .session(ScreenSession(sound: sound, clip: clip, path: path.flatMap(ScreenPath.init), limit: limit.flatMap(ScreenLimit.init), locked: locked, otherUser: otherUser))
+        case .session(let sound, let clip, let path, let limit, let locked, let otherUser, let soundFrom):
+            let offer = soundFrom.map { ScreenSoundOffer(apps: $0.apps.map { SoundingApp(id: $0.app, name: $0.name) }, gone: $0.gone) }
+            return .session(ScreenSession(sound: sound, clip: clip, path: path.flatMap(ScreenPath.init), limit: limit.flatMap(ScreenLimit.init), locked: locked, otherUser: otherUser, soundFrom: offer))
         case .mark(let id, let atUs): return .mark(id: id, at: atUs)
         case .copiedText(let text): return .copied(.text(text))
         case .copiedPicture(let png): return .copied(.picture(png))
@@ -1006,6 +1007,7 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
     }
     @concurrent func nextSound() async -> Data? { await w.nextSound()?.opus }
     func setSound(_ on: Bool) { try? w.setSound(on: on) }
+    func hear(_ app: String?) { try? w.hear(app: app) }
     func takeCopies() { try? w.takeCopies() }
     func paste(_ clip: ScreenClip) throws {
         do {

@@ -33,6 +33,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -163,7 +164,7 @@ internal fun ScreenFlow(displays: ScreenDisplaysModel, computerName: String, tit
     if (open == null) ScreenOpening(title, displays.words, leave, again, onDone)
     else ScreenWatchScreen(open, computerName, displays.displays, displays.away, onShow = { next ->
         kept?.display = next.id
-        watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch); it.wantsSound = open.hears }
+        watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch); it.soundSource = open.soundSource; it.wantsSound = open.hears }
     }, onAgain = again, title = title, leave = leave, onDone = onDone)
 }
 
@@ -657,7 +658,11 @@ private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDispla
         RoundButton(MossIcon.Clipboard.vector, phoneText("Clipboard")) { open = true }
         DropdownMenu(open, { open = false }) { ClipboardItems(model, paste) { open = false } }
     }
-    if (model.canHear) Box(Modifier.testTag("screen-sound").semantics { stateDescription = if (model.hears) phoneText("On") else phoneText("Off") }) {
+    if (model.canChooseSound) Box {
+        var open by remember { mutableStateOf(false) }
+        ScreenSoundButton(model) { open = true }
+        DropdownMenu(open, { open = false }) { SoundItems(model) { open = false } }
+    } else if (model.canHear) Box(Modifier.testTag("screen-sound").semantics { stateDescription = if (model.hears) phoneText("On") else phoneText("Off") }) {
         RoundButton((if (model.hears) MossIcon.Volume else MossIcon.Mute).vector, phoneText("Sound")) { model.turnSound(!model.hears) }
     }
     if (displays.size > 1) Box {
@@ -666,6 +671,56 @@ private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDispla
         DropdownMenu(open, { open = false }) { DisplayItems(model, displays) { open = false; if (it.id != model.display.id) onShow(it) } }
     }
     MoreButton(model, displays, onShow, turn, holdsAll = false)
+}
+
+/** Whose sound is heard: the sign, and where it isn't everything or nothing, the app's name beside it. */
+@Composable
+private fun ScreenSoundButton(model: ScreenWatchModel, onClick: () -> Unit) {
+    val sign = (if (model.hears && !model.soundGone) MossIcon.Volume else MossIcon.Mute).vector
+    val said = Modifier.testTag("screen-sound").semantics { stateDescription = model.soundWords }
+    if (!model.hears || model.soundSource == ScreenSoundSource.All) Box(said) { RoundButton(sign, phoneText("Sound"), onClick = onClick) }
+    else {
+        val c = MossTheme.colors
+        val name = phoneText("Sound")
+        FilledTonalButton(
+            onClick, said.height(48.dp).semantics { contentDescription = name }, contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.softButton, contentColor = c.text),
+        ) {
+            Icon(sign, null, tint = c.text)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.widthIn(max = 104.dp)) { NameText(model.soundWords, MossType.footnote, c.text) }
+        }
+    }
+}
+
+/** Everything, whichever app is in front there, one of the apps that play something now, or none; the choice marked. */
+@Composable
+private fun SoundItems(model: ScreenWatchModel, close: () -> Unit) {
+    val c = MossTheme.colors
+    @Composable fun row(words: String, chosen: Boolean, tag: String, more: String? = null, source: ScreenSoundSource?) = DropdownMenuItem(
+        text = {
+            Column(Modifier.widthIn(max = 220.dp)) {
+                NameText(words, MossType.body, c.text)
+                more?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+            }
+        },
+        trailingIcon = { RadioButton(selected = chosen, onClick = null) },
+        onClick = { close(); model.chooseSound(source) }, modifier = Modifier.testTag(tag),
+    )
+    val now = if (model.hears) model.soundSource else null
+    row(phoneText("All sound"), now == ScreenSoundSource.All, "screen-sound-all", source = ScreenSoundSource.All)
+    row(phoneText("Only the app in front"), now == ScreenSoundSource.Front, "screen-sound-front", source = ScreenSoundSource.Front)
+    val apps = model.soundApps
+    if (apps.isNotEmpty()) {
+        HorizontalDivider(color = c.stroke)
+        Text(phoneText("Only one app"), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp).semantics { heading() })
+        for (a in apps) {
+            val mine = (now as? ScreenSoundSource.App)?.app?.id == a.id
+            row(a.name, mine, "screen-sound-${a.id}", if (mine && model.soundGone) phoneText("Not open there now") else null, ScreenSoundSource.App(a))
+        }
+        HorizontalDivider(color = c.stroke)
+    }
+    row(phoneText("No sound"), now == null, "screen-sound-none", source = null)
 }
 
 /** The computer's displays, the shown one marked. */
@@ -701,10 +756,12 @@ private fun ClipboardItems(model: ScreenWatchModel, /** Its scope is not the men
 private fun MoreButton(model: ScreenWatchModel, displays: List<ComputerDisplay>, onShow: (ComputerDisplay) -> Unit, turn: () -> Unit, holdsAll: Boolean) {
     val c = MossTheme.colors
     var more by remember { mutableStateOf(false) }
+    var sounds by remember { mutableStateOf(false) }
     val paste = pastes(model)
     val context = LocalContext.current
     Box {
         RoundButton(MossIcon.More.vector, phoneText("More")) { more = true }
+        DropdownMenu(sounds, { sounds = false }) { SoundItems(model) { sounds = false } }
         DropdownMenu(more, { more = false }) {
             DropdownMenuItem(
                 text = { Text(phoneText("Turn the picture"), style = MossType.body, color = c.text) }, leadingIcon = { Icon(MossIcon.RotateDevice.vector, null, tint = c.text) },
@@ -715,7 +772,12 @@ private fun MoreButton(model: ScreenWatchModel, displays: List<ComputerDisplay>,
                 HorizontalDivider(color = c.stroke)
             }
             if (holdsAll && model.canShareClipboard) ClipboardItems(model, paste) { more = false }
-            if (holdsAll && model.canHear) DropdownMenuItem(
+            if (holdsAll && model.canChooseSound) DropdownMenuItem(
+                text = { Column { Text(phoneText("Sound"), style = MossType.body, color = c.text); Text(model.soundWords, style = MossType.footnote, color = c.secondary) } },
+                leadingIcon = { Icon((if (model.hears && !model.soundGone) MossIcon.Volume else MossIcon.Mute).vector, null, tint = c.text) },
+                trailingIcon = { Icon(MossIcon.ChevronRight.vector, null, tint = c.text) },
+                onClick = { more = false; sounds = true }, modifier = Modifier.testTag("screen-sound"),
+            ) else if (holdsAll && model.canHear) DropdownMenuItem(
                 text = { Text(phoneText("Sound"), style = MossType.body, color = c.text) }, leadingIcon = { Icon((if (model.hears) MossIcon.Volume else MossIcon.Mute).vector, null, tint = c.text) },
                 trailingIcon = { Checkbox(checked = model.hears, onCheckedChange = null) },
                 onClick = { model.turnSound(!model.hears); more = false }, modifier = Modifier.testTag("screen-sound"),

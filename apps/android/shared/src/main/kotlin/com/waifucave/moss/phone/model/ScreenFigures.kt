@@ -19,6 +19,19 @@ enum class ScreenPath { lan, direct, relay }
 /** Why there are no more pictures than there are (`ScreenLimit`). */
 enum class ScreenLimit { relay, shared, preview, encoder, link, busy, quiet }
 
+/** An app there whose sound can be had: what the computer knows it by, and its name. */
+data class SoundingApp(val id: String, val name: String)
+
+/** Whose sound is heard: everything the computer plays, whichever app is in front there, or one app. */
+sealed interface ScreenSoundSource {
+    data object All : ScreenSoundSource
+    data object Front : ScreenSoundSource
+    data class App(val app: SoundingApp) : ScreenSoundSource
+}
+
+/** Whose sound can be had (`soundFrom`): the apps that play something there now. [gone]: the app this phone chose isn't open there, and nothing is heard. */
+data class ScreenSoundOffer(val apps: List<SoundingApp>, val gone: Boolean = false)
+
 /** What the computer offers and what is on its screen (`stats` on the control stream), said when it changes. */
 data class ScreenSession(
     /** It can send what it plays. */
@@ -31,6 +44,8 @@ data class ScreenSession(
     val locked: Boolean = false,
     /** Another user's session is on that screen. */
     val otherUser: Boolean = false,
+    /** It can send the sound of one app, or of the one in front; `null`: all of it or none. */
+    val soundFrom: ScreenSoundOffer? = null,
 ) {
     /** What to say when that screen doesn't show the person's desktop. */
     val words: String? get() = if (otherUser) "Another user is on that screen." else if (locked) "Locked. Type its password as you would there." else null

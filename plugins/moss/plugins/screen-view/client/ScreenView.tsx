@@ -9,6 +9,7 @@ import { said as inWords, windowText } from "./window-text";
 import { cursorTransform, displayPoint, IN_CONTROL, limitLine, numbersLine, pastedOf, RELAY_NOTICE, sessionLine, wheelPixels, type CursorShape, type Picture, type ViewerNumbers, type ViewerState } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { SoundMenu } from "./SoundMenu";
 import type { Listed, SessionHooks, SessionView, Started } from "./session";
 import type { Display, Environment, ScreenEntryProps } from "./types";
 
@@ -297,7 +298,12 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             <span className="cl-screen__controls">
               {!controlling && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-take onClick={() => { setControlling(true); keys.current?.focus(); }}>{windowText("moss.screen-view.ui.takeOver")}</button> : null}
               {controlling && state.phase !== "ended" ? <><span role="status" data-screen-control>{inWords(IN_CONTROL)}</span><button type="button" className="cl-screen__button" data-screen-give-back onClick={() => { viewer?.releaseAll(); setControlling(false); }}>{windowText("moss.screen-view.ui.onlyWatch")}</button></> : null}
-              {state.sound !== undefined && state.phase !== "ended" ? <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { const on = state.sound === "off"; keepSound(on); shown?.view.viewer.setSound(on); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? windowText("moss.screen-view.ui.mute") : windowText("moss.screen-view.ui.sound")}</button> : null}
+              {state.sound === undefined || state.phase === "ended" ? null : state.soundFrom !== undefined ? (
+                <SoundMenu
+                  on={state.sound === "on"} choice={state.soundFrom} onHear={(of) => { keepSound(true); shown?.view.viewer.hear(of); }} onNone={() => { keepSound(false); shown?.view.viewer.setSound(false); }}
+                  onClosed={() => { if (controlling) setTimeout(() => keys.current?.focus()); }}
+                />
+              ) : <button type="button" className="cl-screen__button" data-screen-sound={state.sound} onClick={() => { const on = state.sound === "off"; keepSound(on); shown?.view.viewer.setSound(on); if (controlling) keys.current?.focus(); }}>{state.sound === "on" ? windowText("moss.screen-view.ui.mute") : windowText("moss.screen-view.ui.sound")}</button>}
               <button type="button" className="cl-screen__button" data-screen-stop onClick={() => void stop()}>{state.phase === "ended" ? windowText("moss.screen-view.ui.back") : windowText("moss.screen-view.ui.stopWatching")}</button>
             </span>
           </div>}

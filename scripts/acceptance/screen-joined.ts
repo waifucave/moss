@@ -333,7 +333,8 @@ async function sound(page: string, engines: Engine[]): Promise<void> {
   if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
   const pitch = heard.seconds > 0 ? heard.swings / heard.seconds : 0;
   check("a_tone_there_is_heard_here", heard.seconds > 3 && Math.abs(pitch - 440) < 15, `${heard.seconds.toFixed(2)} s at ${pitch.toFixed(0)} Hz`);
-  await press("Mute", "[data-screen-sound=on]");
+  await press("whose sound is heard", "[data-screen-sound=on]");
+  await press("no sound", "[data-menu-item=none]");
 }
 
 /** MOSS Code offscreen on an engine; its DevTools port. */

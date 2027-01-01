@@ -203,6 +203,7 @@
 "All routines" = "All routines";
 "All sessions" = "All sessions";
 "All side chats" = "All side chats";
+"All sound" = "All sound";
 "All sources" = "All sources";
 "All tasks ({0})" = "All tasks ({0})";
 "All tasks (%@)" = "All tasks (%1$@)";
@@ -330,6 +331,7 @@
 "App icon {0}" = "App icon {0}";
 "App icon %@" = "App icon %1$@";
 "App icon %lld" = "App icon %1$lld";
+"App in front" = "App in front";
 "Appearance" = "Appearance";
 "Applies to new coding sessions on this environment. Existing sessions keep their own level." = "Applies to new coding sessions on this environment. Existing sessions keep their own level.";
 "Applies when this turn ends." = "Applies when this turn ends.";
@@ -2097,6 +2099,7 @@
 "No sessions yet. Start one, then share again." = "No sessions yet. Start one, then share again.";
 "No settings available here." = "No settings available here.";
 "No side chats" = "No side chats";
+"No sound" = "No sound";
 "No steps yet" = "No steps yet";
 "No tasks" = "No tasks";
 "No thanks" = "No thanks";
@@ -2130,6 +2133,7 @@
 "Not now" = "Not now";
 "Not offered" = "Not offered";
 "Not on this environment" = "Not on this environment";
+"Not open there now" = "Not open there now";
 "Not paired" = "Not paired";
 "Not priced" = "Not priced";
 "Not reachable now" = "Not reachable now";
@@ -2245,10 +2249,12 @@
 "Only in the US" = "Only in the US";
 "Only in this AWS Region" = "Only in this AWS Region";
 "Only named in the conversation" = "Only named in the conversation";
+"Only one app" = "Only one app";
 "Only part of this folder was searched." = "Only part of this folder was searched.";
 "Only recent sessions were searched." = "Only recent sessions were searched.";
 "Only session commands can reach this server" = "Only session commands can reach this server";
 "Only text and pictures can be pasted there." = "Only text and pictures can be pasted there.";
+"Only the app in front" = "Only the app in front";
 "Only the first folders are shown. You can also enter a path." = "Only the first folders are shown. You can also enter a path.";
 "Only the session can reach this address." = "Only the session can reach this address.";
 "Only this time" = "Only this time";
@@ -4652,6 +4658,9 @@
 "%@ isn't available with “%lld”." = "%1$@ isn't available with “%2$lld”.";
 "%lld isn't available with “%@”." = "%1$lld isn't available with “%2$@”.";
 "%lld isn't available with “%lld”." = "%1$lld isn't available with “%2$lld”.";
+"{0} isn't open" = "{0} isn't open";
+"%@ isn't open" = "%1$@ isn't open";
+"%lld isn't open" = "%1$lld isn't open";
 "{0} isn't paired with this phone any more. Open MOSS to pair it again." = "{0} isn't paired with this phone any more. Open MOSS to pair it again.";
 "%@ isn't paired with this phone any more. Open MOSS to pair it again." = "%1$@ isn't paired with this phone any more. Open MOSS to pair it again.";
 "%lld isn't paired with this phone any more. Open MOSS to pair it again." = "%1$lld isn't paired with this phone any more. Open MOSS to pair it again.";

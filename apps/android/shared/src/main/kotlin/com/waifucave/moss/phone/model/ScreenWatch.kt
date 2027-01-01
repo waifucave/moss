@@ -161,6 +161,8 @@ interface ScreenWatching {
     /** The next Opus packet of what the computer plays, waiting while the sound is off; `null` once the watch has ended or was stopped. */
     suspend fun nextSound(): ByteArray?
     fun setSound(on: Boolean)
+    /** Hears one app there, or with `null` whichever is in front, in place of what was heard. Only where it said that it can (`soundFrom`). */
+    fun hear(app: String?)
     /** This phone puts what is copied there on the person's clipboard: the computer sends it from now on, after his own press. */
     fun takeCopies()
     /** Something the person pastes: on the computer's clipboard before what is sent after it. Throws [ScreenRefused] with the words that say why not. */

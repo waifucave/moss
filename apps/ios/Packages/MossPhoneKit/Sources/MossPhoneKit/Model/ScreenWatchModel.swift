@@ -134,6 +134,8 @@ public final class ScreenWatchModel {
     @ObservationIgnored private var keysHeld: [UInt16: [ScreenModifier]] = [:]
     /// The sound is wanted again as soon as it can be: the app was away, or another display of the same computer is shown.
     @ObservationIgnored public var wantsSound = false
+    /// Whose sound it is while it is heard: everything at every opening. It holds for this watch, and goes along to another display of the same computer.
+    public var soundSource = ScreenSoundSource.all
     @ObservationIgnored private var resting = false
     @ObservationIgnored private var speaker: (any ScreenSounding)?
     /// Which turning on of the sound a word about it belongs to.
@@ -181,6 +183,7 @@ public final class ScreenWatchModel {
         // Its last figures go to the logs with it.
         if let numbers, session != nil, state == .live { watch?.report(numbers) }
         wantsSound = false
+        soundSource = .all
         quiet()
         for t in [soundTask, countTask, copyTask, saidTask] { t?.cancel() }
         soundTask = nil; countTask = nil; copyTask = nil; saidTask = nil
@@ -234,11 +237,55 @@ public final class ScreenWatchModel {
             return
         }
         guard canHear, let watch else { return }
+        // The computer doesn't offer that (yet): then nothing is heard, and not everything in its place.
+        guard soundSource == .all || canChooseSound else { wantsSound = true; return }
         soundTurn += 1
         let turn = soundTurn
         speaker = makeSpeaker { [weak self] change in Task { @MainActor in self?.soundChanged(change, turn: turn) } }
         hears = true
-        watch.setSound(true)
+        ask(watch)
+    }
+
+    /// The computer can send one app's sound alone.
+    public var canChooseSound: Bool { canHear && session?.soundFrom != nil }
+
+    /// The app that was chosen isn't open there: it is silent until it is opened again.
+    public var soundGone: Bool {
+        guard hears, case .app = soundSource else { return false }
+        return session?.soundFrom?.gone == true
+    }
+
+    /// The apps to choose from: those that play something there now, and the chosen one, whatever it does.
+    public var soundApps: [SoundingApp] {
+        let playing = session?.soundFrom?.apps ?? []
+        guard case .app(let chosen) = soundSource, !playing.contains(where: { $0.id == chosen.id }) else { return playing }
+        return playing + [chosen]
+    }
+
+    /// Hears that from now on; nil: nothing.
+    public func choose(_ source: ScreenSoundSource?) {
+        guard let source else { return setSound(false) }
+        guard canChooseSound else { return }
+        if source != soundSource { soundSource = source; session?.soundFrom?.gone = false } else if hears { return }
+        if hears, let watch { ask(watch) } else { setSound(true) }
+    }
+
+    private func ask(_ watch: ScreenWatching) {
+        switch soundSource {
+        case .all: watch.setSound(true)
+        case .front: watch.hear(nil)
+        case .app(let app): watch.hear(app.id)
+        }
+    }
+
+    /// What the sound switch says: whose sound it is, or none.
+    public var soundWords: String {
+        guard hears else { return phoneText("Off") }
+        switch soundSource {
+        case .all: return phoneText("On")
+        case .front: return phoneText("App in front")
+        case .app(let app): return soundGone ? phoneText("{0} isn't open", app.name) : app.name
+        }
     }
 
     private func soundChanged(_ change: ScreenSoundChange, turn: Int) {
@@ -246,7 +293,7 @@ public final class ScreenWatchModel {
         switch change {
         // Nothing is sent for nobody while a call has the phone.
         case .held: watch?.setSound(false)
-        case .back: watch?.setSound(true)
+        case .back: if let watch { ask(watch) }
         case .gone: setSound(false)
         case .refused:
             setSound(false)
@@ -476,7 +523,7 @@ public final class ScreenWatchModel {
             session = now
             if let path = now.path { relayed = path == .relay }
             if now.clip, !takesCopies { takesCopies = true; watch?.takeCopies() }
-            if hears, !now.sound { setSound(false); wantsSound = true }
+            if hears, !now.sound || (soundSource != .all && now.soundFrom == nil) { setSound(false); wantsSound = true }
             hearIfWanted()
         case .mark(let id, let at):
             meter.answered(id: id, at: at)

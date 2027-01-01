@@ -18,7 +18,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
-  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, ScreenViewerNote,
+  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, SCREEN_SOUND_APPS_MAX, ScreenSoundApp, ScreenViewerNote,
   type ScreenDisplay, type ScreenEndReason, type ScreenLimit, type ScreenOs, type LinkPath,
 } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
@@ -34,7 +34,7 @@ import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, ACCESSIBILITY_ON, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { reportWords, type ScreenReport } from "./report";
 import { validRestoreToken } from "./restore-token";
-import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
+import { FRAME_KIND, peekFrame, plainSound, soundNumber, type FrameHead } from "./wire";
 
 export type ScreenErrorCode = "unavailable" | "no_display" | "busy" | "offline" | "failed" | "not_found" | "closed";
 
@@ -168,6 +168,10 @@ export interface ScreenSessionInfo {
   control: boolean;
 }
 
+/** What a viewer hears: everything, the app in front there, or one app. */
+type Heard = { from: "all" } | { from: "front" } | { from: "app"; app: string };
+const heardKey = (h: Heard): string => (h.from === "app" ? `app ${h.app}` : h.from);
+
 interface Control {
   stream: LinkStream;
   backlog: number;
@@ -181,8 +185,8 @@ interface Control {
   /** When this viewer last pressed something, whether it takes what is copied here, and what of a paste has come. */
   pressedAt: number;
   clips: boolean;
-  /** This viewer wants to hear the computer. */
-  sound: boolean;
+  /** What this viewer wants to hear of the computer, if anything. */
+  hears: Heard | undefined;
   clip: ClipReader;
   /** The one line that says control needs Accessibility has been written to this stream. */
   noticed: boolean;
@@ -284,6 +288,9 @@ interface Capture {
   /** What the helper last said of the session its pictures come from. */
   locked?: boolean;
   otherUser?: boolean;
+  /** The apps that play something there now, and the numbers of the sounds whose app isn't open. */
+  soundApps?: ScreenSoundApp[];
+  soundGone?: number[];
   /** Pictures the screen gave in the last second told. */
   changed?: number;
   /** The bitrate the helper encodes at, how often it had lowered it, and when it last did: the acks came late. */
@@ -383,8 +390,11 @@ export class ScreenHost {
   private clipId = 0;
   /** What last went over, either way, and when: the same coming back at once is an echo (Apple's clipboard shared between his Macs), not a new copy. */
   private clipLast: { data: string; at: number } | undefined;
-  /** What the helper was last told of the sound; 0: none. */
-  private soundKbps = 0;
+  /** What the helper was last told of the sound, as it was sent; undefined: a new stream, which has none. */
+  private soundSaid: string | undefined;
+  /** The number each thing heard has with the helper, which its packets carry; a number is used again only after all others. */
+  private readonly soundNumbers = new Map<string, number>();
+  private soundNext = 0;
 
   private blinded = false;
 
@@ -693,7 +703,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), stands: [], pressedAt: Number.NEGATIVE_INFINITY, clips: false, sound: false, clip: new ClipReader(),
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), stands: [], pressedAt: Number.NEGATIVE_INFINITY, clips: false, hears: undefined, clip: new ClipReader(),
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -1064,7 +1074,7 @@ export class ScreenHost {
         if (cap !== undefined) cap.restarting = false;
         if (cap !== undefined && cap.mode === "video" && ev.codec === "jpeg") cap.noEncoder = true;
         // The sound ends with the stream it went with.
-        this.soundKbps = 0;
+        this.soundSaid = undefined;
         this.tuneSound();
         this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}${typeof ev.encoderMs === "number" && typeof ev.captureMs === "number" ? `, the encoder in ${Math.round(ev.encoderMs)} ms, the system's capture in ${Math.round(ev.captureMs)} ms` : ""}`);
         return;
@@ -1221,10 +1231,17 @@ export class ScreenHost {
       case FRAME_KIND.frame:
         this.frame(cap, frame, head);
         return;
-      case FRAME_KIND.sound:
-        // Late sound is worth nothing: a viewer that is behind misses some.
-        for (const v of cap.viewers) if (v.control?.sound === true && v.configSent && v.backlog < SOUND_BACKLOG_MAX) this.send(v, frame, head);
+      case FRAME_KIND.sound: {
+        // Each viewer gets what it chose and nothing else: a packet says which of them it is. Late sound is worth nothing: a viewer that is behind misses some.
+        const n = this.helper?.knowsAppSounds === true ? soundNumber(frame) : undefined;
+        const plain = plainSound(frame);
+        for (const v of cap.viewers) {
+          const h = v.control?.hears;
+          if (h === undefined || (n === undefined ? h.from !== "all" : this.soundNumbers.get(heardKey(h)) !== n)) continue;
+          if (v.configSent && v.backlog < SOUND_BACKLOG_MAX) this.send(v, plain, head);
+        }
         return;
+      }
     }
   }
 
@@ -1426,7 +1443,7 @@ export class ScreenHost {
   private syncKbps(cap: Capture): void {
     if (this.capture !== cap || cap.viewers.size === 0 || cap.mode === "stills") return;
     // A relay's share is one for pictures and sound together.
-    const kbps = Math.min(...[...cap.viewers].map((v) => v.kbps - (v.relayed && v.control?.sound === true ? SOUND_RELAY_KBPS : 0)));
+    const kbps = Math.min(...[...cap.viewers].map((v) => v.kbps - (v.relayed && v.control?.hears !== undefined ? SOUND_RELAY_KBPS : 0)));
     if (kbps === cap.kbps) return;
     cap.kbps = kbps;
     this.helper?.send({ op: "bitrate", kbps });
@@ -1471,6 +1488,11 @@ export class ScreenHost {
     cap.toldAt = this.now();
     cap.locked = ev.locked === true;
     cap.otherUser = ev.away === true;
+    cap.soundApps = (Array.isArray(ev.soundApps) ? ev.soundApps : []).flatMap((a: unknown) => {
+      const one = ScreenSoundApp.safeParse(typeof a === "object" && a !== null && typeof (a as { name?: unknown }).name === "string" ? { ...a, name: (a as { name: string }).name.slice(0, 80) } : a);
+      return one.success ? [one.data] : [];
+    }).slice(0, SCREEN_SOUND_APPS_MAX);
+    cap.soundGone = Array.isArray(ev.soundGone) ? ev.soundGone.filter((n): n is number => typeof n === "number") : [];
     const captured = typeof ev.captured === "number" ? ev.captured : undefined;
     const busy = typeof ev.busy === "number" ? ev.busy : 0;
     const before = cap.told;
@@ -1491,7 +1513,7 @@ export class ScreenHost {
       v.counted = { at: now, sent: v.sent };
       if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
       const limit = this.limitOf(cap, v, second);
-      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(this.helper?.knowsClipboard === true && this.grants?.accessibility !== false ? { clip: true as const } : {}), ...(this.helper?.knowsSound === true && cap.mode === "video" ? { sound: true as const } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(this.helper?.knowsClipboard === true && this.grants?.accessibility !== false ? { clip: true as const } : {}), ...(this.helper?.knowsSound === true && cap.mode === "video" ? { sound: true as const } : {}), ...this.soundFrom(cap, v), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
     }
   }
 
@@ -1511,15 +1533,42 @@ export class ScreenHost {
     return undefined;
   }
 
-  /** The helper sends the computer's sound while a viewer wants it, and less of it where one goes through a relay. */
+  /** The helper sends what its viewers want to hear, each thing once, and less of it where one of them goes through a relay. */
   private tuneSound(): void {
     if (this.helper?.knowsSound !== true || this.capture === undefined) return;
     this.syncKbps(this.capture);
-    const wanting = this.capture.mode === "video" ? [...this.capture.viewers].filter((v) => v.control?.sound === true) : [];
-    const kbps = wanting.length === 0 ? 0 : wanting.some((v) => v.relayed) ? SOUND_RELAY_KBPS : SOUND_KBPS;
-    if (kbps === this.soundKbps) return;
-    this.soundKbps = kbps;
-    this.helper.send(kbps === 0 ? { op: "sound", on: false } : { op: "sound", on: true, kbps });
+    const apps = this.helper.knowsAppSounds;
+    const wanted = new Map<string, { heard: Heard; kbps: number }>();
+    for (const v of this.capture.mode === "video" ? this.capture.viewers : []) {
+      const heard = v.control?.hears;
+      // A helper that sends only everything is never asked for less: that viewer hears nothing.
+      if (heard === undefined || (!apps && heard.from !== "all")) continue;
+      const key = heardKey(heard), kbps = v.relayed ? SOUND_RELAY_KBPS : SOUND_KBPS;
+      wanted.set(key, { heard, kbps: Math.min(kbps, wanted.get(key)?.kbps ?? kbps) });
+    }
+    for (const key of [...this.soundNumbers.keys()]) if (!wanted.has(key)) this.soundNumbers.delete(key);
+    for (const key of wanted.keys()) if (!this.soundNumbers.has(key)) this.soundNumbers.set(key, this.freeSoundNumber());
+    const all = wanted.get("all");
+    const op = apps
+      ? { op: "sounds", list: [...wanted].map(([key, w]) => ({ n: this.soundNumbers.get(key)!, kbps: w.kbps, ...w.heard })) }
+      : all === undefined ? { op: "sound", on: false } : { op: "sound", on: true, kbps: all.kbps };
+    const said = JSON.stringify(op);
+    if (said === this.soundSaid || (this.soundSaid === undefined && wanted.size === 0)) return;
+    this.soundSaid = said;
+    this.helper.send(op);
+  }
+
+  private freeSoundNumber(): number {
+    const used = new Set(this.soundNumbers.values());
+    do this.soundNext = (this.soundNext + 1) % 256; while (used.has(this.soundNext));
+    return this.soundNext;
+  }
+
+  /** What a viewer is told of whose sound it can have: the helper's own list, each app as the protocol has it. */
+  private soundFrom(cap: Capture, v: Viewer): Pick<ScreenControlStats, "soundFrom"> {
+    if (this.helper?.knowsAppSounds !== true || cap.mode !== "video") return {};
+    const h = v.control?.hears, n = h?.from === "app" ? this.soundNumbers.get(heardKey(h)) : undefined;
+    return { soundFrom: { apps: cap.soundApps ?? [], ...(n !== undefined && cap.soundGone?.includes(n) === true ? { gone: true as const } : {}) } };
   }
 
   /** A viewer's own line: a mark is answered with the stream's time now, a report goes to the log. */
@@ -1530,8 +1579,8 @@ export class ScreenHost {
       return;
     }
     if (note.kind === "clips") { c.clips = true; return; }
-    if (note.kind === "sound") {
-      c.sound = note.on;
+    if (note.kind === "sound" || note.kind === "hear") {
+      c.hears = note.kind === "sound" ? (note.on ? { from: "all" } : undefined) : note.app === undefined ? { from: "front" } : { from: "app", app: note.app };
       this.tuneSound();
       return;
     }
@@ -1735,7 +1784,7 @@ export class ScreenHost {
   private detachControl(v: Viewer, c: Control, end: boolean): void {
     if (v.control !== c) return;
     v.control = undefined;
-    if (c.sound) this.tuneSound();
+    if (c.hears !== undefined) this.tuneSound();
     c.offData();
     c.offEnd();
     // Released whenever the helper is there, whether or not the capture still runs: a capture that ended on its own leaves a

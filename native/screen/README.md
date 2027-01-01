@@ -64,6 +64,8 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `permissions` | | answer with a `permissions` event; reads only, never raises a macOS prompt or a desktop's dialog |
 | `ask` | | Linux on Wayland: raise the desktop's own dialog, then answer with a `permissions` event. The engine sends it only for a person's own press. On a Mac the guide asks (below) |
 | `clipboard` | `type` (`text`, `png`), `data` (base64) | Put it on the clipboard, before the next input (macOS, Windows, X11; a helper that does it says `clipboard: true` in its `ready`) |
+| `sound` | `on`, `kbps` (16 to 192, 96) | what this Mac plays goes with the video, or no longer (a helper that does it says `sound: true` in its `ready`) |
+| `sounds` | `list`: `n` (0 to 255), `kbps`, `from` (`all`, `front` or `app`), `app` (a bundle identifier) | every sound wanted now, each of its own source, in place of what was wanted before (a helper that does it says `soundApps: true` in its `ready`). An entry that isn't understood is silent |
 | `clipboardRead` | | Read the clipboard: answered with a `clipboard` event (`type` and `data`, or `none` with why). The engine sends it only when the clipboard changed (`clipboardChanged`) right after a viewer's own press |
 | `shutdown` | | stop and exit (closing stdin does the same) |
 
@@ -92,8 +94,19 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
 | `cursorShape` | `shapeId`, `png` (base64) at the pointer's own size, one pixel a point of the display, `hotspot` in points, and where the display has more pixels `sharp` (`png`, `scale`: its pixels to a point); once per shape. The cursor is never in the video |
 | `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty`; on macOS `encodeMs`, the mean from the screen's change to the encoded picture since the last `stats` |
+| (in `stats`, macOS) | `soundApps` (`app`, `name`: the apps that play something now), `soundGone` (the `n` of each sound whose app isn't open), `refilters` (how often the picture's filter was made again) |
 | `error` | `message` |
 | `notice` | `text`: a line for the person, sent when a condition starts (the Windows helper: a locked screen or security prompt, no H.264 encoder, an encoder that cannot follow a display change, input Windows refuses). `brief: true`: shown for a moment, about what the person just did (refused input), or because a condition said before is over ("the view is back"; `over` is the line that stands no longer). Only the helper's own fixed sentences, no path, window title, process or user name, nothing read from the screen, at most 200 UTF-16 units (the engine drops a longer one); the macOS helper does not send it |
+
+## Sound
+
+One packet is a video message whose frame is kind 7: 20 ms of Opus, stamped by the pictures' clock, never acknowledged. In the place of its flags it has the `n` of the sound it is; the engine takes that out, so a viewer gets a 0.
+
+Everything is a capture of the display; one app's sound, and that of the app in front, is a ScreenCaptureKit filter that includes that app and its helper programs alone. The app is looked at again once a second and when macOS says that another came to the front, opened or ended. While it isn't open, or macOS doesn't offer it, no capture runs: it is silent, and never everything. Helpers are found by the bundle they lie in, WebKit's by the name macOS gives them, and a command by the app it was started from (`SoundApps.swift`). Who plays something now is macOS's own list of sound clients (14.2 and later), which needs no permission. No process tap is used: that would be one more permission.
+
+## MOSS's own windows that stay out of the picture
+
+A window of a `com.waifucave.moss…` program that asked to be left out (`NSWindow.SharingType.none`) is in none of the pictures (`LeftOut.swift`, `Capture.swift`). The list of windows decides, once a second and at once when MOSS's app gives the word (the distributed notification `com.waifucave.moss.windows`, from `apps/desktop/src/main/left-out.ts`: made, shown, hidden, closed, or its mind changed). One that is made and shown later is left out before it is seen. Moving one makes no new filter. `screen-harness leftout` counts the pictures such a window is in, `screen-harness sound` says which apps are heard; both run in `spike-screen.yml` (`only=apps`).
 
 ## Rate control
 

@@ -114,9 +114,20 @@ final class CodeLayoutPictures: XCTestCase {
         let sound = app.buttons["Sound"], clipboard = app.buttons["Clipboard"], more = app.buttons["More"]
         try ready(sound)
         XCTAssertEqual(sound.value as? String, "Off", "off at every opening")
+        func says(_ words: String) {
+            let it = NSPredicate { _, _ in sound.value as? String == words }
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: it, evaluatedWith: nil)], timeout: 15), .completed, "\(words), not \(String(describing: sound.value))")
+        }
         sound.tap()
-        let on = NSPredicate { _, _ in sound.value as? String == "On" }
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: on, evaluatedWith: nil)], timeout: 15), .completed)
+        try capture("screen-watch-sound-menu", when: item("No sound"))
+        for name in ["All sound", "Only the app in front", "Browser", "Music"] { XCTAssertTrue(item(name).exists, name) }
+        item("All sound").tap()
+        says("On")
+        sound.tap()
+        try ready(item("Music"))
+        item("Music").tap()
+        says("Music")
+        try capture("screen-watch-sound-app", when: sound)
         app.buttons["Display"].tap()
         try ready(item("Display 2"))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()

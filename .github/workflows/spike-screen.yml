@@ -227,6 +227,7 @@ jobs:
         run: bun packages/core/test/screen/part-app.row.ts "$RUNNER_TEMP/parts"
 
   windows:
+    if: ${{ inputs.only != 'apps' }}
     name: screen probe · windows-2025
     runs-on: windows-2025
     timeout-minutes: 40
@@ -302,6 +303,7 @@ jobs:
   # drives it. The packages installed here are for this job only; the helper itself loads libopenh264 from the system if there is
   # one and ships none.
   screen-helper-linux:
+    if: ${{ inputs.only != 'apps' }}
     name: screen helper · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -451,6 +453,7 @@ jobs:
   # printed, never counted. While the manifest is ahead of Cargo.lock, the updated lock is printed (gzip, base64, between two markers) and the
   # job builds unlocked so its other rows still run; the job then fails until that lock is committed.
   screen-helper-wayland:
+    if: ${{ inputs.only != 'apps' }}
     name: screen helper wayland · ubuntu-24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -561,6 +564,7 @@ jobs:
   # scripts/release/screen-notices.ts, and compared with the committed THIRD-PARTY-NOTICES.txt. The generated file is printed in the log
   # (gzip, base64, between two markers) so it is committed from the log; nothing is uploaded. Windows joins once its Cargo.lock exists.
   screen-notices:
+    if: ${{ inputs.only != 'apps' }}
     name: screen notices · ubuntu-24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -644,6 +648,7 @@ jobs:
         run: bun --config=scripts/release/screen-notices.bunfig.toml test ./scripts/release/screen-notices.test.ts
 
   screen-core:
+    if: ${{ inputs.only != 'apps' }}
     # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
     # tests are the oracle), clippy with warnings as errors, and the key tables against each system's own header.
     name: screen core (rust) · ${{ matrix.os }}
@@ -680,6 +685,7 @@ jobs:
   # that sends nothing, a keyframe on request, a lower ceiling that lowers the bytes, input read back in our own window, the
   # stop and the held keys, stills, the GDI fallback, no H.264, and glass to glass).
   windows-helper:
+    if: ${{ inputs.only != 'apps' }}
     name: screen helper · windows-2025
     runs-on: windows-2025
     timeout-minutes: 45

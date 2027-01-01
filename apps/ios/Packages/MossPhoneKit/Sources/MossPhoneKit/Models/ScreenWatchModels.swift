@@ -139,6 +139,8 @@ public protocol ScreenWatching: AnyObject, Sendable {
     /// The next Opus packet of what the computer plays, waiting while the sound is off; nil once the watch has ended or was stopped.
     func nextSound() async -> Data?
     func setSound(_ on: Bool)
+    /// Hears one app there, or with nil whichever is in front, in place of what was heard. Only where it said that it can (`soundFrom`).
+    func hear(_ app: String?)
     /// This phone puts what is copied there on the person's clipboard: the computer sends it from now on, after his own press.
     func takeCopies()
     /// Something the person pastes: on the computer's clipboard before what is sent after it. Throws `ScreenRefused` with the words that say why not.

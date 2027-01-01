@@ -796,6 +796,79 @@ describe("the computer's sound", () => {
     expect(s.helper.ops("bitrate").at(-1)).toEqual({ op: "bitrate", kbps: 552 });
   });
 
+  /** Two viewers of one screen whose helper can send one app's sound. */
+  const two = async () => {
+    const s = setup();
+    s.helper.sound = s.helper.appSounds = true;
+    await begin(s);
+    const first = lastViewerStream(s);
+    await begin(s, B);
+    const second = lastViewerStream(s);
+    await until(() => s.helper.ops("start").length === 1);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    return { s, first, second };
+  };
+  const heardBy = (v: ViewerStream) => v.written.filter((b) => b[1] === 7);
+  const lines = (c: { written: Uint8Array[] }) => c.written.flatMap((b) => new TextDecoder().decode(b).trim().split("\n")).map((l) => JSON.parse(l) as Record<string, unknown>);
+
+  test("each viewer hears what it chose, one app or the one in front, and nothing of the other's", async () => {
+    const { s, first, second } = await two();
+    says(s, "sc_1", A, { kind: "hear", app: "com.example.music" });
+    expect(s.helper.ops("sounds")).toEqual([{ op: "sounds", list: [{ n: 1, kbps: 96, from: "app", app: "com.example.music" }] }]);
+    const c = says(s, "sc_2", B, { kind: "sound", on: true });
+    expect(s.helper.ops("sounds").at(-1)!.list).toEqual([{ n: 1, kbps: 96, from: "app", app: "com.example.music" }, { n: 2, kbps: 96, from: "all" }]);
+    s.helper.video(soundFrame(2, [1], 1));
+    s.helper.video(soundFrame(3, [2], 2));
+    s.helper.video(soundFrame(4, [3], 77));
+    await flush();
+    // As a viewer knows a packet: which one it is stays between the helper and the engine.
+    expect([heardBy(first), heardBy(second)]).toEqual([[soundFrame(2, [1])], [soundFrame(3, [2])]]);
+    c.push(new TextEncoder().encode(`${JSON.stringify({ kind: "hear" })}\n`));
+    expect(s.helper.ops("sounds").at(-1)!.list).toEqual([{ n: 1, kbps: 96, from: "app", app: "com.example.music" }, { n: 3, kbps: 96, from: "front" }]);
+    // What was on its way of everything is not for it any more.
+    s.helper.video(soundFrame(5, [2], 2));
+    s.helper.video(soundFrame(6, [4], 3));
+    await flush();
+    expect(heardBy(second)).toEqual([soundFrame(3, [2]), soundFrame(6, [4])]);
+    c.push(new TextEncoder().encode(`${JSON.stringify({ kind: "sound", on: false })}\n`));
+    expect(s.helper.ops("sounds").at(-1)!.list).toHaveLength(1);
+    expect(s.helper.ops("sound")).toEqual([]);
+  });
+
+  test("a stream that begins anew has the same choice, and never everything", async () => {
+    const { s } = await two();
+    says(s, "sc_1", A, { kind: "hear", app: "com.example.music" });
+    s.helper.event({ ev: "started", display: 1, width: 2880, height: 1800 });
+    expect(s.helper.ops("sounds").map((o) => o.list)).toEqual(Array(2).fill([{ n: 1, kbps: 96, from: "app", app: "com.example.music" }]));
+  });
+
+  test("the viewer is told who plays, and when its own app isn't open", async () => {
+    const { s } = await two();
+    const c = says(s, "sc_1", A, { kind: "hear", app: "com.example.music" }), d = says(s, "sc_2", B, { kind: "hear" });
+    const apps = [{ app: "com.example.music", name: "Music" }];
+    s.helper.event({ ev: "stats", soundApps: [...apps, { app: "", name: "x" }, { app: "a", name: "n".repeat(90) }, 7], soundGone: [] });
+    expect(lines(c).at(-1)!.soundFrom).toEqual({ apps: [...apps, { app: "a", name: "n".repeat(80) }] });
+    s.helper.event({ ev: "stats", soundApps: [], soundGone: [1] });
+    expect([lines(c).at(-1)!.soundFrom, lines(d).at(-1)!.soundFrom]).toEqual([{ apps: [], gone: true }, { apps: [] }]);
+  });
+
+  test("a helper that sends only everything is never asked for it in an app's place, and no app is offered", async () => {
+    const s = setup();
+    s.helper.sound = true;
+    await begin(s);
+    await until(() => s.helper.ops("start").length === 1);
+    const c = says(s, "sc_1", A, { kind: "hear", app: "com.example.music" });
+    s.helper.event({ ev: "stats" });
+    expect([s.helper.ops("sound"), s.helper.ops("sounds")]).toEqual([[], []]);
+    expect(lines(c).at(-1)).toMatchObject({ ev: "stats", sound: true });
+    expect("soundFrom" in lines(c).at(-1)!).toBe(false);
+    // It had everything before: that ends too.
+    c.push(new TextEncoder().encode(`${JSON.stringify({ kind: "sound", on: true })}\n${JSON.stringify({ kind: "hear" })}\n`));
+    expect(s.helper.ops("sound").map((o) => o.on)).toEqual([true, false]);
+  });
+
   test("a helper that knows no sound is asked for none", async () => {
     const s = setup();
     await begin(s);

@@ -82,6 +82,14 @@
 //     (`ScreenControlClip`); the person's own engine puts it on the clipboard there. A device that only watches is never sent any.
 //   * At most `SCREEN_CLIP_MAX` bytes; through a relay text alone, at most `SCREEN_CLIP_RELAY_MAX`. Its content is never written to a log.
 //
+// ## Whose sound
+//
+// A viewer hears everything the computer plays (the note `sound`), or only one app of it, or whichever app is in front there (the note `hear`). A computer that
+// can do the latter says so once a second with the apps that play something now (`soundFrom` in `ScreenControlStats`), and only to one that says so is `hear`
+// sent: an older computer, or an older engine between the two, skips that line, and then nothing is heard, never everything. The choice is the session's own:
+// two viewers of one screen each hear what they chose, and it ends with the session. An app's helper programs are the app. An app that has ended is silent
+// (`gone`), and is heard again when it is opened again.
+//
 // ## The person's own app watching ANOTHER computer (`screen.remote.*`)
 //
 // The desktop app talks only to its own engine (A). The person at A watches and drives computer B's screen through it:
@@ -119,7 +127,7 @@ export const SCREEN_FRAME_EVENT = 5;
 /** A frame of the screen link's frame format that carries one JSON `ScreenInput` (app view to engine). */
 export const SCREEN_FRAME_INPUT = 6;
 /** A frame of the screen link's frame format that carries one Opus packet of what the computer plays: 48 kHz, stereo, 20 ms, stamped by the pictures' clock.
- *  It goes on `screen.stream` between the pictures, is never acknowledged, and comes only to a viewer that asked (`sound` in `ScreenViewerNote`). */
+ *  It goes on `screen.stream` between the pictures, is never acknowledged, and comes only to a viewer that asked (`sound` or `hear` in `ScreenViewerNote`). */
 export const SCREEN_FRAME_SOUND = 7;
 /** The most a `screen.remote.watch` session may wait for its app view's attach. */
 export const SCREEN_REMOTE_ATTACH_MS = 15_000;
@@ -213,6 +221,12 @@ export type ScreenControlNotice = z.infer<typeof ScreenControlNotice>;
 export const ScreenLimit = z.enum(["relay", "shared", "preview", "encoder", "link", "busy", "quiet"]);
 export type ScreenLimit = z.infer<typeof ScreenLimit>;
 
+/** An app there, as a viewer lists and asks for it: what it is known by on that computer (a Mac: its bundle identifier), and its name for the person. */
+export const ScreenSoundApp = z.object({ app: utf16(256, 1), name: utf16(80, 1) });
+export type ScreenSoundApp = z.infer<typeof ScreenSoundApp>;
+/** The most apps a viewer is told of. */
+export const SCREEN_SOUND_APPS_MAX = 12;
+
 /** How a session runs, computer to viewer, a line of the control stream once a second while pictures are sent. Like the notice it is not a
  *  `ScreenControlEvent`: a viewer or a relaying engine that doesn't know it skips the line. A viewer that gets one may send `ScreenViewerNote`s. */
 export const ScreenControlStats = z.object({
@@ -231,6 +245,9 @@ export const ScreenControlStats = z.object({
   otherUser: z.literal(true).optional(),
   /** This computer can send what it plays (`SCREEN_FRAME_SOUND`). */
   sound: z.literal(true).optional(),
+  /** This computer can send the sound of one app, or of the one in front (`hear` in `ScreenViewerNote`): the apps that play something now, and `gone` while the
+   *  app this viewer chose isn't open there. */
+  soundFrom: z.object({ apps: z.array(ScreenSoundApp).max(SCREEN_SOUND_APPS_MAX), gone: z.literal(true).optional() }).optional(),
   /** This computer takes a paste and sends what is copied (`ScreenViewerClip`, `ScreenControlClip`). */
   clip: z.literal(true).optional(),
   /** Where the time goes there, the last second's means: from the screen's change to the encoded picture, and from sending a picture to its ack. */
@@ -252,6 +269,9 @@ export const ScreenViewerNote = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("clips") }),
   /** This viewer wants to hear the computer, or no longer. */
   z.object({ kind: z.literal("sound"), on: z.boolean() }),
+  /** This viewer wants to hear that app alone, or without `app` the one in front, whichever it is: in place of what it heard. `sound` ends it, or brings
+   *  everything again. Sent only to a computer that said `soundFrom`. */
+  z.object({ kind: z.literal("hear"), app: utf16(256, 1).optional() }),
   z.object({
     kind: z.literal("report"),
     /** Pictures drawn in a second. */
