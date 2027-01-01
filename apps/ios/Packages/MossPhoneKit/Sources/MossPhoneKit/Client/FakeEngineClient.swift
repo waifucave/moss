@@ -254,6 +254,7 @@ public actor FakeEngineClient: EngineClient {
     private var olderSettings = false
     private var nextSettingsRefusal: String?
     private var refuseSettingsList = false
+    private var refusedRead = false
     private var beforeSetting: (@Sendable () async -> Void)?
     func beforeNextSetting(_ act: @escaping @Sendable () async -> Void) { beforeSetting = act }
     private var statusLines: [String: String] = [:]               // by session id
@@ -2929,6 +2930,11 @@ public actor FakeEngineClient: EngineClient {
         return try work(&state)
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        if !refusedRead, ProcessInfo.processInfo.arguments.contains("-listRefused"),
+           request.method == "tool.permissions" || (request.method == "plugin.auth.list" && request.params.contains("mistral")) {
+            refusedRead = true
+            throw SettingsRefused(words: "That list is busy.")
+        }
         if request.method == "settings.saveFile", ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()

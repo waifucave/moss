@@ -31,6 +31,13 @@ public final class HostSettingsModel {
     private(set) var onePicks: [OnePick]?
     public private(set) var busy: Set<String> = []
     public private(set) var notes: [String: String] = [:]
+    private(set) var readNotes: [String: String] = [:]
+    private var providerRead = 0
+
+    private func reason(_ error: Error) -> String {
+        if let said = error as? SettingsRefused, !said.words.isEmpty { return engineWords(said.words) }
+        return phoneText("Couldn’t load this list. Check the linked environment.")
+    }
     /// The engine's card for the last change, until it is answered or put away.
     public var raisedCard: String?
     /// The rows whose line says to look for the card.
@@ -55,6 +62,7 @@ public final class HostSettingsModel {
 
     func reset() {
         turn += 1
+        readNotes = [:]
         checked = false; offered = false
         features = []; accounts = [:]; signingIn = []; onePicks = nil
         plugins = []; devices = []; rules = []; bots = [:]; archivedBots = []
@@ -69,7 +77,7 @@ public final class HostSettingsModel {
         let mine = turn
         if let there {
             // Of another environment only its plugins are looked at from here.
-            if let read = try? await client.host(.plugins(there: there)), mine == turn { plugins = read }
+            await read(.plugins(there: there), row: "pages") { plugins = $0 }
             if mine == turn { checked = true }
             return
         }
@@ -80,11 +88,15 @@ public final class HostSettingsModel {
             let read = try await (list, paired, kept)
             guard mine == turn else { return }
             (plugins, devices, rules) = read
+            readNotes["pages"] = nil
             offered = true
         } catch is HostSettingsNotOffered {
             guard mine == turn else { return }
             offered = false
+            readNotes["pages"] = phoneText(HostSettingsNotOffered.line)
         } catch {
+            guard mine == turn, !Task.isCancelled else { return }
+            readNotes["pages"] = reason(error)
             // Offline or reconnecting: the last read stays.
         }
         guard mine == turn else { return }
@@ -101,15 +113,22 @@ public final class HostSettingsModel {
         if providers != nil { await loadProviders() }
     }
 
-    private func read<A>(_ request: HostRequest<A>, _ keep: (A) -> Void) async {
+    private func read<A>(_ request: HostRequest<A>, row: String? = nil, _ keep: (A) -> Void) async {
         let mine = turn
-        guard let answer = try? await client.host(request), mine == turn else { return }
-        keep(answer)
+        do {
+            let answer = try await client.host(request)
+            guard mine == turn, !Task.isCancelled else { return }
+            if let row { readNotes[row] = nil }
+            keep(answer)
+        } catch {
+            guard mine == turn, !Task.isCancelled, let row else { return }
+            readNotes[row] = reason(error)
+        }
     }
     func offers(_ feature: String) -> Bool { features.contains(feature) }
 
     func loadAccount(_ environment: String) async {
-        await read(.account(on: environment.isEmpty ? nil : environment)) {
+        await read(.account(on: environment.isEmpty ? nil : environment), row: "account:" + environment) {
             accounts[environment] = $0
             if $0.signedIn { signingIn.remove(environment) }
         }
@@ -133,36 +152,47 @@ public final class HostSettingsModel {
         await loadOnePicks()
     }
 
-    public func loadMuted() async { await read(.muted) { muted = $0 } }
+    public func loadMuted() async { await read(.muted, row: "muted") { muted = $0 } }
     public func loadTools() async {
-        await read(.tools) { tools = $0.filter { !$0.waits }; waitingTools = $0.filter(\.waits) }
+        await read(.tools, row: "tools") { tools = $0.filter { !$0.waits }; waitingTools = $0.filter(\.waits) }
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if app == .moss, let list = try? await client.bots() { bots = Dictionary(list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
     }
-    public func loadSignIns(_ plugin: String) async { await read(.serviceSignIns(plugin, there: there)) { signIns[plugin] = $0 } }
-    public func loadSecrets() async { if app == .moss { await read(.secrets) { secrets = $0 } } }
+    public func loadSignIns(_ plugin: String) async { await read(.serviceSignIns(plugin, there: there), row: "signIn:" + plugin) { signIns[plugin] = $0 } }
+    public func loadSecrets() async { if app == .moss { await read(.secrets, row: "secrets") { secrets = $0 } } }
 
     /// Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time.
     public func loadProviders() async {
         let mine = turn
         let client = self.client
+        providerRead += 1
+        let read = providerRead
         let on = plugins.filter(\.enabled)
+        var problem: String?
         var found: [KeylessProvider] = []
         for start in stride(from: 0, to: on.count, by: 8) {
             let some = Array(on[start..<min(start + 8, on.count)])
-            await withTaskGroup(of: [KeylessProvider].self) { group in
+            await withTaskGroup(of: Result<[KeylessProvider], Error>.self) { group in
                 for p in some {
                     group.addTask {
-                        guard let signIns = try? await client.host(HostRequest.signIns(p.id)) else { return [] }
-                        return signIns.filter { !$0.stored }.map { s in
-                            KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name, onComputer: s.onComputer, saved: s.saved)
-                        }
+                        do {
+                            let signIns = try await client.host(HostRequest.signIns(p.id))
+                            return .success(signIns.filter { !$0.stored }.map { s in
+                                KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name, onComputer: s.onComputer, saved: s.saved)
+                            })
+                        } catch { return .failure(error) }
                     }
                 }
-                for await rows in group { found += rows }
+                for await result in group {
+                    switch result {
+                    case .success(let rows): found += rows
+                    case .failure(let error): if problem == nil { problem = reason(error) }
+                    }
+                }
             }
-            guard mine == turn, !Task.isCancelled else { return }
+            guard mine == turn, read == providerRead, !Task.isCancelled else { return }
         }
+        readNotes["providers"] = problem
         providers = found.sorted { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) }
     }
 

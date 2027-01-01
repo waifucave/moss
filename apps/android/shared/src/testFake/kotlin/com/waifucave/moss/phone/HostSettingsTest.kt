@@ -332,6 +332,41 @@ class HostSettingsTest {
     }
     private fun press(vararg tags: String) = tags.forEach { compose.onNodeWithTag(it).performScrollTo().performClick(); compose.waitForIdle() }
 
+    private fun missingList(method: String) {
+        val engine = FakeEngineClient(Scenario.quiet)
+        var first = true
+        val client = object : EngineClient by engine {
+            override suspend fun <T> host(request: HostRequest<T>): T {
+                if (first && request.method == method && (method != "plugin.auth.list" || request.params.optString("id") == "moss/model-mistral")) {
+                    first = false
+                    throw SettingsRefused("That list is busy.")
+                }
+                return engine.host(request)
+            }
+        }
+        val model = SettingsModel(client, "1")
+        compose.setContent { MossTheme { SettingsScreen(model, "MOSS", {}, {}) } }
+        compose.waitForIdle()
+    }
+
+    @Test fun aPartialListKeepsTheRowsItHasAndCanBeReadAgain() {
+        missingList("plugin.auth.list")
+        press("settings-tab-keys", "settings-add-provider")
+        compose.onNodeWithText("That list is busy.").assertExists()
+        compose.onNodeWithTag("settings-provider-moss/model-mistral#0").assertDoesNotExist()
+        press("settings-read-again")
+        compose.onNodeWithTag("settings-provider-moss/model-mistral#0").assertExists()
+        compose.onNodeWithText("That list is busy.").assertDoesNotExist()
+    }
+
+    @Test fun toolsCanBeReadAgainAfterARefusal() {
+        missingList("tool.permissions")
+        press("settings-tab-tools")
+        compose.onNodeWithText("That list is busy.").assertExists()
+        press("settings-read-again")
+        compose.onNodeWithTag("settings-tools-web").assertExists()
+    }
+
     @Test fun removingAPluginShowsTheEnginesOneCardOverSettings() {
         show()
         press("settings-tab-plugins", "settings-plugin-weather", "settings-plugin-remove")
