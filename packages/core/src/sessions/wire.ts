@@ -22,6 +22,7 @@
 // | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
 // | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
 // | inputs a turn took after its end         | `message_delivery`, `taken`                                    |
+// | inputs that went out to the model        | `message_delivery`, `taken`                                    |
 // | a message a bot took back                | `message_delivery`, `not_delivered`, `takenBack`               |
 // | the person's reaction given to the bot   | none: its `message_reaction` was shown as it was made          |
 // | a status change                          | none: it reaches clients as `session_changed`                  |
@@ -46,7 +47,7 @@ import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
 import { saidOfAnyWait } from "../local-model/load-status";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
-import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
+import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_SENT_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
 export type WireEvent = { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown };
 
@@ -322,9 +323,9 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "turn_started": {
       // The messages it takes: the record's own list, or (a log written before it) the input it started with, by that input's
       // record (for a message put back in line, its put-back record's seq, not the first one's).
-      const body = record as { takes?: unknown; inputSeq?: unknown };
+      const body = record as { takes?: unknown; inputSeq?: unknown; tellsSent?: unknown };
       const takes = messageSeqs(body.takes) ?? messageSeqs([body.inputSeq]);
-      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }) };
+      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }), ...(body.tellsSent === true ? { tellsSent: true } : {}) };
     }
     case "turn_ended":
       return {
@@ -359,10 +360,10 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
         return { type: "note", ...envelope, from: { kind: "core" }, label: "Saved secret", text: name.data };
       }
       if (record.event.type === APPROVED_RUN_STARTED_EVENT) return opts.kind === "bot" && opts.botsOwn !== true ? undefined : approvedRunNote(record.event, envelope);
-      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
+      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT || record.event.type === INPUTS_SENT_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
         if (messages === undefined) return undefined;
-        if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
+        if (record.event.type !== INPUTS_DROPPED_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }), ...(record.event["takenBack"] === true ? { takenBack: true } : {}) };
       }

@@ -193,7 +193,10 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     expect(projectRecord(back, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 9, sessionId: "b_alpha", ts: 1, messages: [4], state: "waiting" });
     const taken: SessionRecord = { type: "driver", seq: 10, sessionId: "b_alpha", ts: 2, event: { type: "inputs_withdrawn", orders: [4, 6] } };
     expect(projectRecord(taken, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 10, sessionId: "b_alpha", ts: 2, messages: [4, 6], state: "taken" });
-    for (const e of [projectRecord(back, { kind: "bot" })!, projectRecord(taken, { kind: "bot" })!]) expect(MossSessionEvent.safeParse(e).success).toBe(true);
+    // One that went out to the model reads the same: what an older client knows.
+    const sent: SessionRecord = { type: "driver", seq: 11, sessionId: "b_alpha", ts: 3, event: { type: "inputs_sent", orders: [4] } };
+    expect(projectRecord(sent, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 11, sessionId: "b_alpha", ts: 3, messages: [4], state: "taken" });
+    for (const e of [projectRecord(back, { kind: "bot" })!, projectRecord(taken, { kind: "bot" })!, projectRecord(sent, { kind: "bot" })!]) expect(MossSessionEvent.safeParse(e).success).toBe(true);
   });
 
   test("a driver's own message_delivery never reaches clients; a log written before turn_started named its messages reads its input's seq", () => {

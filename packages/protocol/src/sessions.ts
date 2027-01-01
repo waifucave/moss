@@ -1980,8 +1980,9 @@ export const MESSAGE_DELIVERY_MAX = 1_000;
 const MessageSeq = z.number().int().nonnegative();
 
 /** A change to how messages already shown stand (lead L10, M6), naming each by the seq of the event it was first shown as (a
- *  message put back in line keeps that seq). `taken`: the model has them now (a turn that was running took them after its
- *  end was recorded); `waiting`: put back in line (the turn they were handed to ended before the model read them), they wait
+ *  message put back in line keeps that seq). `taken`: the model has them now (the request that
+ *  holds them has gone out to its provider, or to the model on that computer, in a turn whose start said `tellsSent`; or a turn that was running took them
+ *  after its end was recorded); `waiting`: put back in line (the turn they were handed to ended before the model read them), they wait
  *  for the next turn; `not_delivered`: dropped from the line (the session's turn failed, or it was stopped, or it was a note
  *  for an agent that takes no notes while it works: one sent during a turn, or held for a turn that then started without it), and `why`
  *  says why; the sender of each, when another session sent it, is told so in its own conversation ("Not delivered"). A message
@@ -2001,8 +2002,9 @@ export const MessageDeliveryEvent = sessionEvent("message_delivery", {
 export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
 /** The field `turn_started` gains (lead L10, M6): the messages the turn starts with, by the seq of the event each was first
  *  shown as: the one that started it, then the notes that waited for it. Absent on a log written before it was (the turn then
- *  started with the oldest message waiting). */
-export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX).optional() });
+ *  started with the oldest message waiting). `tellsSent`: the start says only that they no longer wait; a `message_delivery` `taken` says when the model has
+ *  them, and none comes for a request that never went out. Without it (an older log or environment, an agent that can't tell) the start means both. */
+export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX).optional(), tellsSent: z.literal(true).optional() });
 
 /** A coding agent a bot started, in the bot's conversation at the moment it is up: its session, which agent and where. A client draws the
  *  session's card from it, whether or not the bot points to it; how the session stands now is its own (`session.list`). A start that

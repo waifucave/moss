@@ -37,6 +37,8 @@ public actor FakeEngineClient: EngineClient {
         case readme, readmeCard
         case paleRail
         case seenSpacing
+        /// The same conversation as its newest message's turn begins; its request goes out a while later.
+        case seenLater
         case headerFade
         case bottomEdge
         /// Paired, and Alpha's turn is running (status line, Stop showing).
@@ -333,7 +335,7 @@ public actor FakeEngineClient: EngineClient {
             if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
                 botList[i].face = BotFaceSpec(shape: "tile", color: "ink", eyes: "round", seed: 70)
             }
-        case .seenSpacing:
+        case .seenSpacing, .seenLater:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             let rows = [
@@ -345,6 +347,11 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
             ]
             conversations["s_alpha"] = rows
+            if scenario == .seenLater {
+                conversations["s_alpha"]?.removeLast()
+                conversations["s_alpha"]?[4].delivery = nil
+                statusLines["s_alpha"] = "Alpha is thinking"
+            }
             conversations["c1"] = rows.map { row in
                 var copy = row
                 if copy.role == .bot { copy.role = .agent }
@@ -3163,10 +3170,16 @@ public actor FakeEngineClient: EngineClient {
         if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
         if ProcessInfo.processInfo.arguments.contains("-comesWhileSpeaking"), !playing { playing = true; Task { await comesWhileSpeaking() } }
         if scenario == .computer { Task { await playComputer() } }
+        if scenario == .seenLater, !playing, !ProcessInfo.processInfo.arguments.contains("-stillMotion") { playing = true; Task { try? await Task.sleep(for: .seconds(15)); wentOut("seen5", in: "s_alpha") } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+    /// Tests: the request that holds a message went out.
+    public func wentOut(_ id: String, in session: String) {
+        if let i = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[i].delivery = .taken }
+        emit(.delivered(subject: session, id: id, mark: .taken))
+    }
 
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false

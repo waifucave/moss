@@ -19,6 +19,24 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(t.mark(12), .taken)
     }
 
+    /// An environment that tells the two apart: a turn's start ends the waiting, and the message is seen once its request went out.
+    func testAMessageIsSeenOnceItsRequestWentOut() {
+        var t = DeliveryTracker()
+        t.message(seq: 12, queued: true)
+        t.message(seq: 13, queued: false)
+        XCTAssertEqual(t.turnStarted([12, 13], at: 14, tellsSent: true), [MarkChange(seq: 12, mark: nil)])
+        XCTAssertNil(t.mark(12))
+        XCTAssertNil(t.mark(13))
+        XCTAssertEqual(t.delivery([12, 13], .taken, why: nil, at: 15), [MarkChange(seq: 12, mark: .taken), MarkChange(seq: 13, mark: .taken)])
+        // Back in line and out again: its second request says so anew.
+        _ = t.delivery([13], .waiting, why: nil, at: 16)
+        XCTAssertEqual(t.turnStarted([13], at: 17, tellsSent: true), [MarkChange(seq: 13, mark: nil)])
+        XCTAssertEqual(t.mark(12), .taken)
+        // Paged back to later, the turn's start changes nothing that came after it.
+        XCTAssertTrue(t.turnStarted([12, 13], at: 14, tellsSent: true).isEmpty)
+        XCTAssertEqual(t.mark(12), .taken)
+    }
+
     func testOnlyExplicitlyTakenNewestBotMessageSaysSeen() {
         var t = DeliveryTracker()
         XCTAssertNil(t.message(seq: 4, queued: false))

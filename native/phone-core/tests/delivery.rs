@@ -85,10 +85,10 @@ fn a_turn_started_names_the_messages_it_starts_with() {
         if let Some(m) = m { v["messages"] = m; }
         engine::session_item(&v).unwrap().kind
     };
-    assert_eq!(started(Some(json!([12, 15]))), ItemKind::TurnStarted { messages: vec![12, 15] });
-    assert_eq!(started(None), ItemKind::TurnStarted { messages: vec![] }, "a log written before the field");
-    assert_eq!(started(Some(json!("x"))), ItemKind::TurnStarted { messages: vec![] });
-    assert_eq!(started(Some(json!([{ "seq": 3 }, "no"]))), ItemKind::TurnStarted { messages: vec![3] });
+    assert_eq!(started(Some(json!([12, 15]))), ItemKind::TurnStarted { messages: vec![12, 15], tells_sent: false });
+    assert_eq!(started(None), ItemKind::TurnStarted { messages: vec![], tells_sent: false }, "a log written before the field");
+    assert_eq!(started(Some(json!("x"))), ItemKind::TurnStarted { messages: vec![], tells_sent: false });
+    assert_eq!(started(Some(json!([{ "seq": 3 }, "no"]))), ItemKind::TurnStarted { messages: vec![3], tells_sent: false });
 }
 
 #[test]
@@ -117,4 +117,16 @@ fn an_agent_a_bot_started_decodes_with_its_session() {
     );
     assert_eq!(opened(json!({ "agent": "c_abc12345" })), ItemKind::AgentOpened { agent: "c_abc12345".into(), backend: None, computer: None, title: None });
     assert!(matches!(opened(json!({ "backend": "codex" })), ItemKind::Other { .. }), "no session to open");
+}
+
+#[test]
+fn a_turn_says_whether_the_model_having_its_messages_is_told_apart() {
+    let started = |tells: serde_json::Value| {
+        let v = json!({ "type": "turn_started", "seq": 31, "sessionId": "s1", "ts": 9, "messages": [12], "tellsSent": tells });
+        engine::session_item(&v).expect("a start is an item").kind
+    };
+    assert_eq!(started(json!(true)), ItemKind::TurnStarted { messages: vec![12], tells_sent: true });
+    for other in [json!(false), json!("yes"), json!(null)] {
+        assert_eq!(started(other), ItemKind::TurnStarted { messages: vec![12], tells_sent: false });
+    }
 }

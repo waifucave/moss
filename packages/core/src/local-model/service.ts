@@ -24,6 +24,7 @@ import { MOSS_LOCAL_MODEL, type LocalModelFacts } from "./model";
 import { whyNotNow } from "./moment";
 import { attachedPicture } from "./pictures";
 import { clearReading, readingDir, setForgetting } from "./reading";
+import { localSent } from "./sent";
 import { EngineStarts } from "./starts";
 import { localModelFolders, modelFilesOf } from "./where";
 import { computerMemory, createLocalEngine, LOCAL_ENGINE, LOCAL_ENGINE_IDLE_MS, LocalEngineError, localModelCatalog, memoryRefusal, openLocalEngineDoor, type LocalEngine, type LocalEngineDoor, type LocalEngineOptions } from "@waifucave/clover-provider-runtime";
@@ -319,7 +320,9 @@ export class LocalModelService {
       this.#engine?.forgetAll();
       return;
     }
-    this.#door ??= await openLocalEngineDoor(this.#startable(this.#engine!), { picture: attachedPicture });
+    // (`sent`: an SDK before 0.0.172 doesn't know it, and never calls it.)
+    const hears = { picture: attachedPicture, sent: localSent };
+    this.#door ??= await openLocalEngineDoor(this.#startable(this.#engine!), hears);
     this.#catalog ??= this.#describe(this.#engine!);
     setLocalModel({ model: now.model, name: now.name, baseUrl: this.#door.baseUrl, addressOf: this.#door.addressOf, ...this.#catalog });
   }
