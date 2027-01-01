@@ -357,8 +357,8 @@ class BotFigureInTheAppTest {
         compose.runOnUiThread { m.open() }
         compose.waitUntil(20_000) { compose.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty() && pages.isNotEmpty() }
         compose.runOnUiThread { pages.last().stands() }
-        // (What a change brings goes through the app's main loop, which a test lets run; a test before this one can have left that loop's own word of it undone.)
-        fun after(what: () -> Unit): Boolean { compose.runOnUiThread(what); repeat(6) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }; return m.paused }
+        // (What a change brings goes through the app's main loop, which a test lets run.)
+        fun after(what: () -> Unit): Boolean { compose.runOnUiThread(what); repeat(6) { compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }; return m.paused }
         val page = android.view.View(compose.activity)
         assertFalse("seen", after {})
         assertFalse("a sheet at the foot leaves her in sight", after { FaceCover.lies(page, Rect(0f, 900f, 5_000f, 9_000f)) })
@@ -382,7 +382,7 @@ class BotFigureInTheAppTest {
             androidx.compose.runtime.LaunchedEffect(scrolled) { if (scrolled) list.scroll { kotlinx.coroutines.awaitCancellation() } }
             HoldsWhileScrolled(shown.first, list, shown.second) { kotlinx.coroutines.delay(apart); asked++; at += apart * 1_000_000; at }
         }
-        fun goes(ms: Long, what: () -> Unit = {}) { compose.runOnUiThread(what); repeat((ms / 100).toInt()) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() } }
+        fun goes(ms: Long, what: () -> Unit = {}) { compose.runOnUiThread(what); repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() } }
         fun stands(m: BotFigureModel, f: ScrollFrames): PageDouble { val before = pages.size; compose.runOnUiThread { shown = m to f; m.open() }; compose.waitUntil(20_000) { goes(100); pages.size > before }; goes(200) { pages.last().stands() }; return pages.last() }
         fun PageDouble.holds() = told.lastOrNull { it["type"] == "hold" }?.getBoolean("on") == true
 

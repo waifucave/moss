@@ -791,7 +791,12 @@ fun ConversationScreen(
                                             returnLine = null
                                         }
                                     }
-                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer { this.alpha = alpha }
+                                    // (A new one comes up from behind its message, and shows on the way.)
+                                    val came = remember { item.m.cameAt }
+                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer {
+                                        room?.now
+                                        this.alpha = alpha * if (room == null || came == null) 1f else ((Uptime.now() - came) / 300f).coerceIn(0f, 1f)
+                                    }
                                         .focusRequester(line).focusProperties { canFocus = !threadOpen },
                                         open = if (item.m.message == null) null else ({
                                             scope.launch {
