@@ -122,7 +122,6 @@ struct PhotoPanel: View {
     var body: some View {
         SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0)
             .id(searches)
-            .modifier(TriedHeight(way: Self.way))
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
             .animation(motion, value: ready)
@@ -151,15 +150,6 @@ struct PhotoPanel: View {
             .task { try? await Task.sleep(for: .milliseconds(500)); heard = true }
     }
 
-    /// For one measurement only: how Apple's picker comes to three in a row.
-    static let way: String = { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-photoWay").flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } ?? "" }()
-    private struct TriedHeight: ViewModifier {
-        let way: String
-        func body(content: Content) -> some View {
-            if let h = ["tall": 620.0, "mid": 460.0][way] { Color.clear.overlay(alignment: .top) { content.frame(height: h) } } else { content }
-        }
-    }
-
     /// The colour as a fixed one: the system's own blue counts as none given for Apple's picker, which then takes the app's accent.
     private var mark: UIColor { UIColor(cgColor: UIColor(tint).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)).cgColor) }
     private func turn() { withAnimation(motion) { if tall { pulled = false; writing = false; search = nil } else { pulled = true } } }
@@ -167,9 +157,9 @@ struct PhotoPanel: View {
     private var handle: some View {
         Capsule().fill(.white).frame(width: 52, height: 5).shadow(color: .black.opacity(0.35), radius: 3)
             .padding(.top, 7).frame(width: 150, height: 44, alignment: .top).contentShape(.rect)
-            // A press on the handle itself is never the photo's under it. Apple's picker runs outside the app and takes every touch where the app draws nothing: so a breath of colour.
+            // A press on the handle itself is never the photo's under it. Apple's picker runs outside the app and takes every touch where the app draws nothing: so a breath of the card's own colour.
             .overlay(alignment: .top) {
-                Button(action: turn) { Color.black.opacity(0.01).frame(width: 76, height: 44).contentShape(.rect) }.buttonStyle(.plain)
+                Button(action: turn) { Theme.cardGround.opacity(0.01).frame(width: 76, height: 44).contentShape(.rect) }.buttonStyle(.plain)
                     .accessibilityLabel(tall ? phoneText("Show fewer photos") : phoneText("Show more photos")).accessibilitySortPriority(1)
             }
             .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { pull = -$0.translation.height }.onEnded { drag in
@@ -275,64 +265,46 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         var search: String?
         var tall = false
         var most: Int
-        /// At a keyboard's height the picker sets five small photos in a row; once closer it is three, and once closer again a single one. It hears that only when it has come
-        /// up, and its view is empty until then; a step that comes while another runs is lost. As long as Apple's note about private access isn't answered it has three by itself. It doesn't say how
-        /// many it shows: so it is brought as close as it goes, with more steps than that takes, and from there one back. Then it is shown.
+        /// At a keyboard's height the picker sets five small photos in a row; once closer it is three, and once closer again a single one. It hears that only when it has come up, which its
+        /// view shows by what it then holds: within a moment on a phone, after ten seconds on a busy machine. A step that comes while another runs is lost. As long as Apple's note about
+        /// private access isn't answered it has three by itself, and it doesn't say how many it shows: until a photo was picked here once it is brought as close as it goes, and from there
+        /// one back. Then it is shown. (One that hasn't come after fifteen seconds is shown as it is: it says itself that it loads, or what is wrong.)
         func opens(_ p: PHPickerViewController) {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }
                 let began = ContinuousClock.now
-                if !PhotoPanel.way.isEmpty {
-                    // What the picker's view holds, each time that changes, with the time.
-                    view.ready = true
-                    func signs(_ v: UIView, _ n: Int = 0) -> String { "\(n)\(type(of: v))\(v.isHidden ? "-" : "")\(v.alpha < 1 ? "~" : "")\(Int(v.frame.width))x\(Int(v.frame.height)).\(v.layer.sublayers?.count ?? 0) " + v.subviews.map { signs($0, n + 1) }.joined() }
-                    var said = "", last = ""
-                    let way = PhotoPanel.way
-                    var stepped = false
-                    for _ in 0..<600 {
-                        guard let p else { return }
-                        let now = signs(p.view) + "children \(p.children.map { String(describing: type(of: $0)) })", at = ContinuousClock.now - began
-                        if now != last { last = now; said += "[\(at.formatted(.units(allowed: [.milliseconds])))] \(now)"; p.view.accessibilityIdentifier = "up after " + said }
-                        if way == "one", !stepped, at > .seconds(12) { stepped = true; p.zoomIn() }
-                        try? await Task.sleep(for: .milliseconds(40))
-                    }
-                    return
-                }
-                for _ in 0..<125 {
-                    try? await Task.sleep(for: .milliseconds(40))
+                while true {
                     guard let p else { return }
                     if deep(p.view) > 2 { break }
+                    if ContinuousClock.now - began > .seconds(15) { view.ready = true }
+                    try? await Task.sleep(for: .milliseconds(40))
                 }
-                let up = ContinuousClock.now
-                try? await Task.sleep(for: .milliseconds(view.again ? 450 : 250))
-                // Told before it had come up it can miss its colour, and shows its checks in the app's own.
+                // A phone that is slow to bring it up is slow in the rest too.
+                let took = ContinuousClock.now - began, pause = min(.milliseconds(1500), max(.milliseconds(view.again ? 450 : 250), took / 6))
+                try? await Task.sleep(for: pause)
+                // Told before it had come up it misses its colour, and shows its checks in the app's own.
                 p?.view.tintColor = nil
                 p?.view.tintColor = view.tint
-                func step(_ go: (PHPickerViewController) -> Void) async {
-                    if let p { go(p) }
-                    try? await Task.sleep(for: .milliseconds(250))
+                p?.zoomIn()
+                try? await Task.sleep(for: pause)
+                if !UserDefaults.standard.bool(forKey: Self.used) {
+                    for _ in 0..<2 {
+                        p?.zoomIn()
+                        try? await Task.sleep(for: pause)
+                    }
+                    p?.zoomOut()
+                    try? await Task.sleep(for: pause)
                 }
-                // Once up it listens soon on a quick phone and late on a slow one: for as long as twice what it took to come up, a second at least, four at most.
-                let way = PhotoPanel.way
-                if !way.isEmpty {
-                    if way == "one" { try? await Task.sleep(for: .seconds(3)); p?.zoomIn() }
-                    if way == "slow" { for _ in 0..<3 { p?.zoomIn(); try? await Task.sleep(for: .seconds(1)) }; p?.zoomOut(); try? await Task.sleep(for: .seconds(1)) }
-                    p?.view.tintColor = nil
-                    p?.view.tintColor = view.tint
-                    p?.view.accessibilityIdentifier = "up after \(up - began)"
-                    view.ready = true
-                    return
-                }
-                let end = up + min(.seconds(4), max(.seconds(1), (up - began) * 2))
-                repeat { await step { $0.zoomIn() } } while ContinuousClock.now < end
-                await step { $0.zoomOut() }
                 view.ready = true
             }
         }
+        /// A photo was picked here once: so Apple's note was answered.
+        static let used = "photos.used"
         init(_ view: SystemPhotos) { self.view = view; most = view.most }
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             let now = results.compactMap { r in r.assetIdentifier.map { view.photo($0, r.itemProvider) } }
             sent = now.map(\.id)
+            if !now.isEmpty { UserDefaults.standard.set(true, forKey: Self.used) }
             let taken = Set(view.pick(now).map(\.id)), refused = sent.filter { !taken.contains($0) }
             if !refused.isEmpty { sent.removeAll { refused.contains($0) }; picker.deselectAssets(withIdentifiers: refused) }
         }

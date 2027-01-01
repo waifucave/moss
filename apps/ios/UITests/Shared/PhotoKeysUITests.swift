@@ -51,6 +51,9 @@ final class PhotoKeysUITests: XCTestCase {
     }
     /// Apple's own note about what an app sees stands over the photos the first time.
     private func answersTheNote() {
+        // (On a busy machine Apple's picker takes ten seconds and more to come up.)
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 60), "the photos have come")
         let ok = app.buttons["OK"].firstMatch
         if ok.waitForExistence(timeout: 8) {
             let had = carried, place = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: card.frame.midX, dy: card.frame.minY + card.frame.height * 0.61))
@@ -139,8 +142,7 @@ final class PhotoKeysUITests: XCTestCase {
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
         XCTAssertEqual(carried, 1)
         openPhotos()
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20))
-        Thread.sleep(forTimeInterval: 2)
+        answersTheNote()
         picture("again")
         press(1)
         holds("it was known as picked") { self.carried == 0 }
@@ -186,6 +188,7 @@ final class PhotoKeysUITests: XCTestCase {
         XCTAssertTrue(keys.waitForNonExistence(timeout: 5))
         // (As high as the keyboard, which has now stood here: before it was its usual height.)
         holds("they are as low as before") { abs(self.card.frame.height - low) < 24 }
+        XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 60))
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), "all photos are there again")
         Thread.sleep(forTimeInterval: 1.5)
         picture("searched")
@@ -251,28 +254,6 @@ final class PhotoKeysUITests: XCTestCase {
             launch(["-controls", "photos"] + dark, language: "ja")
             XCTAssertTrue(card.waitForExistence(timeout: 40))
             try shot("japanese")
-        }
-    }
-
-    func testWaysFirst() { ways(["none", "none", "tall", "mid"]) }
-    func testWaysSecond() { ways(["none", "one", "tall", ""]) }
-    private func ways(_ all: [String]) {
-        continueAfterFailure = true
-        executionTimeAllowance = 600
-        for (turn, way) in all.enumerated() {
-            launch(way.isEmpty ? [] : ["-photoWay", way])
-            openPhotos()
-            let opened = Date(), ok = app.buttons["OK"].firstMatch
-            var note = false
-            while Date().timeIntervalSince(opened) < (turn == 0 ? 40 : 20), !note { note = ok.exists; Thread.sleep(forTimeInterval: 0.5) }
-            if note {
-                print("IW WAY \(way) \(turn) note after \(Date().timeIntervalSince(opened))")
-                picture("note-\(way)-\(turn)"); ok.tap(); print("IW WAY \(way) \(turn) note gone \(ok.waitForNonExistence(timeout: 4))")
-                Thread.sleep(forTimeInterval: 3)
-            }
-            let up = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'up after'")).firstMatch
-            for part in (up.exists ? up.identifier : "-").split(separator: "[") { print("IW WAY \(way) \(turn) \(part.prefix(360))") }
-            picture("way-\(way)-\(turn)")
         }
     }
 
