@@ -68,6 +68,11 @@ final class PhotoKeysUITests: XCTestCase {
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         Thread.sleep(forTimeInterval: 1.5)
     }
+    /// Lowered, Apple's picker gets its three again as soon as it has its height: a moment on a phone, some seconds here.
+    private func standThree() {
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 30))
+    }
     /// The photo at this place, three in a row. What Apple's picker says of a photo's place and size counts from its own corner and can be of an earlier moment,
     /// so it is pressed where it is drawn: with five in a row the sixth, and the second one of the second row, would be no photo there.
     private func press(_ n: Int) {
@@ -150,7 +155,7 @@ final class PhotoKeysUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         app.buttons["Show fewer photos"].tap()
         XCTAssertTrue(app.buttons["Show more photos"].waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 2)
+        standThree()
         picture("low-picked")
         press(1)
         holds("it was known as picked") { self.carried == 0 }
@@ -209,7 +214,7 @@ final class PhotoKeysUITests: XCTestCase {
         picture("up")
         app.buttons["Show fewer photos"].tap()
         holds("and low again") { abs(self.card.frame.height - after) < 2 }
-        Thread.sleep(forTimeInterval: 1.5)
+        standThree()
         picture("low")
         press(5)
         holds("still three in a row: the sixth ends the second one") { self.carried == 1 }
@@ -256,6 +261,7 @@ final class PhotoKeysUITests: XCTestCase {
                 try shot(what + "-up")
                 XCTAssertLessThanOrEqual(field.frame.maxY, card.frame.minY + 1, "the message box keeps its room over them")
                 app.buttons["Show fewer photos"].tap()
+                standThree()
                 try shot(what + "-low")
                 app.buttons["Search photos"].tap()
                 XCTAssertTrue(keys.waitForExistence(timeout: 10))

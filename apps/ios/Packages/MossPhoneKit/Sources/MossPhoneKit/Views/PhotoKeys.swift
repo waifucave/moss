@@ -98,6 +98,8 @@ struct PhotoPanel: View {
     /// Apple's picker keeps what it found when it is told to look for nothing: after a search another one takes its place.
     @State private var searches = 0
     @State private var ready = false
+    /// It has come up, and was told its colour.
+    @State private var told = false
     /// How high the page is without the keys: a search brings them up, and the page's own measure may shrink for them.
     @State private var room: CGFloat = 0
     /// The phone's own corner, less the gap to it, so both run side by side. A screen with square corners has none to run beside: as at the top.
@@ -121,13 +123,13 @@ struct PhotoPanel: View {
     private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
-        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, search: words, again: searches > 0)
+        SystemPhotos(picked: picked, ready: $ready, told: $told, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0)
             .id(searches)
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
             .animation(motion, value: ready)
-            // What is found stands over the keys.
-            .padding(.bottom, max(0, underKeys - Self.gap))
+            // What is found stands over the keys. (Apple's picker hears of its colour only together with a new size: come up, it gets one point more.)
+            .padding(.bottom, max(0, underKeys - Self.gap) + (told ? 0 : 1))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.cardGround)
             .overlay(alignment: .top) { handle }
@@ -138,7 +140,7 @@ struct PhotoPanel: View {
             .padding(.horizontal, Self.gap).padding(.bottom, Self.gap)
             .frame(height: height)
             .onChange(of: bounds.size, initial: true) { was, now in if was.width != now.width || now.height > room { room = now.height } }
-            .onChange(of: words) { was, now in if was != nil, now == nil { ready = false; searches += 1 } }
+            .onChange(of: words) { was, now in if was != nil, now == nil { ready = false; told = false; searches += 1 } }
             // The chat's end goes along with the card's top.
             .onChange(of: writing, initial: true) { looks = writing }
             .onChange(of: tall) { NotificationCenter.default.post(name: PhotoKeys.resized, object: nil) }
@@ -209,12 +211,15 @@ private struct SystemPhotos: UIViewControllerRepresentable {
     let picked: [PickedPhoto]
     /// It has come up and can be shown.
     @Binding var ready: Bool
+    @Binding var told: Bool
     let most: Int
     let pick: ([PickedPhoto]) -> [PickedPhoto]
     let photo: (String, NSItemProvider) -> PickedPhoto
     /// The picker lets one more be pressed than the message takes: that one is refused in words, as a file too many is. (With none, any number could be.)
     private var limit: Int { most + 1 }
     let tint: UIColor
+    /// Pulled up. Back at the keyboard's height Apple's picker forgets its three.
+    let tall: Bool
     let search: String?
     /// It comes after a search, while the card may still be on its way down.
     let again: Bool
@@ -242,6 +247,10 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         if p.view.tintColor != tint { p.view.tintColor = tint }
         let gone = c.sent.filter { id in !picked.contains { $0.id == id } }
         if !gone.isEmpty { c.sent.removeAll { gone.contains($0) }; p.deselectAssets(withIdentifiers: gone) }
+        if c.tall != tall {
+            c.tall = tall
+            if !tall { c.lowered(p) }
+        }
         if c.search != search || c.most != most {
             c.search = search; c.most = most
             var now = PHPickerConfiguration.Update()
@@ -258,10 +267,11 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         var sent: [String] = []
         var search: String?
         var most: Int
-        /// At a keyboard's height the picker sets five small photos in a row; once closer it is three, and once closer again a single one. It hears that only when it has come up, which its
-        /// view shows by what it then holds: within a moment on a phone, after ten seconds on a busy machine. A step that comes while another runs is lost. As long as Apple's note about
-        /// private access isn't answered it has three by itself, and it doesn't say how many it shows: until a photo was picked here once it is brought as close as it goes, and from there
-        /// one back. Then it is shown, and it keeps its three at any height. (One that hasn't come after fifteen seconds is shown as it is: it says itself that it loads, or what is wrong.)
+        var tall = false
+        /// How long a step takes here: a phone that is slow to bring the picker up is slow in the rest too.
+        private var pause = Duration.milliseconds(500)
+        /// The picker's view shows by what it holds that it has come up: within a moment on a phone, after ten seconds on a busy machine. Before that it hears nothing. Then it is made to
+        /// show three in a row, and shown. (One that hasn't come after fifteen seconds is shown as it is: it says itself that it loads, or what is wrong.)
         func opens(_ p: PHPickerViewController) {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }
@@ -272,24 +282,41 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                     if ContinuousClock.now - began > .seconds(15) { view.ready = true }
                     try? await Task.sleep(for: .milliseconds(40))
                 }
-                // A phone that is slow to bring it up is slow in the rest too.
-                let took = ContinuousClock.now - began, pause = min(.milliseconds(1500), max(.milliseconds(view.again ? 450 : 250), took / 6))
-                try? await Task.sleep(for: pause)
+                let slow = (ContinuousClock.now - began) / 6
+                pause = min(.milliseconds(1500), max(pause, slow))
                 // Told before it had come up it misses its colour, and shows its checks in the app's own.
                 p?.view.tintColor = nil
                 p?.view.tintColor = view.tint
-                p?.zoomIn()
-                try? await Task.sleep(for: pause)
-                if !UserDefaults.standard.bool(forKey: Self.used) {
-                    for _ in 0..<2 {
-                        p?.zoomIn()
-                        try? await Task.sleep(for: pause)
-                    }
-                    p?.zoomOut()
-                    try? await Task.sleep(for: pause)
-                }
+                view.told = true
+                try? await Task.sleep(for: min(pause, max(.milliseconds(view.again ? 450 : 250), slow)))
+                await three(p)
                 view.ready = true
             }
+        }
+        /// Lowered it goes back to as many as it likes, once it has its new height.
+        func lowered(_ p: PHPickerViewController) {
+            guard view.ready else { return }
+            Task { [weak p] in
+                if !knows(p) { view.ready = false }
+                try? await Task.sleep(for: pause)
+                // (Pulled up again meanwhile it still has its three.)
+                if !tall { await three(p) }
+                view.ready = true
+            }
+        }
+        /// On a phone as wide as the iPhone 17 it shows five at a keyboard's height, and is then one step from three. (Measured. But as long as Apple's note about private access isn't
+        /// answered it shows three there too: so only once a photo was picked.)
+        private func knows(_ p: PHPickerViewController?) -> Bool { (p?.view.bounds.width ?? 0) >= 388 && UserDefaults.standard.bool(forKey: Self.used) }
+        /// Three photos in a row. It doesn't say how many it shows, and a step that comes while another runs is lost. Where that isn't known it is brought as close as it goes, a single one,
+        /// and from there one step back.
+        private func three(_ p: PHPickerViewController?) async {
+            func step(_ go: (PHPickerViewController) -> Void) async {
+                if let p { go(p) }
+                try? await Task.sleep(for: pause)
+            }
+            if knows(p) { await step { $0.zoomIn() }; return }
+            for _ in 0..<2 { await step { $0.zoomIn() } }
+            await step { $0.zoomOut() }
         }
         /// A photo was picked here once: so Apple's note was answered.
         static let used = "photos.used"
