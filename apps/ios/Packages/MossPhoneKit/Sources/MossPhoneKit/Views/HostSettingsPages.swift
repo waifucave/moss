@@ -377,7 +377,6 @@ struct ToolsTab: View {
             } else if model.host.readNotes["tools"] == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
         } header: { HelpHeader(title: phoneText("What each tool may do"), help: toolsHelp) }
         footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle).cardNote() }
-        .task { await model.host.loadTools() }
     }
 }
 

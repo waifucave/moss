@@ -82,11 +82,12 @@ struct LooseCardLine: ViewModifier {
     /// Its page is open already.
     let covered: Bool
     let bars: Bool
+    var presented: String? = nil
     let open: (Card) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
-        let loose = covered ? [] : cards.loose
+        let loose = covered ? [] : cards.loose.filter { $0.id != presented }
         content.modifier(OverThePage(bars: bars) {
             if let card = loose.first {
                 Button { open(card) } label: {
