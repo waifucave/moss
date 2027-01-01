@@ -136,15 +136,17 @@ internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modif
 internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: EngineClient, requests: PrivateRequests, secure: Boolean) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
-    val slot = remember(prompt) { FieldSlot() }
+    // By the request alone: it is read again with each link, and what was typed stays in its field.
+    val slot = remember(prompt.request) { FieldSlot() }
     val active = secure && inFront() && !LocalEntryCovered.current
-    var filled by remember(prompt) { mutableStateOf(false) }
-    var busy by remember(prompt) { mutableStateOf(false) }
-    var help by remember(prompt) { mutableStateOf(false) }
-    var error by remember(prompt) { mutableStateOf<String?>(null) }
+    val reached = requests.reached
+    var filled by remember(prompt.request) { mutableStateOf(false) }
+    var busy by remember(prompt.request) { mutableStateOf(false) }
+    var help by remember(prompt.request) { mutableStateOf(false) }
+    var error by remember(prompt.request) { mutableStateOf<String?>(null) }
     DisposableEffect(slot) { onDispose { slot.field?.wipe(); slot.field = null } }
     fun answer(save: Boolean) {
-        if (!active || busy) return
+        if (!active || busy || !requests.reached || prompt !in requests.pending) return
         val value = if (save) slot.field?.take() ?: run { error = phoneText("Enter a value up to 8,192 characters."); return }
                     else { slot.field?.wipe(); null }
         if (!requests.begin(prompt)) return
@@ -160,7 +162,7 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: Eng
                 busy = false
                 if (!confirmed) {
                     error = phoneText("Couldn’t confirm your answer. Try again.")
-                    scope.launch { requests.refresh() }
+                    requests.ask()
                 }
             }
         }
@@ -206,13 +208,14 @@ internal fun PrivateEntryCard(prompt: SecretPrompt, accent: String?, client: Eng
                     }
                 })
         }
-        error?.let { Text(it, color = c.destructive, style = MossType.footnote) }
+        if (!reached && !busy) Text(phoneText("Your environment can’t be reached right now."), color = c.secondary, style = MossType.footnote, modifier = Modifier.testTag("private-entry-away"))
+        else error?.let { Text(it, color = c.destructive, style = MossType.footnote) }
         val grey = c.text.copy(alpha = 0.1f)
         @Composable fun actions(modifier: Modifier) {
-            Button(onClick = { answer(true) }, modifier = modifier, enabled = active && !busy && filled,
+            Button(onClick = { answer(true) }, modifier = modifier, enabled = active && reached && !busy && filled,
                 colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = CardPalette.inkFor(fill),
                     disabledContainerColor = grey, disabledContentColor = c.secondary)) { Text(phoneText("Save")) }
-            Button(onClick = { answer(false) }, modifier = modifier, enabled = active && !busy,
+            Button(onClick = { answer(false) }, modifier = modifier, enabled = active && reached && !busy,
                 colors = ButtonDefaults.buttonColors(containerColor = grey, contentColor = c.secondary)) { Text(phoneText("Not now")) }
         }
         if (largeText()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { actions(Modifier.fillMaxWidth()) }

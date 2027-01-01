@@ -1,6 +1,8 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -47,7 +49,12 @@ internal fun CodeNote(words: String) {
 @Composable
 internal fun SheetOperation.Status() {
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    notice?.let { CodeNote(it) }
+    notice?.let { words ->
+        // It stands at the page's top, and what was pressed may be far under it.
+        val sight = remember { BringIntoViewRequester() }
+        Box(Modifier.bringIntoViewRequester(sight)) { CodeNote(words) }
+        LaunchedEffect(words) { withFrameNanos {}; sight.bringIntoView() }
+    }
 }
 
 @Composable

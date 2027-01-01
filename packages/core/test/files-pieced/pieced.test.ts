@@ -392,7 +392,7 @@ describe("a pieced write to a picked save file (grant:): the rest", () => {
     chmodSync(shut, 0o555);
     try {
       expect(((await rejection(picked.pieced("office", SHUT))) as Error).message).toBe(said);
-      expect(() => picked.write("office", SHUT, Buffer.from("NEW"))).toThrow(said);
+      await expect(picked.write("office", SHUT, Buffer.from("NEW"))).rejects.toThrow(said);
     } finally { chmodSync(shut, 0o755); }
     expect(temps(shut)).toEqual([]);
   });

@@ -22,7 +22,7 @@ internal class FakeHostSettings(private val name: String, now: Long) {
                  val steps: List<Pair<String, String?>> = emptyList(), val signIn: String? = null, val macAsks: Boolean = false,
                  /** A key kept for another provider fits this one too. */ val savedKey: Boolean = false)
     class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
-                 val online: Boolean = false, val lastSeenAt: Long? = null, val isCaller: Boolean = false)
+                 var online: Boolean = false, val lastSeenAt: Long? = null, val isCaller: Boolean = false)
     class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, val bot: String = "alpha",
                   val lately: Pair<Int, Int>? = null, var thread: String = "fork", var zone: String? = null, var why: String? = null,
                   /** What starts it where that is no schedule ([schedule] is then its words), and the form it is changed in: none where the environment is older or its plugin is off. */
@@ -87,6 +87,8 @@ internal class FakeHostSettings(private val name: String, now: Long) {
         Device("laptop0000000002", "Laptop", "desktop", lastSeenAt = now - 7_200_000),
         Device("phone00000000003", "My phone", "phone", apps = listOf("moss", "code"), online = true, isCaller = true),
     )
+    /** Another environment of the person's is on now. */
+    fun turnOn(device: String) { devices.first { it.id == device }.online = true }
     private val muted = mutableListOf<String>()
     val routines = mutableListOf(
         Routine("morning", "Morning brief", "active", "0 9 * * 1-5", "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", now + 23 * 3_600_000, now - 3_600_000, lately = 9 to 2),

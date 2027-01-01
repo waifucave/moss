@@ -53,7 +53,7 @@ struct RepositorySection: View {
                                     Text(phoneText("{0} of {1} checks finished · {2} failed", counts.done, counts.total, counts.failed)).font(.footnote)
                                 }
                                 if let added = pull.added, let removed = pull.removed { Text("+\(added)  −\(removed)").font(.caption.monospacedDigit()) }
-                                if pull.linked == true { Button("Unlink") { unlink = pull }.buttonStyle(.borderless) }
+                                if pull.linked == true { Button("Unlink") { unlink = pull }.buttonStyle(.borderless).accessibilityIdentifier("unlink-pull") }
                             }
                         }
                         if summary.canCreatePr {

@@ -531,6 +531,8 @@ fun SettingsScreen(
                             .heightIn(min = 52.dp)
                             .padding(horizontal = 16.dp, vertical = 15.dp),
                     )
+                    // (Asked here, it is said here: the same row stands on this phone's page under Devices.)
+                    if (model.leavesAll) model.host.devices.firstOrNull { it.isCaller }?.let { HostNote(model.host.notes["device:${it.id}"]) }
                 }
                 PhoneHelp(phoneText("Unpair"), if (model.leavesAll) phoneText("This phone leaves all of your environments. To use it with them again, pair it with any one of them.") else phoneText("This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings."))
             }

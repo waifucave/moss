@@ -1584,7 +1584,8 @@ class CoreEngineClient(
 
     override suspend fun pendingSecrets(): List<SecretPrompt> = io {
         if (app != PhoneApp.moss) return@io emptyList()
-        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: return@io emptyList()
+        // (Nobody to ask isn't the same as nothing waiting.)
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw IllegalStateException("not connected")
         val gen = generation
         val ticket = synchronized(this) { ++promptRevision }
         val prompts = link.secretPending().map { SecretPrompt(it.request, it.bot, it.name, it.purpose, it.replacing, gen) }
@@ -1708,7 +1709,7 @@ class CoreEngineClient(
     override suspend fun act(session: String, act: BoxAct): String? = io {
         when (act) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
-            BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
+            BoxAct.Compact -> editing { try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null } }
             // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
             BoxAct.SideChat, is BoxAct.Anew, is BoxAct.Branch -> {
                 suspend fun beside() = sessions().filter { when (act) {
@@ -1734,7 +1735,7 @@ class CoreEngineClient(
         }
     }
 
-    override suspend fun stop(session: String): Unit = io { c().stop(session) }
+    override suspend fun stop(session: String): Unit = io { editing { c().stop(session) } }
 
     // Cards
 
@@ -1973,7 +1974,7 @@ class CoreEngineClient(
         }
     }
 
-    override suspend fun runCommand(session: String, command: String): Unit = io { c().runCommand(command) }
+    override suspend fun runCommand(session: String, command: String): Unit = io { editing { c().runCommand(command) } }
 
     /** The newest open question (`session.openQuestions`, through the core's `open_questions`, in the order asked). */
     override suspend fun pendingQuestion(session: String): AskQuestion? = io { c().openQuestions(session).lastOrNull()?.let(Typed::question) }

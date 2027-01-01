@@ -841,7 +841,7 @@ fun ConversationScreen(
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
                                 model = cards, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
-                            is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
+                            is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt.request) {
                                 Box(Modifier.padding(top = if (item == firstAtEnd) next else 0.dp)) { PrivateEntryCard(item.prompt, replyAccent, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null) }
                             }
                             Item.New -> NewLine()

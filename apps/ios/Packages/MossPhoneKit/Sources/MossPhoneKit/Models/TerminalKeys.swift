@@ -71,11 +71,11 @@ final class TerminalTyping {
     private var waiting: [Piece] = []
     private var going: Task<Void, Never>?
     private let write: (String, Bool) async throws -> Void
-    private let failed: () -> Void
+    private let failed: (any Error) -> Void
     /// The terminal has answered: until then what is typed waits here, in its order.
     private var open = false
 
-    init(write: @escaping (String, Bool) async throws -> Void, failed: @escaping () -> Void) { self.write = write; self.failed = failed }
+    init(write: @escaping (String, Bool) async throws -> Void, failed: @escaping (any Error) -> Void) { self.write = write; self.failed = failed }
 
     func type(_ keys: String) {
         guard !keys.isEmpty else { return }
@@ -103,7 +103,7 @@ final class TerminalTyping {
                     guard !Task.isCancelled else { return }
                     // What was typed after it would do something else without it.
                     self.waiting.removeAll()
-                    self.failed()
+                    self.failed(error)
                 }
             }
             if !Task.isCancelled { self?.going = nil }

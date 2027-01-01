@@ -438,7 +438,11 @@ public struct SettingsScreen: View {
             if model.app == .moss { MossFolderSection() }
 
             Section {
-                if model.leavesAll { Button("Leave your devices", role: .destructive) { Task { await model.leave() } }.accessibilityIdentifier("settings-leave") }
+                if model.leavesAll {
+                    Button("Leave your devices", role: .destructive) { Task { await model.leave() } }.accessibilityIdentifier("settings-leave")
+                    // (Asked here, it is said here: the same row stands on this phone's page under Devices.)
+                    if let me = model.host.devices.first(where: \.isCaller) { HostNote(text: model.host.notes["device:" + me.id]) }
+                }
                 else {
                     Button(phoneText("Unpair {0}", model.computer?.shown ?? phoneText("environment")), role: .destructive) { model.confirmingUnpair = true }
                         .disabled(model.computer == nil)
