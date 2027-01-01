@@ -16,11 +16,13 @@ struct Presses {
         let found = app.buttons.matching(holding ? NSPredicate(format: "label CONTAINS %@", name)
                                                  : NSPredicate(format: "(identifier == %@ OR label == %@) AND identifier != %@", name, name, besides))
         let end = Date().addingTimeInterval(seconds)
-        var swipes = 0, looked = Date(), stood: CGRect?
+        var swipes = 0, looks = 0, looked = Date(), stood: CGRect?
         // A search field lies over the list's foot: a row under it would give the press to it.
         let search = app.searchFields.firstMatch
         func under(_ row: CGRect) -> Bool { search.exists && search.frame.minY > 200 && row.maxY > search.frame.minY - 8 && row.minY < search.frame.maxY }
-        while Date() < end {
+        // (One look can take a busy machine longer than the whole time: it has a few all the same.)
+        while Date() < end || looks < 6 {
+            looks += 1
             if let there = found.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable && $0.isEnabled }), swipes >= 6 || !under(there.frame) {
                 // Once it stands still: what comes in over it moves it.
                 if there.frame == stood { there.tap(); return }

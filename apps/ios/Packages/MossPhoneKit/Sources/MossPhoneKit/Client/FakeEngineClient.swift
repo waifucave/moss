@@ -314,6 +314,14 @@ public actor FakeEngineClient: EngineClient {
     /// `-readsRefused`: these lists, and a search of each words, aren't read the first time.
     private var readsRefused: Set<String> = []
     private func readsOnce(_ what: String) -> Bool { ProcessInfo.processInfo.arguments.contains("-readsRefused") && readsRefused.insert(what).inserted }
+    /// (Who is signed in is asked for twice as Settings opens: busy for its first ten seconds.)
+    private var accountAsked: Date?
+    private func accountBusy() -> Bool {
+        guard ProcessInfo.processInfo.arguments.contains("-readsRefused") else { return false }
+        let first = accountAsked ?? Date()
+        accountAsked = first
+        return Date().timeIntervalSince(first) < 10
+    }
     private static let hostRefusals = ["main.set": "Laptop runs an older MOSS.", "device.revoke": "Its bots are still moving.", "device.leave": "Nobody could be asked.",
         "bot.remove": "Alpha is in the middle of a turn.", "account.signOut": "A backup is running.", "account.signIn": "No browser opens there.",
         "secret.remove": "The keychain is locked.", "plugin.pin": "An update of it is running.", "session.connectorSignIn": "No browser opens there."]
@@ -3013,7 +3021,8 @@ public actor FakeEngineClient: EngineClient {
             refusedRead = true
             throw SettingsRefused(words: "That list is busy.")
         }
-        if ["account.status", "secret.saved", "notify.mutes", "plugin.grant.list"].contains(request.method), readsOnce(request.method) { throw SettingsRefused(words: "That list is busy.") }
+        if request.method == "account.status", accountBusy() { throw SettingsRefused(words: "That list is busy.") }
+        if ["secret.saved", "notify.mutes", "plugin.grant.list"].contains(request.method), readsOnce(request.method) { throw SettingsRefused(words: "That list is busy.") }
         if request.method == "settings.saveFile", ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()

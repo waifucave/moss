@@ -37,7 +37,8 @@ final class PressesCodeUITests: XCTestCase {
     func testWhatWasNotReadIsReadByTryAgain() {
         var it = open(["-screen", "settings", "-scenario", "work", "-settingsTab", "account", "-readsRefused"])
         XCTAssertTrue(it.text("That list is busy.").waitForExistence(timeout: 40))
-        it.press("Try again")
+        // (It is busy for ten seconds: nothing but the press asks again.)
+        for _ in 0..<12 where it.text("That list is busy.").exists { it.press("Try again"); _ = it.text("That list is busy.").waitForNonExistence(timeout: 3) }
         it.says("Sam"); it.goes("That list is busy.")
         it = open(["-screen", "settings", "-scenario", "work", "-settingsTab", "plugins|weather", "-readsRefused"])
         XCTAssertTrue(it.text("That list is busy.").waitForExistence(timeout: 40))
