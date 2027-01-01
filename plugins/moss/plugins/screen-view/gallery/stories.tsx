@@ -6,7 +6,6 @@ import { setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
 import type { ReactNode } from "react";
 import { ScreenView, type ScreenSources } from "../client/ScreenView";
 import type { SessionHooks, SessionView } from "../client/session";
-import menuCss from "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css" with { type: "text" };
 import css from "../client/styles.css" with { type: "text" };
 import ja from "../locales/ja.json" with { type: "json" };
 
@@ -59,7 +58,7 @@ function story(id: string, title: string, width: number, theme: string, said?: S
     id, title, width, height: 520, theme,
     render: () => {
       if (japanese) setWindowStrings({ lang: "ja", strings: ja.strings });
-      return <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%" }}><style>{menuCss}</style><style>{css}</style><ScreenView sources={sources} /></div>;
+      return <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%" }}><style>{css}</style><ScreenView sources={sources} /></div>;
     },
     ready: async () => {
       await frame();

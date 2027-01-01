@@ -87,6 +87,9 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var quiet = 0
     /// On `turns` alone: the processes the running capture hears. And whether everything was asked for once.
     private var heard: Set<pid_t> = []
+    /// Those of them that have played since they came. And when the filter is made once more.
+    private var played: Set<pid_t> = []
+    private var again: Date?
     private var began = false
     /// Called once when macOS ends the sound of everything.
     public var onEnd: (() -> Void)?
@@ -131,8 +134,12 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
         // With each process of it that has to do with sound: a filter hears only those there were when it was made, and a browser starts the one that plays when
         // it first plays.
         let wanted = programs.union(SoundingNow.clients().filter { here.app(of: $0)?.id == id })
-        // One that only went needs no other filter.
-        if running != nil, wanted.isSubset(of: heard) { heard = wanted; return }
+        let plays = wanted.intersection(SoundingNow.pids())
+        let isNew = running == nil || !wanted.isSubset(of: heard) || !plays.isSubset(of: played)
+        // One that only went needs no other filter. And macOS 15 has been seen not to hear a process that had only just come: the filter is made once more when
+        // it begins to play, and a second after every change.
+        if !isNew, again.map({ Date() < $0 }) ?? true { heard = wanted; played.formIntersection(wanted); return }
+        again = isNew ? Date().addingTimeInterval(1) : nil
         var known = false
         try begin { d, content in
             let apps = content.applications.filter { wanted.contains($0.processID) }
@@ -140,7 +147,7 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
             return apps.isEmpty ? nil : SCContentFilter(display: d, including: apps, exceptingWindows: [])
         }
         // An app that macOS doesn't offer yet is looked for again.
-        if known { heard = wanted } else { halt() }
+        if known { heard = wanted; played = played.intersection(wanted).union(plays) } else { halt() }
     }
 
     /// The running capture with another filter, or a new one. No filter: nothing is begun.
@@ -176,7 +183,7 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
 
     /// Silent from here on, until another look begins it again.
     private func halt() {
-        heard = []
+        heard = []; played = []; again = nil
         lock.lock(); let s = stream; stream = nil; lock.unlock()
         if let s = s { Task.detached { try? await s.stopCapture() } }
     }

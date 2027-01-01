@@ -11,8 +11,8 @@ enum SoundRun {
         func row(_ k: String, _ v: Any) { Harness.row("sound_\(k)", "\(v)") }
         var failed = false
         func check(_ k: String, _ ok: Bool, _ detail: String) { row(k, "\(ok) (\(detail))"); if !ok { failed = true } }
-        Watchdog.start(runSeconds: 300)
-        Watchdog.enter("sound", seconds: 290)
+        Watchdog.start(runSeconds: 350)
+        Watchdog.enter("sound", seconds: 340)
         let me = "\(ProcessInfo.processInfo.processIdentifier)"
         let first = try! Fixture.bundle("First Tone", id: "com.example.first-tone"), second = try! Fixture.bundle("Second Tone", id: "com.example.second-tone"), page = try! Fixture.bundle("Page Tone", id: "com.example.page-tone")
         _ = try! Fixture.bundle("Tone Helper", id: "com.example.first-tone.helper", background: true, in: first.appendingPathComponent("Contents/Frameworks"))
@@ -79,14 +79,23 @@ enum SoundRun {
             app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
             app.whenReady().then(() => new BrowserWindow({ width: 200, height: 120 }).loadFile("tone.html"));
             """.write(to: page.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
-            // Asked for before it is open: what plays is a helper that it starts later still.
-            want([["n": 10, "kbps": 96, "from": "all"], ["n": 11, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
-            open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data"])
-            var everything = Set<String>()
-            for _ in 0..<20 where !everything.contains("browser") { everything = ear.hears(10, after: 1) }
-            let h = ear.hears(11, after: 2), listed = names()
-            check("only_a_browser", h == ["browser"] && listed.contains("Electron"), "\(h.sorted()); of everything \(everything.sorted()), listed \(listed)")
-            end("com.github.Electron")
+            // Asked for before it is open: what plays is a helper that it starts later still. Several times, for how soon macOS hears that helper is not always the same.
+            var after: [Int] = [], others = Set<String>(), listed: [String] = []
+            for time in 0..<5 {
+                let all = 20 + time * 2, one = all + 1
+                want([["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
+                open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
+                for _ in 0..<80 where !ear.hears(all, after: 0.25).contains("browser") {}
+                let from = Date()
+                while ear.last(one) != ["browser"], Date().timeIntervalSince(from) < 8 { others.formUnion(ear.hears(one, after: 0.1).subtracting(["browser"])) }
+                after.append(ear.last(one) == ["browser"] ? Int(Date().timeIntervalSince(from) * 1000) : -1)
+                // And it stays so, also over the filter that is made a second later.
+                if ear.hears(one, after: 2.5) != ["browser"] { after[time] = -1 }
+                listed = names()
+                end("com.github.Electron")
+                usleep(1_500_000)
+            }
+            check("only_a_browser", !after.contains(-1) && others.isEmpty && listed.contains("Electron"), "heard \(after) ms after it was in everything, -1 for not; others in it \(others.sorted()); listed \(listed)")
         }
         // An app that another program started itself, and not macOS: how it is then is macOS's affair, and only said here.
         end("com.example.second-tone")
