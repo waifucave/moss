@@ -39,8 +39,6 @@ struct ThinkingBubble: View {
     var room: ChatRoom?
     /// While the computer is used: the screen this bubble closes round.
     var screen: ScreenInBubble?
-    /// Whose it is, for who hears it; nil: it goes without saying.
-    var speaker: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
     /// The words that stand; the first ones are there at once.
@@ -53,10 +51,9 @@ struct ThinkingBubble: View {
         ZStack(alignment: .leading) {
             // One line high whatever is there.
             Text(verbatim: " ").accessibilityHidden(true)
-            // In the chat the bubble is one element, read with whose it is (`ReadsAsTurn`). The words say the same: a tool that looks at each text finds no second saying.
             Group {
                 // Who has control names a computer at its end: it goes on in the next line whatever the letters' size.
-                if held != nil { BotScreenLine(words: there, whole: true) } else { Text(verbatim: there).accessibilityLabel(Text(verbatim: speaker.map { "\($0): \(there)" } ?? there)).fadesWhenLong(alwaysFade: true) }
+                if held != nil { BotScreenLine(words: there, whole: true) } else { Text(verbatim: there).fadesWhenLong(alwaysFade: true) }
             }
                 // The light is a cover over brighter words; without it they are simply grey.
                 .foregroundStyle(moves ? Theme.stepUnderLight : Theme.subtle)

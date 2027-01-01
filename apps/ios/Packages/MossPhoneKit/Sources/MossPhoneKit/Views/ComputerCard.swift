@@ -41,9 +41,6 @@ struct AroundScreen: ViewModifier {
         .background(Theme.botBubble).clipShape(BubbleRim.shape)
         // Always there, so it grows with the bubble.
         .overlay { BubbleRim.line.opacity(round ? 1 : 0) }
-        // What takes the press lies over it, and is there only while the computer is used: a bubble that takes one is an element of its own to a screen reader.
-        .overlay { if let screen { Color.clear.contentShape(BubbleRim.shape).onTapGesture { screen.open() }.accessibilityHidden(true) } }
-        .allowsHitTesting(screen != nil)
         .animation(reduceMotion || Motion.stillForTests ? nil : WrittenStep.animation, value: round)
     }
 
@@ -65,26 +62,32 @@ struct AroundScreen: ViewModifier {
     }
 }
 
-/// How the bubble is read: its step, or while the computer is used the button that opens it, with who uses which. (It hears each thing the worker does; the
-/// conversation round it doesn't.)
+/// How the bubble is read: its step, or while the computer is used the button over it that opens it, with who uses which. (It hears each thing the worker does;
+/// the conversation round it doesn't.)
 struct ReadsAsTurn: ViewModifier {
     let line: String
     let screen: ScreenInBubble?
     let id: String
+    /// Its one text is the element there is, and is read as `line`; else it is dots, and the bubble is the element.
+    var words = false
     func body(content: Content) -> some View {
-        content.accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: words))
-            .accessibilityHint(Text(verbatim: screen == nil ? "" : phoneText("Opens its screen, where you can take over")))
-            .accessibilityAddTraits(screen == nil ? .updatesFrequently : [.updatesFrequently, .isButton])
-            .accessibilityAction { screen?.open() }
-            // Its middle, not its words': they stand under the page's top where the picture is high and the keyboard is up.
-            .accessibilityActivationPoint(.center)
-            .accessibilityIdentifier(screen == nil ? id : "computer-card")
-    }
-    private var words: String {
-        guard let screen else { return line }
-        // What it does there, where it said so.
-        return screen.held ?? "\(screen.computer.line(screen.name)): \(screen.computer.now?.doing ?? line)"
+        Group {
+            if words { content } else { content.accessibilityElement(children: .ignore) }
+        }
+            .accessibilityLabel(Text(verbatim: line))
+            .accessibilityAddTraits(.updatesFrequently)
+            .accessibilityIdentifier(screen == nil ? id : "")
+            .accessibilityHidden(screen != nil)
+            .overlay {
+                if let screen {
+                    Button(action: screen.open) { Color.clear.contentShape(BubbleRim.shape) }.buttonStyle(.plain)
+                        // What it does there, where it said so.
+                        .accessibilityLabel(Text(verbatim: screen.held ?? "\(screen.computer.line(screen.name)): \(screen.computer.now?.doing ?? line)"))
+                        .accessibilityHint(Text(verbatim: phoneText("Opens its screen, where you can take over")))
+                        .accessibilityAddTraits(.updatesFrequently)
+                        .accessibilityIdentifier("computer-card")
+                }
+            }
     }
 }
 

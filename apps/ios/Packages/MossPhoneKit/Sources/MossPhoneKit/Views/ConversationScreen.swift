@@ -301,14 +301,14 @@ public struct ConversationScreen: View {
                         let screen = screenInBubble, stays = screenStays
                         HStack {
                             if topBot != nil {
-                                ThinkingBubble(step: model.stepLine ?? (stays ? nil : phoneText("Thinking")), room: room, screen: screen, speaker: speaker)
+                                ThinkingBubble(step: model.stepLine ?? (stays ? nil : phoneText("Thinking")), room: room, screen: screen)
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(stays ? ChatRoom.thinkingScreen : ChatRoom.thinking, $0) }
                                     .modifier(MakesRoom(place: places[ChatRoom.thinking]?.end ?? BubblePlace(), room: room))
                                     // With a screen in it, it doesn't become the next message.
                                     .onChange(of: stays, initial: true) { room.thinks = !stays }.onDisappear { room.thinks = false }
                                     // The words are the one element there is: they are read with the bot's name.
-                                    .modifier(ReadsAsTurn(line: screen == nil ? "\(speaker): \(model.stepLine ?? phoneText("Thinking"))" : model.stepLine ?? phoneText("Using the computer"), screen: screen, id: "bot-turn-dots"))
+                                    .modifier(ReadsAsTurn(line: screen == nil ? "\(speaker): \(model.stepLine ?? phoneText("Thinking"))" : model.stepLine ?? phoneText("Using the computer"), screen: screen, id: "bot-turn-dots", words: true))
                             } else {
                                 let retry = waitingCards.isEmpty && !model.reconnecting ? model.retry : nil
                                 TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting && retry == nil ? model.activeTool : nil, retry: retry, since: model.turnBegan, screen: screen)
