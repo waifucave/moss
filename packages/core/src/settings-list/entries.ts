@@ -46,6 +46,8 @@ export const RELAY_ADDRESS = "A relay server's address is an https:// address.";
 /** One entry of this environment's list, with the setter that calls the owning handler (none: it is shown only). */
 export interface OwnSetting {
   entry: SettingsRecordEntry;
+  /** Choices fetched with settings.choices when they don't fit inline. */
+  options?: SettingChoice[];
   set?: (value: SettingValue, how: SetHow) => Promise<void>;
   /** What is asked for is so already, though it is none of the choices any more: another window was a moment sooner. Nothing is done then, and it is no error. */
   already?: (value: SettingValue) => boolean;
@@ -225,8 +227,6 @@ type TranscriptView = "short" | "standard" | "all";
 const TRANSCRIPT_VIEWS: { value: TranscriptView; title: string }[] = [{ value: "short", title: "Short: the answers" }, { value: "standard", title: "Standard: steps in one line" }, { value: "all", title: "Every step" }];
 export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", APP_ACCESS_SECTION, "telemetry", "levels"] as const;
 
-/** The most apps the list holds: each travels in this environment's one bounded record. The newest answers stay. */
-export const APP_ROWS_MAX = 60;
 const APP_ANSWER_TITLES: Record<AppAccessAnswer, string> = { always: "Always allow", ask: "Ask", refuse: "Refuse" };
 
 const BOTH: SettingsApp[] = ["moss", "moss-code"];
@@ -422,8 +422,15 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const { ui, pluginUi, model, bots } = parts;
   const normalOnly = self.os === "windows" && !scriptWorkerAvailable("win32");
   const out: OwnSetting[] = [];
-  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) =>
-    out.push({ entry, ...(set ? { set } : {}), ...(already ? { already } : {}) });
+  const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"], already?: OwnSetting["already"]) => {
+    const row: OwnSetting = { entry, ...(set ? { set } : {}), ...(already ? { already } : {}) };
+    if ((entry.id === "ui.theme" || entry.id === "ui.language") && entry.choices && entry.choices.length > 64) {
+      const { choices, ...rest } = entry;
+      row.entry = { ...rest, choicesFrom: entry.id };
+      row.options = choices;
+    }
+    out.push(row);
+  };
 
   function alertToggle(key: string, title: string, bot?: string, more?: string) {
     if (!s.alerts || !state.alerts) return;
@@ -620,7 +627,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   });
   const themes = (pluginUi?.plugins ?? []).flatMap((p) => p.themes.map((t) => ({ value: `${p.pluginId}#${t.id}`, title: cut(p.themes.length > 1 ? `${pluginName(p.pluginId)}: ${t.id}` : pluginName(p.pluginId), 200) })));
   if (themes.length > 0) {
-    put({ id: "ui.theme", section: "appearance", title: "Theme", help: "Themes are plugins: install one and it shows here.", apps: CODE, kind: "choice", choices: themes.slice(0, 64), value: ui?.globalTheme ?? themes[0]!.value, belongs: "computer", rule: "open" }, async (value) => {
+    put({ id: "ui.theme", section: "appearance", title: "Theme", help: "Themes are plugins: install one and it shows here.", apps: CODE, kind: "choice", choices: themes, value: ui?.globalTheme ?? themes[0]!.value, belongs: "computer", rule: "open" }, async (value) => {
       await s.call("ui.set", { patch: { globalTheme: value } });
     });
   }
@@ -639,7 +646,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   });
   const langs = new Set<string>(["en-US"]);
   for (const p of pluginUi?.plugins ?? []) for (const l of p.locales) langs.add(l.lang);
-  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: BOTH, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
+  put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: BOTH, kind: "choice", choices: [...langs].map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { language: value } });
   });
 
@@ -693,7 +700,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- Tools: one entry per plugin, for all of its tools (each tool's own value stays on the Tools page).
-  for (const p of (state.tools ?? parts.tools ?? []).slice(0, 64)) {
+  for (const p of state.tools ?? parts.tools ?? []) {
     const values = new Set(p.tools.map((t) => t.permission));
     put({
       id: `tools:${p.pluginId}`, section: "tools", title: cut(p.name || p.pluginId, 200), help: "What every tool of this plugin may do. Ask follows the environment's level; a connector's tool asks on a card at every level below fully automatic.", apps: BOTH, kind: "choice",
@@ -765,9 +772,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     id: OPENSKY_ROWS.unlock, section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.`, apps: BOTH, kind: "choice",
     choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }], value: "kept", belongs: "computer", rule: "open",
   }, async (value) => { if (value === "removed") await s.forgetUnlock?.(); });
-  const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));
   for (const a of state.apps ?? []) {
-    if (!kept.has(a.row) && a.at !== 0) continue;
     put({
       id: a.row, section: APP_ACCESS_SECTION, title: cut(a.name, 200), ...(a.help !== undefined ? { help: a.help } : {}), apps: BOTH, kind: "choice",
       choices: APP_ACCESS_ANSWERS.map((value) => ({ value, title: APP_ANSWER_TITLES[value] })),

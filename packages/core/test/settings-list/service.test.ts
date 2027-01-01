@@ -382,6 +382,22 @@ describe("this environment's list", () => {
     expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(1);
   });
 
+  test("all themes, languages and tool groups are available past the inline choice limit", async () => {
+    const w = world();
+    w.sources.appearance = () => Array.from({ length: 40 }, (_, i) => ({
+      pluginId: `test/p${i}`, name: `Theme ${i}`, themes: [{ id: "day" }, { id: "night" }], locales: [{ lang: `aa-x-${i}` }, { lang: `ab-x-${i}` }],
+    }));
+    w.sources.toolRows = () => Array.from({ length: 80 }, (_, i) => ({ pluginId: `test/p${i}`, server: `p${i}`, name: `Tools ${i}`, tools: [] }));
+    const entries = (await w.list.list(app, "Studio"))[0]!.entries;
+    expect(entries.some(e => e.id === "tools:test/p79")).toBe(true);
+    for (const [id, last] of [["ui.theme", "test/p39#night"], ["ui.language", "ab-x-39"]] as const) {
+      expect(entries.find(e => e.id === id)?.choicesFrom).toBe(id);
+      expect((await w.list.choicesHere(id)).at(-1)?.value).toBe(last);
+      await w.list.set(app, { computer: "Studio", id, value: last });
+      expect((await refusal(w.list.set(app, { computer: "Studio", id, value: "unknown" }))).code).toBe("invalid");
+    }
+  });
+
   test("a refresh needs only appearance choices, the default model and stored permissions", async () => {
     const w = world();
     w.sources.appearance = () => [{ pluginId: "test/theme", name: "Dusk", themes: [{ id: "dark" }], locales: [] }];

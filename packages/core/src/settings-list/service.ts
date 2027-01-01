@@ -349,7 +349,7 @@ export class SettingsList {
     if (why !== null) throw new ContractError("refused", why);
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     if (found.already?.(p.value) === true) return { applied: true, entry: entryFor(e, caller, this.#publishedAt) };
-    checkValue(e, p.value);
+    checkValue(found.options ? { ...e, choices: found.options } : e, p.value);
     if (JOB_MODELS.some(([id]) => id === e.choicesFrom)) {
       const picked = (await this.choicesHere(e.choicesFrom!)).find(x => x.value === p.value);
       if (!picked || picked.off) throw new ContractError("invalid", "Choose an available model.");
@@ -397,6 +397,12 @@ export class SettingsList {
 
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
+    if (list === "ui.theme" || list === "ui.language") {
+      const row = (await this.#read()).find(o => o.entry.id === list);
+      const choices = row?.options ?? row?.entry.choices ?? [];
+      if (choices.length > 10_000) throw new ContractError("failed", "This list has more than 10,000 choices. Disable some plugins to shorten it.");
+      return choices;
+    }
     // A live read on demand. No batch in the record stream, its cache or a change event.
     if (list === "telemetry.preview" && this.#o.sources.telemetry) {
       const json = this.#o.sources.telemetry.preview();
