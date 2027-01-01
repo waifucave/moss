@@ -1091,7 +1091,7 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
     if (r.ok) { props.onAnswered?.(); told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
   };
-  // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
+  // What the window keeps (names and ids): a message carries at most 8 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
   const held = useRef({ images, files });
   held.current = { images, files };
@@ -1108,7 +1108,7 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
     const now = held.current;
     const pics = got.filter((g) => g.kind === "image");
     const docs = got.filter((g) => g.kind === "file");
-    const keepPics = pics.slice(0, Math.max(0, 4 - now.images.length));
+    const keepPics = pics.slice(0, Math.max(0, 8 - now.images.length));
     const keepDocs = docs.slice(0, Math.max(0, 10 - now.files.length));
     const extra = [...pics.slice(keepPics.length), ...docs.slice(keepDocs.length)];
     if (extra.length > 0) bridge().releaseAttachments(extra.map((x) => x.id));
@@ -1116,7 +1116,7 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
     setFiles((was) => [...was, ...keepDocs]);
     const said: string[] = [];
     if (docs.length > keepDocs.length) said.push(`A message can carry at most 10 files: ${docs.length - keepDocs.length} not attached.`);
-    if (pics.length > keepPics.length) said.push(`A message can carry at most 4 pictures: ${pics.length - keepPics.length} not attached.`);
+    if (pics.length > keepPics.length) said.push(`A message can carry at most 8 pictures: ${pics.length - keepPics.length} not attached.`);
     for (const g of got) if (g.note !== undefined) said.push(g.note);
     setWhy(said.length > 0 ? said.join(" ") : undefined);
   };

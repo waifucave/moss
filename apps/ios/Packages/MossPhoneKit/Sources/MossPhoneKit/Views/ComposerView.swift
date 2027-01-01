@@ -180,7 +180,7 @@ struct ComposerView: View {
             VStack(spacing: 0) {
                 composerBody
                 if photosUp {
-                    PhotoPanel(picked: $picked, most: max(1, 4 - model.staged.filter { !became.values.contains($0) }.count),
+                    PhotoPanel(picked: $picked, most: max(1, 8 - model.staged.filter { !became.values.contains($0) }.count),
                                tint: accent.flatMap { $0 == CardPalette.neutral ? nil : CardPalette.bubble($0) } ?? .blue, box: cardFrame.height,
                                camera: cameraAvailable ? { showCamera = true } : nil) { closePhotos() }
                         .transition(.move(edge: .bottom))
