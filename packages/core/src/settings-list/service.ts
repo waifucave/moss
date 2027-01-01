@@ -81,6 +81,28 @@ const RecordText = z.array(z.unknown()).max(512);
 export const toRule = (r: string): EntryClass => ((SETTING_RULES as readonly string[]).includes(r) ? (r as EntryClass) : "here");
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
+// Keep the ordinary settings and each bot's own controls ahead of repeating
+// plugin fields when space is tight. The selected rows retain their page order.
+function priority(id: string): number {
+  if (id.startsWith("plugin:") || id.includes(".plugin:")) return 3;
+  if (/^(tools:|opensky:com\.|push\.session\.)/.test(id)) return 2;
+  return id.startsWith("bot:") ? 1 : 0;
+}
+
+function limited(remote: boolean): SettingsRecordEntry {
+  return {
+    id: "settings.partial", section: "account", apps: ["moss", "moss-code"], kind: "state",
+    title: "Settings list", belongs: "computer", rule: "no",
+    value: remote ? "Some settings are missing from this copy. Open Settings on the environment itself." : "This list is too long to show every setting.",
+  };
+}
+
+function firstSettings(own: OwnSetting[]): OwnSetting[] {
+  if (own.length <= SETTINGS_ENTRIES_MAX) return own;
+  const kept = new Set([...own].sort((a, b) => priority(a.entry.id) - priority(b.entry.id)).slice(0, SETTINGS_ENTRIES_MAX - 1));
+  return [{ entry: limited(false) }, ...own.filter(o => kept.has(o))];
+}
+
 /** A record's entries, each that parses; one that doesn't (a newer MOSS's) is skipped, never the whole record. */
 export function recordEntries(text: string): SettingsRecordEntry[] {
   let raw: unknown;
@@ -212,7 +234,8 @@ export class SettingsList {
     const shown = new Map<string, { text: string; entry: SettingsRecordEntry }>();
     const ids: string[] = [];
     // This environment's own apps and phones read every entry, as many as an answer may hold. The cap is the record's alone, which goes to the others.
-    for (const o of own.slice(0, SETTINGS_ENTRIES_MAX)) {
+    const visible = firstSettings(own);
+    for (const o of visible) {
       const t = JSON.stringify(o.entry);
       all.push(t);
       // As the record reads back; one unchanged since last time was checked then.
@@ -224,29 +247,34 @@ export class SettingsList {
     }
     for (const id of this.#shown.keys()) if (!shown.has(id)) ids.push(id);
     this.#shown = shown;
-    const texts = this.#fitting(all, own);
+    const texts = this.#fitting(all, visible);
     const text = `[${texts.join(",")}]`;
-    if (text === this.#ownText) return;
+    const changed = text !== this.#ownText;
+    // A local value can change outside the part that fits in the record.
+    if (!changed && ids.length === 0) return;
     this.#ownText = text;
     this.#publishedAt = this.#o.now();
     const self = this.#self();
-    this.#o.published?.(self.device);
+    if (changed) this.#o.published?.(self.device);
     this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: self.name, ids: ids.slice(0, 512) });
   }
 
-  /** What goes in the record: the entries in order. Where they don't all fit, each without its help first; what still doesn't is left out from the end, and said. */
+  /** Old readers take the same array of ordinary entries, including a read-only notice if the list still doesn't fit without help. */
   #fitting(all: string[], own: readonly OwnSetting[]): string[] {
     const sizeOf = (texts: readonly string[]): number => texts.reduce((n, t) => n + bytes(t) + 1, 2);
     if (sizeOf(all) <= SETTINGS_RECORD_MAX_BYTES) return all;
     const short = all.map((_, i) => { const { help: _help, ...rest } = own[i]!.entry; return JSON.stringify(rest); });
-    const texts: string[] = [];
-    let size = 2;
-    for (const t of short) {
-      size += bytes(t) + 1;
-      if (size > SETTINGS_RECORD_MAX_BYTES) { this.#o.log?.(`[settings list] ${short.length - texts.length} entries don't fit this environment's record for the other environments`); break; }
-      texts.push(t);
-    }
-    return texts;
+    if (sizeOf(short) <= SETTINGS_RECORD_MAX_BYTES) return short;
+    const notice = JSON.stringify(limited(true));
+    let remaining = SETTINGS_RECORD_MAX_BYTES - 2 - bytes(notice);
+    const rows = short.map((t, i) => ({ t, i, cost: bytes(t) + 1, id: own[i]!.entry.id })).filter(r => r.id !== "settings.partial");
+    const kept = rows.sort((a, b) => priority(a.id) - priority(b.id) || a.cost - b.cost).filter(r => {
+      if (r.cost > remaining) return false;
+      remaining -= r.cost;
+      return true;
+    });
+    this.#o.log?.(`[settings list] ${rows.length - kept.length} entries don't fit this environment's record for the other environments`);
+    return [notice, ...kept.sort((a, b) => a.i - b.i).map(r => r.t)];
   }
 
   /** Every environment's list (or one's), for this caller. */

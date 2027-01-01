@@ -1108,6 +1108,7 @@ export function SettingsModal(input: SettingsModalProps) {
             <>
               {/* MOSS Code's pages have no title of their own: one that is a single list begins with its name and question mark, as any group of rows does. */}
               {code && help !== undefined ? <Subhead title={title} help={help} /> : null}
+              {ownEntry(props.door, "settings.partial") && <p role="status" className="cl-settings__note">{S.listLimited}</p>}
               <Page props={{ ...props, section, onEditShard: () => setEditing(true) }} />
             </>
           )}

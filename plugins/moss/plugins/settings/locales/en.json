@@ -303,6 +303,8 @@
     "moss.settings.environmentSettings": "Settings",
     "moss.settings.environmentSettingsFor": "{name}'s settings",
     "moss.settings.environmentNone": "Nothing to change from here.",
+    "moss.settings.listLimited": "This list is too long to show every setting.",
+    "moss.settings.copyLimited": "Some settings are missing from this copy. Open Settings on the environment itself.",
     "moss.settings.kind.computer": "Environment",
     "moss.settings.kind.phone": "Phone",
     "moss.settings.kind.web": "Browser",

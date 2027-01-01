@@ -295,6 +295,8 @@
     "moss.settings.environmentSettings": "設定",
     "moss.settings.environmentSettingsFor": "{name}の設定",
     "moss.settings.environmentNone": "ここから変更できる項目はありません。",
+    "moss.settings.listLimited": "設定項目が多いため、すべてを表示できません。",
+    "moss.settings.copyLimited": "この一覧には一部の設定がありません。対象の環境で設定を開いてください。",
     "moss.settings.kind.computer": "環境",
     "moss.settings.kind.phone": "スマートフォン",
     "moss.settings.kind.web": "ブラウザ",

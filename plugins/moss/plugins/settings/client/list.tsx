@@ -353,6 +353,7 @@ export function EnvironmentPage({ env, door, app, onBack }: { env: ListedEnviron
   }
   return (
     <SubPage title={env.computer} onBack={onBack}>
+      {env.entries.some(e => e.id === "settings.partial") && <p role="status" className="cl-settings__note">{S.copyLimited}</p>}
       {groups.size === 0 ? <p className="cl-settings__note">{S.environmentNone}</p> : null}
       {[...groups].map(([title, entries]) => (
         <section key={title} aria-label={title}>

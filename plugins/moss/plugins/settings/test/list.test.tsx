@@ -675,6 +675,14 @@ describe("devices", () => {
     expect(of("device.rename")).toEqual([{ id: "d3", name: "Pocket" }]);
   });
 
+  test("partial settings lists announce which environment is affected", () => {
+    const partial = entry("settings.partial", { kind: "state", change: "no" });
+    mount("devices", { entries: [partial, ...ENTRIES], others: [{ ...laptop, entries: [partial, ...laptop.entries] }] });
+    expect(screen.getByText("This list is too long to show every setting.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Laptop's settings" }));
+    expect(screen.getByText(/Some settings are missing from this copy/)).toBeTruthy();
+  });
+
   test("another environment that is on opens its own settings, and a change goes to it; one that is off has none", async () => {
     const { of } = mount("devices", { others: [laptop] });
     fireEvent.click(screen.getByRole("button", { name: "Laptop's settings" }));
