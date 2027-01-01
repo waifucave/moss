@@ -283,10 +283,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 pause = min(.milliseconds(1500), max(pause, slow))
                 try? await Task.sleep(for: min(pause, max(.milliseconds(view.again ? 450 : 250), slow)))
                 await three(p, known: (p?.view.bounds.width ?? 0) >= 388 && UserDefaults.standard.bool(forKey: Self.used))
-                // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first.
-                if let p { tell(p, view.tint.withAlphaComponent(0.99)) }
-                try? await Task.sleep(for: .milliseconds(60))
-                if let p { tell(p, view.tint) }
                 view.ready = true
             }
         }
@@ -317,6 +313,11 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 if let p { go(p) }
                 try? await Task.sleep(for: pause)
             }
+            // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first. And both before
+            // the steps: told after them, it goes back to as many as it likes the next time it gets another height.
+            if let p { tell(p, view.tint.withAlphaComponent(0.99)) }
+            try? await Task.sleep(for: .milliseconds(60))
+            if let p { tell(p, view.tint) }
             if known { await step { $0.zoomIn() }; return }
             for _ in 0..<2 { await step { $0.zoomIn() } }
             await step { $0.zoomOut() }

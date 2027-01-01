@@ -279,6 +279,29 @@ final class PhotoKeysUITests: XCTestCase {
     }
     func testPressedAtOnceBothGoAlongWithNumbersInTheBotsColour() { pressedAtOnce("light") }
     func testPressedAtOnceBothGoAlongWithNumbersInTheBotsColourInTheDark() { pressedAtOnce("dark") }
+    /// It turns dark while photos are picked: they stay in the message and picked, with their numbers in the bot's colour.
+    func testPickedPhotosStayWhenItTurnsDark() {
+        XCUIDevice.shared.appearance = .light
+        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
+        launch()
+        openPhotos()
+        answersTheNote()
+        press(0)
+        press(1)
+        holds("both are in the message") { self.carried == 2 }
+        XCUIDevice.shared.appearance = .dark
+        Thread.sleep(forTimeInterval: 4)
+        picture("turned-dark")
+        XCTAssertEqual(carried, 2, "they stay in the message")
+        numberHasItsColour(0)
+        numberHasItsColour(1)
+        press(0)
+        holds("it was still known as picked") { self.carried == 1 }
+    }
+    /// A photo is a third of the card wide.
+    private func threeInARow(_ when: String) {
+        holds("three in a row, " + when) { abs(self.photos.firstMatch.frame.width - self.card.frame.width / 3) < 8 }
+    }
     func testPictures() throws {
         let given = ProcessInfo.processInfo.environment
         guard given["MOSS_PHOTO_PICTURES"] == "1" else { return }
@@ -301,13 +324,16 @@ final class PhotoKeysUITests: XCTestCase {
                 try shot(what)
                 for n in 0..<2 { press(n); holds("picked") { self.carried == n + 1 } }
                 try shot(what + "-picked")
+                threeInARow(what + ", picked")
                 if what == "usual" { for n in 0..<2 { numberHasItsColour(n) } }
                 app.buttons["Show more photos"].tap()
                 try shot(what + "-up")
+                threeInARow(what + ", pulled up")
                 XCTAssertLessThanOrEqual(field.frame.maxY, card.frame.minY + 1, "the message box keeps its room over them")
                 app.buttons["Show fewer photos"].tap()
                 standThree()
                 try shot(what + "-low")
+                threeInARow(what + ", lowered")
                 app.buttons["Search photos"].tap()
                 XCTAssertTrue(keys.waitForExistence(timeout: 10))
                 try shot(what + "-search")
