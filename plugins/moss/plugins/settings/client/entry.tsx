@@ -1,4 +1,4 @@
-import { botLevelView, listedEnvironment } from "./listed-words";
+import { botLevelView, leftAsItWas, listedEnvironment, refusal } from "./listed-words";
 import { windowText } from "./window-text";
 // Settings on the runtime: the `main` entry keyed `settings`, which the shell shows as a dialog over the tab under it.
 // Only MOSS's own settings: the account, the devices, appearance (the theme plugin, the language), notifications,
@@ -229,6 +229,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     return () => { live = false; };
   }, [section, core, oneRev, revision]);
   const toolsCall = (m: string, p: unknown): void => {
+    setFailure(undefined);
     void (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p).then(() => setToolsRev((r) => r + 1), () => setFailure(S.choiceFailed(S.section.tools)));
   };
   // Keys and sign-ins: every enabled plugin's (`plugin.auth.list`), read when the section is open and after each change.
@@ -424,6 +425,18 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     });
   }, [core, environments]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);
+  /** One of the page's changes: the line of the last one that failed goes, and this one's own says why if it isn't taken. */
+  const act = (method: string, params: unknown, what: string, then: () => void = () => undefined): void => {
+    setFailure(undefined);
+    void pairCall(method, params).then(then, (err: unknown) => { if (!leftAsItWas(err)) setFailure(refusal(err) ?? S.choiceFailed(what)); });
+  };
+  /** One pairing is asked for at a time: a second press meanwhile is the same press. */
+  const asking = useRef(false);
+  const askPairing = (method: string, params: unknown, then: (r: any) => void): void => {
+    if (asking.current) return;
+    asking.current = true;
+    void pairCall(method, params).then(then, pairingFailed).finally(() => { asking.current = false; });
+  };
   const pairingFailed = (err: unknown): void => {
     pairingRef.current = undefined;
     const reason = err instanceof Error ? errorWords(err) : "";
@@ -570,6 +583,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       );
     } else if (head === "theme" && typeof value === "string" && core) {
       // A theme is `<plugin-id>#<theme-id>` (B's `ThemeRef`).
+      setFailure(undefined);
       if (value.includes("#")) void core.call("ui.set", { patch: { globalTheme: value } }).then(() => setRevision((r) => r + 1), () => setFailure(S.choiceFailed(S.themePlugin)));
     } else if (head === "plugins" && key && field === "enabled" && core) {
       if (!beginSave(path)) return;
@@ -587,6 +601,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
         current={values.language.id}
         onPick={(lang) => {
           setPicking(false);
+          setFailure(undefined);
           void core?.call("ui.set", { patch: { language: lang } }).then(() => setRevision((r) => r + 1), () => setFailure(S.choiceFailed(S.language)));
         }}
         onClose={() => setPicking(false)}
@@ -608,6 +623,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
         setLogs(undefined);
         setSection(s);
         setItem(undefined);
+        setFailure(undefined);
       }}
       {...(item !== undefined ? { item } : {})}
       onClose={() => props.close?.()}
@@ -631,39 +647,36 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       {...(core
         ? {
             onOpenPluginLogs: (id: string) =>
-              void core.call("plugin.logs", { id, lines: 200 }).then((r) => setLogs({ name: values.plugins.find((p) => p.id === id)?.name ?? id, lines: r.lines })),
+              void core.call("plugin.logs", { id, lines: 200 }).then((r) => { setFailure(undefined); setLogs({ name: values.plugins.find((p) => p.id === id)?.name ?? id, lines: r.lines }); }, () => setFailure(S.notRead(values.plugins.find((p) => p.id === id)?.name ?? id))),
             // A level goes through the settings list (`settings.set`): main asks its own question before Fully automatic. Pairing, removing a device and making a computer the main
             // one are (`devices.manage`), each ending in the engine's own sealed card (lane XC 5c: after a main computer
             // restarts with its peer off, this is how the person takes the bots back).
             onMakeMain: (id: string) => {
-              void pairCall("main.set", { device: id }).then(() => refreshDevices(), () => setFailure(S.choiceFailed(S.section.devices)));
+              act("main.set", { device: id }, S.section.devices, refreshDevices);
             },
             onLeave: () => {
-              void pairCall("device.leave", {}).then(() => undefined, () => setFailure(S.choiceFailed(S.section.devices)));
+              act("device.leave", {}, S.section.devices);
             },
             onAddBack: (id: string) => {
-              void pairCall("device.addBack", { id }).then(() => undefined, () => setFailure(S.choiceFailed(S.section.devices)));
+              act("device.addBack", { id }, S.section.devices);
             },
             onRequestLevel: (computer: string, level: string) => {
-              setFailure(undefined);
-              void pairCall("settings.set", { computer, id: "computer.level", value: level }).then(() => setAttachRev((n) => n + 1), () => setFailure(S.choiceFailed(S.section.levels)));
+              act("settings.set", { computer, id: "computer.level", value: level }, S.section.levels, () => setAttachRev((n) => n + 1));
             },
             onPairBegin: () => {
-              void pairCall("device.pair.begin", {}).then(
+              askPairing("device.pair.begin", {},
                 (r: { pairingId: string; code?: string; qr?: string; expiresAt?: number }) => {
                   pairingRef.current = { id: r.pairingId };
                   setPairing({ ...(r.code ? { code: r.code } : {}), ...(r.qr ? { qr: r.qr } : {}), ...(typeof r.expiresAt === "number" ? { expiresAt: r.expiresAt } : {}) });
                 },
-                pairingFailed,
               );
             },
             onPairJoin: (code: string) => {
-              void pairCall("device.pair.join", { code }).then(
+              askPairing("device.pair.join", { code },
                 (r: { pairingId: string; peerName?: string; words?: string[] }) => {
                   pairingRef.current = { id: r.pairingId, ...(item === "setup-join" ? { finishSetup: () => props.close?.() } : {}) };
                   setPairing({ checking: true, joining: true, ...(r.peerName ? { peerName: r.peerName } : {}), ...(r.words ? { words: r.words } : {}) });
                 },
-                pairingFailed,
               );
             },
             onPairCancel: () => {
@@ -673,9 +686,10 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
               if (now) void pairCall("device.pair.cancel", { pairingId: now.id }).then(() => undefined, () => undefined);
             },
             onRemoveDevice: (id: string) => {
-              void pairCall("device.revoke", { id }).then(() => undefined, () => setFailure(S.choiceFailed(S.section.devices)));
+              act("device.revoke", { id }, S.section.devices);
             },
             onSetRelay: (choice: RelayChoice) => {
+              setFailure(undefined);
               void pairCall("device.relay.set", choice).then((r: RelayChoice) => setRelay({ ...r }), () => { setFailure(S.choiceFailed(S.relayTitle)); void pairCall("device.relay.get", {}).then((r: RelayChoice) => setRelay({ ...r }), () => undefined); });
             },
           }

@@ -48,6 +48,9 @@ const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
 
 /** The engine's own sentences on a value it didn't take, said where the value was typed. */
 const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong", "moss.settings.relayInvalid", "moss.settings.list.downloadNoRoomForBoth"] as const;
+/** The person's own no to the app's question: nothing was to change, so nothing failed. */
+export const leftAsItWas = (err: unknown): boolean => /wasn't confirmed: nothing changed/.test(String(err));
+
 export function refusal(err: unknown): string | undefined {
   const said = err instanceof Error ? err.message : "";
   const key = REFUSALS.find((k) => said.includes(en.strings[k]));

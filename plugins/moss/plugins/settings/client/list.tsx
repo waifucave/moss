@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
-import { choiceWords, label, modelWords, refusal } from "./listed-words";
+import { choiceWords, label, leftAsItWas, modelWords, refusal } from "./listed-words";
 import { placeKey, placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
@@ -25,7 +25,7 @@ function useChange(id: string) {
   const run = (work: () => Promise<string | undefined | void>, value?: SettingInput): void => {
     if (state.busy) return;
     setState({ busy: true, ...(value !== undefined ? { value } : {}) });
-    void work().then((note) => setState(typeof note === "string" ? { note } : {}), (err: unknown) => { const why = refusal(err); setState({ failed: true, ...(why === undefined ? {} : { why }) }); });
+    void work().then((note) => setState(typeof note === "string" ? { note } : {}), (err: unknown) => { const why = refusal(err); setState(leftAsItWas(err) ? {} : { failed: true, ...(why === undefined ? {} : { why }) }); });
   };
   const saves = { busy: new Set(state.busy ? [id] : []), failed: new Set(state.failed ? [id] : []) };
   return { state, run, saves };
