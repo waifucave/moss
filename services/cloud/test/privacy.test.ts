@@ -41,7 +41,8 @@ it("no word of a request or an answer is in a log, in an error or in what is kep
 });
 
 it("the status is for the status key alone, and shows how much of the month is used and how much of the input was cached", async () => {
-  const s = service({ ACCESS: "list", ALLOWED_ACCOUNTS: "a, b", OWNER_ACCOUNTS: "a", MONTH_FOR_ALL: "1" });
+  // (So much a day that nobody's part is smaller, also on the first of a long month.)
+  const s = service({ ACCESS: "list", ALLOWED_ACCOUNTS: "a, b", OWNER_ACCOUNTS: "a", MONTH_FOR_ALL: "1", DAY_SPREAD: "40" });
   const t = await accountToken({ account: "a" });
   await plan({ usage: { input: 100, writeHour: 9_900, output: 100 } }, { usage: { input: 1_000, cached: 9_000, output: 100 } }, { usage: null });
   for (let i = 0; i < 3; i++) await s.ask(t);
