@@ -172,9 +172,11 @@ final class CharacterOnEngineUITests: XCTestCase {
                 XCTAssertTrue(now.clear, "\(name), page \(pages + 1): the way to earlier messages: \(button) under \(now.name)")
                 earlier.tap()
                 pages += 1
-                // The page is in once the button has gone up out of sight, or away.
+                // The page is in once the button has gone up out of sight, or away. (Not looked at while it comes: the app says in its log what it took.)
+                try await Task.sleep(for: .seconds(2))
                 let asked = Date()
-                repeat { try await Task.sleep(for: .milliseconds(500)); now = try look() } while now.clear && Date().timeIntervalSince(asked) < 20
+                now = try look()
+                while now.clear, Date().timeIntervalSince(asked) < 20 { try await Task.sleep(for: .milliseconds(500)); now = try look() }
                 XCTAssertFalse(now.clear, "\(name), page \(pages): the earlier messages didn't come")
             }
             func first() -> Bool { now.messages.contains { $0.hasPrefix("Message 1. ") } }
@@ -183,15 +185,16 @@ final class CharacterOnEngineUITests: XCTestCase {
             XCTAssertTrue(first(), "\(name): the chat's first message isn't there after \(pages) pages; there is \(now.messages.prefix(4))")
         }
 
-        func readsBack(_ figure: String?, says: String?, _ name: String, still: Bool = false) async throws -> Int {
+        var took: [String: [Int]] = [:]
+        /// `goesOn`: the app is used after it, so XCTest starts it.
+        func readsBack(_ figure: String?, says: String?, _ name: String, still: Bool = false, goesOn: Bool = false) async throws {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
-            app.terminate()
-            // The app begins by itself once she stands, and writes down how it went and who stood at the chat's top: nobody looks at it meanwhile, for a look
+            // The app begins by itself, once she stands, and writes down how it went and who stood at the chat's top: nobody looks at it meanwhile, for a look
             // at the screen stops its frames.
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("read-back-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
-            app.launchArguments = plain + (still ? ["-stillMotion"] : []) + ["-readBack", "1000", "-readBackAfter", "12", "-readBackFile", file.path] + (says.map { ["-readBackUnder", $0] } ?? [])
-            app.launch()
+            let arguments = plain + (still ? ["-stillMotion"] : []) + ["-readBack", "1000", "-readBackAfter", "15", "-readBackFile", file.path] + (says.map { ["-readBackUnder", $0] } ?? [])
+            if goesOn { app.terminate(); app.launchArguments = arguments; app.launch() } else { _ = try await harness.run("openApp", ["args": arguments]) }
             var said = ""
             let end = Date().addingTimeInterval(240)
             while said.isEmpty, Date() < end { try await Task.sleep(for: .milliseconds(500)); said = (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
@@ -201,24 +204,21 @@ final class CharacterOnEngineUITests: XCTestCase {
             func number(_ after: String) -> Int { said.range(of: after).flatMap { Int(said[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
             XCTAssertGreaterThan(number("went "), 500, "\(name): it scrolled")
             XCTAssertGreaterThan(number("middle "), 0, "\(name): no frame was measured: \(said)")
-            return number("middle ")
+            took[name, default: []].append(number("middle "))
         }
-        // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
+        // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged, at the end. (The third one
+        // of hers, and of the chat without her, is the one that goes on.)
         let kinds: [(figure: String?, says: String?, name: String)] = [(nil, nil, "without her"), ("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")]
-        var took: [String: [Int]] = [:]
         // And without her with the bot's own face standing still: what the moving face takes, which she stands in place of.
         let face = "without her, her bot's face still"
-        for _ in 0..<3 {
-            for k in kinds { let ms = try await readsBack(k.figure, says: k.says, k.name); took[k.name, default: []].append(ms) }
-            let ms = try await readsBack(nil, says: nil, face, still: true)
-            took[face, default: []].append(ms)
+        for _ in 0..<2 {
+            for k in kinds { try await readsBack(k.figure, says: k.says, k.name) }
+            try await readsBack(nil, says: nil, face, still: true)
         }
-        func middle(_ name: String) -> Int { took[name, default: []].sorted()[1] }
-        for name in kinds.map(\.name) + [face] { print("IW long chat, \(name): the middle frame of three reads back \(took[name, default: []].map(String.init).joined(separator: ", ")) ms, judged by \(middle(name)) ms") }
-        for k in kinds.dropFirst() { XCTAssertLessThanOrEqual(middle(k.name), middle("without her") + 17, "\(k.name): the chat's frames take longer while she draws: \(took)") }
+        try await readsBack(nil, says: nil, face, still: true)
 
         for (figure, says, name) in [("alpha", "MOSS", "2D"), ("alpha-vrm", "MOSS (3D)", "3D")] {
-            _ = try await readsBack(figure, says: says, name)
+            try await readsBack(figure, says: says, name, goesOn: true)
             // All of the chat, and what it takes.
             let short = try await used(harness)
             try await readsAll(name)
@@ -299,10 +299,17 @@ final class CharacterOnEngineUITests: XCTestCase {
             XCTAssertTrue(lively.moves, "\(name): this row can't see her move")
         }
         // The same measure of the chat alone, to know what is the chat's and what is hers.
-        _ = try await readsBack(nil, says: nil, "without her")
+        try await readsBack(nil, says: nil, "without her", goesOn: true)
         let short = try await used(harness)
         try await readsAll("without her")
         let long = try await used(harness)
         print("IW long chat, without her: the app \(short.memory) MB with 60 messages, \(long.memory) MB with 240")
+
+        func middle(_ name: String) -> Int { let all = took[name, default: []].sorted(); return all.count == 3 ? all[1] : -1 }
+        for name in kinds.map(\.name) + [face] {
+            print("IW long chat, \(name): the middle frame of three reads back \(took[name, default: []].map(String.init).joined(separator: ", ")) ms, judged by \(middle(name)) ms")
+            XCTAssertGreaterThan(middle(name), 0, "\(name): three were measured: \(took)")
+        }
+        for k in kinds.dropFirst() { XCTAssertLessThanOrEqual(middle(k.name), middle("without her") + 17, "\(k.name): the chat's frames take longer while she draws: \(took)") }
     }
 }
