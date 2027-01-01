@@ -12,8 +12,10 @@ describe("peer versions", () => {
   test("A-M1: no router package is installed; its pin names the release core's host code came from", () => {
     expect(installedWinterRuntimeSdkVersion()).toBeUndefined();
     expect(REQUIRED_WINTER_RUNTIME_SDK).toBe("0.0.16");
-    const modules = join(import.meta.dir, "..", "..", "node_modules"); // whatever the scope: no installed one holds it
-    expect(readdirSync(modules).filter((s) => existsSync(join(modules, s, "winter-runtime-sdk")))).toEqual([]);
+    // Whatever its scope: neither core's own packages nor the repository's hold it.
+    const folders = [join(import.meta.dir, "../../node_modules"), join(import.meta.dir, "../../../../node_modules")].filter((d) => existsSync(d));
+    expect(folders.length).toBeGreaterThan(0);
+    expect(folders.flatMap((d) => readdirSync(d).map((s) => join(d, s, "winter-runtime-sdk"))).filter((p) => existsSync(p))).toEqual([]);
   });
   test("MOSS_PEER_VERSIONS is declared from SDK_VERSION", () => {
     // WS-23: the MOSS SDK is the only one — no `claudeAgentSdk` key, whatever node_modules holds. A-M1:

@@ -49,7 +49,7 @@ const SHAPE_OCPUS = 1;
 const SHAPE_MEMORY_GB = 6;
 const INSTANCE_NAMES = ["norma-relay-1", "norma-relay-2"] as const;
 /** The Cloudflare zone the relays' names are in, from `RELAY_ZONE`. The domain they once had is given up: its names no longer resolve. */
-const DOMAIN_BASE = process.env.RELAY_ZONE ?? "";
+const DOMAIN_BASE = process.env.RELAY_ZONE ?? (DRY_RUN ? "<RELAY_ZONE>" : "");
 if (DOMAIN_BASE === "") throw new Error("set RELAY_ZONE to the Cloudflare zone the relays' names go in, for example RELAY_ZONE=example.com");
 const RELAY_HOSTNAMES = ["relay-1", "relay-2"] as const;
 
