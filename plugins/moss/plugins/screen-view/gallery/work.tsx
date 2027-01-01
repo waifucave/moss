@@ -55,7 +55,7 @@ function story(Chat: Chat, id: string, title: string, work: Partial<Work>, o: { 
         const round = box.getBoundingClientRect(), top = line.getBoundingClientRect(), view = box.querySelector(".cl-use-bubble__view")!.getBoundingClientRect(), over = card.getBoundingClientRect();
         // The line on top, the picture under it to the foot, one rim round both, and all of it is the button.
         if (Math.abs(top.top - round.top) > 1 || Math.abs(view.top - top.bottom) > 1 || Math.abs(view.bottom - round.bottom) > 1 || view.width !== round.width) throw new Error(`the line and the screen aren't one: ${JSON.stringify({ round, top, view })}`);
-        if (!rim || over.width !== round.width || over.height !== round.height) throw new Error("no rim round both, or not all of it can be pressed");
+        if (!rim || Math.abs(over.width - round.width) > 1 || Math.abs(over.height - round.height) > 1) throw new Error(`no rim round both, or not all of it can be pressed: ${JSON.stringify({ rim, round, over })}`);
       } else if (rim) throw new Error("a rim without a picture");
       if (!o.open) return;
       card.click();

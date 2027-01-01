@@ -307,10 +307,12 @@
   object-fit: cover;
 }
 
-/* All of it can be pressed; what stands on its line and is pressed itself lies over this. */
+/* All of it can be pressed; what stands on its line and is pressed itself lies over this. (A button is as large as its words without a size of its own.) */
 .cl-use-bubble__open {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
   padding: 0;
   border: 0;

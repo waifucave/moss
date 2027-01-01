@@ -203,7 +203,7 @@ does too, always on the environment it is linked to (none of these names another
 - A bot at work on an environment's screen: `screen.bot` (what it does there, in which app, and the newest picture it took itself, made smaller; nothing is
   captured for it), `screen.take` (through the phone's own `screen.watch`: the bot's acts on that screen and its apps are refused and it is told) and
   `screen.giveBack`. The phone gone, or its watch ended, gives the screen back too. `screen_bot_changed` says what changed, without the picture.
-- A computer in use, by a bot or by a coding session (the card in the chat): `screen.works` (all of them, on every environment, without pictures), `screen.work` (one, with
+- A computer in use, by a bot or by a coding session (the screen its thinking bubble closes round): `screen.works` (all of them, on every environment, without pictures), `screen.work` (one, with
   `computer`, and its newest picture) and `screen_work_changed`, which tells of the other environments too. `screen.take` and `screen.giveBack` take a `session` in place of
   a `bot`. The phone gets no text of the session with it, and a bot, an agent or a plugin is refused the picture.
 - Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.
