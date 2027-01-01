@@ -182,6 +182,7 @@ else
   check "moss-code is removed" '[ "$rc2" = 0 ] && ! rpm -q moss-code >/dev/null 2>&1 && [ ! -e /opt/moss-code/moss-code ]'
   entry_after_all
 fi
+check "neither app's folder is left in /opt" '[ ! -e /opt/moss ] && [ ! -e /opt/moss-code ]'
 
 # ---- what is left (facts; a disposable runner, and nothing here fails the smoke)
 leftover "files named for us under /opt, /usr, /etc, /var, /lib" "$(find /opt /usr /etc /var /lib -xdev -iname '*moss*' 2>/dev/null | sort)"

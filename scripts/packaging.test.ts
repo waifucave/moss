@@ -192,6 +192,15 @@ describe("the installers' hooks", () => {
     expect(code.join("\n")).not.toMatch(/\$R\d\b/);
   });
 
+  test("each uninstaller takes the setup's own copy with it, and not while an update runs it", () => {
+    for (const [nsh, app] of [["installer.nsh", "desktop"], ["installer-moss.nsh", "moss"]] as const) {
+      // electron-builder names the folder after the package: its scoped name without the slash, in small letters, then "-updater".
+      const folder = `${(JSON.parse(read(`apps/${app}/package.json`)) as { name: string }).name.replace("/", "").toLowerCase()}-updater`;
+      const code = codeLines(read(`packaging/windows/${nsh}`), ";").join("\n");
+      expect(code, nsh).toContain(["${IfNot} ${isUpdated}", `RMDir /r "$LOCALAPPDATA\\${folder}"`, "${EndIf}"].join("\n"));
+    }
+  });
+
   test("each Windows installer ends a running one-copy step before it touches a file, and starts its own without waiting", () => {
     for (const nsh of ["installer.nsh", "installer-moss.nsh"]) {
       const code = codeLines(read(`packaging/windows/${nsh}`), ";");
@@ -264,6 +273,8 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     expect(remove).toContain("update-alternatives --remove 'moss' \"$CLI\"");
     expect(remove).toContain('rm -f "$(dirname "$CLI")/install.json"');
     expect(remove).toContain("apparmor_parser --remove");
+    // Only empty folders, and only the app's own.
+    expect(remove).toContain("find '/opt/moss-code' -depth -type d -empty -delete");
   });
 
   test("the bot sandbox's bubblewrap gets Ubuntu's restricted AppArmor profile under our names, shared by both packages, never over another profile for bwrap", () => {
@@ -1073,10 +1084,10 @@ describe("MOSS's Windows installer and Homebrew cask: removing one app leaves th
     expect(code).toContain('${ElseIf} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\MOSS Code.exe"');
     expect(code).toContain('StrCpy $mossCoreOther "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\resources\\daemon\\moss-core.exe"');
     expect(code).toContain(`!insertmacro mossCli "$mossCoreSelf" "${autostartArgs("remove").join(" ")}" "autostart remove"`);
-    // The twins differ only in which app is the other one.
-    const twin = (f: string, other: RegExp) => codeLines(read(f), ";").map((l) => l.replace(other, "<other>"));
-    expect(twin("packaging/windows/installer-moss.nsh", /@waifucavemoss-desktop\\(MOSS Code\.exe|resources)/)).toEqual(
-      twin("packaging/windows/installer.nsh", /@waifucavemoss-moss\\(MOSS\.exe|resources)/));
+    // The twins differ only in which app is the other one, and in the updater folder each takes away: its own.
+    const twin = (f: string, other: RegExp, own: string) => codeLines(read(f), ";").map((l) => l.replace(other, "<other>").replace(own, "<own>-updater"));
+    expect(twin("packaging/windows/installer-moss.nsh", /@waifucavemoss-desktop\\(MOSS Code\.exe|resources)/, "@waifucavemoss-moss-updater")).toEqual(
+      twin("packaging/windows/installer.nsh", /@waifucavemoss-moss\\(MOSS\.exe|resources)/, "@waifucavemoss-desktop-updater"));
     // The folder names are the package names, as the NSIS installer made them on the Windows runner (CI's install-check proves it).
     expect(windowsInstallFolder("code")).toBe("@waifucavemoss-desktop");
     expect(windowsInstallFolder("moss")).toBe("@waifucavemoss-moss");
