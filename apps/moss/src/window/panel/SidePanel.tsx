@@ -319,7 +319,6 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
             <span className="routine__name">{r.name}</span>
             <span className="routine__when">{r.schedule}{r.waitsForInternet === true ? " · waiting for the internet" : r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}</span>
             <span className={`chip${r.paused ? " chip--paused" : " chip--on"}`}>{STATE_WORDS[r.state]}</span>
-            {r.pausedWhy !== undefined ? <span className="routine__why">{r.pausedWhy}</span> : null}
             {editing === r.id ? (
               <RoutineForm bot={id} routine={r} onDone={(saved) => {
                 // Edit can reopen before the follow-up list arrives. Seed it from
