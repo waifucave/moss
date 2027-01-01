@@ -214,6 +214,7 @@ import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import { PluginContacts } from "./sessions/plugin-contacts";
+import { servedSession } from "./sessions/plugin-serves";
 import type { BotSessionContext } from "./bots/service";
 import type { KeptFiles } from "./sessions/kept-files";
 import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
@@ -5052,10 +5053,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const pluginContacts = new PluginContacts({
     registry: () => partsRegistry?.registry,
     session: (id) => {
-      const host = daemonParts?.bots?.host, view = host?.get(id);
-      if (host === undefined || view === undefined || host.runsElsewhere(id)) return undefined;
-      const bot = host.callerOf(id).bot, off = host.pluginsOff(id);
-      return { id, kind: view.kind, ...(bot === undefined ? {} : { bot }), ...(view.backend === undefined ? {} : { backend: view.backend }), ...(off.length === 0 ? {} : { off }) };
+      const host = daemonParts?.bots?.host;
+      return host === undefined || host.runsElsewhere(id) ? undefined : servedSession(host, id);
     },
     attachedElsewhere: (id) => attachedAway(id),
     call: async (e, method, args, o) => {

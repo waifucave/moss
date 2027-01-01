@@ -36,6 +36,7 @@ import { PLUGIN_BUN_FILE, pluginBunRequirement } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { resolveMossProfile } from "../profile";
 import { checkRunFiles, sha256Hex, writeRunFile, type RunFileCheck } from "../plugin-host/run-file";
+import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { blocking, during } from "../loop-watch";
 import { runHelper } from "../fence/win-profile";
@@ -852,6 +853,10 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   // Never `BUN_BE_BUN`, not even empty: Bun may take it as set. The runtime's merge copies six baseline names only.
   for (const k of ["NODE_OPTIONS", "NODE_PATH", ...Object.keys(process.env).filter((k) => DROPPED_ENV.test(k) && k !== "BUN_OPTIONS" && k !== "BUN_BE_BUN")]) env[k] = "";
   if (o.session !== undefined && !o.session.includes("\0")) env[SESSION_ENV] = o.session;
+  // The person's home, as a host half of its own has it: a folder it names is `~/…` there. What it may open stays the fence's. (Fenced, it starts with
+  // this environment alone, so the launcher's own HOME never reaches it.) A server that names another home itself keeps that.
+  const homeName = process.platform === "win32" ? "USERPROFILE" : "HOME";
+  if (env[homeName] === undefined) env[homeName] = (guard.fence !== false ? guard.fence?.userHome : undefined) ?? homedir();
   const command = isBunCommand(entry.command) ? pluginBun(guard.files.mossHome) : entry.command;
   // Under the fence (2f): the command runs through sandbox-exec with a profile for this plugin.
   if (guard.fence !== false && pluginFenceAvailable()) {

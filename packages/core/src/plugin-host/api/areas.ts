@@ -25,7 +25,7 @@
 //   so the app delivers it to that plugin's layer only (a listener can't cross the layer path), and a host half's
 //   `onData` listener directly. A plugin's terminals close when it stops or is removed (`forget`).
 import type { grantFiles } from "../../fence/plugin-grants";
-import { foldTitle, ROUTINE_FIRE_PAYLOAD_MAX } from "@waifucave/moss-plugin-sdk";
+import { foldTitle, ROUTINE_FIRE_PAYLOAD_MAX, type SessionName, type SessionNews } from "@waifucave/moss-plugin-sdk";
 import { dataKindOfSession, topPluginIdOf, USAGE_METHODS, type BotView, type DataKind, type Caller, type DeviceView, type PlanReading, type SessionView } from "@waifucave/moss-protocol";
 import { reports } from "./reports";
 import type { EngineNoticeStore } from "../../engine-notices/store";
@@ -36,6 +36,7 @@ import { botPaths } from "../../bots/paths";
 import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { ContractError, isContractError, type Unsubscribe } from "../../contracts/common";
+import { plainText } from "../../bots/service";
 import type { BotSide } from "../../bots/wiring";
 import { browserApiHandlers } from "../../browser/api-handlers";
 import type { BrowserService } from "../../browser/service";
@@ -46,6 +47,8 @@ import { deviceView, mainForList } from "../../devices/rpc";
 import type { DeviceLinks } from "../../links/node";
 import type { TerminalOutput } from "../../tree/terminals";
 import { oneLine } from "../../runtime-sdk/turn-loop/input";
+import { servedSession, withoutPlugin } from "../../sessions/plugin-serves";
+import type { PluginRegistry } from "../../contracts/plugin-registry";
 import { conversationPage } from "../../sessions/conversation-page";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../../sessions/wire";
 import { listenerArg, stringArg, type ApiCallContext, type ApiHandler, type ApiHandlers } from "./router";
@@ -79,6 +82,8 @@ export interface AreaServices {
   /** `usage.*`: lane D's ledger (with the bot side) and this computer's plan readings, each absent where not running. */
   notices?: EngineNoticeStore;
   usage?(): { ledger?: Pick<UsageLedger, "rows" | "summary" | "watch"> & Partial<Pick<UsageLedger, "add">>; plans?(): Promise<PlanReading[]> };
+  /** The plugins as they are now, for whether a session has the one that calls (`withoutPlugin`). Left out: the calling plugin's own record alone. */
+  plugins?: Pick<PluginRegistry, "get" | "watch">;
   /** The MOSS home (`memory.*` reads `<home>/bots/<bot>/memory/`). */
   home?: string;
 }
@@ -163,6 +168,18 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     const v = sessionOf(id);
     if (v.kind === "bot" && (v.bot === undefined || !side().bots.has(v.bot))) throw new ContractError("not_found", `the bot of ${id} isn't installed`);
     return v;
+  };
+  /** Why a session doesn't have the calling plugin; undefined where it has it (a session that isn't here has none). */
+  const without = (ctx: ApiCallContext, id: string) => {
+    const session = servedSession(side().host, id);
+    return session === undefined ? "not-for" : withoutPlugin(s.plugins ?? { get: (p) => (p === ctx.pluginId ? ctx.record : undefined) }, ctx.pluginId, session);
+  };
+  /** What `sessions.names` says of a session; undefined for one it doesn't name: another environment's, a private chat, a removed bot's, one without the plugin. */
+  const named = (ctx: ApiCallContext, v: SessionView | undefined): SessionName | undefined => {
+    if (v === undefined || v.private === true || side().host.runsElsewhere(v.id) || (v.kind === "bot" && (v.bot === undefined || !side().bots.has(v.bot))) || without(ctx, v.id) !== undefined) return undefined;
+    const bot = v.title === undefined && v.kind === "bot" ? side().bots.get(v.bot!)?.name : undefined, name = oneLine(v.title ?? (bot === undefined ? undefined : plainText(bot)), 200);
+    const state = v.archived === true || v.status === "stopped" || v.status === "failed" ? "ended" : v.status === "idle" || v.status === "ready" ? "idle" : "working";
+    return { id: v.id, kind: v.kind, ...(name === undefined ? {} : { name }), state };
   };
   // Judged for the plugin, never for the caller it carries (#334's review: a layer's call came as the user).
   const asPlugin = (ctx: ApiCallContext): Caller => ({ kind: "plugin", pluginId: ctx.pluginId });
@@ -384,6 +401,25 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     // other kind answers `not_found`, as a session that isn't there does.
     ...Object.fromEntries(Object.entries(readsOf("bots")).map(([k, v]) => [`conversation.${k}`, v])),
     ...Object.fromEntries(Object.entries(readsOf("sessions")).map(([k, v]) => [`sessions.${k}`, v])),
+    "sessions.names": (ctx) => side().host.list().flatMap((v) => named(ctx, v) ?? []),
+    // Begun and ended as the plugin sees them: a session it is turned off for, or that its scope now leaves out, is over for it.
+    "sessions.watchNames": (ctx, args) => {
+      const listener = listenerArg<SessionNews>(args, 0);
+      const { host, bots } = side(), open = new Map<string, SessionName>();
+      const look = (id: string, tell = true): void => {
+        const now = named(ctx, host.get(id)), was = open.get(id);
+        if (now !== undefined && now.state !== "ended") {
+          open.set(id, now);
+          if (was === undefined && tell) listener({ event: "began", session: now });
+        } else if (open.delete(id) && tell) listener({ event: "ended", session: { ...(now ?? was!), state: "ended" } });
+      };
+      const all = (tell = true): void => { for (const id of new Set([...open.keys(), ...host.list().map((v) => v.id)])) look(id, tell); };
+      return watch(ctx, () => {
+        all(false);
+        const offs = [host.watch((v) => look(v.id)), bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bot_deleted") all(); }), s.plugins?.watch((c) => { if (c.type === "plugin") all(); })];
+        return () => { for (const off of offs) off?.(); };
+      });
+    },
     "conversation.note": async (ctx, args) => {
       const id = stringArg(args, 0, "the session");
       const n = opt(args[1]);
@@ -403,6 +439,9 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const view = reachable(target);
       // (An environment takes no plugin's message from another one: links/bot-relay.ts.)
       if (side().host.runsElsewhere?.(target) === true) throw new ContractError("refused", `${id} lives on ${view.computer}: a plugin's message reaches only the bots and sessions of its own environment`);
+      // The person's switch and the plugin's own scope hold for what comes in too.
+      const why = without(ctx, target);
+      if (why !== undefined) throw new ContractError("refused", why === "off" ? `${id} has ${ctx.pluginId} turned off, so nothing was sent` : `${id} doesn't have ${ctx.pluginId} (its scope or its onlyBackends leaves it out), so nothing was sent`);
       const about = opt(args[2]);
       if (about.sender !== undefined && typeof about.sender !== "string") throw new ContractError("invalid", "a message's `sender` is a line of text");
       if (about.id !== undefined && (typeof about.id !== "string" || about.id === "" || about.id.length > MESSAGE_ID_MAX)) throw new ContractError("invalid", `a message's \`id\` is 1 to ${MESSAGE_ID_MAX} characters`);

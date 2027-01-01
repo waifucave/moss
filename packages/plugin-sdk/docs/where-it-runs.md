@@ -71,7 +71,7 @@ A plugin has a data folder, `${data}`. Use that unless another program must find
 ```
 
 The host half and each server name their own folders, at most eight. The card a person says yes to names every one, and a change to the list asks again.
-A folder is `~/…` or an absolute path. The whole home, a folder many programs share (`~/Documents`, `~/Library`, `~/.config`), one with keys (`~/.ssh`) and
+`~` is the person's home, which the host half and each server also find in `HOME` (`USERPROFILE` on Windows). A folder is `~/…` or an absolute path. The whole home, a folder many programs share (`~/Documents`, `~/Library`, `~/.config`), one with keys (`~/.ssh`) and
 MOSS's own are refused. Only a top-level plugin can name one. What is in such a folder never counts as one of the person's programs.
 
 ## A message in
@@ -86,7 +86,27 @@ It needs the capability `conversation.post`. The first argument is a session's i
 starts one. The session is told that your plugin brought it and who `sender` is. It is never the person's word, and it answers no approval. With an `id` it
 arrives once, however often you send it, also after a restart.
 
+`send` is refused, with why in one line, for a session or bot that doesn't have your plugin: the person turned it off there, or `scope` or `onlyBackends`
+leaves it out.
+
 `"host": { "start": "each" }` starts your host half with MOSS, so that it can watch for messages. Without it the host half starts at its first use.
+
+## Which sessions there are
+
+```js
+export const start = async (api) => {
+  api.sessions.watchNames(({ event, session }) => (event === "began" ? open(session) : close(session.id)));
+  for (const session of await api.sessions.names()) if (session.state !== "ended") open(session);
+};
+```
+
+For a plugin that keeps something for each session and has to know when one is over. It needs the capability `sessions.names`, which gives each session's
+`id`, `kind`, `name` and `state` (`working`, `idle` or `ended`) and nothing else. The person's card says so. `sessions.read` is another matter: it reads what is
+said in their code sessions, so don't ask for it to learn who is there.
+
+The list has the sessions of your plugin's own device that have your plugin, a bot's too: those `conversation.send` takes a message for. `began` comes for a new
+session, one that goes on after it had ended, and one the person turns your plugin on for; `ended` when it ends, is archived or deleted, or no longer has your plugin.
+Host halves only.
 
 ## Others to write to
 
@@ -109,11 +129,12 @@ The export is a `ContactsHandler`. A bot's `ListAgents` and a session's `ListSes
 their own device are asked for, so `place`, `scope` and `onlyBackends` hold here too.
 
 A message to one of your addresses is judged like a call of your plugin's tools: where the session's approvals ask, the person sees a card. `send` may answer
-`{ refused: "why" }` or `{ said: "one line" }`. A reply comes back with `conversation.send`.
+`{ refused: "why" }` or `{ said: "one line" }`. It has 120 seconds, for one that is in the middle of something; after that the sender is told that the message
+may have arrived or not. Other calls, and messages for the same session, come meanwhile. A reply comes back with `conversation.send`.
 
 ## An example, in words
 
 Telepathy lets coding agents on one computer write to each other. Each agent has a name it keeps, messages wait in a folder in the person's home, and a small
 program watches that folder. As a MOSS plugin it needs all of the above and nothing else: `place: "home"`, so that a session attached to another device
 keeps its name; `process: "session"`, since its server speaks for one agent; its folder in `outside.write`; a host half with `start: "each"` that brings new
-messages in; and `session.contacts` for the other agents it knows. MOSS knows nothing of it beyond that manifest.
+messages in; `sessions.names`, so that it knows which agents are there and which have ended; and `session.contacts` for the other agents it knows. MOSS knows nothing of it beyond that manifest.

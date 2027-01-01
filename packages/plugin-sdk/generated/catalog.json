@@ -225,6 +225,12 @@
       "warns": false
     },
     {
+      "name": "sessions.names",
+      "lets": "See which of the user's bots' and code sessions on this environment have the plugin: each one's id, name, kind and whether it is working, idle or has ended, and hear when one begins or ends; nothing of what is said or done in it",
+      "ok": "sees which of your bots' and code sessions there are, by name, and when each begins and ends, but nothing said in them",
+      "warns": false
+    },
+    {
       "name": "sessions.start",
       "lets": "Start a session with a coding agent, on the user's own press, in a folder the user picked in the app's own dialog or one of the folders the user used recently (never a path the plugin names), with no words of the plugin's unless it also holds user.send; read the names of the folders the user used recently, with no click",
       "ok": "starts sessions with a coding agent, in a folder you pick or one you used recently without asking you again, and sees the names of the folders you used recently",
@@ -4022,6 +4028,14 @@
     "sessions.follow": {
       "capability": "sessions.read",
       "where": "both"
+    },
+    "sessions.names": {
+      "capability": "sessions.names",
+      "where": "host"
+    },
+    "sessions.watchNames": {
+      "capability": "sessions.names",
+      "where": "host"
     },
     "activity.list": {
       "capability": "activity.read.*",

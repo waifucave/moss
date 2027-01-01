@@ -713,7 +713,8 @@ export interface ContactsHandler {
   /** Whom this session can reach now, at most 100. MOSS waits 4 seconds. */
   list(args: { session: ContactAsker }, ctx: HandlerContext): Contact[] | Promise<Contact[]>;
   /** Takes one message of the session's for one of its addresses, which the session's approvals already allowed. `id` is this message's own. An answer comes back
-   *  with `conversation.send`. `refused`: nothing was sent, and why; `said`: one line for the sender. MOSS waits 30 seconds. */
+   *  with `conversation.send`. `refused`: nothing was sent, and why; `said`: one line for the sender. MOSS waits 120 seconds, and then tells the sender that it may have
+   *  arrived or not; answer once the message is on its way where you can. Calls for other sessions, and messages for this one, come meanwhile. */
   send(args: { session: ContactAsker; address: string; text: string; summary?: string; id: string }, ctx: HandlerContext): void | { refused?: string; said?: string } | Promise<void | { refused?: string; said?: string }>;
 }
 
@@ -730,7 +731,8 @@ export interface ConversationApi {
   /** Starts no turn. A bot reads it with its next one, and its chat doesn't show it: the bot tells the person what matters. */
   note(session: string, note: { label?: string; text: string }): Promise<void>;
   /** Hands a message to a session (a bot's or a coding one) by its id, or to a bot's conversation by the bot's id: it joins the running turn, or starts one that is
-   *  the plugin's, never the person's, and approvals stay as they are. The session is told the plugin's id and `sender`. */
+   *  the plugin's, never the person's, and approvals stay as they are. The session is told the plugin's id and `sender`. Refused, with why, for one that doesn't have
+   *  the plugin: the person turned it off there, or its scope or `onlyBackends` leaves it out. */
   send(session: string, text: string, about?: MessageFrom): Promise<void>;
   answer(session: string, callId: string, answers: Record<string, string>): Promise<void>;
 }
@@ -745,7 +747,24 @@ export interface SessionsApi {
    *  a session reads as empty. From a page alone. */
   history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
+  /** `sessions.names`, host halves only (absent in components): every session of this environment that has the plugin, a bot's too, those `conversation.send`
+   *  takes a message for. */
+  names?(): Promise<SessionName[]>;
+  /** `sessions.names`, host halves only (absent in components): each one that begins or ends from now on. Watch first, then read `names`, and none is missed. */
+  watchNames?(listener: (news: SessionNews) => void): Unsubscribe;
 }
+
+/** One session as `sessions.names` gives it: nothing of its work and nothing said in it. */
+export interface SessionName {
+  id: string;
+  kind: SessionView["kind"];
+  /** Its title, or its bot's name for a bot's conversation; absent until it has one. */
+  name?: string;
+  /** `ended`: stopped, failed or archived. */
+  state: "working" | "idle" | "ended";
+}
+/** `began`: a new session, or one that goes on after it had ended, or has the plugin now. `ended`: it ended, was deleted, or doesn't have the plugin any more. */
+export interface SessionNews { event: "began" | "ended"; session: SessionName }
 
 /** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
 export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number; phone?: true }

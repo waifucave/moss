@@ -98,6 +98,8 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
    *  sessions from revision 19 on, and a grant OK'd before it reads no bot's conversation until the plugin asks again
    *  (the protocol's `grantReadsBots`). The feed and live pictures have one capability per kind. Not served yet (lane AF). */
   { name: "sessions.read", lets: "Read the user's code sessions and follow them live, and nothing of bots' conversations; sealed card fields never reach it", ok: "reads your code sessions", warns: false },
+  /** For a plugin that keeps something for each session (a name, a letterbox) and has to know when one is over. */
+  { name: "sessions.names", lets: "See which of the user's bots' and code sessions on this environment have the plugin: each one's id, name, kind and whether it is working, idle or has ended, and hear when one begins or ends; nothing of what is said or done in it", ok: "sees which of your bots' and code sessions there are, by name, and when each begins and ends, but nothing said in them", warns: false },
   /** Starting a code session (spec §9.4, lane MC; the controller's ruling of 2026-11-17): its own capability, never
    *  `user.send`'s. A part holding it starts a session with a coding agent only in a folder the person picked in the app's
    *  own dialog (a pick token), on the person's own press, with no prompt. */
