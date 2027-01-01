@@ -31,6 +31,8 @@ struct InstalledPlugin: View {
     @State private var busy = false
     @State private var notice: String?
     @State private var failed = false
+    /// Its sign-ins or its files weren't read: what stands here may not be all.
+    @State private var unread = false
     var body: some View {
         List {
             if let notice { Text(notice).font(.subheadline) }
@@ -63,6 +65,12 @@ struct InstalledPlugin: View {
                         NavigationLink("Settings and tools") {
                             PluginSettingsLink(client: client, id: plugin.id)
                         }
+                    }
+                }
+                if unread {
+                    Section {
+                        Text("Couldn’t load from this environment").foregroundStyle(Theme.subtle)
+                        Button("Try again") { Task { await load() } }.frame(minHeight: 44).accessibilityIdentifier("plugin-read-again")
                     }
                 }
                 signIns(plugin)
@@ -150,7 +158,7 @@ struct InstalledPlugin: View {
                 if let url = try await client.providerBrowser(plugin: initial.id, index: index) {
                     openURL(url) { opened in if !opened { notice = phoneText("Finish signing in on the linked environment.") } }
                 } else { notice = phoneText("Finish signing in on the linked environment.") }
-            } catch { notice = phoneText("Finish signing in on the linked environment.") }
+            } catch { notice = (error as? SettingsRefused).map { engineWords(Sealed.visible($0.words)) } ?? phoneText("The change wasn’t confirmed. Check the linked environment.") }
         }
     }
 
@@ -173,9 +181,12 @@ struct InstalledPlugin: View {
             let item = try await client.host(HostRequest.pluginDetails(initial.id))
             try Task.checkCancellation()
             plugin = item
-            services = (try? await client.host(.serviceSignIns(initial.id))) ?? []
+            var missed = false
+            do { services = try await client.host(.serviceSignIns(initial.id)) } catch { missed = !(error is HostSettingsNotOffered) }
             environments = (try? await client.environmentStates())?.map(\.name) ?? []
-            files = (try? await client.host(.pickedFiles(initial.id))) ?? []
+            do { files = try await client.host(.pickedFiles(initial.id)) } catch { missed = missed || !(error is HostSettingsNotOffered) }
+            try Task.checkCancellation()
+            unread = missed
             failed = false
         } catch { if !Task.isCancelled { failed = true; plugin = nil } }
     }
