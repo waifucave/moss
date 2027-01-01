@@ -292,9 +292,9 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
         const edit = (): void => { setSaid(undefined); setMaking(false); setEditing((now) => now === r.id ? undefined : r.id); };
         return <li key={r.id} data-routine={r.id} data-state={r.state}>
           <div className="agents__row">
-            <button type="button" className="agents__open" disabled={gone} aria-expanded={editing === r.id} onClick={edit}>
+            <button type="button" className="agents__open" disabled={gone} aria-description={[r.schedule, r.state === "active" ? "" : STATE_WORDS[r.state]].filter(Boolean).join(", ")} aria-expanded={editing === r.id} onClick={edit}>
               <span className="agents__mark"><MossIcon name={r.state === "paused" ? "pause" : "clock"} size={20} /></span>
-              <span className="side__words"><span>{r.name}</span><small>{[r.schedule, r.waitsForInternet === true ? "waiting for the internet" : "", r.state === "active" ? "" : STATE_WORDS[r.state], r.pausedWhy ?? ""].filter(Boolean).join(" · ")}</small>
+              <span className="side__words">{/* Its name alone (the owner, 2027-01-01): when it runs stands in its form, and is read out. */}<span>{r.name}</span>
                 {said?.id === r.id ? <small role="status" data-routine-said>{said.words}</small> : null}</span>
             </button>
             {gone ? null : <button type="button" className="agents__dots" data-routine-edit aria-label={`Edit ${r.name}`} title="Edit" aria-expanded={editing === r.id} onClick={edit}><MossIcon name="edit" size={20} /></button>}

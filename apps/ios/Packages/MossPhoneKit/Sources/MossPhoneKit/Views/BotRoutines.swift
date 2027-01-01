@@ -122,15 +122,15 @@ struct BotRoutines: View {
             MossGlyph(r.state == "paused" ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
-                Text(([r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (on ? [] : [state(r.state)])).filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(Theme.subtle)
-                if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
+                // Its name alone (the owner, 2027-01-01): when it runs stands in its sheet. A line comes only as the answer to a press.
                 if let note = model.notes[r.id] { Text(note).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             .onTapGesture { if r.editable, !model.asks { editing = RoutineEditModel(r, in: model) } }
             .accessibilityElement(children: .combine)
+            // What isn't written is still read out.
+            .accessibilityValue((r.triggers.map { Sealed.visible($0.words) } + (on ? [] : [state(r.state)])).filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
             // Its room is the label's own: the button and what the system draws in it are then one element with one name.
             let sign = MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
