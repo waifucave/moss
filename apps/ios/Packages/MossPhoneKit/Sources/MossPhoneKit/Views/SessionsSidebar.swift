@@ -48,6 +48,7 @@ struct SessionsSidebar: View {
     var back: (() -> Void)?
     var forward: (() -> Void)?
     @State private var plans: [PlanUsage.Reading] = []
+    static func iw(_ k: String) -> Bool { (ProcessInfo.processInfo.arguments.first { $0.hasPrefix("-iwList=") } ?? "").dropFirst(8).contains(k) }
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
     private struct Project: Identifiable {
@@ -154,7 +155,7 @@ struct SessionsSidebar: View {
                         } label: { Label(phoneText("Back"), moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
-                    if !plans.isEmpty && !searching {
+                    if !plans.isEmpty && !searching && !Self.iw("P") {
                         ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }.sharedBackgroundVisibility(.hidden)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -170,10 +171,10 @@ struct SessionsSidebar: View {
                                 }
                                 .controlGroupStyle(.compactMenu)
                             }
-                            Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n")
+                            if !Self.iw("N") { Button(phoneText("New session"), menu: .edit, action: onNew).keyboardShortcut("n") }
                             Button(phoneText("New project"), menu: .peopleAdd, action: onNewProject)
                                 .accessibilityIdentifier("new-project")
-                            if back == nil, forward == nil { search }
+                            if back == nil, forward == nil { if Self.iw("K") { Button("Search") {} } else { search } }
                             if cards.waitingCount > 0 {
                                 Button(phoneText("Needs you ({0})", cards.waitingCount), menu: .bell, action: onBell)
                             }
@@ -189,8 +190,8 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section {
-                                Menu { shown } label: { Label(phoneText("View"), moss: .filterLines, size: CodeMark.menuSide) }
-                                Menu { places } label: { Label(phoneText("More"), moss: .more, size: CodeMark.menuSide) }
+                                if !Self.iw("V") { Menu { shown } label: { Label(phoneText("View"), moss: .filterLines, size: CodeMark.menuSide) }
+                                Menu { places } label: { Label(phoneText("More"), moss: .more, size: CodeMark.menuSide) } }
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
@@ -216,6 +217,7 @@ struct SessionsSidebar: View {
                 }
                 .task { if searchOpens { searching = true } }
                 .task(id: model.connection == .connected) {
+                    if Self.iw("T") { return }
                     environments = (try? await client.environmentStates()) ?? []
                     if model.connection == .connected { available = Set((try? await client.phoneControls())?.features ?? []) }
                 }
@@ -346,7 +348,7 @@ struct SessionsSidebar: View {
     private var list: some View {
         let waiting = waiting
         let palette = !archived && CodeAction.commandsOnly(query)
-        let rows = palette ? [] : order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
+        let rows = palette || Self.iw("R") ? [] : order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
         // What a session started is no row of its own: it is seen under that one, or found by a search.
         let whole = archived || !query.isEmpty, listed = rows.filter { $0.codingProject == nil }
@@ -357,7 +359,7 @@ struct SessionsSidebar: View {
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                filters.padding(.vertical, CodeListRhythm.chips)
+                if !Self.iw("F") { filters.padding(.vertical, CodeListRhythm.chips) }
                 if !query.isEmpty, !archived {
                     CodeSearch(client: client, sessions: model, settings: settings, query: query, computer: selected,
                                available: available, pick: onPick, openProject: { searchProject = $0 },
@@ -472,7 +474,7 @@ struct SessionsSidebar: View {
         // search and navigation can introduce another scroll container.
         .safeAreaBar(edge: .bottom, spacing: 0) {
             // The conversation's message field, and named as it is.
-            if !searching {
+            if Self.iw("C") { EmptyView() } else if !searching {
                 PhoneBar(fadesInto: Theme.panel) { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
             } else {
                 PhoneBar(fadesInto: Theme.panel) { Color.clear.frame(height: 28).accessibilityHidden(true).allowsHitTesting(false) }
@@ -481,7 +483,7 @@ struct SessionsSidebar: View {
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .launchScroll()
-        .endsAtTabs()
+        .modifier(IWTabs(off: Self.iw("E")))
     }
 
     private func sessionButton(_ nested: Nested, waiting: Bool) -> some View {
@@ -575,4 +577,9 @@ private struct SessionListSearch: UIViewRepresentable {
         bar.placeholder = prompt
         if bar.searchTextField.markedTextRange == nil && bar.text != text { bar.text = text }
     }
+}
+
+private struct IWTabs: ViewModifier {
+    let off: Bool
+    func body(content: Content) -> some View { if off { content } else { content.endsAtTabs() } }
 }
