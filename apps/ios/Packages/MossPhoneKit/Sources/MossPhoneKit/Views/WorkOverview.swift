@@ -137,7 +137,7 @@ struct WorkOverview: View {
             do {
                 try await board.client.saveOverviewOrder(order)
                 self.account = order
-            } catch { board.failed = true }
+            } catch { board.fails(error) }
         }
     }
 
@@ -153,7 +153,7 @@ struct WorkOverview: View {
                                 Button(program.name) {
                                     Task {
                                         do { try await board.client.host(HostRequest<Void>.make("session.folderOpen", ["id": board.id, "program": program.id]) { _, _ in }) }
-                                        catch { board.failed = true }
+                                        catch { board.fails(error) }
                                     }
                                 }
                             }

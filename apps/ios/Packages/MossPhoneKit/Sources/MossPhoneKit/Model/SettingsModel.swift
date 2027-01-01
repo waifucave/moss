@@ -147,7 +147,9 @@ public final class SettingsModel {
         return shardEntry?.change == .yes
     }
 
+    private(set) var shardRefusal: String?
     func saveShard(_ design: ShardDesign) async -> Bool {
+        shardRefusal = nil
         guard canSaveShard, let owner = shardOwner, let text = design.wire else { return false }
         do {
             let saved = try await client.settingsSet(computer: owner.computer, id: ShardDesign.setting, value: .text(text), confirmed: false)
@@ -155,6 +157,9 @@ public final class SettingsModel {
                   case .text(let raw)? = saved.value, ShardDesign.read(raw) == design else { return false }
             replace(saved, in: owner.computer)
             return true
+        } catch let refusal as SettingsRefused {
+            if shardOwner?.device == owner.device { shardRefusal = refusal.words }
+            return false
         } catch { return false }
     }
 
@@ -209,6 +214,7 @@ public final class SettingsModel {
     private func resetHostSettings() {
         readNumber += 1
         listRefusal = nil
+        shardRefusal = nil
         listFailed = false
         host.reset()
         environments = []
@@ -235,7 +241,7 @@ public final class SettingsModel {
             await load()
             return next
         } catch {
-            hostError = "Couldn't switch environment."
+            hostError = await HostSwitch.words(for: error, to: id, client, app: app)
             return nil
         }
     }

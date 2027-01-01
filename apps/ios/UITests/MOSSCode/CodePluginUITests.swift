@@ -4,6 +4,21 @@ import XCTest
 final class CodePluginUITests: XCTestCase {
     private let bundle = "com.waifucave.moss.code.ios"
 
+    func testARefusedUpdateShowsWhy() {
+        let app = SettingsTabsChecks.launch(bundle, ["-scenario", "work", "-settingsTab", "plugins", "-updateRefused"])
+        let catalogue = app.buttons["Catalogue and updates"].firstMatch
+        XCTAssertTrue(catalogue.waitForExistence(timeout: 20))
+        catalogue.tap()
+        let browse = SettingsTabsChecks.element(app, "plugin-browse")
+        XCTAssertTrue(browse.waitForExistence(timeout: 10))
+        browse.tap()
+        app.buttons["Updates"].firstMatch.tap()
+        let update = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Update weather'")).firstMatch
+        XCTAssertTrue(update.waitForExistence(timeout: 10))
+        update.tap()
+        XCTAssertTrue(app.staticTexts["The new version is incomplete."].waitForExistence(timeout: 10))
+    }
+
     func testPluginLogAndVersionFromSettings() {
         let app = SettingsTabsChecks.launch(bundle, ["-scenario", "work", "-settingsTab", "plugins|weather"])
         let log = SettingsTabsChecks.element(app, "plugin-log")

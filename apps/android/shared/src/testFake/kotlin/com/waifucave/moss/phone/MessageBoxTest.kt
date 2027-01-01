@@ -244,6 +244,14 @@ class MessageBoxTest {
         m.draft = ""
         m.takeBack(first)
         assertEquals("", m.draft); assertEquals("That message isn't waiting any more.", m.errorText)
+        // Without the link nobody knows whether it still waits.
+        m.draft = "One more"; m.send(queue = true); heard()
+        val third = m.box!!.waiting.single()
+        client.dropLink()
+        m.takeBack(third)
+        assertEquals("That didn't work.", m.errorText)
+        m.sendNow(third)
+        assertEquals("That didn't work.", m.errorText)
     }
 
     @Test fun theHintsAreOnlyWhatIsTrueNow() = runTest {

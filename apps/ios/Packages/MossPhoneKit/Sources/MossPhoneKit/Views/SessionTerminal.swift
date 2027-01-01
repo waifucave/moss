@@ -273,7 +273,7 @@ struct SessionTerminal: View {
         let client = board.client, session = row.id
         terminal.connect(write: { text, paste in
             try await client.terminalAction(session, tab: tab.id, .write(text, paste: paste))
-        }, failed: { board.failed = true })
+        }, failed: { board.fails(nil) })
     }
 
     private func receive(_ part: TerminalText) {
@@ -294,7 +294,7 @@ struct SessionTerminal: View {
                 let tab = SessionTab(id: key, title: phoneText("Terminal {0}", board.ownTabs.count + 1), running: true, away: false)
                 board.ownTabs.append(tab); select(tab)
                 terminal.typing = true
-            } catch { board.failed = true }
+            } catch { board.fails(error) }
         }
     }
 
@@ -309,7 +309,7 @@ struct SessionTerminal: View {
                 try await board.client.terminalAction(row.id, tab: tab.id, action)
                 if clearing == input { input = "" }
                 if case .close = action { board.ownTabs.removeAll { $0.id == tab.id }; select(nil) }
-            } catch { board.failed = true }
+            } catch { board.fails(error) }
         }
     }
 

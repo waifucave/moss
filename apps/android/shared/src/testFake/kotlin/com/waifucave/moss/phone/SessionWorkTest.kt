@@ -25,6 +25,16 @@ class SessionWorkTest {
         board.readPins()
         assertEquals(emptyList<AnswerPin>(), board.pins)
     }
+    @Test fun aRefusalsWordsAreShownForThatRefusalAlone() = runTest {
+        val board = WorkBoard("c3", FakeEngineClient(FakeEngineClient.Scenario.work), this)
+        board.change { throw EnvironmentRefused("This session is working.") }
+        testScheduler.advanceUntilIdle()
+        assertTrue(board.failed); assertEquals("This session is working.", board.refusal)
+        board.failed = false
+        board.change { error("no answer") }
+        testScheduler.advanceUntilIdle()
+        assertTrue(board.failed); assertNull(board.refusal)
+    }
 
     @Test fun onlyAConfirmedListedCodingSessionGoes() = runTest {
         val client = FakeEngineClient(FakeEngineClient.Scenario.work)

@@ -4,8 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.EntryNotOpened
 import com.waifucave.moss.phone.model.PairedComputer
+import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.model.ScreenRefused
+import com.waifucave.moss.phone.ui.switchTrouble
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -13,7 +16,7 @@ import kotlinx.coroutines.CancellationException
  * connected to, which stays as it is; only where that can't show it (an older MOSS) does the phone switch to that environment, when it is paired with
  * it. One that is neither known nor paired leads to pairing, never nowhere. `switched`: this phone is on another host now, and the app shows that one.
  */
-class EnvironmentScreenModel(name: String?, private val client: EngineClient, private val switched: (PairedComputer) -> Unit) {
+class EnvironmentScreenModel(name: String?, private val client: EngineClient, private val app: PhoneApp = PhoneApp.moss, private val switched: (PairedComputer) -> Unit) {
     sealed class Step {
         data object Opening : Step()
         /** Several environments and none was named. */
@@ -69,7 +72,11 @@ class EnvironmentScreenModel(name: String?, private val client: EngineClient, pr
         }
         if (host == null) { step = Step.Unpaired; return }
         if (!host.isActive) {
-            val next = try { client.selectHost(host.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { step = Step.Failed; return }
+            val next = try { client.selectHost(host.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                // (That this phone can't use its own entry says nothing about the environment.)
+                step = if (e is EntryNotOpened) Step.Refused(switchTrouble(e, host.id, client, app)) else Step.Failed
+                return
+            }
             step = Step.Displays()
             switched(next)
         } else step = Step.Displays()

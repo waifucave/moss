@@ -58,6 +58,7 @@ struct PluginCatalogueScreen: View {
             Picker("Show", selection: $page) {
                 ForEach(["Installed", "Catalogue", "Connectors", "Updates", "Sources"], id: \.self) { Text(phoneText($0)) }
             }
+            .accessibilityIdentifier("plugin-browse")
             if working || loading { ProgressView() }
             if let message { Text(verbatim: phoneText(message)).font(.subheadline) }
             if failed { Text("Couldn’t load this list. Check the linked environment.") }
@@ -255,8 +256,14 @@ struct PluginCatalogueScreen: View {
         perform {
             let result = try await client.host(.updatePlugin(id))
             if result.updated.contains(where: { $0.id == id }) { return "Plugin updated." }
-            if result.failed?.contains(where: { $0.id == id }) == true { return "The plugin couldn’t be updated." }
-            return phoneText("Check the approval card and the plugin’s current version.")
+            if let failure = result.failed?.first(where: { $0.id == id }) {
+                if let why = failure.why, !why.isEmpty { return Sealed.visible(why) }
+                return phoneText("The plugin couldn’t be updated.")
+            }
+            if let why = result.offered?.first(where: { $0.id == id })?.why, !why.isEmpty {
+                return why.hasSuffix("waiting for your yes on its card") ? phoneText("Check the approval card to continue.") : Sealed.visible(why)
+            }
+            return phoneText("Check the plugin on your environment.")
         }
     }
     private func change(_ request: HostRequest<HostOutcome>) {

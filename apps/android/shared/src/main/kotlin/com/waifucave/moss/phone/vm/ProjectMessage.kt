@@ -20,9 +20,12 @@ class ProjectMessage {
             written = value
             messageID = UUID.randomUUID().toString()
             unconfirmed = false
+            refusal = null
             report = null
         }
     var sending by mutableStateOf(false)
+        private set
+    var refusal by mutableStateOf<String?>(null)
         private set
     var unconfirmed by mutableStateOf(false)
         private set
@@ -33,6 +36,7 @@ class ProjectMessage {
     suspend fun send(tell: suspend (String, String) -> Delivery) {
         if (!canSend) return
         sending = true
+        refusal = null
         val sent = messageID
         try {
             val delivery = tell(words, sent)
@@ -41,6 +45,8 @@ class ProjectMessage {
             if (delivery.missed.isEmpty()) words = ""
             unconfirmed = delivery.missed.isNotEmpty()
             report = delivery
+        } catch (e: com.waifucave.moss.phone.model.EnvironmentRefused) {
+            if (sent == messageID) { refusal = e.words; unconfirmed = false }
         } catch (e: CancellationException) {
             if (sent == messageID) unconfirmed = true
             throw e

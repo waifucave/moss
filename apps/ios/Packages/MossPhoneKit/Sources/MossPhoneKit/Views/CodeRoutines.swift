@@ -128,7 +128,7 @@ struct ScheduleDetail: View {
                     }
                     pick(session)
                 } else { await load() }
-            } catch { problem = phoneText("Check the routine on its environment before trying again.") }
+            } catch { problem = (error as? EnvironmentRefused)?.words ?? phoneText("Check the routine on its environment before trying again.") }
         }
     }
     private func load() async {

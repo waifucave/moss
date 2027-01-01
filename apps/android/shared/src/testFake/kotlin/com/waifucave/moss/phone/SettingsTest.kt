@@ -401,6 +401,18 @@ class SettingsUiTest {
         compose.onNodeWithTag("bot-instructions").assertIsDisplayed()
     }
 
+    @Test fun aRefusedDesignKeepsTheEditorAndExplainsWhy() {
+        val engine = FakeEngineClient(Scenario.quiet)
+        val model = SettingsModel(engine, "1", PhoneApp.code)
+        kotlinx.coroutines.runBlocking { model.load() }
+        engine.refuseNextSetting = "That design is unavailable."
+        compose.setContent { MossTheme { com.waifucave.moss.phone.ui.ShardCreator(model) {} } }
+        compose.onNodeWithTag("shard-shuffle").performScrollTo().performClick()
+        compose.onNodeWithTag("shard-save").performClick()
+        compose.onNodeWithText("That design is unavailable.").assertExists()
+        compose.onNodeWithTag("shard-save").assertExists()
+    }
+
     @Test fun helpStaysBehindQuestionMarkAndOlderMossShowsPlainLine() {
         val c = FakeEngineClient()
         val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)

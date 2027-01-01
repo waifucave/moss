@@ -245,7 +245,12 @@ struct FakeHostSettings {
         case "plugin.index.list": return .json(json(["indexes": [["url": "https://example.com/index"]]]))
         case "plugin.index.add": return .card(["title": .text("Add this plugin index?"), "detail": .list([p["url"] as? String ?? ""])])
         case "plugin.index.search": return .json(json(["entries": [["id": "notes", "name": "Notes", "index": "https://example.com/index", "versions": [["version": "1.0.0"]]]]]))
-        case "plugin.update": return .json(json(["updated": [], "offered": []]))
+        case "plugin.update":
+            if ProcessInfo.processInfo.arguments.contains("-updateRefused") {
+                if p["list"] as? Bool == true { return .json(#"{"updated":[],"offered":[{"id":"weather","from":"1","to":"2"}]}"#) }
+                return .json(#"{"updated":[],"failed":[{"id":"weather","from":"1","to":"","why":"The new version is incomplete."}]}"#)
+            }
+            return .json(json(["updated": [], "offered": []]))
         case "plugin.list":
             let rows = plugins.map { x -> [String: Any] in
                 var o: [String: Any] = ["id": x.id, "name": ["en": x.name], "state": x.state, "enabled": x.enabled, "source": x.source, "labels": x.labels]

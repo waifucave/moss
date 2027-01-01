@@ -20,6 +20,10 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     private val there: String? = null) {
     /** The first read has ended: until then the tabs aren't drawn, so the list never moves under a finger. */
     var checked by mutableStateOf(false); private set
+    var readNotes by mutableStateOf(emptyMap<String, String>()); private set
+    private var providerRead = 0
+    private fun reason(e: Exception) = (e as? SettingsRefused)?.words?.takeIf { it.isNotBlank() }
+        ?: phoneText("Couldn’t load this list. Check the linked environment.")
     /** The environment serves these pages to a phone. An older one keeps the settings list's own tabs. */
     var offered by mutableStateOf(false); private set
     var plugins by mutableStateOf(emptyList<HostPlugin>()); private set
@@ -53,6 +57,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
 
     fun reset() {
         turn++
+        readNotes = emptyMap()
         checked = false; offered = false
         features = emptySet(); accounts = emptyMap(); signingIn = emptySet(); onePicks = null
         plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap(); archivedBots = emptyList()
@@ -67,7 +72,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         val mine = turn
         if (there != null) {
             // Of another environment only its plugins are looked at from here.
-            read(HostCalls.plugins(there)) { plugins = it }
+            read(HostCalls.plugins(there), "pages") { plugins = it }
             if (mine == turn) checked = true
             return
         }
@@ -80,10 +85,17 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
             }
             if (mine != turn) return
             plugins = read.first; devices = read.second; rules = read.third
+            readNotes = readNotes - "pages"
             offered = true
         } catch (e: CancellationException) { throw e
-        } catch (_: HostSettingsNotOffered) { if (mine == turn) offered = false
-        } catch (_: Exception) { /* Offline or reconnecting: the last read stays. */ }
+        } catch (e: HostSettingsNotOffered) {
+            if (mine == turn) {
+                offered = false
+                readNotes = readNotes + ("pages" to (e.message ?: reason(e)))
+            }
+        } catch (e: Exception) {
+            if (mine == turn) readNotes = readNotes + ("pages" to reason(e))
+        }
         if (mine != turn) return
         checked = true
         if (!offered) return
@@ -97,12 +109,25 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         if (providers != null) loadProviders()
     }
 
-    private suspend fun <T> read(request: HostRequest<T>, keep: (T) -> Unit) {
+    /** Asked for in this order; an answer that comes after a later one's would put back what was changed in between. */
+    private var asked = 0
+    private val kept = mutableMapOf<String, Int>()
+    private suspend fun <T> read(request: HostRequest<T>, row: String? = null, keep: (T) -> Unit) {
         val mine = turn
-        val answer = try { client.host(request) } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
-        if (mine == turn) keep(answer)
+        val order = ++asked
+        val answer = try { client.host(request) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (mine == turn && row != null && order > (kept[row] ?: 0)) readNotes = readNotes + (row to reason(e))
+            return
+        }
+        if (mine != turn) return
+        if (row != null) {
+            if (order <= (kept[row] ?: 0)) return
+            kept[row] = order
+            readNotes = readNotes - row
+        }
+        keep(answer)
     }
-    suspend fun loadAccount(environment: String) = read(AccountCalls.account(environment.ifEmpty { null })) {
+    suspend fun loadAccount(environment: String) = read(AccountCalls.account(environment.ifEmpty { null }), "account:$environment") {
         accounts = accounts + (environment to it)
         if (it.signedIn) signingIn = signingIn - environment
     }
@@ -124,29 +149,34 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     }
     /** A card that a page of its own raised. */
     fun raise(card: String) { raisedCard = card }
-    suspend fun loadMuted() = read(HostCalls.muted) { muted = it }
+    suspend fun loadMuted() = read(HostCalls.muted, "muted") { muted = it }
     suspend fun loadTools() {
-        read(HostCalls.tools) { all -> tools = all.filter { !it.waits }; waitingTools = all.filter { it.waits } }
+        read(HostCalls.tools, "tools") { all -> tools = all.filter { !it.waits }; waitingTools = all.filter { it.waits } }
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if (app == PhoneApp.moss) try { bots = client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) {}
     }
-    suspend fun loadSignIns(plugin: String) = read(HostCalls.serviceSignIns(plugin, there)) { signIns = signIns + (plugin to it) }
-    suspend fun loadSecrets() { if (app == PhoneApp.moss) read(HostCalls.secrets) { secrets = it } }
+    suspend fun loadSignIns(plugin: String) = read(HostCalls.serviceSignIns(plugin, there), "signIn:$plugin") { signIns = signIns + (plugin to it) }
+    suspend fun loadSecrets() { if (app == PhoneApp.moss) read(HostCalls.secrets, "secrets") { secrets = it } }
 
     /** Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time. */
     suspend fun loadProviders() {
         val mine = turn
-        val found = plugins.filter { it.enabled }.chunked(8).flatMap { some ->
+        val read = ++providerRead
+        val results = plugins.filter { it.enabled }.chunked(8).flatMap { some ->
             coroutineScope {
                 some.map { p ->
                     async {
-                        val signIns = try { client.host(HostCalls.signIns(p.id)) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-                        signIns.filter { !it.stored }.map { s -> KeylessProvider(p.id, s.index, if (signIns.size > 1 && s.secret != null) "${p.name} · ${s.secret}" else p.name, s.onComputer, s.saved) }
+                        val signIns = try { client.host(HostCalls.signIns(p.id)) } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { return@async emptyList<KeylessProvider>() to reason(e) }
+                        signIns.filter { !it.stored }.map { s -> KeylessProvider(p.id, s.index, if (signIns.size > 1 && s.secret != null) "${p.name} · ${s.secret}" else p.name, s.onComputer, s.saved) } to null
                     }
-                }.awaitAll().flatten()
+                }.awaitAll()
             }
         }
-        if (mine == turn) providers = found.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
+        if (mine != turn || read != providerRead) return
+        val problem = results.firstNotNullOfOrNull { it.second }
+        readNotes = if (problem == null) readNotes - "providers" else readNotes + ("providers" to problem)
+        providers = results.flatMap { it.first }.sortedWith(compareBy({ it.name.lowercase() }, { it.id }))
     }
 
     fun botName(id: String) = if (id.isEmpty()) "Coding sessions" else bots[id] ?: id.substringAfterLast('/').replaceFirstChar { it.uppercase() }

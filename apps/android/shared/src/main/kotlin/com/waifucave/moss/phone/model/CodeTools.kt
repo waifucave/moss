@@ -103,7 +103,7 @@ fun validIndexAddress(url: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 data class PluginIndex(val name: String, val url: String, val error: String?)
-data class PluginUpgrade(val id: String, val version: String, val note: String)
+data class PluginUpgrade(val id: String, val version: String, val note: String, val failed: Boolean = false)
 enum class PluginResult(val words: String) {
     Applied("Updated."), Card("Review the request in Needs you."), Waiting("Check the plugin on your environment.")
 }

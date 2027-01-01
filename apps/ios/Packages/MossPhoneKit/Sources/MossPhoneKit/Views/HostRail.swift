@@ -8,7 +8,8 @@ final class HostsRailModel {
     private let client: any EngineClient
     private(set) var hosts: [PairedHost] = []
     private(set) var switching = false
-    init(client: any EngineClient) { self.client = client }
+    private let app: PhoneApp
+    init(client: any EngineClient, app: PhoneApp) { self.client = client; self.app = app }
 
     func load() async { hosts = await client.hosts() }
 
@@ -32,7 +33,12 @@ final class HostsRailModel {
         guard !host.isActive, !switching else { return nil }
         switching = true
         defer { switching = false }
-        let next = try? await client.selectHost(id: host.id)
+        let next: PairedComputer?
+        do { next = try await client.selectHost(id: host.id) }
+        catch {
+            next = nil
+            if !Task.isCancelled { PhoneDoors.shared.note = await HostSwitch.words(for: error, to: host.id, client, app: app) }
+        }
         await load()
         return next
     }

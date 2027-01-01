@@ -508,6 +508,8 @@ class SessionsListModel(internal val client: EngineClient) {
  * Seen and dismiss are the engine's one list, shared with the desktop; the phone marks its own screen at once and tells the engine.
  */
 class NoticesModel(private val client: EngineClient) {
+    var dismissalError by mutableStateOf<String?>(null)
+        private set
     var notices by mutableStateOf<List<EngineNotice>>(emptyList())
         private set
     var loaded by mutableStateOf(false)
@@ -537,13 +539,22 @@ class NoticesModel(private val client: EngineClient) {
         try { withContext(NonCancellable) { client.noticesSeen(null) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* the engine's list stays; the next read shows it */ }
     }
 
-    suspend fun dismiss(id: String) {
-        notices = notices.filter { it.id != id }
-        try { client.noticesDismiss(id) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
-    }
+    suspend fun dismiss(id: String) = dismissShown(id)
+    suspend fun dismissAll() = dismissShown(null)
 
-    suspend fun dismissAll() {
-        notices = emptyList()
-        try { client.noticesDismiss(null) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load() }
+    private suspend fun dismissShown(id: String?) {
+        val shown = notices.filter { id == null || it.id == id }
+        dismissalError = null
+        withContext(NonCancellable) {
+            try {
+                client.noticesDismiss(id)
+                notices = notices.filterNot { it in shown }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                load()
+                if (notices.any { it in shown }) dismissalError = (e as? EnvironmentRefused)?.words
+                    ?: com.waifucave.moss.phone.ui.phoneText("That didn't work.")
+            }
+        }
     }
 }

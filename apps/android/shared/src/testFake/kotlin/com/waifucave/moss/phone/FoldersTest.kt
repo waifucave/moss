@@ -14,6 +14,11 @@ import org.junit.Test
 class FoldersTest {
     private suspend fun folders(id: String, c: FakeEngineClient) = FoldersModel(c.sessions().first { it.id == id }, c).also { it.load() }
 
+    @Test fun theNameOfAnAbsoluteFolderStaysWhole() {
+        assertEquals("/tmp/notes", FoldersModel.words("/tmp/notes"))
+        assertEquals("notes", FoldersModel.words("home/Studio/notes"))
+    }
+
     @Test fun aFolderIsGivenAndTakenBack() = runTest {
         val c = FakeEngineClient(Scenario.chatVersions)
         val m = folders("chat1", c)

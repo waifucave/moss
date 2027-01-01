@@ -207,7 +207,8 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
 /** The session's own switches. What the environment says after a press is what shows. */
 @Composable
 private fun OptionsPanel(id: String, sessions: SessionsListModel) {
-    var options by remember { mutableStateOf<SessionOptions?>(null) }
+    var options by remember(id) { mutableStateOf<SessionOptions?>(null) }
+    var optionsRead by remember(id) { mutableIntStateOf(0) }
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf<String?>(null) }
@@ -221,10 +222,20 @@ private fun OptionsPanel(id: String, sessions: SessionsListModel) {
     fun set(change: SessionOption) {
         scope.launch {
             refused = null
-            try { sessions.setOption(id, change) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { refused = (e as? EnvironmentRefused)?.words ?: phoneText("Couldn’t change this.") }
-            try { options = sessions.options(id) }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            try {
+                withContext(NonCancellable) { sessions.setOption(id, change) }
+                options = options?.let { current ->
+                    when (change) {
+                        is SessionOption.Awake -> current.copy(awake = change.on)
+                        is SessionOption.Connector -> current.copy(connectors = current.connectors.map { if (it.id == change.id) it.copy(on = change.on) else it })
+                    }
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { refused = (e as? EnvironmentRefused)?.words ?: phoneText("Couldn’t change this.") }
+            val read = ++optionsRead
+            try {
+                val now = sessions.options(id)
+                if (read == optionsRead) options = now
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
     val shown = options

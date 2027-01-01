@@ -519,6 +519,10 @@ public struct SettingsScreen: View {
                 }
             }
             .contentMargins(.top, 8, for: .scrollContent)
+            // CardList lays out a section as separate rows. Fetch once for the page, including when it opens before the host is ready.
+            .task(id: host && id == "tools") {
+                if host && id == "tools" { await model.host.loadTools() }
+            }
             .task(id: focus) {
                 guard let focus else { return }
                 try? await Task.sleep(for: .milliseconds(350))

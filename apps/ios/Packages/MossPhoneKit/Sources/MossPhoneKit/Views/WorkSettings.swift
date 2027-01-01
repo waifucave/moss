@@ -142,7 +142,7 @@ struct WorkSettings: View {
                 board.conversation?.refreshBox()
                 await sessions.load()
                 usage = try? await board.client.context(board.id)
-            } catch { problem = phoneText("Couldn’t change this. Check the session and try again.") }
+            } catch { problem = (error as? EnvironmentRefused).map { Sealed.visible($0.words) } ?? phoneText("Couldn’t change this. Check the session and try again.") }
         }
     }
 }
