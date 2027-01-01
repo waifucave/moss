@@ -83,7 +83,7 @@ enum SoundRun {
             """.write(to: page.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
             // Asked for before it is open: what plays is a helper that it starts later still. Several times, for how soon macOS hears that helper is not always the same.
             var after: [Int] = [], others = Set<String>(), listed: [String] = []
-            for time in 0..<5 {
+            for time in 0..<8 {
                 let all = 20 + time * 2, one = all + 1
                 want([["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
                 open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
@@ -92,12 +92,12 @@ enum SoundRun {
                 while ear.last(one) != ["browser"], Date().timeIntervalSince(from) < 8 { others.formUnion(ear.hears(one, after: 0.1).subtracting(["browser"])) }
                 after.append(ear.last(one) == ["browser"] ? Int(Date().timeIntervalSince(from) * 1000) : -1)
                 // And it stays so, also over the filter that is made a second later.
-                if ear.hears(one, after: 2.5) != ["browser"] { after[time] = -1 }
+                if after[time] >= 0, ear.hears(one, after: 2.5) != ["browser"] { after[time] = -2 }
                 listed = names()
                 end("com.github.Electron")
                 usleep(1_500_000)
             }
-            check("only_a_browser", !after.contains(-1) && others.isEmpty && listed.contains("Electron"), "heard \(after) ms after it was in everything, -1 for not; others in it \(others.sorted()); listed \(listed)")
+            check("only_a_browser", !after.contains { $0 < 0 } && others.isEmpty && listed.contains("Electron"), "heard \(after) ms after it was in everything, -1 for not, -2 for lost again; others in it \(others.sorted()); listed \(listed)")
         }
         // An app that another program started itself, and not macOS: how it is then is macOS's affair, and only said here.
         end("com.example.second-tone")

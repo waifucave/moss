@@ -87,7 +87,8 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var quiet = 0
     /// On `turns` alone: the processes the running capture hears. And whether everything was asked for once.
     private var heard: Set<pid_t> = []
-    /// Those of them that have played since they came. And when the filter is made once more.
+    /// The app they are. Those of them that have played since they came. And when it is begun once more.
+    private var app: String?
     private var played: Set<pid_t> = []
     private var again: Date?
     private var began = false
@@ -131,33 +132,34 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
         let id: String?
         if case .app(let a) = wish.from { id = a } else { id = AppsHere.front().flatMap { here.app(of: $0)?.id } }
         guard let id, case let programs = here.programs(of: id), !programs.isEmpty else { halt(); return }
-        // With each process of it that has to do with sound: a filter hears only those there were when it was made, and a browser starts the one that plays when
-        // it first plays.
+        // With each process of it that has to do with sound: a capture hears those there were when it began, and a browser starts the one that plays when it
+        // first plays.
         let wanted = programs.union(SoundingNow.clients().filter { here.app(of: $0)?.id == id })
         let plays = wanted.intersection(SoundingNow.pids())
-        let isNew = running == nil || !wanted.isSubset(of: heard) || !plays.isSubset(of: played)
-        // One that only went needs no other filter. And macOS 15 has been seen not to hear a process that had only just come: the filter is made once more when
-        // it begins to play, and a second after every change.
-        if !isNew, again.map({ Date() < $0 }) ?? true { heard = wanted; played.formIntersection(wanted); return }
-        again = isNew ? Date().addingTimeInterval(1) : nil
+        let same = running != nil && app == id, isNew = !wanted.isSubset(of: heard) || !plays.isSubset(of: played)
+        // One that only went changes nothing.
+        if same, !isNew, again.map({ Date() < $0 }) ?? true { heard = wanted; played.formIntersection(wanted); return }
+        // Another app is another filter for the capture that runs. For a new process of the same one macOS 15 needs a new capture, for it doesn't look again for
+        // the processes of an app the filter had already; once more a second later, for a process that had only just come.
+        again = same && isNew ? Date().addingTimeInterval(1) : nil
         var known = false
-        try begin { d, content in
+        try begin(anew: same) { d, content in
             let apps = content.applications.filter { wanted.contains($0.processID) }
             known = !apps.isEmpty
             return apps.isEmpty ? nil : SCContentFilter(display: d, including: apps, exceptingWindows: [])
         }
         // An app that macOS doesn't offer yet is looked for again.
-        if known { heard = wanted; played = played.intersection(wanted).union(plays) } else { halt() }
+        if known { app = id; heard = wanted; played = played.intersection(wanted).union(plays) } else { halt() }
     }
 
-    /// The running capture with another filter, or a new one. No filter: nothing is begun.
-    private func begin(_ filter: @escaping (SCDisplay, SCShareableContent) -> SCContentFilter?) throws {
+    /// The running capture with another filter, or a new one, which takes the running one's place once it runs (`anew`). No filter: nothing is begun.
+    private func begin(anew: Bool = false, _ filter: @escaping (SCDisplay, SCShareableContent) -> SCContentFilter?) throws {
         let now = running
         try Blocking.run(seconds: 8) { [self] in
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             guard let d = content.displays.first(where: { $0.displayID == display }) ?? content.displays.first else { throw CaptureError.noDisplay }
             guard let f = filter(d, content) else { return }
-            if let now { try await now.updateContentFilter(f); return }
+            if let now, !anew { try await now.updateContentFilter(f); return }
             let c = SCStreamConfiguration()
             // The smallest picture macOS takes, and hardly ever: only the sound is wanted.
             c.width = 2; c.height = 2
@@ -170,6 +172,7 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
             try s.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue)
             try await s.startCapture()
             if !keep(s) { try? await s.stopCapture() }
+            if let now { try? await now.stopCapture() }
         }
     }
 
@@ -183,7 +186,7 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
 
     /// Silent from here on, until another look begins it again.
     private func halt() {
-        heard = []; played = []; again = nil
+        app = nil; heard = []; played = []; again = nil
         lock.lock(); let s = stream; stream = nil; lock.unlock()
         if let s = s { Task.detached { try? await s.stopCapture() } }
     }
