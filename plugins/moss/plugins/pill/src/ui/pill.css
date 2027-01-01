@@ -866,6 +866,5 @@
   white-space: nowrap;
   font-size: 13px;
   color: var(--moss-pill-text, #FFFFFF);
-  mask-image: linear-gradient(to left, transparent, black 8px);
 }
 .clp-send-failure + .clp-input { max-height: calc(100% - 38px); }

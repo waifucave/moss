@@ -127,7 +127,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const [presentation, setPresentation] = useState<Presentation>(props.initialPresentation ?? "compact");
   const [sendFailure, setSendFailure] = useState<string>();
-  const newestSend = useRef(0);
+  const edits = useRef(0);
   const [ownDraft, setOwnDraft] = useState("");
   const draft = props.draft ?? ownDraft;
   const [menu, setMenu] = useState<BarMenu>(props.initialMenu ?? null);
@@ -404,6 +404,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   useLeaves(onLeave, !hovered && !held && draft.length === 0 && menu === null && card === null);
 
   const setDraft = (text: string) => {
+    edits.current++;
     if (props.draft === undefined) setOwnDraft(text);
     props.onDraft?.(text);
     // The first keystroke opens the typing pill, and leaves a pinned turn.
@@ -415,22 +416,30 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
     reconcileLater.current = false;
     const text = draft.trim();
     if (text.length === 0) return;
-    const mine = ++newestSend.current;
     setSendFailure(undefined);
+    // Clear the field at once, but only fold the window once the engine accepts
+    // the send. A refusal should never move Send outside the native window.
+    setDraft("");
+    const mine = edits.current;
+    const accepted = () => {
+      if (mine !== edits.current) return;
+      setPresentation("compact");
+      setMenu(null);
+      inputRef.current?.blur();
+    };
     const refused = (e: unknown) => {
-      if (mine !== newestSend.current) return;
+      if (mine !== edits.current) return;
       const why = errorWords(e);
       setSendFailure(/^\p{Lu}.*\.$/u.test(why) ? why : t("moss.pill.sendFailed"));
       if (props.draft === undefined) setOwnDraft(now => now || text);
       setPresentation("expanded");
     };
     if (!props.onSend) return refused(undefined);
-    try { props.onSend(text)?.catch(refused); }
-    catch (e) { refused(e); return; }
-    setDraft("");
-    setPresentation("compact");
-    setMenu(null);
-    inputRef.current?.blur();
+    try {
+      const result = props.onSend(text);
+      if (result) void result.then(accepted, refused);
+      else accepted();
+    } catch (e) { refused(e); }
   };
 
   const collapse = () => {
