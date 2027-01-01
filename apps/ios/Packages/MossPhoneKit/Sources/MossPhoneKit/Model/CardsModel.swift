@@ -366,15 +366,16 @@ public final class CardsModel {
         return kids.map(\.id).filter { isTicked($0, of: card) }
     }
 
-    public func answer(_ card: Card, with option: CardOption) async { await answer(card, with: option, password: nil, keep: false) }
-    /// With the password typed on a card that asks to unlock a screen: it goes first, sealed, and the answer only once it was right.
-    func answer(_ card: Card, with option: CardOption, password: String?, keep: Bool) async {
+    public func answer(_ card: Card, with option: CardOption) async { await answer(card, with: option, password: nil) }
+    /// With the password typed on a card that asks to unlock a screen: it goes first, sealed, and the answer only once it was right. Whether it is kept is the
+    /// answer's to say.
+    func answer(_ card: Card, with option: CardOption, password: String?) async {
         // Only the card as it is on screen now, whole, every cut field opened, and not inside its wait.
         guard cards.contains(card), mayAnswer(card, with: option) else { return }
         answering.insert(card.id)
         defer { answering.remove(card.id) }
-        if option.kind == .approve, unlocks.about[card.id]?.field == true {
-            guard let password, await unlocks.enter(password, keep: keep, for: card), cards.contains(card) else { return }
+        if let about = unlocks.about[card.id], about.field, option.kind == .approve, password != nil || about.asks(for: option) {
+            guard let password, await unlocks.enter(password, for: card), cards.contains(card) else { return }
         }
         do {
             answeredHere.insert(card.id)

@@ -16,6 +16,7 @@ Everything that needs the person's yes goes through one place, the approval brok
 | "Always" answers | `approvals/rule-store.ts` (`<home>/rules/saved-rules.json`) |
 | What the person set for each tool | `approvals/tool-permissions.ts`, `approvals/tool-settings.ts` |
 | Which apps a bot may use | `approvals/app-access.ts` |
+| Unlocking a locked Mac: the card, and who needs none | `approvals/unlock-card.ts`, `approvals/screen-lock.ts`, `approvals/unlock-always.ts` |
 | Drawing a card so that no plugin can read or press it | `apps/desktop/src/main/sealed.ts`, `apps/moss/src/main/sealed.ts` |
 | How a plugin styles and places one | [the SDK's cards page](../../packages/plugin-sdk/docs/cards.md) |
 
@@ -44,7 +45,9 @@ Work that touches two environments is judged at the stricter of their levels.
 - A path the fence protects. Writing where a file would run later outside the sandbox (shell start files, login items) is refused without a card.
 - An app a bot hasn't used before, until the person picks "Always allow".
 
-These offer no saved "always", except the app's.
+- Unlocking a locked Mac, until the person picks "Always allow" on that bot's or session's card. It counts for that one alone; Settings only takes it away.
+
+These offer no saved "always", except the app's and the unlocking's.
 
 ## What each tool may do
 

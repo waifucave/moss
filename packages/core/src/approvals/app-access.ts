@@ -100,6 +100,11 @@ export interface AccessAsker {
   there?: AccessThere;
   /** A routine's own run: over by the time a later word comes, and read by nobody. */
   quiet?: true;
+  /** Of a coding session's helper: the session it works for, whose "Always allow" to unlock this environment is its own too (unlock-always.ts). */
+  top?: string;
+  /** What the person calls its conversation on another environment, and that environment. */
+  named?: string;
+  device?: string;
 }
 
 /** Where the card of another environment's conversation shows: there. Each question is asked again as it comes (one that is open already
@@ -145,33 +150,40 @@ const isRow = (r: unknown): r is AccessRow => {
     && typeof o.name === "string" && (APP_ACCESS_ANSWERS as readonly unknown[]).includes(o.answer) && typeof o.at === "number";
 };
 
+/** A file of answers, read whole without following a link; `undefined`: there is none. `what`: its name in an error, which never says the path. */
+export function readOwnFile(path: string, maxBytes: number, what: string): string | undefined {
+  let fd: number;
+  try { fd = openSync(path, constants.O_RDONLY | NO_FOLLOW); } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new Error(`${what} can't be opened`);
+  }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.size > maxBytes) throw new Error(`${what} aren't a file this engine wrote`);
+    const buf = Buffer.alloc(st.size);
+    let n = 0;
+    while (n < buf.length) {
+      const got = readSync(fd, buf, n, buf.length - n, n);
+      if (got === 0) break;
+      n += got;
+    }
+    return buf.subarray(0, n).toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** The rows' file, written whole and owner-only through a new temporary file and a rename, read without following a link. */
 export function fileAccessStore(mossHome: string): AccessStore {
   const dir = join(mossHome, "rules");
   const path = join(dir, "app-access.json");
   return {
     load() {
-      let fd: number;
-      try { fd = openSync(path, constants.O_RDONLY | NO_FOLLOW); } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
-        throw new Error("the apps' answers can't be opened");
-      }
-      try {
-        const st = fstatSync(fd);
-        if (!st.isFile() || st.size > FILE_MAX_BYTES) throw new Error("the apps' answers aren't a file this engine wrote");
-        const buf = Buffer.alloc(st.size);
-        let n = 0;
-        while (n < buf.length) {
-          const got = readSync(fd, buf, n, buf.length - n, n);
-          if (got === 0) break;
-          n += got;
-        }
-        const doc = JSON.parse(buf.subarray(0, n).toString("utf8")) as { version?: unknown; apps?: unknown };
-        if (doc.version !== FILE_VERSION || !Array.isArray(doc.apps) || !doc.apps.every(isRow)) throw new Error("the apps' answers aren't ones this engine wrote");
-        return doc.apps.map(({ id, kind, name, answer, at }) => ({ id, kind, name, answer, at }));
-      } finally {
-        closeSync(fd);
-      }
+      const text = readOwnFile(path, FILE_MAX_BYTES, "the apps' answers");
+      if (text === undefined) return [];
+      const doc = JSON.parse(text) as { version?: unknown; apps?: unknown };
+      if (doc.version !== FILE_VERSION || !Array.isArray(doc.apps) || !doc.apps.every(isRow)) throw new Error("the apps' answers aren't ones this engine wrote");
+      return doc.apps.map(({ id, kind, name, answer, at }) => ({ id, kind, name, answer, at }));
     },
     save(rows) {
       const apps = rows.map(({ id, kind, name, answer, at }) => ({ id, kind, name, answer, at }));

@@ -16,7 +16,7 @@ import { cardAsk, cardField, cardRow, cardSentence, cardWord } from "../../../..
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { AnswerColours } from "./card-colours";
@@ -462,7 +462,7 @@ export function ownCardPage(input: {
   /** A card that asks whether an app may be used (`accessCardOf`), and the app's own icon where the system gave one: a small card of its own. */
   access?: AccessCardSaid;
   /** The environment such a card asks the password of, on one with a field for it. */
-  unlock?: string;
+  unlock?: UnlockField;
   icon?: string;
   who?: { bot?: string; pluginId?: string };
   /** What the app says of a tool call in a line and a preview (card-summary.ts); absent for any other card. */
@@ -691,7 +691,7 @@ ${asker}${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.w
       return;
     }
     e.preventDefault();
-    const given = b2.dataset.kind === "approve" ? unlockGiven() : null;
+    const given = b2.dataset.kind === "approve" ? unlockGiven(b2.dataset.option) : null;
     if (given === undefined) return;
     say("received", press);
     // Exactly the boxes ticked on screen at the press go with an approve; a deny carries none.

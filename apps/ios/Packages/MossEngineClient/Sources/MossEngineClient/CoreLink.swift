@@ -286,7 +286,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func secretRefuse(request: String) async throws -> Bool
     func secretSubmit(request: String, value: String) async throws -> Bool
     func unlockAbout(card: String) async throws -> UnlockAbout?
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
@@ -349,7 +349,7 @@ public extension ConnectionLink {
     func secretRefuse(request: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

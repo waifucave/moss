@@ -542,6 +542,7 @@
     "moss.settings.list.seeAppsWhileThisMacIs": "See apps while this Mac is locked",
     "moss.settings.list.botsAndAgentsCanStillLook": "Bots and agents can still look at the apps you allowed and use their menus. Clicking and typing in them waits until you unlock it.",
     "moss.settings.list.passwordToUnlockThisMac": "Password to unlock this Mac",
+    "moss.settings.list.mayUnlockThisMac": "May unlock this Mac",
     "moss.settings.list.kept": "Kept",
     "moss.settings.list.delete": "Delete",
     "moss.settings.list.whatBotsAndAgentsOnThis": "What bots and agents on this environment may do without asking you.",

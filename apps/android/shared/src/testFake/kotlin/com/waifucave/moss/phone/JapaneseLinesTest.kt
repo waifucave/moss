@@ -2,7 +2,9 @@ package com.waifucave.moss.phone
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import com.waifucave.moss.phone.ui.choiceWords
 import com.waifucave.moss.phone.ui.phoneText
+import com.waifucave.moss.phone.ui.unlockWords
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.CommandList
 import com.waifucave.moss.phone.model.SlashCommands
@@ -54,6 +56,16 @@ class JapaneseLinesTest {
         compose.setContent { MossTheme { NewLibraryItem(client, LibraryModel(client)) {} } }
         compose.onNodeWithText(japanese("Data page")).assertExists()
         compose.onNodeWithText(japanese("Vector drawing")).assertExists()
+    }
+
+    @Test fun theLinesOfAnUnlockCardAreSaidWithTheNamesAsTheyAre() {
+        PhoneWords.bind(compose.activity, "ja-JP")
+        assertEquals("「常に許可」はDeltaでのAlphaだけに適用されます。", unlockWords("Always allow counts for Alpha on Delta."))
+        assertEquals("「常に許可」はDeltaでのこのセッションだけに適用されます。", unlockWords("Always allow counts for this session on Delta."))
+        assertEquals("AlphaがDeltaの画面を使おうとしていますが、ロックされています。MOSSがパスワードを入力し、Alphaの作業が終わるとDeltaをもう一度ロックします。",
+            unlockWords("Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done."))
+        assertEquals("A line nobody knows", unlockWords("A line nobody knows"))
+        assertEquals(listOf("Keptを外す", "Kept"), listOf(choiceWords("opensky:unlock.who", "Remove Kept"), choiceWords("opensky:unlock.who", "Kept")))
     }
 
     @Test fun theMessageBoxesOwnCommandsHaveJapanese() {

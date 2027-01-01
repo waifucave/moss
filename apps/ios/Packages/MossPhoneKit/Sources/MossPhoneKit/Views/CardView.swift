@@ -126,7 +126,7 @@ public struct CardView: View {
         self.icon = model.icons.icon(card.computer, card.accessRow)
         self.wantIcon = { await model.icons.want(card.computer, card.accessRow); await model.unlocks.want(card) }
         if let about = model.unlocks.about[card.id], about.field {
-            unlock = UnlockEntry(computer: about.computer, said: model.unlocks.said[card.id]) { o, password, keep in Task { await model.answer(card, with: o, password: password, keep: keep) } }
+            unlock = UnlockEntry(about: about, said: model.unlocks.said[card.id]) { o, password in Task { await model.answer(card, with: o, password: password) } }
         }
     }
     /// It stands on its own ground, the grey of a row in Settings.

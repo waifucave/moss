@@ -13,7 +13,7 @@ import { cardAsk, cardField, cardRow, cardSentence, cardWord } from "../../../..
 
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SCRIPT, commandInOneLineHtml, esc, sealedButtonHtml, sealedPage, shellLinesHtml } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
@@ -432,7 +432,7 @@ export function ownCardPage(input: {
   /** A card that asks whether an app may be used (`accessCardOf`), and the app's own icon where the system gave one: a small card of its own. */
   access?: AccessCardSaid;
   /** The environment such a card asks the password of, on one with a field for it. */
-  unlock?: string;
+  unlock?: UnlockField;
   icon?: string;
   who?: { bot?: string; pluginId?: string };
   /** What the app says of a tool call in a line and a preview (card-summary.ts); absent for any other card. */
@@ -624,7 +624,7 @@ export function ownCardPage(input: {
       return;
     }
     e.preventDefault();
-    const given = b2.dataset.kind === "approve" ? unlockGiven() : null;
+    const given = b2.dataset.kind === "approve" ? unlockGiven(b2.dataset.option) : null;
     if (given === undefined) return;
     say("received", press);
     // Exactly the boxes ticked on screen at the press go with an approve; a deny carries none.

@@ -52,8 +52,10 @@ export function shortAccessCardOf(card: Parameters<typeof accessCardOf>[0] & { s
     if (text === undefined || text === "") return [];
     return [name === "reason" || acts.includes(name) || typeof labels[name] !== "string" ? text : `${labels[name] as string}: ${text}`];
   };
+  // Who may open a whole Mac without a card is no small thing: it stands in view, where there is no other control.
+  const reach = said.mark === "lock" && said.reach !== undefined ? [said.reach] : [];
   const behind = Object.keys(card.fields).filter((name) => !acts.includes(name) && (name === "reason" || !told.has(name))).flatMap(lineOf);
-  return { ...said, title: say.title, short: { line: say.line, open: acts.flatMap(lineOf), behind: [...behind, ...[said.reach, say.words].filter((t): t is string => typeof t === "string" && t !== "")] } };
+  return { ...said, title: say.title, short: { line: say.line, open: [...acts.flatMap(lineOf), ...reach], behind: [...behind, ...[reach.length > 0 ? undefined : said.reach, say.words].filter((t): t is string => typeof t === "string" && t !== "")] } };
 }
 
 /** The card's answers in view and the ones behind "More options" (`CardOption.more`), each in the engine's order. */
@@ -172,10 +174,10 @@ export class UnlockEntries {
       if (this.#held.size > 64) this.#held.delete(this.#held.keys().next().value!);
     }).catch(() => { /* drawn without its field: the engine asks again */ }).finally(() => { this.#asked.delete(id); }));
   }
-  /** The environment's name, on a card with a field. */
-  fieldOf(cardId: string): string | undefined {
+  /** What the field is drawn with, on a card that has one. */
+  fieldOf(cardId: string): UnlockField | undefined {
     const about = this.#held.get(cardId);
-    return about?.field === true ? about.computer : undefined;
+    return about?.field === true ? { computer: about.computer, kept: about.kept === true } : undefined;
   }
   async ready(card: { id?: unknown }, ms = 3_000): Promise<void> {
     const on = typeof card.id === "string" ? this.#asked.get(card.id) : undefined;
@@ -186,51 +188,49 @@ export class UnlockEntries {
   }
 }
 
+/** The environment whose password it is, and whether it keeps one already, so that "Always allow" can go without. */
+export interface UnlockField { computer: string; kept: boolean }
 type Word = (text: string) => string;
 const same: Word = (t) => t;
 export const unlockFieldLabel = (computer: string, word = same): string => word("Password for {computer}").replace("{computer}", () => computer);
-export const unlockKeepLabel = (computer: string, word = same): string => word("Keep it on {computer} for next time").replace("{computer}", () => computer);
+export const unlockKeptNote = (computer: string, word = same): string => word("Always allow needs no password: {computer} keeps one.").replace("{computer}", () => computer);
 export const unlockEmptyText = (computer: string, word = same): string => word("Enter {computer}'s password first.").replace("{computer}", () => computer);
 /** Where a card with that field stands in a place that can't take the password. */
 export const UNLOCK_OWN_CARD_ONLY = "this card takes a password: answer it on MOSS's own card";
 
-/** The field and its switch, on the app's own page of the card. The page's script reads them at the press alone. */
-export function unlockEntryHtml(computer: string, input: { escape: (text: string) => string; esc: (text: string) => string; word?: Word }): string {
+/** The field, on the app's own page of the card. The page's script reads it at the press alone. */
+export function unlockEntryHtml({ computer, kept }: UnlockField, input: { escape: (text: string) => string; esc: (text: string) => string; word?: Word }): string {
   const text = (t: string): string => input.esc(input.escape(t));
-  return `<div class="unlock-entry" data-empty="${text(unlockEmptyText(computer, input.word))}"><label>${text(unlockFieldLabel(computer, input.word))}<input type="password" class="unlock-password" maxlength="1024" autocomplete="new-password" autocapitalize="off" spellcheck="false" autofocus></label>
-<label class="unlock-keep"><input type="checkbox" role="switch" checked><span>${text(unlockKeepLabel(computer, input.word))}</span></label></div>`;
+  return `<div class="unlock-entry" data-empty="${text(unlockEmptyText(computer, input.word))}"${kept ? ' data-kept="yes"' : ""}><label>${text(unlockFieldLabel(computer, input.word))}<input type="password" class="unlock-password" maxlength="1024" autocomplete="new-password" autocapitalize="off" spellcheck="false" autofocus></label>${kept ? `
+<p class="unlock-kept">${text(unlockKeptNote(computer, input.word))}</p>` : ""}</div>`;
 }
 export const UNLOCK_ENTRY_CSS = `
-.unlock-entry { display: grid; gap: 10px; margin: 0 0 12px }
+.unlock-entry { display: grid; gap: 6px; margin: 0 0 12px }
 .unlock-entry label { display: grid; gap: 4px; font-size: 0.88em; color: var(--moss-card-muted, var(--seal-muted)) }
 .unlock-password { box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--seal-text) 22%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--seal-text) 5%, transparent); color: var(--seal-text); font: inherit; font-size: 15px; outline: none }
 .unlock-password:focus-visible { border-color: color-mix(in srgb, var(--seal-text) 60%, transparent) }
-.unlock-entry .unlock-keep { display: flex; align-items: center; gap: 8px; color: var(--moss-card-text, var(--seal-text)) }
-.unlock-keep input { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: color-mix(in srgb, var(--seal-text) 22%, transparent); cursor: pointer }
-.unlock-keep input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 8px; background: #fff; transition: transform 120ms }
-.unlock-keep input:checked { background: var(--seal-text) }
-.unlock-keep input:checked::after { background: var(--seal-surface); transform: translateX(14px) }
-.unlock-keep input:focus-visible { outline: 2px solid color-mix(in srgb, var(--seal-text) 60%, transparent); outline-offset: 2px }
-@media (prefers-reduced-motion: reduce) { .unlock-keep input::after { transition: none } }
+.unlock-kept { margin: 0; font-size: 0.88em; color: var(--moss-card-muted, var(--seal-muted)) }
 `;
-/** In the page's script: what the field holds at an approve's press (`null`: no field; `undefined`: empty, and the page says so), and after a refusal. */
+/** In the page's script: what the field holds at an approve's press (`null`: no field, or none needed for that answer; `undefined`: empty, and the page says so), and after a refusal. */
 export const UNLOCK_ENTRY_SCRIPT = `
   const unlockEntry = () => document.querySelector(".unlock-entry");
-  const unlockGiven = () => {
+  const unlockGiven = (option) => {
     const box = unlockEntry();
     if (box === null) return null;
     const field = box.querySelector(".unlock-password");
+    if (field.value === "" && option === "always" && box.dataset.kept === "yes") return null;
     if (field.value === "") { const hint = document.querySelector(".state"); if (hint !== null) hint.textContent = box.dataset.empty; field.focus(); return undefined; }
-    return { password: field.value, keep: box.querySelector(".unlock-keep input").checked };
+    return { password: field.value };
   };
   // Emptied as it is sent, and when the card goes.
   const unlockEmpty = () => { const field = unlockEntry()?.querySelector(".unlock-password"); if (field) field.value = ""; };
   addEventListener("pagehide", unlockEmpty);
   const unlockOver = (accepted) => { if (!accepted) unlockEntry()?.querySelector(".unlock-password")?.focus(); };
-  // Return in the field presses Unlock (the browser's own click on the form's button); the form itself goes nowhere.
+  // Return in the field presses the first answer, Unlock once (the browser's own click on the form's button); the form itself goes nowhere.
   document.addEventListener("submit", (e) => e.preventDefault(), true);`;
-/** What an app's main process sends for it, checked: never logged, kept or put in an error. */
-export function unlockGivenOf(v: unknown): { password: string; keep: boolean } | undefined {
-  const o = v as { password?: unknown; keep?: unknown } | null;
-  return typeof o === "object" && o !== null && typeof o.password === "string" && o.password !== "" && o.password.length <= 1024 && typeof o.keep === "boolean" ? { password: o.password, keep: o.keep } : undefined;
+/** What an app's main process sends for it, checked: never logged, kept or put in an error. Whether it is kept is the answer's to say (`keep` is there for an
+ *  engine from before "Always allow"). */
+export function unlockGivenOf(v: unknown): { password: string; keep: false } | undefined {
+  const o = v as { password?: unknown } | null;
+  return typeof o === "object" && o !== null && typeof o.password === "string" && o.password !== "" && o.password.length <= 1024 ? { password: o.password, keep: false } : undefined;
 }

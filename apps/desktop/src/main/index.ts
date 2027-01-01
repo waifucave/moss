@@ -58,6 +58,7 @@ import { SETTINGS_PART, type KeyTarget } from "./ui/tree-calls";
 import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } from "./answer-key";
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
+import { cardSentence } from "../../../../packages/app-release/src/card-language";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
@@ -1073,7 +1074,7 @@ async function ready(): Promise<void> {
           sealed.confirmedAnswer(out.card.id, false);
           if (sealed.isPending(out.card.id) && fallbacks.get(out.card.id)?.win === undefined) void armFallback(out.card.id);
           log("sealed: the password wasn't taken");
-          return { accepted: false, say: taken.say ?? "The password wasn't taken. Try again." };
+          return { accepted: false, say: cardSentence(taken.say ?? "The password wasn't taken. Try again.", runtime.language) };
         }
       }
       const r = await client.request<{ accepted: boolean; reason?: string }>("card.answer", { id: out.card.id, hash: out.card.hash, option: option_, proof: out.proof, ...(out.kids !== undefined ? { children: out.kids } : {}) }, 15_000).catch((err: unknown) => ({ accepted: false, reason: err instanceof Error ? err.message.slice(0, 200) : "refused" }));

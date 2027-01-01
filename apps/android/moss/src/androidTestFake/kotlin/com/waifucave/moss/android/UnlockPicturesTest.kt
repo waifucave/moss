@@ -42,25 +42,22 @@ class UnlockPicturesTest {
         val sample = FakeLaunch.of(AppLaunch.Screen.conversation, scenario, openID = "alpha").still()
         val fake = sample.client()
         compose.setContent { MossApp(fake, sample.launch, dark) }
-        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Unlock") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Unlock once") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Unlock Delta?").assertIsDisplayed()
-        compose.onNodeWithText("Don’t unlock").assertIsDisplayed()
+        compose.onNodeWithText("Not now").assertIsDisplayed()
         val box = compose.onNodeWithTag("permission-box").getUnclippedBoundsInRoot()
-        for (answer in listOf("Unlock", "Don’t unlock")) {
+        for (answer in listOf("Unlock once", "Always allow", "Not now")) {
             val bounds = compose.onNodeWithContentDescription(answer).getUnclippedBoundsInRoot()
             check(bounds.top >= box.top && bounds.bottom <= box.bottom && bounds.left >= box.left && bounds.right <= box.right) {
                 "$answer must fit in the message box"
             }
         }
-        if (scenario == Scenario.unlockKept) compose.onNodeWithTag("private-field").assertDoesNotExist()
-        else {
-            compose.onNodeWithTag("private-field").assertIsDisplayed()
-            compose.onNodeWithTag("unlock-keep").assertIsOff()
-        }
-        if (scenario == Scenario.unlockWrong) compose.onNodeWithText(SampleData.wrongPassword).assertIsDisplayed()
+        compose.onNodeWithTag("private-field").assertIsDisplayed()
+        if (scenario == Scenario.unlockKept) compose.onNodeWithTag("unlock-kept").assertIsDisplayed() else compose.onNodeWithTag("unlock-kept").assertDoesNotExist()
+        if (scenario == Scenario.unlockWrong) compose.onNodeWithText(SampleData.changedPassword).assertIsDisplayed()
         val image = compose.runOnIdle {
             val window = compose.activity.window
-            if (scenario != Scenario.unlockKept) check(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            check(window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
             val root = window.decorView.findViewById<View>(android.R.id.content)
             checkEmpty(root)
             Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }

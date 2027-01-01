@@ -6,7 +6,7 @@ import Foundation
 import OpenDirectory
 import Security
 
-/// Opening this Mac's own lock screen with the person's password, on their yes for that one time (`moss-screen --unlock`, UnlockPart.swift). What is
+/// Opening this Mac's own lock screen with the person's password, on their yes for that one time or their "Always allow" (`moss-screen --unlock`, UnlockPart.swift). What is
 /// here says no password anywhere: not in an answer, an error or a line of a log.
 
 /// What has to be so before a key is typed, and before each one after it. Anything else, and nothing is typed.
@@ -197,6 +197,13 @@ public struct KeptPassword {
             if let k = keychain { q[kSecUseKeychain as String] = k }
             return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
         }
+    }
+    /// What is kept once an unlock ended: the typed one when the person wants that and it is right; none any more when the kept one is no longer right, so
+    /// the next card says so and has its field. Else nothing changes: one typed for this once is never kept, and takes none away.
+    public func after(_ end: UnlockEnd, typed: Bool, keep wanted: Bool, _ given: String?) {
+        if typed {
+            if wanted, let given = given, end != .wrong, end != .none { keep(given) }
+        } else if end == .wrong { forget() }
     }
     /// Whether none is left.
     @discardableResult public func forget() -> Bool {

@@ -78,3 +78,11 @@ test("settings translate built-in labels without translating a model, a typed va
   expect([row.title, row.value, row.choices?.[0]?.title]).toEqual(["既定のモデル", "Save", "Save"]);
   expect(listedWords({ ...entry, id: "plugin:sample.model" }).title).toBe("Default model");
 });
+
+test("who may unlock this Mac: the row's words are the window's, a bot's name stays what it is", () => {
+  setWindowStrings(ja);
+  const row = listedWords({ id: "opensky:unlock.who", section: "opensky", title: "May unlock this Mac", kind: "choice", change: "yes", value: "who", help: "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+    choices: [{ value: "who", title: "Kept" }, { value: "bot:kept", title: "Remove Kept" }] });
+  expect([row.title, row.choices!.map((c) => c.title)]).toEqual(["このMacのロックを解除できる相手", ["Kept", ja.strings["moss.settings.remove"].replace("{name}", "Kept")]]);
+  expect(row.help).toStartWith("カードで「常に許可」を選んだ相手です。確認なしでStudioのロックを解除し");
+});
