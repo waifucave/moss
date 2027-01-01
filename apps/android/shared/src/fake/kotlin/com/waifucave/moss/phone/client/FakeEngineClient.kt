@@ -1778,8 +1778,8 @@ class FakeEngineClient(
     }
 
     override suspend fun shows(card: Card, app: PhoneApp): Boolean {
-        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
-        if (!otherAppInstalled || card.id in hostCards) return true
+        // One that is neither a bot's nor a session's: both apps show it, as the real client does.
+        if (!otherAppInstalled || card.id in hostCards || card.bot == null && card.session == null) return true
         return (card.bot != null) == (app == PhoneApp.moss)
     }
     /** Whether the other phone app is on this phone; when it is not, each app shows every pending card. */
