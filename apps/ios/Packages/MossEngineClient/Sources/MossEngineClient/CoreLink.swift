@@ -290,6 +290,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func unlockAbout(card: String) async throws -> UnlockAbout?
     func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
+    /// The same for a page of settings that is open.
+    func settingsLook() async throws -> [SettingsComputerList]
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
     /// One of `HostRequest`'s calls, over the core's plain `call`: the params and the answer as JSON.
@@ -353,6 +355,7 @@ public extension ConnectionLink {
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
     func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
+    func settingsLook() async throws -> [SettingsComputerList] { try await settingsList(computer: nil) }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
     func hostCall(method: String, params: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "", dataJSON: nil) }

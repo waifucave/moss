@@ -195,8 +195,8 @@ const LINES: Lines = [
   // ---- an environment ----
   [{ of: "environment", key: "computer", older: "settings" }, "settings.choices settings.set"],
   [{ of: "environment", key: "computer", older: "settings", elseHere: true }, "settings.icon"],
-  // (Each environment's list is a record on all of them, so it is read while that one is off.)
-  [{ of: "environment", key: "computer", by: "copy" }, "settings.list"],
+  // (Each environment's list is a record on all of them, so it is read while that one is off; one too long for a record is asked for there.)
+  [{ of: "environment", key: "computer", first: "copy" }, "settings.list"],
   [{ of: "environment", by: "copy" }, "computer.list computer.get"],
   // (A raise there takes the person's answer, signed here for that environment's own card.)
   [{ of: "environment", key: "name", first: "press", older: "settings" }, "computer.setLevel"],

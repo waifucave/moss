@@ -578,6 +578,21 @@ pub struct Connection {
     inner: Arc<Inner>,
 }
 
+impl Connection {
+    /// `settings.list`, where the engine's hello offers it.
+    async fn settings_read(&self, computer: Option<String>, look: bool) -> Result<Vec<crate::engine::SettingsComputerList>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move {
+            let s = inner.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
+            if !s.features.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|f| f == "settings.list") {
+                return Err(CoreError::Rpc { code: -32601, computers_words: "this MOSS does not offer settings.list".into(), data_json: None });
+            }
+            if look { crate::engine::settings_look(&*inner).await } else { crate::engine::settings_list(&*inner, computer).await }
+        })
+        .await
+    }
+}
+
 /// For the core's own tests, never exported.
 impl Connection {
     #[doc(hidden)]
@@ -1998,15 +2013,11 @@ impl Connection {
 
     /// `settings.list`: every environment's settings (or one's). Refused as not offered when the engine's hello lacks `"settings.list"`.
     pub async fn settings_list(&self, computer: Option<String>) -> Result<Vec<crate::engine::SettingsComputerList>, CoreError> {
-        let inner = self.inner.clone();
-        crate::runtime::spawn(async move {
-            let s = inner.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
-            if !s.features.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|f| f == "settings.list") {
-                return Err(CoreError::Rpc { code: -32601, computers_words: "this MOSS does not offer settings.list".into(), data_json: None });
-            }
-            crate::engine::settings_list(&*inner, computer).await
-        })
-        .await
+        self.settings_read(computer, false).await
+    }
+    /// The same for a page of settings that is open: every environment's, each whole as soon as it is known (`settings_changed` says so).
+    pub async fn settings_look(&self) -> Result<Vec<crate::engine::SettingsComputerList>, CoreError> {
+        self.settings_read(None, true).await
     }
     /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
     pub async fn settings_choices(&self, computer: String, list: String) -> Result<crate::engine::SettingChoices, CoreError> {

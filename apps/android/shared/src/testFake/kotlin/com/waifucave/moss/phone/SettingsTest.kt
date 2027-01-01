@@ -318,6 +318,7 @@ class SettingsUiTest {
                 first = false
                 throw SettingsRefused("Settings are busy.")
             }
+            override suspend fun settingsLook() = settingsList(null)
         }
         val bot = SampleData.bots.first { it.id == "alpha" }
         val model = SettingsModel(client, "1", editingBot = bot)
@@ -325,6 +326,35 @@ class SettingsUiTest {
         compose.onNodeWithText("Settings are busy.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("settings-try-again").performScrollTo().performClick()
         compose.onNodeWithTag("settings-row-bot:alpha.name").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun aPageOfSettingsSaysThatItIsOpenABotsAndAConnectorsToo() {
+        val engine = FakeEngineClient(Scenario.quiet)
+        var looks = 0
+        var lists = 0
+        val client = object : EngineClient by engine {
+            override suspend fun settingsList(computer: String?): List<SettingsComputerList> { lists++; return engine.settingsList(computer) }
+            override suspend fun settingsLook(): List<SettingsComputerList> { looks++; return engine.settingsList(null) }
+        }
+        val bot = SampleData.bots.first { it.id == "alpha" }
+        val pages = listOf(SettingsModel(client, "1", editingBot = bot), SettingsModel(client, "1", there = "Laptop"), SettingsModel(client, "1", PhoneApp.code))
+        val shown = androidx.compose.runtime.mutableStateOf<SettingsModel?>(null)
+        compose.setContent { MossTheme { shown.value?.let { model -> when (model) {
+            pages[0] -> SettingsScreen(model, "MOSS", {}, {}, bot = bot)
+            pages[1] -> SettingsScreen(model, "MOSS", {}, {}, plugin = "moss/github")
+            else -> SettingsScreen(model, "MOSS Code", {}, {}, settingsFollowed = true)
+        } } } }
+        for (model in pages) {
+            val before = looks
+            compose.runOnIdle { shown.value = model }
+            compose.waitForIdle()
+            assertTrue("the page of ${model.there ?: model.app}", looks > before)
+            compose.runOnIdle { shown.value = null }
+            compose.waitForIdle()
+            assertEquals(0, lists)
+        }
+        kotlinx.coroutines.runBlocking { pages.last().reloadSettings() }
+        assertEquals(1, lists)
     }
 
     @Test fun savingANameContinuesAfterLeavingCustomize() {

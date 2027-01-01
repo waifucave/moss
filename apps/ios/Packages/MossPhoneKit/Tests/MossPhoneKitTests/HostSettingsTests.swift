@@ -27,6 +27,20 @@ final class HostSettingsTests: XCTestCase {
         }
     }
 
+    func testTheListIsReadAsAnOpenPageOnlyWhileOneIs() async {
+        let client = FakeEngineClient()
+        let model = SettingsModel(client: client, app: .code, version: "1.0 (1)")
+        await model.load()
+        var looks = await client.settingsLooks
+        XCTAssertEqual(looks, 0)
+        model.openPages += 1
+        await model.reloadSettings()
+        model.openPages -= 1
+        await model.reloadSettings()
+        looks = await client.settingsLooks
+        XCTAssertEqual(looks, 1)
+        XCTAssertFalse(model.environments.isEmpty)
+    }
     func testAnOlderMossAndAnotherEnvironmentKeepTheListsOwnTabs() async {
         let (client, model) = await make()
         model.selectedEnvironment = "Laptop"
