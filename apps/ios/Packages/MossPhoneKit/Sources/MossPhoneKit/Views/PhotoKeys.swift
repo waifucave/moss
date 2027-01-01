@@ -114,12 +114,12 @@ struct PhotoPanel: View {
 
     /// Up to under the message box, which stands under the conversation's own bar.
     private var free: CGFloat { (room > 0 ? room : 760) - (letters.isAccessibilitySize ? max(96, head - bounds.minY) : 96) - box }
+    /// Where there is little room (the smallest phone, the largest letters, pictures in the message) the strip of the chat that always stays over the box counts too: else the card's foot goes off the screen.
+    private var fits: CGFloat { free < 236 ? max(120, free - 36) : free }
     /// As high as the keyboard. Where large letters leave less room the photos give way, never the message box.
-    private var low: CGFloat { min(keys.height, max(min(Self.least, (room > 0 ? room : 760) - box - ComposerMetrics.lift), free)) }
-    /// (Less only where even that would go off the screen: the smallest phone, the largest letters, and pictures in the message.)
-    private static let least: CGFloat = 200
+    private var low: CGFloat { min(keys.height, fits) }
     /// While a word is written there is always a strip of photos and the word's field over the keys.
-    private var highest: CGFloat { max(low, free, writing ? underKeys + 80 : 0) }
+    private var highest: CGFloat { max(low, fits, writing ? underKeys + 80 : 0) }
     private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
