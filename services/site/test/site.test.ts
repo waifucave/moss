@@ -127,7 +127,7 @@ describe("the built site", () => {
     expect(read(r, "/terms/")).toContain("Apache License 2.0");
   }, 60_000);
 
-  test("the computers' apps out before the phones': the phones are said to be still being built, and no page promises them", async () => {
+  test("the computers' apps out before the phones': the overview says that the phone apps are still being built, and only until they are out", async () => {
     const r = await build("computers-first", { state: "released", phones: { ...base.phones, state: "unreleased" }, contact: { name: "Example Maker", address: "", email: "privacy@example.com", since: "2030-01-02" } });
     const words = read(r, "/docs/overview/").replace(/<[^>]+>/g, "");
     expect(words).toContain("for iPhone, iPad and Android, are still being built.");

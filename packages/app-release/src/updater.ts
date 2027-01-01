@@ -112,7 +112,7 @@ async function listWithVersion(first: string, path: string, ask: (path: string) 
   let page = first;
   const asked = new Set<string>();
   for (let n = 1; n < RELEASE_LIST_PAGES; n++) {
-    const tags = [...page.matchAll(/\/releases\/tag\/([^"]+)"/g)].map((m) => m[1]!);
+    const tags = [...page.matchAll(/\/releases\/tag\/([^"/]+)"/g)].map((m) => m[1]!);
     const last = tags.at(-1);
     if (last === undefined || asked.has(last) || tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) break;
     asked.add(last);
