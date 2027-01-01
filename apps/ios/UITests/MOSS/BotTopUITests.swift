@@ -134,7 +134,7 @@ final class BotTopUITests: XCTestCase {
         tab.tap()
         let edit = app.buttons["Edit Morning summary"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10))
-        let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND label CONTAINS %@", words)).firstMatch }
+        let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND (label CONTAINS %@ OR value CONTAINS %@)", words, words)).firstMatch }
         // The edit sign opens it; Run now and Pause stand in there, under the fields.
         func press(_ id: String) {
             edit.tap()

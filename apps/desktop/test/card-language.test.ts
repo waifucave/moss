@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { buttonPage, fieldPage, ownCardPage } from "../src/main/sealed-pages";
 import { fieldPage as mossField } from "../../moss/src/main/sealed-pages";
-import { cardWord } from "../../../packages/app-release/src/card-language";
+import { ownCardPage as mossCard } from "../../moss/src/main/sealed-pages";
+import { cardField, cardWord } from "../../../packages/app-release/src/card-language";
+import { OPEN_RISK_LIST, SANDBOXED_RISK_LIST, UNCLEAR_SAYS, UNSANDBOXED_RISK_LIST } from "../../../packages/core/src/agent/review-risks";
+import { REVIEWER_SILENT, whyItAsks } from "../../../packages/core/src/contracts/approval-broker";
 import { capabilityOkText } from "../../../packages/plugin-sdk/src/index";
 import { okWords } from "../../../packages/core/src/registry/ok-words";
 
@@ -33,4 +36,25 @@ test("a plugin that asks which sessions there are: its line on the card in plain
     expect(page("ja")).toContain("Its name: Letters");
     expect(page("en")).toContain("It reads nothing that is said in them.");
   }
+});
+
+test("why the command reviewer has a card asked, in both apps: behind the card's details, a risk in MOSS's words in the window's language, a model's own sentence as it is", () => {
+  for (const draw of [ownCardPage, mossCard]) {
+    const page = (text: string, language: string) => draw({
+      cardId: "card_why", token: "test", language, origin: "user", issuedAt: 0, expiresAt: null, computer: "Studio",
+      fields: { title: { type: "text", text: "Run a command" }, command: { type: "code", code: "python3 tidy.py" }, risk: { type: "text", text } },
+      say: { ask: "Luna wants to run a command on Studio", labels: { risk: "Why it asks" }, said: ["title"], title: "Run a command?", line: "Luna wants to run this command on Studio.", acts: ["command"] },
+      options: [{ id: "deny", kind: "deny", label: "Deny" }, { id: "approve", kind: "approve", label: "Allow" }],
+    });
+    const wrote = whyItAsks({ verdict: "risky", why: "It deletes <b>old</b> files." })!;
+    const en = page(wrote, "en"), ja = page(wrote, "ja");
+    expect(en).toContain("Why it asks");
+    expect(en).toContain("The reviewer wrote: “It deletes &lt;b&gt;old&lt;/b&gt; files.”");
+    expect(en.indexOf("Why it asks")).toBeGreaterThan(en.indexOf("<details"));
+    expect(ja).toContain("確認が必要な理由");
+    expect(ja).toContain("安全性チェックのモデルの説明：「It deletes &lt;b&gt;old&lt;/b&gt; files.」");
+    expect(page("It could spend money.", "ja")).toContain("お金が使われる可能性があります。");
+  }
+  // Every line MOSS has for it is said in Japanese.
+  for (const line of [...OPEN_RISK_LIST, ...SANDBOXED_RISK_LIST, ...UNSANDBOXED_RISK_LIST].map((r) => r.says).concat(UNCLEAR_SAYS, REVIEWER_SILENT)) expect([line, cardField("risk", line, "tool", "ja")]).not.toEqual([line, line]);
 });

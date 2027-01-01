@@ -154,6 +154,22 @@ private val CARD_LINES = listOf(
     "{0} wants to use {1} from {2} on {3}.", "{0} wants to use {1} from {2}.",
     "Always: {0} may use {1} from {2} on {3}, whatever it is given", "Always: {0} may use {1} from {2}, whatever it is given",
     "One of your pictures goes to {0}.", "{0} of your pictures go to {1}.", "Use {0}?", "About \${0}", "From about \${0}",
+    // Why the command reviewer has a card asked: a risk in MOSS's words, or a model's own sentence, which stays as it is.
+    "The reviewer wrote: “{0}”",
+    "It could delete or overwrite your files for good.",
+    "It could send something of yours to others.",
+    "It could read or change keys, passwords or sign-ins.",
+    "It could spend money.",
+    "It could change the system or its safety settings.",
+    "It could run a program nobody has checked, or leave one running unseen.",
+    "It could change what MOSS may do by itself.",
+    "It could stop programs that are running.",
+    "It could act through your other apps or the system.",
+    "It would run a script whose content can't be seen here.",
+    "It could change which commands git runs.",
+    "It could change files outside the project.",
+    "It isn't clear what it would do.",
+    "The reviewer didn't answer.",
 )
 private val QUOTE_PARTS = listOf("1 picture", "billed by tokens", "{0} pictures", "about \${0}", "from about \${0}", "{0} from {1}")
 private val COUNTED = listOf("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")

@@ -412,6 +412,8 @@ final class CardGateUITests: XCTestCase {
         XCTAssertFalse(allow.isEnabled, "its words go on below")
         scroll(app, up: true, until: { allow.isEnabled && allow.isHittable })
         XCTAssertTrue(allow.isEnabled && allow.isHittable, "read to its end, with the answers under it")
+        sleep(3)
+        XCTAssertTrue(allow.isEnabled && allow.isHittable, "and it stays so")
     }
 
     /// The same with a card higher than the room it has: it stands from its heading, its answers under it, and a yes is taken once its words were read to their end.

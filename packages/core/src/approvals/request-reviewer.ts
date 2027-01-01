@@ -5,7 +5,7 @@
 //
 // It is shown what the card shows, never more: a command as a command, a change as its paths, a fetch or another tool
 // as a short line. `safe` only on its own safe verdict; `risky` on unsafe; `unavailable` (so a card, as before) with
-// no reviewer, no model that can run, or any failure: it fails closed.
+// no reviewer, no model that can run, or any failure: it fails closed. Why it is risky goes with the answer, for the card alone.
 import type { ApprovalRequest, Reviewer } from "../contracts/approval-broker";
 import type { ReviewInput } from "../agent/reviewer";
 import type { SafetyReviewer } from "../computers/node-parts";
@@ -97,7 +97,8 @@ export function requestReviewer(reviewer: SafetyReviewer | undefined, log?: (lin
       const v = await reviewer.review(reviewInputOf(req, kept, words));
       // How long an act without a sandbox waited for it, never what it was.
       if (req.open === true) log?.(`the reviewer read ${req.effect === "execute" ? "a command" : `a request (${req.effect})`} in ${Math.round(performance.now() - from)} ms: ${v.verdict}`);
-      return v.verdict === "safe" ? "safe" : "risky";
+      if (v.verdict === "safe") return "safe";
+      return v.reason.trim() === "" ? "risky" : { verdict: "risky", why: v.reason, ...(v.by === "decision" ? { own: true as const } : {}) };
     } catch (e) {
       log?.(`the safety reviewer couldn't judge a ${req.effect} request, so it asks the user: ${e instanceof Error ? e.message : String(e)}`);
       return "unavailable";

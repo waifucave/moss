@@ -100,6 +100,9 @@ final class PhoneWordsTests: XCTestCase {
         PhoneWords.current.choose("ja")
         XCTAssertEqual(cardWords(line), "Fernが確認を求めています：Studioでmossの「Generate image」を使い、料金のかかる操作をする")
         XCTAssertEqual(cardWords("Use MOSS Pictures?"), "MOSS Picturesを使いますか？")
+        // Why the reviewer has it asked: a model's sentence stays as it is, MOSS's own risk is said.
+        XCTAssertEqual(cardWords("The reviewer wrote: “It deletes a folder.”"), "安全性チェックのモデルの説明：「It deletes a folder.」")
+        XCTAssertEqual(cardWords("It could spend money."), "お金が使われる可能性があります。")
         XCTAssertEqual(cardWords("Three of your pictures go to Google."), "あなたの画像3枚がGoogleに送られます。")
         XCTAssertEqual(cardRowWords("Price", "About $0.134").value, "約$0.134")
         XCTAssertEqual(cardRowWords("Price", "From about $0.05").value, "約$0.05から")

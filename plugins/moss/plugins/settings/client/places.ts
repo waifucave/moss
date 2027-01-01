@@ -34,6 +34,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "model.titles.effort": both("models"),
   "model.reviewer": both("models"),
   "model.reviewer.effort": both("models"),
+  "model.reviewer.way": both("models"),
   "model.dream": both("models"),
   "model.dream.effort": both("models"),
   "model.cleaner": both("models"),

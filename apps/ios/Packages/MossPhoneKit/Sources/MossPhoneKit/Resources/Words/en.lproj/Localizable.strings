@@ -90,6 +90,7 @@
 "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one.";
 "A copy of another routine" = "A copy of another routine";
 "A copy of it" = "A copy of it";
+"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides." = "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.";
 "A folder and a branch of its own, from the last commit." = "A folder and a branch of its own, from the last commit.";
 "A message" = "A message";
 "A message can carry {0} files." = "A message can carry {0} files.";
@@ -567,6 +568,7 @@
 "Channel or person" = "Channel or person";
 "Chart" = "Chart";
 "Chat" = "Chat";
+"Chat model" = "Chat model";
 "Chat or folder" = "Chat or folder";
 "Chat shortened. Send a message to continue." = "Chat shortened. Send a message to continue.";
 "Chats" = "Chats";
@@ -698,6 +700,7 @@
 "Command failed" = "Command failed";
 "Command safety check" = "Command safety check";
 "Command safety check effort" = "Command safety check effort";
+"Command safety check uses" = "Command safety check uses";
 "Command, as a skill" = "Command, as a skill";
 "Commands" = "Commands";
 "Compact" = "Compact";
@@ -955,6 +958,7 @@
 "Day" = "Day";
 "Day and time" = "Day and time";
 "Days" = "Days";
+"Decision model" = "Decision model";
 "Declined" = "Declined";
 "Default" = "Default";
 "Default effort" = "Default effort";
@@ -1492,7 +1496,18 @@
 "It can’t be read right now." = "It can’t be read right now.";
 "It changed since you looked. Look again." = "It changed since you looked. Look again.";
 "It changes one of OpenCode's own agents." = "It changes one of OpenCode's own agents.";
+"It could act through your other apps or the system." = "It could act through your other apps or the system.";
+"It could change files outside the project." = "It could change files outside the project.";
+"It could change the system or its safety settings." = "It could change the system or its safety settings.";
+"It could change what MOSS may do by itself." = "It could change what MOSS may do by itself.";
+"It could change which commands git runs." = "It could change which commands git runs.";
+"It could delete or overwrite your files for good." = "It could delete or overwrite your files for good.";
 "It could not be sent. Try again." = "It could not be sent. Try again.";
+"It could read or change keys, passwords or sign-ins." = "It could read or change keys, passwords or sign-ins.";
+"It could run a program nobody has checked, or leave one running unseen." = "It could run a program nobody has checked, or leave one running unseen.";
+"It could send something of yours to others." = "It could send something of yours to others.";
+"It could spend money." = "It could spend money.";
+"It could stop programs that are running." = "It could stop programs that are running.";
 "It couldn’t be opened. It may have been moved, or your environment can’t be reached." = "It couldn’t be opened. It may have been moved, or your environment can’t be reached.";
 "It depends on the folder Claude Code runs in. Name the place under Private files." = "It depends on the folder Claude Code runs in. Name the place under Private files.";
 "It doesn’t run any more. What its runs did stays." = "It doesn’t run any more. What its runs did stays.";
@@ -1513,6 +1528,7 @@
 "It is on %@ now." = "It is on %1$@ now.";
 "It is on %lld now." = "It is on %1$lld now.";
 "It is turned off there." = "It is turned off there.";
+"It isn't clear what it would do." = "It isn't clear what it would do.";
 "It keeps its own tools and is asked to hand out the work." = "It keeps its own tools and is asked to hand out the work.";
 "It may have been moved, or your environment can’t be reached." = "It may have been moved, or your environment can’t be reached.";
 "It may use some tools there only in part. Here it couldn't be kept to that." = "It may use some tools there only in part. Here it couldn't be kept to that.";
@@ -1534,6 +1550,7 @@
 "It will lie on %lld in %@." = "It will lie on %1$lld in %2$@.";
 "It will lie on %lld in %lld." = "It will lie on %1$lld in %2$lld.";
 "It works in a mode of its own there. Here it wouldn't." = "It works in a mode of its own there. Here it wouldn't.";
+"It would run a script whose content can't be seen here." = "It would run a script whose content can't be seen here.";
 "It's open again" = "It's open again";
 "Item" = "Item";
 "Its" = "Its";
@@ -3398,6 +3415,10 @@
 "The provider kept this reasoning hidden." = "The provider kept this reasoning hidden.";
 "The provider still isn't ready. Wait a few minutes before sending another message." = "The provider still isn't ready. Wait a few minutes before sending another message.";
 "The pull request stays open on GitHub." = "The pull request stays open on GitHub.";
+"The reviewer didn't answer." = "The reviewer didn't answer.";
+"The reviewer wrote: “{0}”" = "The reviewer wrote: “{0}”";
+"The reviewer wrote: “%@”" = "The reviewer wrote: “%1$@”";
+"The reviewer wrote: “%lld”" = "The reviewer wrote: “%1$lld”";
 "The routines your bots made by themselves wait until it is new ({0}). Everything else goes on." = "The routines your bots made by themselves wait until it is new ({0}). Everything else goes on.";
 "The routines your bots made by themselves wait until it is new (%@). Everything else goes on." = "The routines your bots made by themselves wait until it is new (%1$@). Everything else goes on.";
 "The routines your bots made by themselves wait until it is new (%lld). Everything else goes on." = "The routines your bots made by themselves wait until it is new (%1$lld). Everything else goes on.";
@@ -3931,6 +3952,7 @@
 "Whose and order" = "Whose and order";
 "Whose models answer you. You paste its key once." = "Whose models answer you. You paste its key once.";
 "Why" = "Why";
+"Why it asks" = "Why it asks";
 "Width" = "Width";
 "Will summarise after this turn" = "Will summarise after this turn";
 "Windows key" = "Windows key";

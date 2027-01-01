@@ -30,6 +30,7 @@ import {
   type AnswerOrigin, type AnswerResult, type ApprovalBroker, type ApprovalDecision, type ApprovalEvent,
   type ApprovalRequest, type CardAnswer, type CardRecord, type ProofVerifier, type Reviewer, type SavedRule,
   REVIEWER_SILENT,
+  whyItAsks,
 } from "../contracts/approval-broker";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { Listeners, type Unsubscribe } from "../contracts/common";
@@ -642,13 +643,15 @@ export class MossApprovalBroker implements ApprovalBroker {
     return await this.#passes(req, true) ? { allowed: true, by: "level", level } : undefined;
   }
 
-  /** Whether the safety reviewer lets it through. With no answer from it, its card says so: a person sees why something harmless asks. */
+  /** Whether the safety reviewer lets it through. Its card says why it asks: the reviewer's reason, or that it gave no answer. */
   async #passes(req: ApprovalRequest, open = false): Promise<boolean> {
-    const said = await this.#reviewer(open ? { ...req, open: true } : req);
+    const answer = await this.#reviewer(open ? { ...req, open: true } : req), said = typeof answer === "string" ? answer : answer.verdict;
     // On the request itself: the card may be raised apart from this (`decideOnly`, then `raiseHeld`).
-    if (said === "unavailable" && this.#reviews) {
-      req.fields = { ...req.fields, risk: { type: "text", text: REVIEWER_SILENT } };
-      req.words = { ...req.words, labels: { ...req.words?.labels, risk: "Good to know" } };
+    const why = typeof answer === "string" ? undefined : whyItAsks(answer);
+    const line = said === "unavailable" && this.#reviews ? [REVIEWER_SILENT, "Good to know"] as const : why === undefined ? undefined : [why, "Why it asks"] as const;
+    if (line !== undefined) {
+      req.fields = { ...req.fields, risk: { type: "text", text: line[0] } };
+      req.words = { ...req.words, labels: { ...req.words?.labels, risk: line[1] } };
     }
     return said === "safe";
   }

@@ -160,7 +160,7 @@ public struct CardView: View {
 
     @ViewBuilder private var parts: some View {
         if let model {
-            WordsOverAnswers(model: model, card: card, room: max(leastOfCard, (page.isEmpty ? 700 : page.height) * 0.62 - 32), price: note == nil ? card.price : nil, unfolded: "\(detailsShown) \(everything) \(opened.sorted().joined(separator: ","))") { words } answers: { foot }
+            WordsOverAnswers(model: model, card: card, room: max(leastOfCard, (page.isEmpty ? 700 : page.height) * 0.62 - 32), price: note == nil ? card.price : nil, unfolded: "\(detailsShown) \(everything) \(opened.sorted().joined(separator: ","))", says: sayWhy && waitReason != nil) { words } answers: { foot }
         } else {
             VStack(alignment: .leading, spacing: 12) { words; foot }
         }
@@ -287,7 +287,7 @@ public struct CardView: View {
     @ViewBuilder private func field(_ name: String, _ value: SealedValue, open: Bool, labelled heading: Bool = true) -> some View {
         labelled(heading ? name : nil) {
             switch value {
-            case .text(let t): cutText(t, name: name, limit: Card.Cut.text, open: open).font(.callout)
+            case .text(let t): cutText(name == "risk" ? cardWords(t) : t, name: name, limit: Card.Cut.text, open: open).font(.callout)
             // Words that came as code (a task, instructions) read as words.
             case .code(let c, _) where value.isProse: cutText(c, name: name, limit: Card.Cut.text, open: open).font(.callout)
             case .code(let c, _):
@@ -498,6 +498,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     let room: CGFloat
     let price: String?
     let unfolded: String
+    /// The answers say what they wait for: that line comes after a moment and goes once the words are read, so it is no part of how the card stands.
+    let says: Bool
     @ViewBuilder let words: Words
     @ViewBuilder let answers: Answers
     @State private var whole: CGFloat = 0
@@ -516,7 +518,14 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     @Environment(\.cardSurface) private var page
     @Environment(\.dynamicTypeSize) private var letters
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 20
-    private var asOne: Bool { letters.isAccessibilitySize && below > 0 && whole > room - below - 12 && room - below - 12 < 5 * line }
+    /// Where it came to stand as one it stays so, in that room and those letters: another way of standing would ask for its words to be read again.
+    @State private var one: String?
+    private var spot: String { "\(letters) \(Int(room))" }
+    private var cramped: Bool {
+        let left = room - below - 12 - (says ? 0 : 3 * line)
+        return letters.isAccessibilitySize && below > 0 && whole > room - below - 12 && left < 5 * line
+    }
+    private var asOne: Bool { cramped || one == spot }
 
     /// How far a pill's press area reaches past the words.
     private static var reach: CGFloat { 8 }
@@ -541,7 +550,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     }
 
     var body: some View {
-        Group {
+        // (A stack of its own, no `Group`: that would hand what follows to each of the two, and the one that leaves as the other comes would say that the card is gone.)
+        VStack(alignment: .leading, spacing: 0) {
             if asOne {
                 VStack(alignment: .leading, spacing: 12) {
                     words.frame(maxWidth: .infinity, alignment: .leading)
@@ -555,6 +565,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                 }
             } else { apart }
         }
+        .onChange(of: cramped ? spot : nil, initial: true) { _, now in if let now { one = now } }
         .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now, eye: eye) }
         .onAppear { here = true; model.stands(place, standing(here: true), eye: eye) }
         .onDisappear { here = false; model.leaves(place) }

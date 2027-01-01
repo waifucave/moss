@@ -95,6 +95,8 @@ const ENGINE_ASKS: ReadonlySet<string> = new Set(["change", "plugin-ok", "person
 /** A card's title or its `what`, in the window's language where the engine wrote it. */
 export function cardField(field: string, text: string, kind: string | undefined, language?: string): string {
   if (field === "title") return kind === "confirm" || kind === "elicitation" ? cardWord(text, language) : cardSentence(text, language);
+  // Why the command reviewer has it asked: a risk in the engine's words, or a model's own sentence inside them, which stays as it is.
+  if (field === "risk") return cardSentence(text, language);
   return field === "what" && kind !== undefined && ENGINE_ASKS.has(kind) ? cardSentence(text, language) : text;
 }
 

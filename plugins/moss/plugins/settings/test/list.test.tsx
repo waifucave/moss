@@ -209,6 +209,7 @@ describe("every place is a row", () => {
             entry(id, { kind: "choice", choicesFrom: id, value: "auto" }),
             entry(id + ".effort", { kind: "choice", choices: [{ value: "default", title: "Default effort" }], value: "default" }),
           ]),
+          entry("model.reviewer.way", { kind: "choice", choices: [{ value: "chat", title: "Chat model" }, { value: "decisions", title: "Decision model" }], value: "chat" }),
           entry("ui.timeZone", { kind: "choice", choicesFrom: "timeZones", value: "auto" }),
           entry("ui.deviceTimeZone", { kind: "state", change: "no", value: "Asia/Tokyo" }),
         ];

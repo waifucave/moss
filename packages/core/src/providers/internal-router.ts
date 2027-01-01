@@ -40,6 +40,8 @@ import {
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { wireModelIdFor } from "./internal-adapters";
+import { decisionDoorFor } from "./internal-decisions";
+import type { DecisionDoor } from "../agent/review-decision";
 import { buildInternalProvider, internalWireEffortFor } from "./internal-provider";
 import type { RoutedRenewal } from "./credential-store";
 import { INTERNAL_JOBS_LOGIN_HINT } from "./internal-login-hint";
@@ -166,6 +168,9 @@ export interface InternalRouter {
    *  typed double needn't grow it; absent, such a caller refuses rather than substituting another model. The effort
    *  is the titles role's (`lightEffort` when given, else the stored one for the tag), normalised onto its row. */
   resolveTag?(tag: ModelTag, settings: Settings | null | undefined, opts?: { lightEffort?: string }): InternalCall | InternalRefusal;
+  /** The decision model of a resolved call's own provider, ready to be asked, where the sign-in there is a key that model takes
+   *  (`internal-decisions.ts`). Never throws. Optional for the same doubles. */
+  decisionsOf?(call: Pick<InternalCall, "providerId" | "model">, settings: Settings | null | undefined): Promise<DecisionDoor | undefined>;
 }
 
 /**
@@ -409,6 +414,7 @@ export function createInternalRouter(deps: {
       const r = resolveRole(role, settings, opts);
       return isInternalRefusal(r) ? sayOnce(role, r) : r;
     },
+    decisionsOf: (call, settings) => decisionDoorFor(call, { secrets: deps.secrets, settings, ...(deps.testBackendUrl === undefined ? {} : { testBackendUrl: deps.testBackendUrl }) }),
     resolveTag(tag, settings, opts) {
       // No `sayOnce`: this answers a caller that named the tag itself, which reports the refusal in its own answer.
       return resolveTag("titles.model", settings, tag, opts?.lightEffort);

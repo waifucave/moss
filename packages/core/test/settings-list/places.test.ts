@@ -30,6 +30,7 @@ const full: SettingsSources = {
   coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, statusLabels: () => false, setStatusLabels: async () => {}, transcript: () => "standard", setTranscript: async () => {}, notices: () => "all", setNotices: async () => {} },
   defaultModel: () => "anthropic/claude-x",
   zone: { read: () => ({ pin: "auto", device: "UTC" }), pin: () => {}, report: () => {} },
+  reviewWay: () => "chat", setReviewWay: async () => {},
   jobs: { get: () => ({ model: null, explicit: false, effort: null, efforts: ["low"], permitted: [] }), set: () => {} },
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, localFiles: () => ({ at: "here", total: 1_252_647_520 }), setLocalFiles: async () => {}, offline: () => ({ when: "ask", routines: "skip" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],

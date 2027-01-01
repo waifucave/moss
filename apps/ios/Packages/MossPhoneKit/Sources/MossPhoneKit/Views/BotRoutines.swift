@@ -148,7 +148,6 @@ struct BotRoutines: View {
                 if r.id != rows.last?.id { BubbleRim.colour.frame(height: 1).padding(.leading, 58) }
             }
             if let why = model.notMade { Text(verbatim: why).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).padding(.leading, 58).padding(.trailing, 14).padding(.vertical, 6).accessibilityIdentifier("routine-not-made") }
-            if let away = model.away { Text(away).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 58).padding(.trailing, 14).padding(.vertical, 6).accessibilityIdentifier("routines-away") }
         }
         .padding(.bottom, 6)
         .background(plain ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
@@ -156,26 +155,21 @@ struct BotRoutines: View {
 
     private func row(_ r: PhoneRoutine, _ model: RoutinesModel) -> some View {
         let bot = model.bot, on = r.state == "active"
+        let when = r.triggers.map { Sealed.visible($0.type == "schedule" ? RoutineSchedule($0.summary).words(locale: PhoneWords.current.locale, zone: r.zone) : $0.words) }.joined(separator: ", ")
+        let did = r.lately.map { phoneText("{0} of {1} runs brought something", $0.brought, $0.runs) } ?? ""
+        let said: [String] = [when, r.zoneWords ?? "", on || r.didntRun ? "" : state(r.state), r.madeWords ?? "", did]
         return HStack(spacing: 12) {
             MossGlyph(r.state == "paused" && !r.didntRun ? .pause : r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(Color.primary).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: nil)
-                let said = [r.triggers.map { Sealed.visible($0.type == "schedule" ? RoutineSchedule($0.summary).words(locale: PhoneWords.current.locale, zone: r.zone) : $0.words) }.joined(separator: ", "), r.zoneWords ?? ""] + (on || r.didntRun ? [] : [state(r.state)])
-                // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
-                ViewThatFits(in: .horizontal) {
-                    Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).fixedSize()
-                    VStack(alignment: .leading, spacing: 2) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
-                }
-                .font(.footnote).foregroundStyle(Theme.subtle)
-                if let made = r.madeWords { Text(made).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-made-\(r.id)") }
-                if let did = r.lately { Text(phoneText("{0} of {1} runs brought something", did.brought, did.runs)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-lately-\(r.id)") }
-                if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
+                // Its name alone (the owner, 2027-01-01): when it runs and how it stands are in its own sheet, and read out. A line comes only as the answer to a press.
                 if let note = model.notes[r.id] { Text(phoneText(note)).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             .onTapGesture { if r.editable, !model.asks, model.busy != r.id { editing = RoutineEditModel(r, in: model) } }
             .accessibilityElement(children: .combine)
+            .accessibilityValue(said.filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
             // Its room is the label's own: the button and what the system draws in it are then one element with one name.
             let sign = MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).contentShape(.rect)
