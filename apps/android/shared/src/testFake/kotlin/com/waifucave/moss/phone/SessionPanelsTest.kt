@@ -21,6 +21,19 @@ import org.junit.Test
 class SessionChangeUiTest {
     @get:org.junit.Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test fun anUpdateCheckAndAnUpdateShowTheirOwnRefusals() {
+        val code = object : CodeTools by FakeCodeTools() {
+            override suspend fun upgrades() = listOf(PluginUpgrade("notes", "2", "New version"), PluginUpgrade("music", "", "Source unavailable", failed = true))
+            override suspend fun updatePlugin(id: String): PluginResult = throw EnvironmentRefused("That version is incomplete.")
+        }
+        compose.setContent { MossTheme { com.waifucave.moss.phone.ui.PluginCatalogue(code, {}, {}) } }
+        compose.onNodeWithTag("advanced-browse").performClick()
+        compose.onNodeWithText("Updates").performClick()
+        compose.onNodeWithText("music · Source unavailable").assertExists()
+        compose.onNodeWithTag("plugin-update").performClick()
+        compose.onNodeWithText("That version is incomplete.").assertExists()
+    }
+
     @Test fun aRefusedRenameShowsTheEnvironmentsWords() {
         val engine = FakeEngineClient()
         val client = object : EngineClient by engine {

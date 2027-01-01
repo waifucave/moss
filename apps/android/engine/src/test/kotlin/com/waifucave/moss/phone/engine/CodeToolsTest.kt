@@ -8,6 +8,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeToolsTest {
+    @Test fun anUpdateThatNeedsAChoiceOrFailedSaysWhy() = runBlocking {
+        var result = """{"updated":[],"offered":[{"id":"notes","to":"2","why":"new"}],"failed":[{"id":"music","to":"","why":"Source unavailable"}]}"""
+        val calls = EngineCalls({ _, _ -> Decode.parse(result) }) { it }
+        assertEquals(listOf(PluginUpgrade("notes", "2", "new"), PluginUpgrade("music", "", "Source unavailable", failed = true)), calls.upgrades())
+        for ((key, why) in listOf("offered" to "Unpin it to update", "failed" to "This version is incomplete")) {
+            result = """{"updated":[{"id":"other"}],"$key":[{"id":"notes","why":"$why"}]}"""
+            try { calls.updatePlugin("notes"); fail("the change was refused") }
+            catch (e: EnvironmentRefused) { assertEquals(why, e.words) }
+        }
+        result = """{"updated":[],"offered":[{"id":"notes","why":"already waiting for your yes on its card"}]}"""
+        assertEquals(PluginResult.Card, calls.updatePlugin("notes"))
+        val refused = EngineCalls({ _, _ -> throw EngineRpcError(-32001L, "This version is fixed.") }) { it }
+        try { refused.pinPlugin("notes", false); fail("the change was refused") }
+        catch (e: EnvironmentRefused) { assertEquals("This version is fixed.", e.words) }
+    }
+
     @Test fun automaticMeansNullAndRestoreUsesThePreview() = runBlocking {
         val calls = EngineCalls({ method, p ->
             when (method) {

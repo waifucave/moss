@@ -49,7 +49,8 @@ internal fun PluginCatalogue(code: CodeTools, close: () -> Unit, installed: (Str
                 2 -> CodeRead(revision, { code.upgrades() }) { updates ->
                     if (updates.isEmpty()) CodeNote(phoneText("No updates offered."))
                     updates.forEach { item ->
-                        SheetRow(phoneText("Update {0} to {1}", item.id, item.version), item.note, false, "plugin-update", enabled = !op.busy) {
+                        if (item.failed) CodeNote(Sealed.visible(item.id) + " · " + item.note.ifBlank { phoneText("Update unavailable") })
+                        else SheetRow(phoneText("Update {0} to {1}", item.id, item.version), item.note, false, "plugin-update", enabled = !op.busy) {
                             change { code.updatePlugin(item.id) }
                         }
                     }

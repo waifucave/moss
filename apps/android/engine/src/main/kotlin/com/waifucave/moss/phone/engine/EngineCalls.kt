@@ -120,6 +120,13 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         when (v) { null -> null; is JsonElement -> k to v; is String -> k to JsonPrimitive(v); is Number -> k to JsonPrimitive(v); is Boolean -> k to JsonPrimitive(v); else -> error("unsupported parameter") }
     }.toMap())
 
+    private suspend fun change(method: String, params: JsonObject): JsonElement? = try {
+        call(method, params)
+    } catch (e: EngineRpcError) {
+        if (e.words.isBlank() || e.code == -32603L || e.code == -32700L) throw e
+        throw EnvironmentRefused(clean(e.words))
+    }
+
     private fun size(o: JsonElement?) = o["limit"].long()?.let { CompactSize(it, o["room"].long() ?: 0) }
     override suspend fun context(id: String): ContextReport {
         val o = call("session.context", p("id" to id, "parts" to true))
@@ -496,9 +503,9 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     }
     override suspend fun addIndex(url: String): PluginResult {
         check("indexApproval" in controls.value.features && validIndexAddress(url))
-        return pluginResult(call("plugin.index.add", p("url" to url)))
+        return pluginResult(change("plugin.index.add", p("url" to url)))
     }
-    override suspend fun removeIndex(url: String) = pluginResult(call("plugin.index.remove", p("url" to url, "card" to true)))
+    override suspend fun removeIndex(url: String) = pluginResult(change("plugin.index.remove", p("url" to url, "card" to true)))
     override suspend fun install(source: PluginSourceChoice): PluginResult {
         val from = when (source) {
             is PluginSourceChoice.Indexed -> p("from" to "index", "id" to source.id, "index" to source.index)
@@ -506,28 +513,34 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             is PluginSourceChoice.BuiltIn -> p("from" to "part", "id" to source.id)
             is PluginSourceChoice.Connector -> p("from" to "wrap", "kind" to "mcp-url", "value" to source.address)
         }
-        return pluginResult(call("plugin.install", p("source" to from)))
+        return pluginResult(change("plugin.install", p("source" to from)))
     }
-    override suspend fun upgrades() = call("plugin.update", p("list" to true))["offered"].arr().mapNotNull {
-        PluginUpgrade(it["id"].str() ?: return@mapNotNull null, clean(it["to"].str().orEmpty()), clean(it["why"].str().orEmpty()))
+    override suspend fun upgrades(): List<PluginUpgrade> {
+        val result = call("plugin.update", p("list" to true))
+        fun rows(key: String) = result[key].arr().mapNotNull {
+            PluginUpgrade(it["id"].str() ?: return@mapNotNull null, clean(it["to"].str().orEmpty()), clean(it["why"].str().orEmpty()), failed = key == "failed")
+        }
+        return rows("offered") + rows("failed")
     }
     override suspend fun updatePlugin(id: String): PluginResult {
-        val result = call("plugin.update", p("id" to id, "card" to true))
-        return when {
-            result["updated"].arr().isNotEmpty() -> PluginResult.Applied
-            result["offered"].arr().any { it["why"].str()?.contains("card") == true } -> PluginResult.Card
-            else -> PluginResult.Waiting
-        }
+        val result = change("plugin.update", p("id" to id, "card" to true))
+        if (result["updated"].arr().any { it["id"].str() == id }) return PluginResult.Applied
+        val failed = result["failed"].arr().firstOrNull { it["id"].str() == id }
+        val offer = result["offered"].arr().firstOrNull { it["id"].str() == id }
+        val why = (failed ?: offer)["why"].str()
+        if (failed == null && why?.endsWith("waiting for your yes on its card") == true) return PluginResult.Card
+        if (!why.isNullOrBlank()) throw EnvironmentRefused(clean(why))
+        return PluginResult.Waiting
     }
-    override suspend fun pinPlugin(id: String, pinned: Boolean) = pluginResult(call("plugin.pin", p("id" to id, "pinned" to pinned)))
-    override suspend fun pluginScope(id: String, scope: String?) = pluginResult(call("plugin.setScope", p("id" to id, "scope" to JsonPrimitive(scope))))
-    override suspend fun pluginPlace(id: String, place: String) = pluginResult(call("plugin.setPlace", p("id" to id, "place" to place)))
-    override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = pluginResult(call("plugin.setComputers",
+    override suspend fun pinPlugin(id: String, pinned: Boolean) = pluginResult(change("plugin.pin", p("id" to id, "pinned" to pinned)))
+    override suspend fun pluginScope(id: String, scope: String?) = pluginResult(change("plugin.setScope", p("id" to id, "scope" to JsonPrimitive(scope))))
+    override suspend fun pluginPlace(id: String, place: String) = pluginResult(change("plugin.setPlace", p("id" to id, "place" to place)))
+    override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = pluginResult(change("plugin.setComputers",
         p("id" to id, "target" to target, "computers" to JsonArray(computers.map { JsonPrimitive(it) }))))
     override suspend fun optOut(id: String, computer: String, out: Boolean) =
-        pluginResult(call("plugin.setOptedOut", p("id" to id, "computer" to computer, "out" to out)))
+        pluginResult(change("plugin.setOptedOut", p("id" to id, "computer" to computer, "out" to out)))
     override suspend fun signOut(id: String, index: Int) =
-        pluginResult(call("plugin.auth.signOut", p("id" to id, "index" to index, "card" to true)))
+        pluginResult(change("plugin.auth.signOut", p("id" to id, "index" to index, "card" to true)))
     override suspend fun connectorSignIn(id: String, plugin: String) {
         check(call("session.connectorSignIn", p("id" to id, "plugin" to plugin))["ok"].bool() == true)
     }
