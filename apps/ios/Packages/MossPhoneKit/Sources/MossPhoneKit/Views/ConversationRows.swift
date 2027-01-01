@@ -155,6 +155,20 @@ final class BlockSight {
     /// The ones that came back a moment ago: they keep the height they had.
     private(set) var back: Set<String> = []
     private static let loads = Duration.seconds(3)
+    /// Something goes in above what is read, and the view is moved by as much: between the two its numbers say that it shows something else. What was in sight
+    /// stays, and what is said meanwhile counts once it is over.
+    @ObservationIgnored private var kept = false
+    @ObservationIgnored private var said: Shown?
+    func keeps(_ on: Bool) {
+        kept = on
+        guard !on, let now = said else { return }
+        said = nil
+        shows(now)
+    }
+    #if DEBUG
+    /// How many blocks were taken down, and how many were drawn again.
+    @ObservationIgnored private(set) var changes = (down: 0, again: 0)
+    #endif
 
     /// The blocks there are now, in order.
     func holds(_ blocks: [RowBlocks.Block]) { order = blocks.map(\.id) }
@@ -164,6 +178,7 @@ final class BlockSight {
         settle()
     }
     func shows(_ now: Shown) {
+        if kept { said = now; return }
         // Another width sets the rows anew.
         if let shown, shown.width != now.width { heights = [:] }
         shown = now
@@ -211,6 +226,10 @@ final class BlockSight {
         }
         guard out != far else { return }
         let came = far.subtracting(out)
+        #if DEBUG
+        changes.down += out.subtracting(far).count
+        changes.again += came.count
+        #endif
         far = out
         if came.isEmpty { return }
         back.formUnion(came)

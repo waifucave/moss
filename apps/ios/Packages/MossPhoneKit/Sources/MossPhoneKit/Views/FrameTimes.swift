@@ -29,23 +29,31 @@ final class FrameCount: NSObject {
 }
 
 /// What a page of earlier messages takes, in the app's log: from the press until it is read, from there until it stands on the screen, and the frames from the
-/// press until a second after.
+/// press until a second after; how often the whole conversation was drawn anew for it, and how many blocks of rows that were there were taken down and drawn
+/// again. `-pageTimesFile`: a line for each page goes there too.
 @MainActor
 final class PageTimes {
     static let shared = PageTimes()
     private let frames = FrameCount()
-    private var asked = 0.0, came: Double?
+    private var lines: [String] = []
+    private var asked = 0.0, came: Double?, drawn = 0
+    private var blocks = (down: 0, again: 0)
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     func asks() { asked = now; came = nil; frames.start() }
-    func arrives() { came = now }
-    func stands(of messages: Int) {
+    func arrives(_ sight: BlockSight) { came = now; drawn = 0; blocks = sight.changes }
+    func draws() { drawn += 1 }
+    func stands(of messages: Int, _ sight: BlockSight) {
         guard let came else { frames.stop(); return }
         let stands = now, asked = self.asked
         Task {
             try? await Task.sleep(for: .seconds(1))
             guard asked == self.asked else { return }
             frames.stop()
-            chatLog.notice("earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; \(self.frames.said, privacy: .public)")
+            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again); \(frames.said)"
+            chatLog.notice("\(said, privacy: .public)")
+            guard let file = UserDefaults.standard.string(forKey: "pageTimesFile") else { return }
+            lines.append(said)
+            try? lines.joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
         }
     }
 }
@@ -107,7 +115,7 @@ struct ReadsBack: ViewModifier {
     private static let speed = UserDefaults.standard.double(forKey: "readBack")
     /// Seconds before it begins (`-readBackAfter`): longer where something is to stand first.
     private static let after = UserDefaults.standard.double(forKey: "readBackAfter")
-    /// Who is to stand at the chat's top before it begins (`-readBackUnder`), two minutes at most; it begins once she has stood for four seconds.
+    /// Who is to stand at the chat's top before it begins (`-readBackUnder`), two minutes at most; and only then it begins.
     private static let under = ProcessInfo.processInfo.arguments.drop { $0 != "-readBackUnder" }.dropFirst().first
     func body(content: Content) -> some View {
         if Self.speed > 0 {
@@ -120,12 +128,9 @@ struct ReadsBack: ViewModifier {
         } else { content }
     }
     private func read() async {
-        let opened = ProcessInfo.processInfo.systemUptime
-        if let under = Self.under {
-            while place.stands != under, ProcessInfo.processInfo.systemUptime - opened < 120 { try? await Task.sleep(for: .milliseconds(200)) }
-            try? await Task.sleep(for: .seconds(4))
-        }
-        try? await Task.sleep(for: .seconds(max(0, max(8, Self.after) - (ProcessInfo.processInfo.systemUptime - opened))))
+        // (As long for everybody: who stands there is there by then.)
+        try? await Task.sleep(for: .seconds(max(8, Self.after)))
+        for _ in 0..<600 { if Self.under == nil || place.stands == Self.under { break }; try? await Task.sleep(for: .milliseconds(200)) }
         let from = place.shape.y, start = ProcessInfo.processInfo.systemUptime, stood = place.stands
         var before = start, took: [Double] = [], empties = 0, most: CGFloat = 0
         let frames = FrameCount()
@@ -146,6 +151,26 @@ struct ReadsBack: ViewModifier {
         if let file = UserDefaults.standard.string(forKey: "readBackFile") { try? said.write(to: URL(fileURLWithPath: file), atomically: true, encoding: .utf8) }
         chatLog.notice("read back: \(said, privacy: .public)")
         print("IW read back at \(Int(Self.speed)): \(said)")
+    }
+}
+
+/// Goes to the conversation's top and shows the page before it, `-earlierByItself` times: nobody presses or looks meanwhile, which costs frames.
+struct EarlierByItself: ViewModifier {
+    let show: @MainActor () async -> Void
+    @State private var position = ScrollPosition()
+    private static let times = UserDefaults.standard.integer(forKey: "earlierByItself")
+    func body(content: Content) -> some View {
+        if Self.times > 0 {
+            content.scrollPosition($position).task {
+                try? await Task.sleep(for: .seconds(8))
+                for _ in 0..<Self.times {
+                    position.scrollTo(edge: .top)
+                    try? await Task.sleep(for: .seconds(5))
+                    await show()
+                    try? await Task.sleep(for: .seconds(3))
+                }
+            }
+        } else { content }
     }
 }
 
