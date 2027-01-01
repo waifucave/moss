@@ -384,9 +384,11 @@ describe("the Usage section of Settings", () => {
       broken = true;
       await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
       expect(plan()).toContain("Resets in 1 min");
+      expect(container.textContent).toContain("Showing the last reading.");
       broken = false; at += 2 * 60_000;
       await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
       expect(plan()).toContain("0% used");
+      expect(container.textContent).not.toContain("Showing the last reading.");
       unmount();
     } finally { REREAD.ms = real; }
   });

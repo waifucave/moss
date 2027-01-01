@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.usage.stale": "使用量を更新できなかったため、前回の値を表示しています。",
     "moss.usage.title": "使用量",
     "moss.usage.plans": "プラン",
     "moss.usage.none": "使用履歴はまだありません",

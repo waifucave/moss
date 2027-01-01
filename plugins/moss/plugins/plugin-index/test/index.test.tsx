@@ -1127,3 +1127,23 @@ describe("the words for the parts beside a bot", () => {
     for (const w of Object.values(PART_WORDS)) expect(CONTRIBUTION_LABEL_ORDER as readonly string[]).toContain(w);
   });
 });
+
+test("a failed index read says why", async () => {
+  await mount({ tab: "indexes" }, "found", { "plugin.index.list": () => { throw new Error("The engine is away."); } });
+  expect(screen.getByText(/The engine is away/)).toBeTruthy();
+});
+
+for (const next of ["Hold back", "Check now"]) test(next + " clears an earlier pin refusal", async () => {
+  let refuse = true;
+  await mount({ tab: "updates" }, "found", { "plugin.pin": () => {
+    if (refuse) throw new Error("The engine is away.");
+    return { applied: true };
+  } });
+  fireEvent.click(screen.getByRole("button", { name: "Hold back" }));
+  await act(() => settle());
+  expect(screen.getByText(/The engine is away/)).toBeTruthy();
+  refuse = false;
+  fireEvent.click(screen.getByRole("button", { name: next }));
+  await act(() => settle());
+  expect(screen.queryByText(/The engine is away/)).toBeNull();
+});

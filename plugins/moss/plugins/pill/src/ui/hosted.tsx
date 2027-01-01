@@ -57,7 +57,7 @@ export function PillHosted({ props, tokens }: EntryProps<Record<string, unknown>
   const host: PillHost = {
     bots,
     ...(targets.length > 0 ? { targets } : {}),
-    send: (to, text) => (send !== undefined ? send(to, text) : Promise.resolve()),
+    send: (to, text) => (send !== undefined ? send(to, text) : Promise.reject(new Error(t("moss.pill.sendFailed")))),
     ...(environment !== undefined ? { environment, window } : {}),
     ...(called ? { leave } : {}),
     t,
