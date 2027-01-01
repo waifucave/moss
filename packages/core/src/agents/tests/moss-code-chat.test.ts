@@ -156,7 +156,7 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     await waitFor(() => ends(w, id) === 1, "the first turn");
     expect([w.host.get(id)?.shellMode, ...routed]).toEqual([undefined, undefined]);
     const { tools } = await w.manager.bridgeHandlers().tools(id);
-    expect(tools.map((t) => t.name)).toEqual(["Glossary", "NotifyPerson"]);
+    expect(tools.map((t) => t.name)).toEqual(["Glossary", "NotifyPerson", "WrapUp"]);
     expect(api.asked[0]!.tools.filter((t) => /send_file/.test(t))).toHaveLength(1);
     // A private one is the same agent, known by its id alone, and sends the person no note.
     const { session: own } = await methods["agent.start"]!({ backend: MOSS_CODE_ID, computer: "Studio", chat: true, private: true, prompt: "hello" }, { caller: { kind: "user", client: "app" } as Caller }) as { session: string };

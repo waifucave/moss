@@ -192,6 +192,16 @@ export interface ComposerGoBack {
   onLeave: () => void;
 }
 
+/** The card the session's agent left as it ended its turn. */
+export interface ComposerClosing {
+  card: { recap: string; ask?: string; actions?: readonly string[] };
+  /** An answer is on its way. */
+  busy: boolean;
+  /** Sends the answer's words as the person's message, from inside their press. */
+  onAnswer: (words: string) => void;
+  onAway: () => void;
+}
+
 /** That the plan of the session's agent runs out before it resets: a line over the box. */
 export interface ComposerPlanNote { note: PlanNote; onOpen?: () => void; onAway: () => void }
 
@@ -219,6 +229,7 @@ export interface ComposerProps {
    *  bot's conversation, and where nothing is said); null: not known yet. */
   whileRunning?: "joins" | "waits" | "interrupts" | null;
   planNote?: ComposerPlanNote;
+  closing?: ComposerClosing;
   /** The messages that wait for the turn's end, in the order they go. */
   waiting?: ComposerWaiting[];
   /** Whose they are: another session's list keeps nothing of this one's. */

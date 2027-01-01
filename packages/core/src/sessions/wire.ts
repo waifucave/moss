@@ -96,6 +96,9 @@ function replyFilesOfEvent(event: { type: string; [key: string]: unknown }): { f
   return parsed.success && parsed.data !== undefined ? { files: parsed.data } : {};
 }
 
+/** The call that leaves a card at a turn's end (`closing-card.ts`), as each make of agent names a tool of the session's bridge. */
+const WRAP_UP_CALL = /^(?:mcp__moss_[0-9a-f]{16}__|mcp\.moss_[0-9a-f]{16}\.|(?:Tool: )?moss_[0-9a-f]{16}[/.])WrapUp(?![A-Za-z_])/;
+
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
  *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
  *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
@@ -136,7 +139,8 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     case "agent_tool_call": {
       const id = s("id");
       const name = bridgeToolName(s("title")) || s("kind");
-      if (!id || !name) return undefined;
+      // The card shows what it said; the conversation keeps the agent's closing words alone.
+      if (!id || !name || WRAP_UP_CALL.test(s("title") ?? "")) return undefined;
       let argsJson = "{}";
       try {
         argsJson = JSON.stringify(event["rawInput"] ?? {}) ?? "{}";

@@ -213,6 +213,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.closePrivate": press(SESSIONS_WORK),
   // An answer pinned under it, or taken off.
   "session.pin": press(SESSIONS_WORK),
+  // The card an agent left as its turn ended, put away.
+  "session.putAway": press(SESSIONS_WORK),
   // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
   "session.read": read(SESSIONS_READ),
   // One session's own switches: its environment stays awake for it, a plugin off for it.

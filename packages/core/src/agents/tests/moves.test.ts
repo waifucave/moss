@@ -411,6 +411,7 @@ const ACTS = (id: string): [string, Record<string, unknown>, unknown][] => [
   ["session.resend", { session: id }, "the last turn did not fail"],
   ["session.answer", { id, callId: "nobody", answers: {} }, `no question nobody is waiting in ${id}`],
   ["session.openQuestions", { id }, { open: [] }],
+  ["session.putAway", { id, card: "gone" }, { ok: true }],
 ];
 
 describe("a session moved", () => {

@@ -879,6 +879,7 @@ fun ConversationScreen(
                         }
                     }
                     if (bot == null && row != null && drawn.question == null && waitingCards.isEmpty()) QuestionReminder(row, model)
+                    if (bot == null && drawn.question == null && !model.gone && !speaking) row?.closing?.let { ClosingCardView(it, model) }
                     val q = drawn.question.takeIf { bot == null && !speaking }
                     // The draft stays out of sight while a question or a permission card has the field's place.
                     if (!model.gone && (q != null || boxCard != null)) {

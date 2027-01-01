@@ -142,6 +142,8 @@ public struct AppLaunch {
             case "newRepliesDone": l.scenario = .newRepliesDone
             case "codeQuestionsOver": l.scenario = .codeQuestionsOver
             case "codePlan": l.scenario = .codePlan
+            case "closingCard": l.scenario = .closingCard
+            case "closingCardJa": l.scenario = .closingCardJa
             case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
@@ -969,6 +971,7 @@ public struct MossCodeRoot: View {
             #if DEBUG
             // As the list gives it: how far the person has seen it.
             if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            if [FakeEngineClient.Scenario.closingCard, .closingCardJa].contains(launch.scenario), s.id == "c1" { s = SampleData.withClosing(s, japanese: launch.scenario == .closingCardJa) }
             if launch.scenario == .codePlan { s.level = "plan:ask-risky" }
             #endif
             _path = State(initialValue: [s])

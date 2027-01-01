@@ -69,7 +69,7 @@ const ALSO: Record<string, readonly string[]> = { Bash: ["PowerShell", "Monitor"
 export const NEVER_HELD: readonly string[] = ["exec", "run_tool", "transfer_files", "Terminal", "Panel", "Sessions", "Workspace", "Settings", "CreateRoutine", "EditRoutine", "ListRoutines", "DeleteRoutine"];
 /** What a session says and finds things with: a held one keeps these unless its list takes them away by name. (A session that plans ends its plan
  *  with ExitPlanMode: it puts the plan to the person, who starts it, and gives the session no tool.) */
-const SPEECH: ReadonlySet<string> = new Set(["AskUserQuestion", "ExitPlanMode", "SendMessage", "ListSessions", "Glossary", "NotifyPerson"]);
+const SPEECH: ReadonlySet<string> = new Set(["AskUserQuestion", "ExitPlanMode", "SendMessage", "ListSessions", "Glossary", "NotifyPerson", "WrapUp"]);
 /** The runtime's tools MOSS's coding agent has, on one system or another. */
 const HERE: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "Monitor", "Agent", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop", "Workflow", "EnterPlanMode", ...SPEECH, ...Object.keys(SAME)]);
 /** The other tools Claude Code documents: nothing here does their work. */

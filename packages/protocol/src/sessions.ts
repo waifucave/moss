@@ -260,6 +260,23 @@ export const PLAN_KEEP = "Keep planning";
 export const SessionPlanning = z.object({ then: utf16(32, 1), follows: z.literal(true).optional() });
 export type SessionPlanning = z.infer<typeof SessionPlanning>;
 
+/** The card an agent leaves as it ends its turn (its `WrapUp`): the most of its words, and of the answers it offers. */
+export const CLOSING_RECAP_MAX = 600;
+export const CLOSING_ASK_MAX = 240;
+export const CLOSING_ANSWER_MAX = 40;
+export const CLOSING_ANSWERS_MAX = 4;
+export const ClosingCard = z.object({
+  /** What `session.putAway` names. */
+  id: utf16(64, 1),
+  /** Where things stand, in the agent's words. */
+  recap: utf16(CLOSING_RECAP_MAX, 1),
+  /** The one question the person has to decide. Absent: there is none, and nothing waits for them. */
+  ask: utf16(CLOSING_ASK_MAX, 1).optional(),
+  /** Short answers to it, the recommended one first: a press sends its words as the person's own message. Only beside `ask`. */
+  actions: z.array(utf16(CLOSING_ANSWER_MAX, 1)).min(1).max(CLOSING_ANSWERS_MAX).optional(),
+});
+export type ClosingCard = z.infer<typeof ClosingCard>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -321,6 +338,9 @@ export const SessionView = z.object({
   /** A question in the agent's own words. Half-open UTF-16 range of the exact sentence in assistant_message at seq.
    *  No reply text in the session list, and no card, notification or change to the agent's running state. */
   inputQuestion: z.object({ seq: z.number().int().nonnegative(), start: z.number().int().nonnegative(), end: z.number().int().positive() }).optional(),
+  /** The card a coding session's agent left as it ended its last turn: gone once the person writes or puts it away (`session.putAway`), or a new
+   *  turn begins. With its question it is one of `needsYou.questions`; `session.openQuestions` doesn't have it, since nobody waits on it. */
+  closing: ClosingCard.optional(),
   /** When this computer's copy last forked from the computer running the session and was cut back to follow it: what
    *  this computer held from there was kept aside and went to that computer, which shows it after its own, marked late
    *  ("Earlier on <computer>"). A client reads the history again when it changes. */
@@ -1459,6 +1479,12 @@ export const SESSIONS_METHODS = {
     params: SessionParams,
     result: z.object({ pins: z.array(z.object({ seq: z.number().int().nonnegative(), at: z.number(), text: utf16(200) })).max(50) }),
     doc: "A coding session's pinned answers, the oldest pin first, each with its first line and when it was said.",
+  }),
+  sessionPutAway: defineMethod({
+    name: "session.putAway", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, card: utf16(64, 1) }), result: Ok,
+    doc: "Puts away the card a coding session's agent left as it ended its turn (`SessionView.closing`), by its id. Nothing is sent, and one that is gone already stays gone.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

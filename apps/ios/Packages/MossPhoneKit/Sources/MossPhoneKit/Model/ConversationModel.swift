@@ -1200,6 +1200,19 @@ public final class ConversationModel {
         }
     }
 
+    public static let notPutAway = "Couldn’t put that away."
+    /// The cross on the card an agent left as its turn ended. `false`: it still stands, and the line says so.
+    public func putAway(_ card: ClosingCard) async -> Bool {
+        do {
+            try await client.putAway(sessionID, card: card.id)
+            if errorText == Self.notPutAway { errorText = nil }
+            return true
+        } catch {
+            errorText = Self.notPutAway
+            return false
+        }
+    }
+
     // MARK: Composer
 
     /// What the last approval-level change said: it applies when the running turn ends, or why it could not be made. Cleared by the next.

@@ -821,6 +821,7 @@
 "Couldn’t open this repository on %@." = "%1$@でリポジトリを開けませんでした。";
 "Couldn’t open this repository on %lld." = "%1$lldでリポジトリを開けませんでした。";
 "Couldn’t preview this file" = "このファイルをプレビューできませんでした";
+"Couldn’t put that away." = "閉じられませんでした。";
 "Couldn’t read " = "読み込めませんでした：";
 "Couldn’t read more outputs." = "他の出力を読み込めませんでした。";
 "Couldn’t read progress." = "進捗を読み込めませんでした。";
@@ -3827,6 +3828,7 @@
 "Where Claude runs" = "Claude の実行場所";
 "Where it is kept" = "保存先";
 "Where it runs" = "実行する場所";
+"Where things stand" = "現在の状況";
 "Where your messages go" = "メッセージの送り先";
 "Which environment becomes the main one?" = "どの環境をメインにしますか？";
 "White" = "白";

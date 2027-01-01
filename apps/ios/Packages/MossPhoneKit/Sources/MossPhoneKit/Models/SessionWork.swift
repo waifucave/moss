@@ -251,6 +251,7 @@ public protocol SessionWorkClient: Sendable {
     func stopTask(_ id: String, task: String?) async throws -> Int
     func clearTasks(_ id: String) async throws
     func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String?
+    func putAway(_ id: String, card: String) async throws
     func outputs(_ id: String) async throws -> SessionOutputs
     func pins(_ id: String) async throws -> AnswerPins
     func pin(_ id: String, seq: Int64, on: Bool) async throws
@@ -282,6 +283,7 @@ public extension SessionWorkClient {
     func stopTask(_ id: String, task: String?) async throws -> Int { throw SessionPanelUnavailable() }
     func clearTasks(_ id: String) async throws { throw SessionPanelUnavailable() }
     func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { throw SessionPanelUnavailable() }
+    func putAway(_ id: String, card: String) async throws { throw SessionPanelUnavailable() }
     func outputs(_ id: String) async throws -> SessionOutputs { throw SessionPanelUnavailable() }
     func pins(_ id: String) async throws -> AnswerPins { throw SessionPanelUnavailable() }
     func pin(_ id: String, seq: Int64, on: Bool) async throws { throw SessionPanelUnavailable() }

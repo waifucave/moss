@@ -10,7 +10,7 @@ import { ROUTINES } from "../../../src/agents/bridge/routines";
 import { SESSIONS, sessionsCall } from "../../../src/agents/bridge/sessions";
 import { SETTINGS } from "../../../src/agents/bridge/settings";
 import { TERMINAL } from "../../../src/agents/bridge/terminal";
-import { BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST } from "../../../src/agents/bridge/tools";
+import { BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, WRAP_UP } from "../../../src/agents/bridge/tools";
 import { WORKSPACE } from "../../../src/agents/bridge/workspace";
 import { chatDeleteTool } from "../../../src/agents/chat";
 import { windowsShellTools } from "../../../src/fence/win-shell-tools";
@@ -57,7 +57,7 @@ function tools(): Def[] {
     ...settingsTools(none), ...toolPermissionTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
     ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none), ...simulatorTools,
     { name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA },
-    ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, SESSIONS, ...ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
+    ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, WRAP_UP, SUGGEST, SESSIONS, ...ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
   ];
 }
 

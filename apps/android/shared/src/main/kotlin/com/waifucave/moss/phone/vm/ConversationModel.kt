@@ -881,6 +881,7 @@ class ConversationModel(
 
     suspend fun openPage(call: String): ConnectorPage = client.openPage(sessionID, call)
     suspend fun pageMessage(call: String, message: String, pressed: Boolean): ConnectorPageReply = client.pageMessage(sessionID, call, message, pressed)
+    suspend fun putAway(card: String) = client.putAway(sessionID, card)
     suspend fun sendPress(text: String): Boolean {
         if (gone) return false
         val words = text.trim()

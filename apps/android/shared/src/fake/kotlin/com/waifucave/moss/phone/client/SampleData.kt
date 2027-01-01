@@ -128,6 +128,20 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         )
     }
 
+    /** A turn that ended with a card (`SessionRow.closing`): its last words hold the question too. */
+    fun closingTurn(japanese: Boolean): List<ChatMessage> = if (japanese) listOf(
+        ChatMessage("k1", MessageRole.user, "散歩コースの冊子を印刷できるようにして", ago(900)),
+        ChatMessage("k2", MessageRole.agent, "十二のコースすべてに地図とルートカードが付きました。試し刷りも問題ありません。索引はまだ空のままです。索引は距離順にまとめますか？", ago(600)),
+    ) else listOf(
+        ChatMessage("k1", MessageRole.user, "Get the walking guide ready to print", ago(900)),
+        ChatMessage("k2", MessageRole.agent, "All twelve walks have a map and a route card now, and the proof prints cleanly. The index is still empty. Should I group it by distance?", ago(600)),
+    )
+    fun withClosing(row: SessionRow, japanese: Boolean): SessionRow = row.copy(
+        title = if (japanese) "散歩コースの冊子" else "Walking guide", status = SessionStatus.idle, waiting = null, needsYou = NeedsYou(0, 1),
+        closing = if (japanese) ClosingCard("card_k", "十二のコースすべてに地図とルートカードができ、試し刷りも問題ありません。索引はまだ空のままです。", "索引は距離順にまとめますか？", listOf("距離順にまとめる", "出発地点ごとにまとめる", "索引なしで印刷する", "あとで決める"))
+        else ClosingCard("card_k", "All twelve walks have a map and a route card, and the proof prints cleanly. The index is still empty.", "Group the index by distance?", listOf("Group by distance", "By starting point")),
+    )
+
     /** Questions of a coding session that are over, each way the phone draws them. */
     val codeQuestionsOver: List<ChatMessage> = run {
         val where = AskedQuestion.Part("Computers", "Which environments should run the nightly backup?", listOf("Studio", "Laptop", "Cloud environment"), multi = true)

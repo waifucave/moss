@@ -98,6 +98,7 @@ object Typed {
         manyAgents = r.manyAgents?.let { AgentProgress(it.call, it.running, it.finished, it.tokens) },
         pinsAt = r.pinsAt,
         inputQuestion = r.inputQuestion?.let { InputQuestion(it.seq, it.start, it.end) },
+        closing = r.closing?.let { ClosingCard(it.id, it.recap, it.ask, it.actions) },
         level = r.level, // the core keeps only the ids it knows, and `plan:` with one of them while it plans; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )

@@ -1162,6 +1162,62 @@
   }
 }
 
+/* The card an agent left as its turn ended: the plan card's shape, its answers from the words' own edge. The cross stands beside the first line. */
+.cl-closing {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 9px;
+  margin-bottom: 5px;
+  padding: 12px 9px 12px 16px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-composer-radius);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+}
+
+.cl-closing > :not(.cl-closing__away) {
+  grid-column: 1;
+}
+
+.cl-closing__recap,
+.cl-closing__ask {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cl-closing__recap {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-closing__ask {
+  margin-top: 6px;
+}
+
+.cl-closing > .cl-answers {
+  margin-top: 12px;
+}
+
+.cl-closing .cl-answers__row {
+  justify-content: flex-start;
+  margin-left: 0;
+}
+
+/* An answer longer than the card is wide goes on in a second line. */
+.cl-closing button[type="button"].cl-answer {
+  max-width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding-block: 4px;
+  white-space: normal;
+  text-align: start;
+}
+
+.cl-closing__away {
+  grid-area: 1 / 2;
+  margin-block: -4px;
+}
+
 /* A talk that is open, over the box in the plan line's shape: the wave in the person's colour, what it does, the newest words, and its presses. */
 .cl-talk {
   box-sizing: border-box;
