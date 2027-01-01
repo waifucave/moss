@@ -53,13 +53,17 @@ function releaseFiles(repository: string): string {
   return `<div class="table"><table><thead><tr><th>System</th>${apps.map((a) => `<th>${a.name}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
 }
 
-function pageSource(slug: string, released: boolean): string {
+/** What is out: the computers' apps, the phones', and whether the release is a beta. */
+interface Out { computers: boolean; phones: boolean; beta: boolean }
+
+function pageSource(slug: string, out: Out): string {
   const source = readFileSync(docFile(slug), "utf8");
+  // The two switches are apart: the computers' apps can be out before the phones', and the page about those goes by its own.
+  const released = slug === "phones" ? out.computers || out.phones : out.computers;
   if (!released) return source;
-  // The desktop switch says nothing about phone distribution or individual connector tests.
-  const notice = slug === "phones" ? "> Both phone apps are in development."
+  const notice = slug === "phones" ? (out.phones ? "[Get the phone apps](/#phones)." : "> Both phone apps are in development.")
     : slug === "connectors" ? "> MOSS's own checks go as far as each service's sign-in page."
-    : slug === "install" ? "[Download MOSS or MOSS Code](/#download)."
+    : slug === "install" ? `[Download MOSS or MOSS Code](/#download).${out.beta ? " It is a beta: some things will break." : ""}`
     : slug === "first-plugin" ? "The `moss` command comes with the apps."
     : "";
   const body = source.replace(/^> \*\*Not released yet\.\*\*.*$/m, notice);
@@ -68,10 +72,10 @@ function pageSource(slug: string, released: boolean): string {
     .replace("## Until the release: from source", "## From source") : body;
 }
 
-export function writtenPages(outline: OutlineGroup[], repository = "https://github.com/waifucave/moss", released = false): WrittenPage[] {
+export function writtenPages(outline: OutlineGroup[], repository = "https://github.com/waifucave/moss", out: Out = { computers: false, phones: false, beta: false }): WrittenPage[] {
   const blocks: Blocks = { "release-files": () => releaseFiles(repository) };
   return outline.flatMap((g) => g.pages.filter((p) => existsSync(docFile(p.slug))).map((p) => ({
-    ...p, group: g.title, doc: renderDoc(pageSource(p.slug, released), `content/docs/${p.slug}.md`, blocks),
+    ...p, group: g.title, doc: renderDoc(pageSource(p.slug, out), `content/docs/${p.slug}.md`, blocks),
   })));
 }
 
@@ -120,7 +124,7 @@ export interface DocsPage {
 
 export function docsPages(config: SiteConfig): { pages: DocsPage[]; search: unknown } {
   const outline = readOutline();
-  const written = writtenPages(outline, config.repository, config.release.state === "released");
+  const written = writtenPages(outline, config.repository, { computers: config.release.state === "released", phones: config.phones.state === "released", beta: config.release.beta });
   const writtenSlugs = new Set(written.map((p) => p.slug));
   const repo = config.repository;
   const pages: DocsPage[] = [];

@@ -98,6 +98,22 @@ async function within<T>(asked: Promise<T>, token: unknown, ms: number): Promise
   }
 }
 
+/** GitHub lists ten tags a page in a repository's `releases.atom`, those that are no release of MOSS among them (the local model's files, a branch's
+ *  mark). How many pages are read for one that holds a version. */
+export const RELEASE_LIST_PAGES = 10;
+
+/** The release list with a version in it: the first page's, or the next page's that has one (`?after=<the last tag>`), as electron-updater reads one page
+ *  alone and takes a page without a version for a repository that never released. The first page again when none has. */
+async function listWithVersion(first: string, path: string, ask: (path: string) => Promise<string | null | undefined>): Promise<string> {
+  let page = first;
+  for (let n = 1; n < RELEASE_LIST_PAGES; n++) {
+    const tags = [...page.matchAll(/\/releases\/tag\/([^"/]+)"/g)].map((m) => m[1]!);
+    if (tags.length === 0 || tags.some((t) => /^v\d+\.\d+\.\d+$/.test(t))) break;
+    page = (await ask(`${path}?after=${tags.at(-1)!}`)) ?? "";
+  }
+  return /\/releases\/tag\/v\d+\.\d+\.\d+"/.test(page) ? page : first;
+}
+
 /**
  * An executor that answers as `inner` does, except that an update file's text is returned only once its `.sig`
  * (fetched through the same executor, from the same place) verifies over exactly those bytes; otherwise it throws.
@@ -113,7 +129,10 @@ export function verifyingExecutor<E extends Executor>(inner: E, publicKey?: stri
         if (unknown !== undefined) throw new FeedRefused(unknown, { ok: false, reason: "bad name" });
         const text = await within(target.request(options, token, data), token, answerMs);
         const file = feedFileOf(options.path, prefix);
-        if (file === undefined) return text;
+        if (file === undefined) {
+          if (!text || !options.path?.endsWith("/releases.atom")) return text;
+          return await listWithVersion(text, options.path, (path) => within(target.request({ ...options, path }, token), token, answerMs));
+        }
         let signature: string | undefined;
         try {
           signature = (await within(target.request({ ...options, path: `${options.path!.split("?")[0]}${SIGNATURE_SUFFIX}` }, token), token, answerMs)) ?? undefined;

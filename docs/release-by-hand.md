@@ -25,12 +25,83 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
 | Notarization profile | `xcrun notarytool store-credentials`; `APPLE_KEYCHAIN_PROFILE` names it | the release manager's |
 | The update feed's Ed25519 key | the login Keychain, item `com.waifucave.moss.core.release` / `update-feed-ed25519`; the public half in `packages/update-feed/src/key.ts` | made on 2026-12-08: the public half is committed in `key.ts` and every build from then on carries it; the private half exists only in the release manager's login Keychain (with a second copy in a password manager). Losing it means installed copies can never update again |
 | The Linux repositories' OpenPGP key | the login Keychain, item `com.waifucave.moss.core.release` / `linux-repo-openpgp`; the public half in `packaging/linux/moss-archive-keyring.asc` | made on 2026-12-08: `packaging/linux/moss-archive-keyring.asc` is committed; the private half exists only in the release manager's login Keychain. See "The Linux repositories' key" below |
-| Where the Linux repositories are hosted | `REPO_BASE_URL` and `REPO_BUCKET` in `scripts/release/linux-repo.ts` (R2 bucket, multipart access on the Mac for large packages) | placeholders, not chosen yet |
+| Where the Linux repositories are hosted | `REPO_BASE_URL` and `REPO_BUCKET` in `scripts/release/linux-repo.ts` (R2 bucket, multipart access on the Mac for large packages) | `packages.waifucave.com` and `moss-packages` are proposals: neither exists. A beta goes without: people download the deb or rpm from the release |
 | The hosted OAuth client document | the Worker in `infra/winter-oauth-client/`, served at the URL the SDK names as the client id; `bun scripts/check-cimd-live.ts` compares the live document with the committed one | deployed under its old name (live infrastructure keeps its name); confirm it is live before a release |
 | The production sign-in project's values | the public `authUrl` and `anonKey` in `PRODUCTION_ACCOUNT_SETTINGS` (`packages/core/src/identity/account-config.ts`): a release build ignores the environment | set on 2026-12-09: `https://vdxauezsjjjpxsovmzjg.supabase.co` (waifucave.com's project: Discord, Google and email sign-in on) and its publishable key; the key's kind is pinned by `publicSignInKeyProblem`'s row in `account-config.test.ts`. The project's Redirect URLs must allow the app's loopback return, `http://127.0.0.1:*/callback**` |
 | The Homebrew tap | a repository `waifucave/homebrew-moss` | written and pushed with git by hand (step 7 and "The tap and winget, on release day") |
 | winget | a pull request to `microsoft/winget-pkgs` per app (`waifucave.MOSS`, `waifucave.MOSSCode`), from a person's own account, only after the release is published (the installer URL must work); the first one is reviewed by hand, later ones can use `wingetcreate` | submitted by hand; see "The tap and winget, on release day" |
 | Windows code signing (later) | `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `MOSS_WIN_PUBLISHER` | not for the first release |
+
+## The day of the beta
+
+The whole day for version 1.111.1, by who does it. What each step checks is in [the steps, in order](#the-steps-in-order); this is the short way through them. The tag `v0.124.0` is taken by the app before MOSS, so the beta can't carry today's `VERSION`.
+
+If the forwarder for webhooks (`hooks.waifucave.com`) is deployed by then, take back what says that it isn't: a line under "Known limits" in the notes, in both languages, and one under "Webhooks" in `services/site/content/docs/routines.md`.
+
+Before, on any commit: the whole way without a release, a key or a tag, with the arm64 packages installed and started.
+
+```sh
+gh workflow run release-dry-run.yml --ref <branch> -f channel=beta
+gh workflow run installer-smoke.yml --ref <branch>      # after it: both build through release.yml, one at a time on a branch
+gh workflow run real-update.yml --ref <branch>
+```
+
+1. **The version, on a branch.** `releases/moss-notes/1.111.1.md` is written; read it once more.
+
+   ```sh
+   scripts/pinned-bun run version:bump:to 1.111.1
+   git commit -am "MOSS 1.111.1" && git push
+   ```
+
+   The checks, then `main`. From here on everything is that one commit of `main`, in a clean checkout of its own: `git status --porcelain` is empty.
+2. **The other systems, on GitHub.** It builds and publishes nothing.
+
+   ```sh
+   gh workflow run release.yml --ref main -f channel=beta
+   gh workflow run android-release.yml --ref main -f key=none
+   ```
+3. **The Mac, on the release Mac** (the login keychain open; about half an hour and Apple's wait):
+
+   ```sh
+   scripts/pinned-bun install --frozen-lockfile
+   scripts/pinned-bun scripts/release/feed-key.ts --check
+   export MOSS_MAC_IDENTITY="Developer ID Application: <name> (<team>)" APPLE_KEYCHAIN_PROFILE=<the notary profile>
+   scripts/pinned-bun scripts/release/build.ts --channel beta --sign
+   ```
+4. **Put together and looked at:**
+
+   ```sh
+   test "$(gh run view <the release run> --json conclusion -q .conclusion)" = success      # the Windows files are kept before they are installed and checked
+   in=~/moss-1.111.1; gh run download <the release run> --dir "$in" -p 'moss-win-beta' -p 'moss-linux-x64-beta' -p 'moss-linux-arm64-beta'
+   dirs="apps/desktop/out/dist,$in/moss-win-beta,$in/moss-linux-x64-beta,$in/moss-linux-arm64-beta"
+   scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs" --dry-run --render-to "$in/render"
+   scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs"
+   ```
+5. **The draft,** with the owner's yes. It signs the update files with the key in the keychain. Then install from the draft's own files on a Mac, a Windows PC and a Linux machine that aren't in use for anything else.
+
+   ```sh
+   scripts/pinned-bun scripts/release/publish.ts --channel beta --from "$dirs" --create-draft
+   ```
+6. **The Android files,** signed in the owner's terminal ([how](#android-the-apk-on-the-website)), into the same draft. They come after the name scan of step 4, so they get their own first:
+
+   ```sh
+   scripts/pinned-bun -e 'import { runNameScan } from "./scripts/release/name-scan"; console.log(runNameScan(process.argv[1], { required: true }))' <the signed folder>
+   gh release upload v1.111.1 <the signed folder>/MOSS-1.111.1-android.apk <the signed folder>/MOSS-Code-1.111.1-android.apk <the signed folder>/SHA256SUMS-android.txt
+   ```
+7. **Public.** The owner presses **Publish release** on GitHub, with **Set as a pre-release** ticked. From then on a push of other tags doesn't hide it from the apps.
+8. **The README and the site,** in one step each, on a branch; then `main`, then the deploy with the contact's file:
+
+   ```sh
+   scripts/pinned-bun scripts/release/say-released.ts --from "$dirs"
+   scripts/pinned-bun scripts/release/say-released.ts --phones --from <the signed folder> --android-sha256 <its fingerprint> [--testflight-moss <link>] [--testflight-code <link>]
+   cd services/site && MOSS_SITE_CONTACT=<the file> ../../scripts/pinned-bun run deploy
+   ```
+
+   The second line again, with the link, when Apple has agreed to an app. The iPhone's way is [further down](#iphone-and-ipad-testflight).
+
+**The next beta** is the same with the next number. It is also the first real update: install the one before on each system, publish, and see each app bring it in.
+
+Homebrew, winget and the apt and dnf repositories wait for the finished version.
 
 ## The steps, in order
 
@@ -107,7 +178,7 @@ Use a Mac with Xcode 27 selected, the Apple Developer account signed in to Xcode
 
 Use a JDK with `keytool`, recent Android SDK Build Tools with `apksigner` and `zipalign` on PATH or under `ANDROID_HOME/build-tools`, a password manager and a second safe place. Keep the signing key and downloaded files outside the checkout.
 
-1. Make the one key for both apps, once: `keytool -genkeypair -v -keystore ~/moss-android.keystore -alias moss -keyalg RSA -keysize 4096 -validity 10950`. It asks for a password and a name; the name is public in every copy of the app.
+1. Make the one key for both apps, once: `keytool -genkeypair -v -keystore ~/moss-android.keystore -alias moss -keyalg RSA -keysize 4096 -validity 10950 -dname "CN=MOSS"`. It asks for a password. What stands behind `CN=` is public in every copy of the app, so no person's name goes there.
 2. Put the keystore and its password in two safe places before anything is signed. Without it no installed copy can ever be updated.
 3. In GitHub Actions choose **Android release** → **Run workflow** on `main` with `key` set to `none`. Confirm the run’s commit matches your checkout. Download `moss-android-unsigned` from that run and unpack it to a new directory. Its `unsigned/` holds `moss-unsigned.apk` and `moss-code-unsigned.apk`. Keep the two unsigned `.aab` files in `bundles/` for Google Play.
 4. From the repository root, set `input` to the unpacked directory and `out` to a new empty directory. Run the following in a terminal. The script asks for the password, aligns and verifies both APKs, checks that their certificates match and prints the certificate fingerprint.
@@ -122,7 +193,7 @@ Use a JDK with `keytool`, recent Android SDK Build Tools with `apksigner` and `z
 
 5. Put the uppercase, colon-separated certificate fingerprint in the array `phones.androidSha256` in `services/site/site.json`. This is the signing certificate’s fingerprint. Each APK has its own file checksum.
 6. Install both signed files on Android 8 or later. Pair, send a message and confirm a later build with the same key installs over the first and keeps the pairing.
-7. Attach the three files from `out` to the GitHub release tagged `v<version>`. For example, with `VERSION` equal to `0.124.0`, the release is `v0.124.0` and the files are `MOSS-0.124.0-android.apk`, `MOSS-Code-0.124.0-android.apk` and `SHA256SUMS-android.txt`. Verify downloads against the checksums before enabling the site. Keep the same names at each release, substituting that release’s version.
+7. Attach the three files from `out` to the GitHub release tagged `v<version>`. For example, with `VERSION` equal to `1.111.1`, the release is `v1.111.1` and the files are `MOSS-1.111.1-android.apk`, `MOSS-Code-1.111.1-android.apk` and `SHA256SUMS-android.txt`. Verify downloads against the checksums before enabling the site. Keep the same names at each release, substituting that release’s version.
 8. Have the contact's file ready, outside the repository, with a name, an email address and the day ([how](../services/site/README.md#who-answers-for-the-privacy-policy)). Set `phones.state` to `released` in the approved site change. Run `(cd services/site && MOSS_SITE_CONTACT=<the file> ../../scripts/pinned-bun run check)`, then the same with `run deploy`. After deployment verify `/#phones`, `/privacy/`, `/.well-known/assetlinks.json` and `/.well-known/apple-app-site-association`. Check each app’s link and both APK downloads. A blank Apple link displays “Not out yet”.
 
 Check [Android developer verification](https://developer.android.com/developer-verification) for the distribution channel and regions. Register both package names with the release certificate where required.

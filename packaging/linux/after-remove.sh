@@ -91,3 +91,6 @@ if [ -f "$SCREEN_ENTRY" ]; then
     rm -f "$SCREEN_ENTRY"
   fi
 fi
+
+# The folders left empty: the package manager kept the one that held install.json (removed above, after it had tidied up), and rpm the ones no package owns.
+find '/opt/${sanitizedProductName}' -depth -type d -empty -delete 2>/dev/null || true

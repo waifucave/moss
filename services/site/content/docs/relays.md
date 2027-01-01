@@ -27,4 +27,4 @@ The links use the new choice at once.
 
 The choice is each environment's own. The phone apps use n0's public relays: when a phone can't find an environment where it last was, it asks each of those relays for it, whatever that environment chose. It connects only to the environment that proves the key your phone paired with.
 
-A relay plugin you install isn't in the list: the links don't take one in the first release.
+A relay plugin you install isn't in the list: the links don't take one yet.

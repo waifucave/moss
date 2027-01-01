@@ -1,6 +1,7 @@
 // The release (scripts/release/): the channels and feed, the update files, the signing commands and their checks,
 // the release build's and the owner's publish step's plans, and the release workflow's limits (no secrets, nothing
 // published). Nothing here signs, builds or publishes.
+import { WIN_PARTS } from "./install-check";
 import { PLUGIN_BUN, SCREEN_APP_FILE } from "../bundled-binaries";
 import { SCREEN_LINUX_FILE, SCREEN_LINUX_NOTICES_FILE } from "../build-packages";
 import { MOSS_TEAM_ID } from "../../packages/core/src/auth/app-token-acl";
@@ -906,7 +907,13 @@ describe("the release workflow (.github/workflows/release.yml)", () => {
   test("the installers job's two proofs run in the release's desktop job too: the daemon's --version as a self-update runs it, and both apps installed and removed", () => {
     const steps = (wf.jobs.desktop.steps as Array<{ run?: string }>).map((s) => s.run ?? "");
     expect(steps.some((r) => r.includes('test "$said" = "moss $version"'))).toBe(true);
-    expect(steps.some((r) => r.includes("bun scripts/release/install-check.ts ${{ matrix.os }}"))).toBe(true);
+    expect((wf.jobs.desktop.steps as Array<{ run?: string; if?: string }>).some((s) => s.run === "bun scripts/release/install-check.ts ${{ matrix.os }}" && s.if === "matrix.os == 'mac'")).toBe(true);
+    // Windows' rows, every part of them, on runners of their own: one after the other they outlast the job.
+    const win = wf.jobs["windows-installed"];
+    expect([win.needs, [...win.strategy.matrix.part].sort()]).toEqual(["desktop", Object.keys(WIN_PARTS).sort()]);
+    const rows = (win.steps as Array<{ run?: string }>).map((s) => s.run ?? "");
+    expect(rows).toContain("bun scripts/release/install-check.ts win --part ${{ matrix.part }}");
+    expect(rows).toContain("sha256sum -c SHA256SUMS-win.txt");
   });
 
   test("refuses any ref but main in every job, before anything else, and keeps each build's commit", () => {

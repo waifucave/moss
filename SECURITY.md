@@ -11,7 +11,7 @@ so users are normally within one version of `main`. Fixes ship in a new release 
 
 | Version | Supported |
 | --- | --- |
-| Latest [release](https://github.com/waifucave/moss/releases/latest) | ✅ |
+| Latest [release](https://github.com/waifucave/moss/releases), a beta included | ✅ |
 | Anything older | ❌ |
 
 ## Reporting a vulnerability

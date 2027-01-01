@@ -1,6 +1,6 @@
 ---
 title: What MOSS is
-description: Two apps on one engine. MOSS is where you talk to your bots; MOSS Code is where you run coding agents. This page says how they fit together, and what the first release holds.
+description: Two apps on one engine. MOSS is where you talk to your bots; MOSS Code is where you run coding agents. This page says how they fit together, and what they run on.
 ---
 
 MOSS is a desktop app where you talk to AI bots that do things for you on your computer. Its second app, MOSS Code, runs the coding agents you already use. Both run on macOS, Windows and Linux, on your own model accounts.
@@ -62,9 +62,7 @@ MOSS sends no telemetry unless you enable tool counts, failure reports, startup 
 
 Almost everything outside the engine is a plugin: model providers, tools, voices, coding agents, routine triggers, and the parts of MOSS Code's window. A plugin is a folder of files. Nothing new runs until you say OK on a card that says what it may do. [Write your first plugin](/docs/first-plugin/) shows one from the inside.
 
-## What the first release holds
-
-The first release brings both apps to macOS, Windows and Linux at the same time:
+## What they run on
 
 | System | Version | Chips |
 | :- | :- | :- |
@@ -72,11 +70,8 @@ The first release brings both apps to macOS, Windows and Linux at the same time:
 | Windows | 11 | x64 |
 | Linux | Ubuntu 26.04 LTS, current Fedora | x64 and arm64 |
 
-It includes pairing your environments so a bot can work on any of them.
+You can pair your environments, so a bot can work on any of them, and use both apps from [iPhone, iPad and Android](/docs/phones/), which come as apps of their own.
+
+Each conversation is you and one bot. Several bots can't be in one conversation; they work together by messaging each other.
 
 MOSS is for people 13 and older.
-
-**Not in the first release:**
-
-- **Bots together in one conversation.** Each conversation is you and one bot; bots work together by messaging each other.
-- **The [phone apps](/docs/phones/).** MOSS and MOSS Code for iPhone and Android are still being built. Their pages here describe them as they are today.

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hostedRunnerRefusal, isInside, keptOnPurpose, ours, parseStatus, processSummary, taskCommand } from "./installer-smoke-win";
+import { hostedRunnerRefusal, isInside, keptOnPurpose, ours, parseStatus, processSummary, taskCommand, UPDATER_FOLDERS } from "./installer-smoke-win";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f: string): string => readFileSync(join(root, f), "utf8");
@@ -86,7 +86,8 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
     const env = { profile: "C:\\Users\\r", appData: "C:\\Users\\r\\AppData\\Roaming", local: "C:\\Users\\r\\AppData\\Local" };
     expect(keptOnPurpose("C:\\Users\\r\\.moss", env)).toBe(true);
     expect(keptOnPurpose("C:\\Users\\r\\AppData\\Roaming\\MOSS", env)).toBe(true);
-    expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\@waifucavemoss-desktop-updater", env)).toBe(true);
+    expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\MOSS", env)).toBe(true);
+    for (const f of UPDATER_FOLDERS) expect(keptOnPurpose(`C:\\Users\\r\\AppData\\Local\\${f}`, env)).toBe(false);
     expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\Programs\\@waifucavemoss-moss", env)).toBe(false);
     expect(keptOnPurpose("C:\\Users\\r\\Desktop\\MOSS.lnk", env)).toBe(false);
   });

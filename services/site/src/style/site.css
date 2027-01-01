@@ -301,6 +301,7 @@ figcaption { font-size: 0.875rem; color: var(--muted); }
 .dl__name { font-weight: 650; }
 .dl__detail { font-size: 0.875rem; color: var(--muted); }
 .dl__files { display: flex; flex-wrap: wrap; gap: 8px; }
+.dl__size { font-weight: 400; margin-left: 6px; opacity: 0.75; }
 .dl__system.is-yours { background: var(--hover); margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 12px; border-color: transparent; }
 .dl__system.is-yours .dl__name::after { content: "Your system"; margin-left: 10px; font-weight: 500; font-size: 0.8125rem; color: var(--muted); }
 .dl__pm { font-size: 0.9375rem; color: var(--muted); margin-top: 8px; }

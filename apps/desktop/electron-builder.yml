@@ -91,6 +91,11 @@ extraResources:
     to: local-model
     filter:
       - "**/*"
+  # The licences of the open-source software in the app (scripts/release/desktop-notices.ts), made by the release build. A plain `bun run dist` stages none.
+  - from: out/licenses
+    to: licenses
+    filter:
+      - "**/*"
 # The background host's helper app inside the app (lane HS, spec §3.1: one fixed identifier, `com.waifucave.moss.host`),
 # made after the app is laid out and before electron-builder flips the fuses and signs, so it is sealed with the app;
 # its own fuses are flipped there with the settings above (scripts/host-helper.mjs). macOS only: on Windows and Linux the

@@ -11,6 +11,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } fr
 import { dirname, join, resolve } from "node:path";
 import { configProblem, CONTACT_ENV, missingContact, readConfig, REPO_ROOT, SITE_DIR, withSwitches, type ReleaseState, type SiteConfig } from "./config";
 import { docsPages } from "./docs";
+import { withoutSize } from "./downloads";
 import { html, tidy } from "./html";
 import { legalPages } from "./legal";
 import { LANDING_DESCRIPTION, LANDING_TITLE, landingBody } from "./landing";
@@ -95,10 +96,13 @@ export async function buildSite(opts: BuildOptions = {}): Promise<BuildResult> {
   for (const p of docs.pages) put(p.url, p.title, p.description, p.body, true);
   write(out, "/docs/search.json", JSON.stringify(docs.search));
   for (const p of legalPages(config)) put(p.url, p.title, p.description, p.body, false, false, p.lang);
-  // Terms: a placeholder until the first release, when the real ones are published.
-  put("/terms/", "Terms: MOSS", "MOSS's terms of use come with the first release.", html`<section class="wrap lost">
+  // Terms: the licence says them all. Before the first release the page says only that there is nothing to agree to yet.
+  put("/terms/", "Terms: MOSS", "What you may do with MOSS: its open-source licence.", html`<section class="wrap lost">
 <h1>Terms</h1>
-<p class="lead">MOSS's terms of use are coming with the first release.</p>
+${config.release.state === "released"
+    ? html`<p class="lead">MOSS has no terms of its own beyond its licence. Both apps are open source under the <a href="${config.repository}/blob/main/LICENSE">Apache License 2.0</a>: you may use, change and share them, and they come as they are, without a warranty.</p>
+<p>The model providers and services you connect have their own terms. What MOSS sends where is in the <a href="/privacy/">privacy policy</a>.</p>`
+    : html`<p class="lead">MOSS isn't released yet. The code is open source under the <a href="${config.repository}/blob/main/LICENSE">Apache License 2.0</a>.</p>`}
 </section>`, false);
   // The pairing links' pages (no script) and the two files that hand such a link to the phone apps (see pairing.ts).
   for (const app of PHONE_APPS) {
@@ -137,6 +141,9 @@ if (import.meta.main) {
   if (problem !== undefined) stop(problem);
   const missing = missingContact(config.contact);
   if (process.argv.includes("--deploy") && missing.length > 0) stop(`a site that goes online needs ${missing.join(", ")}, from the file ${CONTACT_ENV} names`);
+  // A release that is out says what each download weighs: a page on a phone's or a hotel's line (`site.json` says released, not a try with --state).
+  const noSize = state !== undefined ? [] : withoutSize(config.release.version, config.repository, config.release.sizes, { desktop: config.release.state === "released", phones: config.phones.state === "released" });
+  if (noSize.length > 0) stop(`sizes.json has no size for ${noSize.join(", ")}: bun scripts/release/say-released.ts --from <the folders with the release's files>`);
   const r = await buildSite({ ...(arg("--out") !== undefined ? { out: arg("--out") } : {}), config });
   console.log(`site: ${r.pages.length} pages in ${r.out}; who answers for the privacy policy is ${missing.length === 0 ? "in it" : "not in it"}`);
 }

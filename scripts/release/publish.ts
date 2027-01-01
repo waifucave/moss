@@ -47,6 +47,7 @@ import { TAP_REPO } from "../publish-tap";
 import { buildCommitFile, checkCoreFeed, checkPluginBunFeed, checkPluginsFeed, isPluginsFeed, checkUpdateInfo, CORE_TARGET, expectedArtifacts, isCoreFeed, isPluginBunFeed, parseChannel, parseCodesignDisplay, parseUpdateInfo, signOnlyCommitProblem, testBuildCommitProblem, type Channel, type ReleaseOs } from "./lib";
 import { coreBinaryFile, parseCoreFeed, parsePluginBunFeed, parsePluginsFeed, pluginBunBinaryFile, pluginsTarballFile } from "../../packages/update-feed/src/index";
 import { PLUGIN_BUN } from "../bundled-binaries";
+import { WINFSP_PIN, WINFSP_REPOSITORY } from "../../packages/core/src/mount/winfsp-pin";
 
 // Every system and both apps come from the artifact table (scripts/release/artifacts.ts); `RELEASE_OSES` is kept as this module's name for it.
 export { RELEASE_OSES };
@@ -207,6 +208,9 @@ export function sourceOfBundledPrograms(version: string): string {
     `- yt-dlp ${BUNDLED_SOURCES.ytDlp}: source https://github.com/yt-dlp/yt-dlp/tree/${BUNDLED_SOURCES.ytDlp}, release https://github.com/yt-dlp/yt-dlp/releases/tag/${BUNDLED_SOURCES.ytDlp}. The standalone builds are GPLv3+ as a whole; the GPL text is in the app (licenses/GPL-3.0.txt). yt-dlp is a separate program that MOSS starts by command line; MOSS's own licence is unchanged. Each library packed into it, with its licence and source page, is named in ${doc}`,
     `- deno ${BUNDLED_SOURCES.deno} (MIT): source https://github.com/denoland/deno/tree/v${BUNDLED_SOURCES.deno}; its crates' and V8's notices are in the app (licenses/deno-notices.txt).`,
     `- ffmpeg and ffprobe, moss-ffmpeg ${BUNDLED_SOURCES.ffmpeg} (LGPL-2.1-or-later): source and build files https://github.com/waifucave/moss-ffmpeg/releases/tag/${BUNDLED_SOURCES.ffmpeg}.`,
+    `- WinFsp ${WINFSP_PIN.version} (Windows), GPLv3 with its exception for open-source software: its own installer, unchanged. Source ${WINFSP_REPOSITORY}/tree/${/\/download\/([^/]+)\//.exec(WINFSP_PIN.url)![1]}.`,
+    `- Bun ${PLUGIN_BUN.version} (MIT), which the engine is built on, holds WebKit's JavaScriptCore (LGPL-2.1): source and how to link it anew https://github.com/oven-sh/bun/blob/bun-v${PLUGIN_BUN.version}/LICENSE.md.`,
+    "- Everything else MOSS is made with is named in the app, with its licence: `licenses/THIRD-PARTY-NOTICES.txt` in its resources.",
   ].join("\n");
 }
 

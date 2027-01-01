@@ -218,6 +218,9 @@ async function codingSession(folder: string): Promise<string> {
   const computer = (await client.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
   const { session } = await client.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${folder}` }, 90_000);
   await client.request("session.attach", { id: session });
+  // A coding session starts at its own level, not at its environment's; at "Ask if risky" the reviewer would read each call, and the stand-in model gives
+  // it no verdict. The rows here are about folders, names and programs, so the session gets the level the environment has in this walk.
+  await client.request("session.setLevel", { id: session, level: "automatic", confirmed: true });
   return session;
 }
 
