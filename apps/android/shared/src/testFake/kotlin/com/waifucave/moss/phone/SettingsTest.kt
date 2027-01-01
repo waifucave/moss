@@ -347,7 +347,8 @@ class SettingsUiTest {
         for (model in pages) {
             val before = looks
             compose.runOnIdle { shown.value = model }
-            compose.waitUntil { looks > before }
+            compose.waitForIdle()
+            assertTrue("the page of ${model.there ?: model.app}", looks > before)
             compose.runOnIdle { shown.value = null }
             compose.waitForIdle()
             assertEquals(0, lists)
