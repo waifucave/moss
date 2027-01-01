@@ -38,6 +38,8 @@ export function SideStrip(now: {
   onPlugin: (id: string) => void;
   /** Moves when the routines may have changed. */
   readAgain?: number;
+  /** Moves when a plugin or a setting changed. */
+  pluginsRev?: number;
   /** Goes to a bot's conversation. */
   onBot: (id: string) => void;
 }) {
@@ -70,7 +72,7 @@ export function SideStrip(now: {
           </header>}
           {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={props.owner ?? bot.id} file={file} />
             : shown.id === "files" ? <Library bots={props.bots} onBot={props.onBot} />
-            : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
+            : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} rev={now.pluginsRev ?? 0} />
             : shown.id === "agents" ? <Agents bots={props.bots} />
             : shown.id === "routines" ? <EveryRoutine bots={props.bots} onPlugin={props.onPlugin} {...(now.cardsKey !== undefined ? { cardsKey: now.cardsKey } : {})} {...(now.readAgain !== undefined ? { readAgain: now.readAgain } : {})} />
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
@@ -126,9 +128,9 @@ export function FileView({ bot, file, bare, source, onPage }: { bot: string; fil
 }
 
 /** This computer's plugins and whether each is on; one opens in Settings. */
-function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
+function Plugins({ onPlugin, rev }: { onPlugin: (id: string) => void; rev: number }) {
   const [plugins, setPlugins] = useState<readonly PluginRow[] | "unknown">();
-  useEffect(() => { let live = true; void bridge().plugins().then((p) => { if (live) setPlugins("waiting" in p ? "unknown" : p); }, () => { if (live) setPlugins("unknown"); }); return () => { live = false; }; }, []);
+  useEffect(() => { let live = true; void bridge().plugins().then((p) => { if (live) setPlugins((now) => (!("waiting" in p) ? p : Array.isArray(now) ? now : "unknown")); }, () => { if (live) setPlugins("unknown"); }); return () => { live = false; }; }, [rev]);
   if (plugins === undefined) return null;
   if (plugins === "unknown") return <None>{windowText("moss.bots.yourEnvironmentCanTBeReachedRight")}</None>;
   if (plugins.length === 0) return <None>{windowText("moss.bots.whatYouAddInSettingsShowsUp")}</None>;

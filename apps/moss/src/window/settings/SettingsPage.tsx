@@ -81,6 +81,8 @@ export interface SettingsPageProps {
   devicesRev?: number;
   /** Moves when any setting changed, wherever it was changed: the pages read theirs again. */
   settingsRev?: number;
+  /** Moves when a bot changed, was archived or came back. */
+  botsRev?: number;
   botsRun?: import("../../shared/view").BotsRunRow | undefined;
   /** How long a sign-in nobody finishes is waited for (the engine's 10 minutes; a test's shorter one). */
   accountWaitMs?: number;
@@ -90,7 +92,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const close = props.onClose ?? (() => undefined);
   if (props.bot !== undefined) {
     const b = props.bots.find((x) => x.id === props.bot);
-    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} asks={props.asks} />;
+    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={(props.settingsRev ?? 0) + (props.botsRev ?? 0)} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} asks={props.asks} />;
   }
   return (
     <div className="settings-layer" hidden={props.aside === true} data-page="settings" data-settings-layer onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -268,7 +270,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     ...(menu ? [{ id: "menu-bar", title: windowText("moss.bots.menuBar"), index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: windowText("moss.bots.voice"), render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={switchPlugin} /> },
     { id: "library", title: windowText("moss.bots.library"), help: windowText("moss.bots.filesYourBotsAndSessionsSentAnd"), icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
-    { id: "archived", title: windowText("moss.bots.archivedBots"), help: windowText("moss.bots.bringingOneBackBringsItsConversationMemory"), icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
+    { id: "archived", title: windowText("moss.bots.archivedBots"), help: windowText("moss.bots.bringingOneBackBringsItsConversationMemory"), icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived rev={(props.settingsRev ?? 0) + (props.botsRev ?? 0)} />) },
     ...(notices === undefined ? [{ id: "notifications", title: windowText("moss.bots.notifications"), render: () => <Pending /> }] : []),
   ];
   if (choosingLanguage && own && door && language?.choices) {
@@ -760,11 +762,19 @@ function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
 }
 
 /** The archived bots, each with Bring back (`bot.restore`: its conversation, memory and routines whole). */
-function Archived() {
+function Archived({ rev }: { rev: number }) {
   const [bots, setBots] = useState<{ id: string; name: string }[] | "waiting" | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
-  const load = (): Promise<void> => bridge().archivedBots().then((b) => setBots("waiting" in b ? "waiting" : b));
-  useEffect(() => { void load(); }, []);
+  const load = (): Promise<void> => bridge().archivedBots().then((b) => setBots((was) => (!("waiting" in b) ? b : Array.isArray(was) ? was : "waiting")));
+  useEffect(() => { void load(); }, [rev]);
+  /** The ones asked to go for good: the yes stands on its card, and nothing tells of an archived bot that went, so the list is read until they did. */
+  const [going, setGoing] = useState<ReadonlySet<string>>(new Set());
+  const leaving = Array.isArray(bots) && bots.some((b) => going.has(b.id));
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setInterval(() => void load(), 1_500);
+    return () => clearInterval(t);
+  }, [leaving]);
   /** The ones on their way back, until the list says so: a second press is the same press, not a bot that can't come back. */
   const coming = useRef(new Set<string>());
   const restore = (b: { id: string; name: string }): void => {
@@ -778,7 +788,7 @@ function Archived() {
       {bots === "waiting" ? <Waiting what="archive" /> : bots.length === 0 ? <p className="cl-settings__note">{windowText("moss.bots.none")}</p> : bots.map((b) => (
         <div key={b.id} data-archived-bot={b.id}><Row label={b.name}>
           <button type="button" className="cl-settings__button" onClick={() => restore(b)}>{windowText("moss.bots.bringBack")}</button>
-          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote(windowText("moss.bots.theEngineDidnTTakeTheAskOther")); })}>{windowText("moss.bots.delete")}</button>
+          <button type="button" className="cl-settings__button cl-settings__button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (ok) setGoing((now) => new Set(now).add(b.id)); else setNote(windowText("moss.bots.theEngineDidnTTakeTheAskOther")); })}>{windowText("moss.bots.delete")}</button>
         </Row></div>
       ))}
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}

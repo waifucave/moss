@@ -126,6 +126,8 @@ export interface MossView {
   devicesRev?: number;
   /** Moves when a setting changed (here, on another device, or by a bot): an open Settings and bot panel read theirs again. */
   settingsRev?: number;
+  /** Moves when a bot changed, was archived or came back: its panel and the archive read theirs again. */
+  botsRev?: number;
   /** The window language shared by both desktop apps on this environment. */
   language?: string;
   /** Moves when a routine changed (its file, or MOSS asked in a chat): an open Routines tab reads them again. */

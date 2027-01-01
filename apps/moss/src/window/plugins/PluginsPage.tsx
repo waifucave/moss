@@ -121,14 +121,17 @@ export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a s
   const onLinkKey = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && link.trim() !== "") { e.preventDefault(); void add({ link: link.trim() }); }
   };
-  const availability = async (t: ToolRow, a: ToolAvailability): Promise<void> => {
-    if (a !== t.availability && await bridge().setAvailability(t.server, t.tool, a)) load();
+  /** The plugin whose change wasn't taken: it says so under its name. */
+  const [failed, setFailed] = useState<string>();
+  const changed = (of: string, ok: boolean): void => { setFailed(ok ? undefined : of); load(); };
+  const availability = async (of: string, t: ToolRow, a: ToolAvailability): Promise<void> => {
+    if (a !== t.availability) changed(of, await bridge().setAvailability(t.server, t.tool, a));
   };
-  const permission = async (t: ToolRow, p: ToolRow["permission"]): Promise<void> => {
-    if (p !== t.permission && await bridge().setPermission(t.server, t.tool, p)) load();
+  const permission = async (of: string, t: ToolRow, p: ToolRow["permission"]): Promise<void> => {
+    if (p !== t.permission) changed(of, await bridge().setPermission(t.server, t.tool, p));
   };
   /** What one press changes in more than one tool, or takes back: Settings' own door, which main lets a change through right after a press alone. */
-  const change = async (method: string, params: unknown): Promise<void> => { await bridge().settingsCall?.(method, params); load(); };
+  const change = async (of: string, method: string, params: unknown): Promise<void> => changed(of, (await bridge().settingsCall?.(method, params))?.ok === true);
   return (
     <main className="page" data-col="conversation" data-page="plugins" aria-label={windowText("moss.bots.plugins")}>
       <UltraThinMaterial as="header" surface="bar" className="page__head"><h1>{windowText("moss.bots.plugins")}</h1></UltraThinMaterial>
@@ -158,11 +161,12 @@ export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a s
         {Array.isArray(plugins) ? plugins.map((p) => (
           <section key={p.id} className="plugin ma2-plugin" data-plugin={p.id}>
             <h2>{p.name}{!p.enabled ? <span className="chip chip--paused">{windowText("moss.bots.turnedOff")}</span> : null}</h2>
+            {failed === p.id ? <p className="add__note ma2-why" role="alert">{windowText("moss.bots.theEngineDidnTTakeTheChange")}</p> : null}
             {p.labels?.length ? <div data-labels className="ma2-labels" aria-label={S.brings}>{p.labels.map(label => <span className="chip" key={label}>{chip(label)}</span>)}</div> : null}
             {p.place === undefined || !bridge().settingsCall ? null : (
               <div className="ma2-place">
                 <span>{windowText("moss.bots.runsOn")}</span>
-                <Choice label={windowText("moss.bots.named.runsOn", { name: p.name })} kind="place" value={p.place} options={PLACES} onPick={(place) => { if (place !== p.place) void change("plugin.setPlace", { id: p.id, place }); }} />
+                <Choice label={windowText("moss.bots.named.runsOn", { name: p.name })} kind="place" value={p.place} options={PLACES} onPick={(place) => { if (place !== p.place) void change(p.id, "plugin.setPlace", { id: p.id, place }); }} />
               </div>
             )}
             {p.tools.length === 0 && !p.labels?.length && p.unconnected === undefined ? <p className="muted">{windowText("moss.bots.noToolsItsModelsVoicesOrParts")}</p> : null}
@@ -177,7 +181,7 @@ export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a s
                     <li key={`${g.server}/${g.title}`} className="ma2-tools__group" data-group={g.tools[0]!.readOnly ? "read-only" : "can-change"}>
                       <h3>{g.title}<span>{g.tools.length}</span></h3>
                       <Choice label={windowText("moss.bots.named.groupPermissions", { title: g.title })} kind="group" value={g.tools.every((t) => t.permission === g.tools[0]!.permission) ? g.tools[0]!.permission : undefined} options={PERMISSION}
-                        onPick={(x) => void change("tool.setPermission", toolChange(g.server, g.tools.map((t) => t.tool), x))} />
+                        onPick={(x) => void change(p.id, "tool.setPermission", toolChange(g.server, g.tools.map((t) => t.tool), x))} />
                     </li>,
                     ...(g.unmarked === undefined ? [] : [<li key={`${g.server}/unmarked`} className="ma2-tools__unmarked" data-unmarked>{TOOL_WORDS.unmarked(g.unmarked)}</li>]),
                   ]),
@@ -186,13 +190,13 @@ export function PluginsPage(props: { strip?: React.ReactNode; /** Moves when a s
                     <span className="ma2-tool__name" title={t.title === undefined ? undefined : t.tool}>{t.title ?? t.tool}{t.isNew ? <span className="ma2-default-mark">{windowText("moss.bots.new")}</span> : null}</span>
                     <Choice
                       label={windowText("moss.bots.named.toolAvailability", { tool: t.tool })} kind="availability" value={t.availability} options={AVAILABILITY}
-                      {...(t.declared !== undefined ? { declared: t.declared } : {})} onPick={(a) => void availability(t, a)}
+                      {...(t.declared !== undefined ? { declared: t.declared } : {})} onPick={(a) => void availability(p.id, t, a)}
                     />
-                    <Choice label={windowText("moss.bots.named.toolPermission", { tool: t.tool })} kind="permission" value={t.permission} options={PERMISSION} onPick={(x) => void permission(t, x)} />
+                    <Choice label={windowText("moss.bots.named.toolPermission", { tool: t.tool })} kind="permission" value={t.permission} options={PERMISSION} onPick={(x) => void permission(p.id, t, x)} />
                     {(t.cardRules ?? []).map((r) => (
                       <span key={r.bot ?? ""} className="ma2-tool__rule">
                         {TOOL_WORDS.rule(r.bot === undefined ? TOOL_WORDS.codingSessions : r.botName, r.computers)}
-                        <button type="button" className="text-button" aria-label={TOOL_WORDS.takeBackFor(r.bot === undefined ? TOOL_WORDS.codingSessions : r.botName, t.title ?? t.tool)} onClick={() => void change("tool.takeBackRule", { server: t.server, tool: t.tool, ...(r.bot === undefined ? {} : { bot: r.bot }) })}>{TOOL_WORDS.takeBack}</button>
+                        <button type="button" className="text-button" aria-label={TOOL_WORDS.takeBackFor(r.bot === undefined ? TOOL_WORDS.codingSessions : r.botName, t.title ?? t.tool)} onClick={() => void change(p.id, "tool.takeBackRule", { server: t.server, tool: t.tool, ...(r.bot === undefined ? {} : { bot: r.bot }) })}>{TOOL_WORDS.takeBack}</button>
                       </span>
                     ))}
                   </li>

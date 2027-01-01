@@ -97,11 +97,17 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
 /** Its connector is gone, or nothing is left to draw it from: the message's words stand, and the bot can be asked for it again. */
 function GonePage({ page, bot, from, message }: { page: RefObject<HTMLElement | null>; bot: string; from: string; message: string }) {
   const [asked, setAsked] = useState(false);
-  const ask = () => { setAsked(true); void bridge().send(bot, "Show me that page again.", [], [], undefined, message).then((r) => { if (!r.ok) setAsked(false); }, () => setAsked(false)); };
+  const [why, setWhy] = useState<string>();
+  const ask = () => {
+    setAsked(true);
+    setWhy(undefined);
+    void bridge().send(bot, "Show me that page again.", [], [], undefined, message).then((r) => { if (!r.ok) { setAsked(false); setWhy(r.why); } }, () => { setAsked(false); setWhy(windowText("moss.bots.engine.messageFailed")); });
+  };
   return (
     <div className="mcp-page mcp-page--gone" ref={page as RefObject<HTMLDivElement | null>} data-gone>
       <span>{windowText("moss.bots.connector.gone", { from })}</span>
       {!asked && <button type="button" onClick={ask}>{windowText("moss.bots.connector.ask")}</button>}
+      {why !== undefined && <span role="alert">{why}</span>}
     </div>
   );
 }
