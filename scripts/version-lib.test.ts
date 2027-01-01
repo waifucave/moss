@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HELPER_VERSION_MARKER, readHelperVersion } from "./computer-helper-lib";
-import { FORMAT, nextVersion, OTHER_PKG_DIRS, PKGS, readCanonical, ROOT, semverTwin, stampInfoPlist, stampProjectYml, versionTo, MOSS_INFO_PLISTS } from "./version-lib";
+import { FORMAT, nextVersion, OTHER_PKG_DIRS, PKGS, readCanonical, ROOT, semverTwin, stampBunLock, stampInfoPlist, stampProjectYml, versionTo, MOSS_INFO_PLISTS } from "./version-lib";
 
 const temps: string[] = [];
 afterEach(() => {
@@ -153,4 +153,12 @@ describe("stamping the apple sources", () => {
     const stamped = stampInfoPlist(plist, "9.999.9");
     expect(stamped).toMatch(/<key>CFBundleShortVersionString<\/key>\s*<string>9\.999\.9<\/string>/);
   });
+});
+
+test("bun.lock carries the same version for each stamped package, and a stamp changes those lines alone", () => {
+  const lock = readFileSync(join(ROOT, "bun.lock"), "utf8"), now = semverTwin(readCanonical());
+  expect(stampBunLock(lock, now)).toBe(lock);
+  const next = stampBunLock(lock, "9.999.9").split("\n"), before = lock.split("\n");
+  const changed = next.flatMap((l, i) => (l === before[i] ? [] : [l.trim()]));
+  expect(changed).toEqual(Array.from({ length: PKGS.length + OTHER_PKG_DIRS.length }, () => '"version": "9.999.9",'));
 });

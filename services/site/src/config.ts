@@ -63,6 +63,10 @@ function readContact(file: string): Contact {
 export interface SiteConfig {
   release: {
     state: ReleaseState;
+    /** The release is a beta: the page says so, and what that means for updates. */
+    beta: boolean;
+    /** Each file's size in bytes by its name, from sizes.json (scripts/release/say-released.ts writes it from the release's own files). Empty for another version than this one. */
+    sizes: Record<string, number>;
     /** The repository's VERSION, by which the "released" state names its files (scripts/release/artifacts.ts). Not in site.json. Never shown while unreleased. */
     version: string;
     /** Whether the owner has published the Homebrew casks (waifucave/homebrew-moss) and the winget manifests. */
@@ -99,6 +103,7 @@ export function configProblem(value: unknown): string | undefined {
   if (r.state !== "unreleased" && r.state !== "released") return `release.state is ${JSON.stringify(r.state)}: "unreleased" or "released"`;
   if (r.version === undefined) return "no version: the repository's VERSION is read into release.version";
   if (typeof r.version !== "string" || !/^\d+\.\d+\.\d+$/.test(r.version)) return `release.version ${JSON.stringify(r.version)} is not N.N.N`;
+  if (typeof r.beta !== "boolean") return "release.beta is true or false";
   if (typeof r.homebrew !== "boolean" || typeof r.winget !== "boolean") return "release.homebrew and release.winget are true or false";
   if (typeof v.repository !== "string" || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(v.repository)) return `repository ${JSON.stringify(v.repository)} is not a GitHub repository's address`;
   const ph = v.phones;
@@ -119,24 +124,36 @@ export function configProblem(value: unknown): string | undefined {
   return undefined;
 }
 
+/** The sizes file (`sizes.json`): the version it is of, and each file's bytes. */
+export const SIZES_FILE = join(SITE_DIR, "sizes.json");
+export const sizesOf = (version: string, file = SIZES_FILE): Record<string, number> => {
+  const s = JSON.parse(readFileSync(file, "utf8")) as { version: string; files: Record<string, number> };
+  return s.version === version ? s.files : {};
+};
+
 /** site.json with the contact from the file outside the repository. `contactFile`: null reads none, whatever the environment says. */
 export function readConfig(file = join(SITE_DIR, "site.json"), contactFile: string | null = process.env[CONTACT_ENV] || null): SiteConfig {
   const value = JSON.parse(readFileSync(file, "utf8")) as { release?: object; contact?: object };
   if (Object.values(value.contact ?? {}).some((x) => x !== "")) throw new Error(`${file}: contact stays empty here, the repository is public: it comes from the file ${CONTACT_ENV} names`);
   if (contactFile !== null) value.contact = readContact(contactFile);
-  if (typeof value.release === "object") value.release = { ...value.release, version: readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim() };
+  if (typeof value.release === "object") {
+    const version = readFileSync(join(REPO_ROOT, "VERSION"), "utf8").trim();
+    value.release = { ...value.release, version, sizes: sizesOf(version) };
+  }
   const problem = configProblem(value);
   if (problem !== undefined) throw new Error(`${file}: ${problem}`);
   return value as unknown as SiteConfig;
 }
 
 /** A copy of `base` with some switches changed: how the check and the tests build both states. */
-export function withSwitches(base: SiteConfig, change: { state?: ReleaseState; homebrew?: boolean; winget?: boolean; phones?: Partial<SiteConfig["phones"]>; contact?: Contact }): SiteConfig {
+export function withSwitches(base: SiteConfig, change: { state?: ReleaseState; beta?: boolean; sizes?: Record<string, number>; homebrew?: boolean; winget?: boolean; phones?: Partial<SiteConfig["phones"]>; contact?: Contact }): SiteConfig {
   return {
     ...base,
     release: {
       ...base.release,
       state: change.state ?? base.release.state,
+      beta: change.beta ?? base.release.beta,
+      sizes: change.sizes ?? base.release.sizes,
       homebrew: change.homebrew ?? base.release.homebrew,
       winget: change.winget ?? base.release.winget,
     },

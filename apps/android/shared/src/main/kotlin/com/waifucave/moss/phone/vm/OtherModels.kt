@@ -475,6 +475,8 @@ class SettingsModel(
     /** What the bot should do, for the Instructions tab of its settings. */
     val instructions = editingBot?.let { BotInstructionsModel(it.id, client, it.computer) }
     private val listener = Listener()
+    /** The pages of settings on the screen that are drawn from this. The Code app follows some settings while none is. */
+    internal var openPages = 0
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
     val host = HostSettingsModel(client, app, there)
     /** The icons of the apps in OpenSky's list. */
@@ -667,7 +669,7 @@ class SettingsModel(
     suspend fun reloadSettings() {
         val read = ++readNumber
         try {
-            val list = client.settingsList(null)
+            val list = if (openPages > 0) client.settingsLook() else client.settingsList(null)
             if (read != readNumber) return
             olderMoss = false
             listRefusal = null

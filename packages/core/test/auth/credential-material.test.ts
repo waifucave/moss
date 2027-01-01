@@ -366,7 +366,11 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.171 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.171 → 0.0.172 (a frame says when the provider has the session's request): checked 2027-01-01 with
     // `git diff v0.0.132 v0.0.172 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.172");
+    // 0.0.172 → 0.0.173 (tools, effort and instructions change without losing the cached beginning; families for the other kinds of models): checked 2027-01-01 with
+    // `git diff v0.0.132 v0.0.173 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.173 → 0.0.174 (Claude on Bedrock and OpenRouter keeps the cached beginning when tools, effort or instructions change; the organisation's name): checked 2027-01-01 with
+    // `git diff v0.0.132 v0.0.174 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.174");
   });
 
 

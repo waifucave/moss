@@ -8,7 +8,8 @@
 // folder adds to its manifest itself (`moss.own.json`) and the rest are hand-written and left alone. A provider that leaves the catalog leaves a folder the check reports as
 // stale; `--write` removes its two generated files.
 //
-// With them it checks and writes `services/shared/telemetry-models.ts`, the models a report of how fast they answer may name (`services/telemetry`).
+// With them it checks and writes `services/shared/telemetry-models.ts`, the models a report of how fast they answer may name (`services/telemetry`),
+// and each plugin's `family-models.json`, the families of the models it lists that are no language models.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
@@ -16,7 +17,7 @@ import { tenantKeyHelp, tenantSettings } from "./tenant";
 import { bedrockSettings } from "./bedrock";
 import { azureWebsocketHelp, takesWebSocket, websocketSettings } from "./websocket-switch";
 import { CLAUDE_ON_GOOGLE, claudeOnGoogleManifest } from "./google-cloud";
-import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, specialtyFamiliesOf, specialtyModelsOfFamily, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
 
 /** The files one provider's plugin holds, by path inside its folder. */
@@ -187,6 +188,21 @@ ${[...by].map(([provider, ids]) => `  ${JSON.stringify(provider)}: ${JSON.string
 `;
 }
 
+/** A plugin that lists models that are no language models holds their families itself, by the catalog's kinds: the kinds its file has are the ones it gets
+ *  (`{}` with a kind's name and an empty list asks for one). Read by the plugin SDK's `model-families.ts`. */
+const FAMILY_FILE = "family-models.json";
+type Kind = Parameters<typeof specialtyFamiliesOf>[0];
+export function familyFiles(dir: string = BUNDLED_CHILDREN_DIR): { folder: string; path: string; content: string }[] {
+  return readdirSync(dir).map((folder) => ({ folder, path: join(dir, folder, FAMILY_FILE) })).filter((f) => existsSync(f.path)).map((f) => {
+    const kinds = Object.keys(JSON.parse(readFileSync(f.path, "utf8")) as object) as Kind[];
+    return { ...f, content: json(Object.fromEntries(kinds.map((kind) => [kind, specialtyFamiliesOf(kind).map((family) => {
+      const models = new Map<string, string[]>();
+      for (const m of specialtyModelsOfFamily(kind, family.id)) models.set(m.canonicalModelId, [...models.get(m.canonicalModelId) ?? [], m.id]);
+      return { id: family.id, name: family.displayName, maker: family.vendor, models: [...models].map(([id, at]) => ({ id, at })) };
+    })]))) };
+  });
+}
+
 /** Rewrites the generated files under `dir`; returns what changed. */
 export function writeModelPlugins(dir: string = BUNDLED_CHILDREN_DIR, catalog: WinterCatalog = loadCatalog()): ModelPluginDrift[] {
   const drift = checkModelPlugins(dir, catalog);
@@ -206,10 +222,10 @@ export function writeModelPlugins(dir: string = BUNDLED_CHILDREN_DIR, catalog: W
 if (import.meta.main) {
   const write = process.argv.includes("--write");
   const drift = write ? writeModelPlugins() : checkModelPlugins();
-  const models = telemetryModels();
-  if (!existsSync(TELEMETRY_MODELS_FILE) || readFileSync(TELEMETRY_MODELS_FILE, "utf8") !== models) {
-    drift.push({ folder: "services/shared", file: "telemetry-models.ts", problem: "differs" });
-    if (write) writeFileSync(TELEMETRY_MODELS_FILE, models);
+  for (const { path, folder, file, content } of [{ path: TELEMETRY_MODELS_FILE, folder: "services/shared", file: "telemetry-models.ts", content: telemetryModels() }, ...familyFiles().map((f) => ({ ...f, file: FAMILY_FILE }))]) {
+    if (existsSync(path) && readFileSync(path, "utf8") === content) continue;
+    drift.push({ folder, file, problem: "differs" });
+    if (write) writeFileSync(path, content);
   }
   for (const d of drift) console.log(`${write ? "wrote" : d.problem}: ${d.folder}/${d.file}${write ? ` (${d.problem})` : ""}`);
   if (!write && drift.length > 0) {

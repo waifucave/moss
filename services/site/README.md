@@ -11,6 +11,9 @@ with static assets, or any static host, serves at `/` and `/docs/`. Why it looks
 * `release.state`: `"unreleased"` shows "not released yet" and the repository; `"released"` shows a download button
   for each app, system and architecture, named by the release scripts' own artifact table
   (`scripts/release/artifacts.ts`) for the version in the repository's `VERSION`.
+* `release.beta`: `true` while the release is a beta, which the page then says, with what it means for updates.
+* [`sizes.json`](sizes.json): what each download weighs, which its button says. `scripts/release/say-released.ts` writes it from the release's own files, and sets the switches
+  above and below with it. A site that says `"released"` isn't built without the size of every file it offers.
 * `release.homebrew`, `release.winget`: `true` once the casks are in `waifucave/homebrew-moss` and the manifests in
   winget, which adds their install lines.
 * `phones.state`, `phones.apple`, `phones.play`: the phone apps' part of the download area (`#phones`, where the Android app leads for a newer version).
@@ -103,7 +106,7 @@ mark once the work lands.
 4. Open https://moss.waifucave.com and https://moss.waifucave.com/docs/, and check one response's headers carry the
    `Content-Security-Policy` from `dist/_headers`.
 
-The site goes live in the not-released state, with the privacy policy as a draft and Terms as a placeholder until the first release.
+The site goes live in the not-released state, with the privacy policy as a draft until the first release.
 It holds one host, `moss.waifucave.com`, and one Worker, `moss-site`: the services' Workers (`services/*`, named
 `moss-*` too) and the web companion's host (`app.moss.waifucave.com`) are theirs, and this deploy touches none of them.
 

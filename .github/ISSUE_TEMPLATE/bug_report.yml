@@ -46,7 +46,7 @@ body:
     attributes:
       label: Which version?
       description: On a phone, it stands in Settings under About. On an environment (a computer that runs MOSS), `moss --version` says it.
-      placeholder: "0.124.0"
+      placeholder: "1.111.1"
     validations:
       required: true
 

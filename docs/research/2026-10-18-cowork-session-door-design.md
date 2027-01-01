@@ -1,6 +1,6 @@
 # Cowork session door: design (no code)
 
-Status: DESIGN ONLY, 2026-10-18, DOOR lane, Phase 0. Nothing in this document is built, and no code changes with it. `session.create {mode: "cowork"}` still answers `unsupported_topology` for every role, and nothing here changes that. The base is `cowork/output-integration` at `8b52ef83`. The sibling repositories were read at `yanlingLabs/winter-agent-sdk@68e57c64` (main) and `yanlingLabs/winter-runtime-sdk@5c762d2b` (main). Sections 1 to 9 answer the nine questions of the DOOR brief, in its order. Section 0 is the summary. Section 10 lists what this lane needs from other lanes, section 11 the owner decisions, and section 12 the docs owed.
+Status: DESIGN ONLY, 2026-10-18, DOOR lane, Phase 0. Nothing in this document is built, and no code changes with it. `session.create {mode: "cowork"}` still answers `unsupported_topology` for every role, and nothing here changes that. The base is `cowork/output-integration` at `8b52ef83`. The sibling repositories were read at `waifucave/clover-sdk@68e57c64` (main) and `winter-runtime-sdk@5c762d2b` (main). Sections 1 to 9 answer the nine questions of the DOOR brief, in its order. Section 0 is the summary. Section 10 lists what this lane needs from other lanes, section 11 the owner decisions, and section 12 the docs owed.
 
 ## 0. Summary
 
@@ -547,7 +547,7 @@ Users: the guest lane (the selection the stand-in image's runner must accept), D
 ### 7.5 Approval port (APPROVALS lane implements; `runtime-sdk/approval-bridge.ts` is theirs)
 
 ```ts
-import type { CanUseTool } from "@yanlinglabs/winter-agent-sdk";
+import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import type { ConversationBinding } from "./types";
 export interface CoworkApprovalPort {
   /** One bridge per incarnation. Cards on the conversation's own log, keyed by callId; never mode "code". */

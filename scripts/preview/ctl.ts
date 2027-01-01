@@ -16,13 +16,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CTL_USAGE, LineReader, UsageError, encodeLine, parseCtl, render } from "./control-lib";
 import { parseRecord, sameProcess } from "./lib";
+import { PS_ENV } from "../../packages/core/src/platform/process-start";
 
 const RECORD = join(tmpdir(), "moss-preview-state", "running.json");
 
 const fail = (msg: string, code = 1): never => { process.stderr.write(`preview ctl: ${msg}\n`); process.exit(code); };
 
 function startOf(pid: number): string | undefined {
-  try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim() || undefined; } catch { return undefined; }
+  try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, env: { ...process.env, ...PS_ENV } }).trim() || undefined; } catch { return undefined; }
 }
 
 let parsed;

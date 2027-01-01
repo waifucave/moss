@@ -90,7 +90,7 @@
 "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one.";
 "A copy of another routine" = "A copy of another routine";
 "A copy of it" = "A copy of it";
-"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides." = "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.";
+"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. Without one, or when it isn't sure, the chat model decides." = "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. Without one, or when it isn't sure, the chat model decides.";
 "A folder and a branch of its own, from the last commit." = "A folder and a branch of its own, from the last commit.";
 "A message" = "A message";
 "A message can carry {0} files." = "A message can carry {0} files.";
@@ -1537,6 +1537,7 @@
 "It needs 3 GB of free space, and there is %lld." = "It needs 3 GB of free space, and there is %1$lld.";
 "It reached its spending limit and stopped. Send a message to go on." = "It reached its spending limit and stopped. Send a message to go on.";
 "It runs commands before it is read, which a skill here doesn't." = "It runs commands before it is read, which a skill here doesn't.";
+"It runs text that can't be read here." = "It runs text that can't be read here.";
 "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait." = "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait.";
 "It stopped after too many steps. Send a message to go on." = "It stopped after too many steps. Send a message to go on.";
 "It waits for a connection that isn't paid by the amount." = "It waits for a connection that isn't paid by the amount.";

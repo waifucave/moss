@@ -219,7 +219,7 @@
           "contains": "winterSourceOf"
         }
       ],
-      "note": "PROVEN (9a): `@yanlinglabs/winter-agent-sdk-darwin-arm64@0.0.5` is on npm, built on a macOS arm64 runner from a path-neutral copy and published in lockstep with the wrapper, which pins the exact version as an optional dependency. The app's `stage-runtimes.ts` takes `moss` from the installed platform package (dual-hop resolution through the wrapper's own node_modules nesting; version-gated against REQUIRED_WINTER_AGENT_SDK). `release.ts`'s `row16IdentityCheck` requires the embedded pre-sign SHA-256 to equal the npm-shipped file's for a non-dry-run release (`--allow-checkout-winter` is the loud rehearsal escape); CI's verify job proves it without any SDK checkout."
+      "note": "PROVEN (9a): `winter-agent-sdk-darwin-arm64@0.0.5` is on npm, built on a macOS arm64 runner from a path-neutral copy and published in lockstep with the wrapper, which pins the exact version as an optional dependency. The app's `stage-runtimes.ts` takes `moss` from the installed platform package (dual-hop resolution through the wrapper's own node_modules nesting; version-gated against REQUIRED_WINTER_AGENT_SDK). `release.ts`'s `row16IdentityCheck` requires the embedded pre-sign SHA-256 to equal the npm-shipped file's for a non-dry-run release (`--allow-checkout-winter` is the loud rehearsal escape); CI's verify job proves it without any SDK checkout."
     },
     {
       "row": 17,

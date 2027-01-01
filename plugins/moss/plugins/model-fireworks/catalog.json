@@ -119,6 +119,13 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -217,6 +224,13 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -286,6 +300,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4.1-flash",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -354,6 +375,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -430,6 +458,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "fireworks/ember-1",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -527,6 +562,13 @@
           "observedAt": "2026-10-29T20:00:00Z"
         }
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -601,6 +643,13 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"GLM 5.3 | $1.40 / $0.26 / $4.40 | $1.75 / $0.325 / $5.50\" — USD 1.4 input / 4.4 output / 0.26 cached input per 1M tokens; tiers: Priority tier: $1.75/$0.325/$5.50; a separate glm-5p3-flash id is priced at $0.15/$0.03/$0.50 (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -679,6 +728,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.3-flash",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -793,6 +849,13 @@
           "confidence": "declared",
           "observedAt": "2026-10-29T20:00:00Z"
         }
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -968,6 +1031,13 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1045,6 +1115,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1107,6 +1184,13 @@
         "sourceRef": "https://fireworks.ai/models/fireworks/kimi-k2p5 (read 2026-09-27): \"Context Length 262k tokens\" — stated as \"262k tokens\"",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -1184,6 +1268,13 @@
         "confidence": "declared",
         "observedAt": "2026-09-19T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1259,6 +1350,13 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"Kimi K3 | $3.00 / $0.30 / $15.00 | $3.75 / $0.375 / $18.75\" — USD 3.0 input / 15.0 output / 0.3 cached input per 1M tokens; tiers: Priority tier: $3.75/$0.375/$18.75; a separate \"Kimi K3 Fast\" variant is priced at $4.50/$0.45/$22.50 standard, no priority tier (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -1337,6 +1435,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3.1-pro",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1399,6 +1504,13 @@
         "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m2p5 (read 2026-09-27): \"Context Length 196k tokens\" — stated as \"196k tokens\"",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -1475,6 +1587,13 @@
         "confidence": "declared",
         "observedAt": "2026-09-19T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1549,6 +1668,13 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"MiniMax M3 | $0.30 / $0.06 / $1.20 | $0.45 / $0.09 / $1.80\" — USD 0.3 input / 1.2 output / 0.06 cached input per 1M tokens; tiers: Priority tier: $0.45/$0.09/$1.80 (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -1627,6 +1753,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "minimax-m3.1-flash",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1701,6 +1834,13 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.8, output $3.1, cached input $0.05 per 1M tokens.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -1778,6 +1918,13 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1835,6 +1982,13 @@
       },
       "unsupportedParameters": [],
       "status": "deprecated",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1903,6 +2057,13 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-09-27): \"Qwen 3.8 Max | $2.00 / $0.25 / $6.00 | $3.00 / $0.375 / $9.00\" — USD 2.0 input / 6.0 output / 0.25 cached input per 1M tokens; tiers: Priority tier: $3.00/$0.375/$9.00 (the smallest-context standard tier is stored)",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {
@@ -1979,6 +2140,13 @@
         "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $1.5, output $4.5, cached input $0.075 per 1M tokens.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.fireworks.ai/guides/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "promptCache": {
         "value": {

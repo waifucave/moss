@@ -1,6 +1,6 @@
 #cloud-config
 # SP2b Task 6 -- Oracle Always-Free relay VM (Ubuntu 24.04). Rendered by provision.ts with
-# {DOMAIN} (e.g. relay-1.yanlinglabs.com), {IROH_RELAY_VERSION}, {IROH_RELAY_SHA256}, and
+# {DOMAIN} (e.g. relay-1.example.com), {DOMAIN_BASE} (its zone), {IROH_RELAY_VERSION}, {IROH_RELAY_SHA256}, and
 # {QUIC_ADDR_DISCOVERY_PORT} substituted before being base64'd into the instance's `user_data`.
 #
 # Runs a single hardened `iroh-relay` (n0-computer/iroh, tag v{IROH_RELAY_VERSION}) behind
@@ -56,7 +56,7 @@ write_files:
       hostname = "{DOMAIN}"
       cert_mode = "LetsEncrypt"
       cert_dir = "/var/lib/iroh-relay/certs"
-      contact = "admin@yanlinglabs.com"
+      contact = "admin@{DOMAIN_BASE}"
       https_bind_addr = "[::]:443"
       # `quic_bind_addr` is a field of [tls], NOT top-level -- confirmed empirically during this
       # task: a top-level `quic_bind_addr` is silently ignored (this parser doesn't reject unknown

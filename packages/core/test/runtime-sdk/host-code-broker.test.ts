@@ -1080,7 +1080,7 @@ test("projected host tool names preserve the raw SDK identity rather than guessi
 // it is not a static import, and the lazy `require` is a LITERAL string so a bundler/compiler resolves it into the built moss-core.
 test("host-code-broker has no static import of the agent runtime, and its lazy require is a literal the bundler can resolve", () => {
   const source = readFileSync(join(import.meta.dir, "../../src/runtime-sdk/host-code-broker.ts"), "utf8");
-  expect(source).not.toMatch(/^import[^;]*["']@yanlinglabs\/winter-agent-runtime["']/m);
+  expect(source).not.toMatch(/^import[^;]*["']@waifucave\/clover-agent-runtime["']/m);
   expect(source).toContain('require("@waifucave/clover-agent-runtime")');
 });
 

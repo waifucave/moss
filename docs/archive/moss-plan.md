@@ -501,12 +501,12 @@ Everything else runs beside these chains. A spike that fails reroutes its lane: 
 * **C0, the move:**
   1. Tag the last Winter commit, and branch `winter/maintenance` from it for the hand-over release.
   2. Transfer and rename the repos:
-     * `yanlingLabs/winter` to `waifucave/moss`
+     * the older organisation's `winter` to `waifucave/moss`
      * `winter-agent-sdk` to `waifucave/clover-sdk`
      * `winter-ios` to `waifucave/clover-ios`
      * and archive `winter-runtime-sdk`
 
-     GitHub redirects the old names, so the installed Winter keeps updating; its feed lives on `updates.yanlinglabs.com`.
+     GitHub redirects the old names, so the installed Winter keeps updating; its feed lives on the older organisation's domain.
   3. Clone them fresh into `Xcode progects/WaifuCave/`, and copy Claude's memory to the new path.
   4. Rename everything in the code, reusing the repo's rename codemod:
      * the npm scope

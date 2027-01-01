@@ -231,7 +231,7 @@ function main(): void {
   }
 
   if (args.includes("--test-vector")) {
-    const config: RelayConfig = { version: 1, relays: ["https://relay-1.yanlinglabs.com."] };
+    const config: RelayConfig = { version: 1, relays: ["https://relay-1.example.com."] };
     const signed = signConfig(config, TEST_SEED);
     console.log(JSON.stringify(signed, null, 2));
     return;

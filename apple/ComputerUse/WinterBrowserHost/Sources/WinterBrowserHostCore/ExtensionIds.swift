@@ -4,7 +4,7 @@ import Foundation
 /// here, the daemon's `browser/extension/extension-ids.ts`, Winter.app's manifest writer, and the id the dev build's
 /// manifest `key` derives (`extensions/winter-for-chrome/keys/dev.pub`).
 public enum ExtensionIds {
-    /// The store builds (publisher yanlingLabs), each id assigned by its store at the first upload: the Chrome Web Store's
+    /// The store builds (publisher waifucave), each id assigned by its store at the first upload: the Chrome Web Store's
     /// "Winter for Chrome" and Edge Add-ons' "Winter for Edge".
     public static let dist: [String] = [
         "bapmmpefcbjabfdfeehimdhldpjaoemd", // Edge Add-ons: Winter for Edge

@@ -33,6 +33,8 @@ import { spokenText } from "../src/plain";
 import { spokenAnswer } from "../src/spoken";
 import { TalkHost, type TalkHolder } from "./talk";
 import { Wanted } from "./wanted";
+import { LISTENERS, VOICES } from "../src/families";
+import type { ModelFamilies, ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
 import { charge, problem } from "./reports";
@@ -243,7 +245,7 @@ const listenerId = (e: PointEntry): string => `${e.pluginId}#${e.entryId}`;
 
 export interface Listener { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; /** The one the person picked. */ chosen?: true; unsaid?: true; languages?: string[]; about?: string; price?: string; /** It writes down what is said now. */ used?: true; entry: Provider }
 /** One choice of a setting whose choices this plugin names (`SettingSchema`'s `choices`). */
-interface Choice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }
+interface Choice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true; family?: ModelFamily["family"]; maker?: string; model?: string; providerName?: string }
 /** What decides who writes down what is said: the providers that could, the one the person picked and the language he speaks. */
 async function listening(): Promise<{ all: Provider[]; chosen: string | undefined; language: string | undefined }> {
   const a = need();
@@ -272,6 +274,9 @@ export async function listenerNow(): Promise<Listener | undefined> {
   return undefined;
 }
 
+/** What a choice says of the model it is, where the catalog has it. */
+const modelWords = (families: ModelFamilies, id: string | undefined, providerName: string): Partial<Choice> => { const of = id === undefined ? undefined : families.of(id); return of === undefined ? {} : { ...of, providerName }; };
+
 const wanted = new Wanted({
   chosen: async () => need().settings.get<string>("listener").catch(() => undefined),
   look: async (id) => {
@@ -282,8 +287,11 @@ const wanted = new Wanted({
   pick: async (id) => { await need().settings.set("listener", id); },
 });
 
+/** The model one of MOSS's own providers writes it down with: the one the catalog has of it. Another plugin's entry may have the same id and a model of its own. */
+const listensWith = (e: PointEntry): string | undefined => (topOf(e.pluginId) === "moss" ? LISTENERS.only(e.entryId) : undefined);
+
 /** Every provider that could write down what is said, for Settings: each with whether it can now, the one used marked; first those that need
- *  no setting up, then by name. */
+ *  no setting up, then by their models' families, and by name where the catalog doesn't say. */
 export async function listeners(): Promise<Listener[]> {
   await wanted.settle();
   const { all, chosen, language } = await listening();
@@ -291,7 +299,7 @@ export async function listeners(): Promise<Listener[]> {
   const used = read.find((l) => l.ready && l.id === chosen) ?? read.find((l) => l.ready && l.entry.value.fallback === true);
   if (used !== undefined) used.used = true;
   const own = (l: Listener): number => (l.entry.value.fallback === true ? 0 : 1);
-  return read.sort((p, q) => own(p) - own(q) || p.name.localeCompare(q.name));
+  return LISTENERS.order(read.sort((p, q) => p.name.localeCompare(q.name)), (l) => listensWith(l.entry)).sort((p, q) => own(p) - own(q));
 }
 
 /** Who writes down what is said to `bot`, or to a coding session without one: a bot's own voice where it listens, else the one the person picked for all (without a
@@ -951,6 +959,7 @@ export const ui = {
     return (await listeners()).map((l) => ({
       value: l.id, title: l.name, ...(l.price !== undefined ? { detail: l.price } : {}), ...(l.about !== undefined ? { help: l.about } : {}),
       ...(!l.ready && l.unsaid !== true ? { off: l.why ?? "it can't write down what you say now", ...(l.needs !== undefined ? { needsKey: l.entry.pluginId } : {}) } : {}), ...(l.used === true ? { now: true as const } : {}),
+      ...modelWords(LISTENERS, listensWith(l.entry), l.name),
     }));
   },
   /** The choices of the `language` setting: this environment's own, then the ones who writes it down says it can, else the usual ones; and the one he has. */
@@ -995,13 +1004,14 @@ export const ui = {
       ...(said?.more === false && language === undefined && listed.length === shown.length ? [] : [{ more: true as const }]),
     ];
   },
-  /** The choices of a bot's `model` setting: the voice models of the provider that bot speaks with. One it has that isn't among them stays its choice. */
+  /** The choices of a bot's `model` setting: the voice models of the provider that bot speaks with, by family. One it has that isn't among them stays its choice. */
   async modelChoices(args: unknown): Promise<Choice[]> {
     const bot = named((args as { bot?: unknown } | null)?.bot);
     const v = bot === undefined ? undefined : await voiceChoice(bot);
-    const models = v === undefined ? undefined : (await providerOf(v)).entry?.value.models;
-    const all = (Array.isArray(models) ? models : []).flatMap((m: { id?: unknown; title?: unknown; detail?: unknown; help?: unknown }) => (typeof m?.id === "string" && typeof m.title === "string"
-      ? [{ value: m.id, title: m.title, ...(typeof m.detail === "string" ? { detail: m.detail } : {}), ...(typeof m.help === "string" ? { help: m.help } : {}) }] : []));
+    const entry = v === undefined ? undefined : (await providerOf(v)).entry;
+    const models = entry?.value.models, idOf = (model: string): string => `${entry!.entryId}/${model}`;
+    const all: Choice[] = VOICES.order((Array.isArray(models) ? models : []).flatMap((m: { id?: unknown; title?: unknown; detail?: unknown; help?: unknown }) => (typeof m?.id === "string" && typeof m.title === "string"
+      ? [{ value: m.id, title: m.title, ...(typeof m.detail === "string" ? { detail: m.detail } : {}), ...(typeof m.help === "string" ? { help: m.help } : {}), ...modelWords(VOICES, idOf(m.id), entry!.value.name ?? entry!.entryId) }] : [])), (c) => idOf(c.value));
     const has = v?.from === "user" ? v.model : undefined;
     return [{ value: "", title: "The provider's default" }, ...all, ...(has !== undefined && !all.some((m) => m.value === has) ? [{ value: has, title: has }] : [])];
   },
@@ -1111,7 +1121,7 @@ export const ui = {
   async conversationChoices(): Promise<Choice[]> {
     return [{ value: "", title: "The first that speaks the agent's own words" }, ...(await talkHost.holders()).map((h) => ({
       value: h.id, title: h.name, ...(h.price !== undefined ? { detail: h.price } : {}), ...(h.about !== undefined ? { help: h.about } : {}),
-      ...(!h.ready ? { off: h.why ?? "it isn't set up", ...(h.needs !== undefined ? { needsKey: h.id.slice(0, h.id.indexOf("#")) } : {}) } : {}), ...(h.used === true ? { now: true as const } : {}),
+      ...(!h.ready ? { off: h.why ?? "it isn't set up", ...(h.needs !== undefined ? { needsKey: h.id.slice(0, h.id.indexOf("#")) } : {}) } : {}), ...(h.used === true ? { now: true as const } : {}), ...h.of,
     }))];
   },
   /** The same for Settings, Voice, in its own shape. */

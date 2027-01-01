@@ -55,7 +55,7 @@ When it only has a question, the choices stand in the conversation. Press one, o
 
 Ask *“Every weekday at 9, sort my Downloads folder. Tell me what you moved. If nothing moved, don’t reply.”* The [routine](/docs/routines/) runs in its own thread. The bot reads the report and can write a summary or stay quiet.
 
-A routine can also start when a web page changes or a webhook arrives. It has its bot’s approval level, which is the environment’s. A lower level in a routine’s file is kept; a higher one is ignored.
+A routine can also start when a web page changes. Starting one with a webhook waits for WaifuCave's forwarder, which isn't running yet. A routine has its bot’s approval level, which is the environment’s. A lower level in a routine’s file is kept; a higher one is ignored.
 
 ## What it does on its own
 

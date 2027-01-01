@@ -93,6 +93,13 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "canonicalModelId": "minimaxai/minimax-m3",
       "modelFamily": "other",
       "strength": "medium"
@@ -159,6 +166,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "minimax-m3.1-flash",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "modelFamily": "minimax",
       "strength": "weak"
     },
@@ -232,6 +246,13 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "canonicalModelId": "qwen3.5-9b",
       "modelFamily": "qwen",
@@ -362,6 +383,13 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "canonicalModelId": "deepseek-v4-flash-0731",
       "modelFamily": "deepseek",
       "strength": "medium"
@@ -426,6 +454,13 @@
         "sourceRef": "https://docs.together.ai/docs/serverless-models (read 2026-09-27): \"$1.32|$0.13|$3.96\" — USD 1.32 input / 3.96 output / 0.13 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "canonicalModelId": "deepseek-v4-pro-0813",
       "modelFamily": "deepseek",
@@ -492,6 +527,13 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "canonicalModelId": "deepseek-v4.1-flash",
       "modelFamily": "deepseek",
       "strength": "medium"
@@ -556,6 +598,13 @@
         "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $0.24, output $0.96, cached input $0.0048 per 1M tokens.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "canonicalModelId": "deepseek-v4.1-flash-1214",
       "modelFamily": "deepseek",
@@ -632,6 +681,13 @@
         "efforts": [],
         "continuation": "none"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "canonicalModelId": "llama-3.3-70b-instruct-turbo",
       "modelFamily": "llama",
       "strength": "weak"
@@ -698,6 +754,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "muse-spark-open",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "modelFamily": "muse",
       "strength": "weak"
     },
@@ -762,6 +825,13 @@
         "sourceRef": "https://docs.together.ai/docs/serverless-models (read 2026-09-27): \"$3.00|$0.30|$15.00\" — USD 3.0 input / 15.0 output / 0.3 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "canonicalModelId": "kimi-k3",
       "modelFamily": "kimi",
@@ -829,6 +899,13 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "canonicalModelId": "kimi-k3.1-pro",
       "modelFamily": "kimi",
       "strength": "strong"
@@ -892,6 +969,13 @@
         "sourceRef": "https://docs.together.ai/docs/serverless-models (read 2026-09-27): \"$0.15|-|$0.60\" — USD 0.15 input / 0.6 output per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "canonicalModelId": "gpt-oss-120b",
       "modelFamily": "gpt-oss",
@@ -960,6 +1044,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "stepfun/step-5",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "modelFamily": "other",
       "strength": "medium"
     },
@@ -1026,6 +1117,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "hy4",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "modelFamily": "hunyuan",
       "strength": "medium"
     },
@@ -1090,6 +1188,13 @@
         "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $0.3, output $1, cached input $0.03 per 1M tokens.",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "canonicalModelId": "thinkingmachines/inkling-2-small",
       "modelFamily": "other",
@@ -1156,6 +1261,13 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
+      },
       "canonicalModelId": "glm-5.3",
       "modelFamily": "glm",
       "strength": "strong"
@@ -1220,6 +1332,13 @@
         "sourceRef": "https://docs.together.ai/docs/serverless-models (read 2026-09-27): \"$0.15|$0.03|$0.50\" — USD 0.15 input / 0.5 output / 0.03 cached input per 1M tokens",
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://docs.together.ai/docs/inference/chat/prompt-caching — Chat Completions prompt_cache_key groups requests for cache routing."
       },
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",

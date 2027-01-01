@@ -55,10 +55,10 @@ if [ "$kind" = deb-login ]; then
 fi
 
 if [ "$kind" = deb ]; then
-  arch=amd64
+  arch=amd64; [ "$(uname -m)" = aarch64 ] && arch=arm64
   code="$dist/moss-code_${version}_${arch}.deb"; moss="$dist/moss_${version}_${arch}.deb"
 else
-  arch=x86_64
+  arch="$(uname -m)"
   code="$dist/moss-code-${version}.${arch}.rpm"; moss="$dist/moss-${version}.${arch}.rpm"
 fi
 [ -f "$code" ] && [ -f "$moss" ] || { echo "installer-smoke: the packages are not in $dist"; ls "$dist"; exit 1; }
@@ -182,6 +182,7 @@ else
   check "moss-code is removed" '[ "$rc2" = 0 ] && ! rpm -q moss-code >/dev/null 2>&1 && [ ! -e /opt/moss-code/moss-code ]'
   entry_after_all
 fi
+check "neither app's folder is left in /opt" '[ ! -e /opt/moss ] && [ ! -e /opt/moss-code ]'
 
 # ---- what is left (facts; a disposable runner, and nothing here fails the smoke)
 leftover "files named for us under /opt, /usr, /etc, /var, /lib" "$(find /opt /usr /etc /var /lib -xdev -iname '*moss*' 2>/dev/null | sort)"

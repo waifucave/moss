@@ -60,14 +60,15 @@ Dependency inputs were temporary links to the existing output-integration instal
 import os
 base = os.path.abspath('../output-integration')
 os.symlink(base + '/node_modules', 'node_modules')
-os.makedirs('packages/core/node_modules/@yanlinglabs', exist_ok=True)
+scope = next(n for n in os.listdir(base + '/packages/core/node_modules') if os.path.isdir(base + '/packages/core/node_modules/' + n + '/winter-protocol'))
+os.makedirs('packages/core/node_modules/' + scope, exist_ok=True)
 core = base + '/packages/core/node_modules'
 for name in os.listdir(core):
-    if name != '@yanlinglabs':
+    if name != scope:
         os.symlink(core + '/' + name, 'packages/core/node_modules/' + name)
-for name in os.listdir(core + '/@yanlinglabs'):
-    target = os.path.abspath('packages/protocol') if name == 'winter-protocol' else core + '/@yanlinglabs/' + name
-    os.symlink(target, 'packages/core/node_modules/@yanlinglabs/' + name)
+for name in os.listdir(core + '/' + scope):
+    target = os.path.abspath('packages/protocol') if name == 'winter-protocol' else core + '/' + scope + '/' + name
+    os.symlink(target, 'packages/core/node_modules/' + scope + '/' + name)
 os.symlink(base + '/packages/protocol/node_modules', 'packages/protocol/node_modules')
 ```
 

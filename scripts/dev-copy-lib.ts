@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DEV_COPY_ENV, DEV_COPY_MARK_ENV } from "../packages/app-release/src/dev-copy";
 import { DEV_COPY_HOST_ENV } from "../packages/core/src/dev-copy";
+import { sameProcessStart } from "../packages/core/src/platform/process-start";
 import { devDaemonHome } from "./dev-daemon-lib";
 
 /** The one condition the command runs on (the controller's ruling, 12-18): it is started by the controller, who sets this. */
@@ -153,7 +154,7 @@ export interface PsFacts {
 }
 
 /**
- * The recorded processes still running as the program the command started: the same start time and a command line that runs the
+ * The recorded processes still running as the program the command started: the same start time (in whichever region's order it was written) and a command line that runs the
  * recorded executable. Only these are signalled; a pid now held by another program (reused) or gone is left alone. Never by name.
  */
 export function pidsToStop(records: readonly PidRecord[], ps: (pid: number) => PsFacts): { stop: PidRecord[]; leave: { record: PidRecord; why: string }[] } {
@@ -162,7 +163,7 @@ export function pidsToStop(records: readonly PidRecord[], ps: (pid: number) => P
   for (const r of records) {
     const now = ps(r.pid);
     if (now.started === undefined || now.command === undefined) leave.push({ record: r, why: "no longer running" });
-    else if (now.started.trim() !== r.started.trim()) leave.push({ record: r, why: "its pid now belongs to another process (another start time)" });
+    else if (!sameProcessStart(now.started, r.started)) leave.push({ record: r, why: "its pid now belongs to another process (another start time)" });
     else if (now.command !== r.exe && !now.command.startsWith(`${r.exe} `)) leave.push({ record: r, why: "its pid now runs another program" });
     else stop.push(r);
   }

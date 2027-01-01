@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 import * as moss from "@waifucave/clover-agent-sdk";
 import { MOSS_PEER_VERSIONS, installedWinterRuntimeSdkVersion, REQUIRED_WINTER_AGENT_SDK, REQUIRED_WINTER_RUNTIME_SDK } from "../../src/runtime-sdk/versions";
@@ -10,7 +12,10 @@ describe("peer versions", () => {
   test("A-M1: no router package is installed; its pin names the release core's host code came from", () => {
     expect(installedWinterRuntimeSdkVersion()).toBeUndefined();
     expect(REQUIRED_WINTER_RUNTIME_SDK).toBe("0.0.16");
-    expect(() => require.resolve("@yanlinglabs/winter-runtime-sdk")).toThrow();
+    // Whatever its scope: neither core's own packages nor the repository's hold it.
+    const folders = [join(import.meta.dir, "../../node_modules"), join(import.meta.dir, "../../../../node_modules")].filter((d) => existsSync(d));
+    expect(folders.length).toBeGreaterThan(0);
+    expect(folders.flatMap((d) => readdirSync(d).map((s) => join(d, s, "winter-runtime-sdk"))).filter((p) => existsSync(p))).toEqual([]);
   });
   test("MOSS_PEER_VERSIONS is declared from SDK_VERSION", () => {
     // WS-23: the MOSS SDK is the only one — no `claudeAgentSdk` key, whatever node_modules holds. A-M1:

@@ -80,6 +80,11 @@ Var mossCoreSelf
 !macro customUnInstall
   ; What an install that was ended midway left beside the program's folder.
   RMDir /r "$INSTDIR.unpacking"
+  ; The setup's own copy and any update already downloaded, kept for the next update: most of a gigabyte, and nothing of the person's.
+  ; Not when an update runs this uninstaller: the new setup runs from that folder.
+  ${IfNot} ${isUpdated}
+    RMDir /r "$LOCALAPPDATA\@waifucavemoss-desktop-updater"
+  ${EndIf}
   DeleteRegKey HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}"
   DeleteRegKey HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}"
 !macroend

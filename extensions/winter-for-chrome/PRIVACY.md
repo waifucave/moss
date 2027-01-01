@@ -1,6 +1,6 @@
 # OpenSky for Chrome / OpenSky for Edge: Privacy Policy
 
-Effective with version 1.3.0 · Publisher: yanlingLabs
+Effective with version 1.3.0 · Publisher: waifucave
 
 OpenSky for Chrome is a browser extension for Google Chrome and other Chromium-based browsers; on Microsoft Edge Add-ons it
 is published as OpenSky for Edge, the same extension under another name. It lets the agents in **MOSS**, an app on your
@@ -12,7 +12,7 @@ policy covers the extension in every browser. Until version 1.2.0 the extension 
 
 - The extension has no servers, no accounts, no analytics and no advertising. It makes no network requests of its own.
 - What it reads from a page goes only to MOSS on the same computer, through the browser's native-messaging channel.
-  yanlingLabs does not receive it.
+  waifucave does not receive it.
 - Agents in MOSS work only in tabs they opened themselves. They can't see or touch your other tabs.
 - It never reads cookies, saved passwords, or a site's stored data.
 - Nothing connects before you say yes.
@@ -51,7 +51,7 @@ windows.
 
 Everything the extension reads for an agent in MOSS goes to one place: MOSS on the same computer, over the browser's native
 messaging channel (the native host `com.opensky.browser`, which MOSS puts in place when you connect the browser). The
-extension sends it to no server, yanlingLabs' included.
+extension sends it to no server, waifucave's included.
 
 MOSS uses it to carry out the task you gave the agent. Agents run on the AI model you choose in MOSS, so what an agent reads,
 text and pictures of pages included, is sent to that model's provider to produce its answers, under that provider's terms and

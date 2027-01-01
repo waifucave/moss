@@ -772,7 +772,7 @@ export function row16IdentityCheck(input: { versionsJsonText: string; platformPa
       strong: true,
       detail:
         "Row 16 (identity): VERSIONS.json records winterSource=platform-package, but no " +
-        "@yanlinglabs/winter-agent-sdk-darwin-arm64 platform package is installed on THIS machine to verify " +
+        "winter-agent-sdk-darwin-arm64 platform package is installed on THIS machine to verify " +
         "the embedded binary's checksum against — the strong identity proof cannot be established here.",
     };
   }

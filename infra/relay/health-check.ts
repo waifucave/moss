@@ -8,7 +8,7 @@
  * -- i.e. the relay actually accepted a real iroh client, not just a bare HTTPS GET).
  *
  * Usage: bun infra/relay/health-check.ts [hostname ...]
- *   Defaults to relay-1.yanlinglabs.com and relay-2.yanlinglabs.com.
+ *   Defaults to relay-1 and relay-2 under the domain in RELAY_ZONE.
  *
  * Exit code 0 iff every check on every host passed.
  */
@@ -21,7 +21,8 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WINTERKIT_DIR = join(HERE, "..", "..", "apple", "WinterKit");
 
-const DEFAULT_HOSTS = ["relay-1.yanlinglabs.com", "relay-2.yanlinglabs.com"];
+const ZONE = process.env.RELAY_ZONE ?? "";
+const DEFAULT_HOSTS = ZONE === "" ? [] : [`relay-1.${ZONE}`, `relay-2.${ZONE}`];
 
 interface CheckResult {
   name: string;
@@ -99,6 +100,7 @@ function checkIrohProbe(url: string): CheckResult {
 
 async function main(): Promise<void> {
   const hosts = process.argv.slice(2).length > 0 ? process.argv.slice(2) : DEFAULT_HOSTS;
+  if (hosts.length === 0) throw new Error("name the hosts to check, or set RELAY_ZONE");
   let allOK = true;
   for (const host of hosts) {
     console.log(`\n=== ${host} ===`);

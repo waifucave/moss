@@ -5,7 +5,8 @@
 //
 // * Read: each environment publishes its own list to the person's other environments on a signed record stream (prefix
 //   `settings-list:`, one record per environment, its id the environment's device id, its value the ordered entries,
-//   `SettingsRecordEntry`). An environment that is off keeps showing its last record, with `asOf`. The app, the
+//   `SettingsRecordEntry`). An environment that is off keeps showing its last record, with `asOf`. One whose list is
+//   too long for a record is asked for it while it can be reached, and its record is shown until the answer is in. The app, the
 //   terminal and a paired phone read every environment's list from the engine they talk to (`settings.list`).
 // * Change: `settings.set` is one live call to the environment that owns the setting. An environment that is off is
 //   refused at once; one whose MOSS doesn't name the link feature `settings-1` gets the older-MOSS line. A change answers
@@ -85,6 +86,12 @@ export const SettingChoice = z.object({
   needsKey: AnyPluginId.optional(),
   /** What holds while nothing is chosen. */
   now: z.literal(true).optional(),
+  /** A choice that is a model: its family, its maker, its own id (the same at every provider that serves it) and the provider's name. The list comes in the order it
+   *  is shown in, by family and newest first; an older app shows it so without these. */
+  family: z.object({ id: utf16(64, 1), name: utf16(100, 1) }).optional(),
+  maker: utf16(100, 1).optional(),
+  model: utf16(200, 1).optional(),
+  providerName: utf16(128, 1).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
 
@@ -157,6 +164,9 @@ export type SettingsRecordEntry = z.infer<typeof SettingsRecordEntry>;
 export const SettingsEntry = z.object({ ...entryFields, change: SettingChange, asOf: Timestamp });
 export type SettingsEntry = z.infer<typeof SettingsEntry>;
 
+/** The most entries one environment's list may have in an answer. */
+export const SETTINGS_ENTRIES_MAX = 512;
+
 /** One environment's list, as `settings.list` gives it. `older`: its MOSS doesn't take changes from here (update it);
  *  `online: false`: it is off, its last record is shown and nothing on it can be changed. */
 export const SettingsComputerList = z.object({
@@ -167,7 +177,7 @@ export const SettingsComputerList = z.object({
   older: z.literal(true).optional(),
   /** When it last published its list; absent when no record of it has arrived yet. */
   asOf: Timestamp.optional(),
-  entries: z.array(SettingsEntry).max(512),
+  entries: z.array(SettingsEntry).max(SETTINGS_ENTRIES_MAX),
 });
 export type SettingsComputerList = z.infer<typeof SettingsComputerList>;
 
@@ -294,9 +304,10 @@ export const SETTINGS_LIST_METHODS = {
   settingsList: defineMethod({
     name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
-    params: z.object({ computer: ComputerName.optional() }),
+    /** `look`: a page of settings is open and shows them. Only then is an environment asked for what its record doesn't hold. */
+    params: z.object({ computer: ComputerName.optional(), look: z.literal(true).optional() }),
     result: z.object({ computers: z.array(SettingsComputerList).max(64) }),
-    doc: "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+    doc: "Every environment's settings (or one's), each from its own last record (one too long for a record: with `look`, from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
   }),
   settingsChoices: defineMethod({
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

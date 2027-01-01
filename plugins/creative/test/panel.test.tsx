@@ -144,6 +144,8 @@ describe("the unsaved dot follows the editor's report", () => {
     expect(document.querySelector("[data-creative-dirty]")).toBeNull();
     await act(async () => { editor.dirty = true; editor.tell(); await settle(); });
     expect(document.querySelector("[data-creative-dirty]")).not.toBeNull();
+    // No copy yet: the hold says that there will be one, so that the panel is told when it is closed with its changes.
+    expect(bridgeCalls("holdAwake").at(-1)!.args).toEqual([true, { kept: "older" }]);
     await act(async () => { editor.dirty = false; editor.tell(); await settle(); });
     expect(document.querySelector("[data-creative-dirty]")).toBeNull();
   });

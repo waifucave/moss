@@ -65,7 +65,7 @@ export class FakeSettings {
         { id, section: "models", title, apps: BOTH, kind: "choice", choicesFrom: id, value: role === "reviewer.model" ? o.model : "auto", belongs: "person", change: "yes" },
         { id: id + ".effort", section: "models", title: effort, apps: BOTH, kind: "choice", choices: [{ value: "default", title: "Default effort" }, { value: "low", title: "low" }, { value: "high", title: "high" }], value: "default", belongs: "person", change: "yes" },
       ]),
-      { id: "model.reviewer.way", section: "models", title: REVIEW_WAY_TITLE, help: REVIEW_WAY_HELP, apps: BOTH, kind: "choice", choices: REVIEW_WAYS, value: "chat", belongs: "computer", change: "yes" },
+      { id: "model.reviewer.way", section: "models", title: REVIEW_WAY_TITLE, help: REVIEW_WAY_HELP, apps: BOTH, kind: "choice", choices: REVIEW_WAYS, value: "decisions", belongs: "computer", change: "yes" },
       { id: "ui.timeZone", section: "appearance", title: "Routine time zone", apps: BOTH, kind: "choice", choicesFrom: "timeZones", value: "auto", belongs: "person", change: "yes" },
       { id: "ui.deviceTimeZone", section: "appearance", title: "Last device time zone", apps: BOTH, kind: "state", value: Intl.DateTimeFormat().resolvedOptions().timeZone, belongs: "person", change: "no" },
       toggle("model.local", "models", "Local model", true, { help: `${MOSS_LOCAL_MODEL.displayName} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}` }),
@@ -131,7 +131,7 @@ export class FakeSettings {
  *  at an address of the person's own, and xAI has no key until `keys` holds it. */
 export function listenerChoices(picked: unknown, keys: ReadonlySet<string> = new Set()): { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }[] {
   const off: Record<string, string> = { openai: "set to an address of your own, which MOSS doesn't use for speech", xai: "add your xAI key in Settings first" };
-  return ["system-voice", "fish-audio", "model-google", "model-openai", "model-openrouter", "model-xai"].map((folder) => {
+  return ["system-voice", "model-openai", "model-openrouter", "model-google", "model-xai", "fish-audio"].map((folder) => {
     const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins", folder, "moss.json"), "utf8")) as { contributes: { "moss.voice.providers": { id: string; name: string; price: string; about: string }[] } };
     const e = m.contributes["moss.voice.providers"][0]!;
     const value = `moss/${folder}#${e.id}`;

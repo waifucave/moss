@@ -37,6 +37,7 @@ import { keychainUnlocked } from "../packages/core/src/auth/keychain-ffi";
 import { isDefaultMossHome } from "../packages/core/src/moss-dir";
 import { devBundledDir } from "../packages/core/src/registry/bundled-stage";
 import { resolveEndpoint } from "../packages/core/src/platform/transport";
+import { PS_ENV } from "../packages/core/src/platform/process-start";
 import { SCREEN_APP_FILE } from "../packages/core/src/bundled-identities";
 import { localModelWithin } from "../packages/core/src/local-model/where";
 import { bunPinProblem } from "./bun-pin";
@@ -63,7 +64,7 @@ function git(args: string[], cwd: string): string {
 }
 
 function ps(pid: number): PsFacts {
-  const started = run("ps", ["-o", "lstart=", "-p", String(pid)]);
+  const started = run("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, ...PS_ENV } });
   const command = run("ps", ["-o", "command=", "-p", String(pid)]);
   if (started.status !== 0 || command.status !== 0 || started.stdout.trim() === "") return {};
   return { started: started.stdout.trim(), command: command.stdout.trim() };

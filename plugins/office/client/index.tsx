@@ -63,7 +63,7 @@ export function OfficePanel({ tab, privateChat, closing, aside, save, app, docum
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   const [away, setAway] = useState(false);
   useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
-  const holds = (view.dirty || view.held !== undefined) && !away, kept = view.held !== undefined || view.kept === undefined ? false : view.kept === "older" ? view.kept : true;
+  const holds = (view.dirty || view.held !== undefined) && !away, kept = view.held !== undefined || view.kept === undefined || view.kept === "older" ? "older" : true;
   useEffect(() => aside?.onDirty(view.dirty && !away, kept), [view.dirty, away, kept]);
   const target = view.target?.path ?? (view.target?.kind === "grant" ? view.target.token : undefined);
   useEffect(() => { if (target) aside?.place.file(target, ctl.savedVersion); }, [target, ctl.savedVersion]);

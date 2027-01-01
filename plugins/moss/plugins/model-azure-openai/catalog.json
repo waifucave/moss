@@ -126,6 +126,27 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
       "canonicalModelId": "codex-mini",
       "modelFamily": "other",
       "strength": "weak"
@@ -277,6 +298,34 @@
         "efforts": [],
         "continuation": "none"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -363,6 +412,34 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
       },
       "promptCache": {
         "value": {
@@ -451,6 +528,34 @@
         "efforts": [],
         "continuation": "none"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -538,6 +643,34 @@
         "efforts": [],
         "continuation": "none"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -619,6 +752,34 @@
         },
         "efforts": [],
         "continuation": "none"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
       },
       "promptCache": {
         "value": {
@@ -733,6 +894,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -845,6 +1034,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -958,6 +1175,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1071,6 +1316,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1180,6 +1453,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1293,6 +1594,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1404,6 +1733,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1515,6 +1872,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1626,6 +2011,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1739,6 +2152,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1851,6 +2292,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -1962,6 +2431,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2076,6 +2573,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2190,6 +2729,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2304,6 +2885,34 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2410,6 +3019,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2524,6 +3175,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2636,6 +3329,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2752,6 +3487,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2868,6 +3645,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -2963,6 +3782,48 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3061,6 +3922,48 @@
         "continuation": "none",
         "defaultEffort": "medium"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3158,6 +4061,48 @@
         ],
         "continuation": "none",
         "defaultEffort": "medium"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
       },
       "promptCache": {
         "value": {
@@ -3289,6 +4234,48 @@
         "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): Input: 922,000",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
       },
       "promptCache": {
         "value": {
@@ -3422,6 +4409,48 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3552,6 +4581,48 @@
         "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): Input: 922,000",
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
       },
       "promptCache": {
         "value": {
@@ -3684,6 +4755,48 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3815,6 +4928,48 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching — Automatic prefix reuse for matching prompts including tools. Retention and routing vary by model generation."
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses, GPT-5.4 and later. Client tool_search_call and tool_search_output load function schemas at the tail."
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/tool-search — Azure v1 Responses supports developer additional_tools at the point of introduction."
+      },
       "promptCache": {
         "value": {
           "how": "automatic",
@@ -3905,6 +5060,27 @@
         "reasoning_effort"
       ],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
       "canonicalModelId": "gpt-chat-latest",
       "modelFamily": "gpt",
       "strength": "medium"
@@ -4117,6 +5293,27 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
       "canonicalModelId": "o1",
       "modelFamily": "o-series",
       "strength": "strong"
@@ -4281,6 +5478,27 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
       "canonicalModelId": "o3",
       "modelFamily": "o-series",
       "strength": "strong"
@@ -4352,6 +5570,27 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
       "canonicalModelId": "o3-mini",
       "modelFamily": "o-series",
       "strength": "medium"
@@ -4423,6 +5662,27 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
       "canonicalModelId": "o3-pro",
       "modelFamily": "o-series",
       "strength": "strong"
@@ -4521,6 +5781,27 @@
       },
       "unsupportedParameters": [],
       "status": "experimental",
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts developer messages in input. Classic deployment Chat Completions uses its existing layout."
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses ToolChoiceAllowed accepts a function subset in auto or required mode without editing tools."
+      },
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z",
+        "sourceRef": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses — Responses accepts prompt_cache_key. Routing on earlier models documented at https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching."
+      },
       "canonicalModelId": "o4-mini",
       "modelFamily": "o-series",
       "strength": "medium"

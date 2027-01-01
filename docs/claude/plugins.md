@@ -55,6 +55,7 @@ For makers: [where-it-runs.md](../../packages/plugin-sdk/docs/where-it-runs.md).
 - **Every plugin's text a person can see** goes through its `locales/`.
 - A bundled plugin's `description` in `moss.json` is shown to people. Write it for them.
 - A model plugin's `catalog.json` is generated from the SDK's catalog (`packages/core/src/runtime-sdk/model-plugins/generate.ts`). Don't edit it by hand.
+- A list a person picks a model for pictures, voices, listening or talking from comes from its plugin's host half in the order it is shown in: by family, newest first, one model's providers together (`@waifucave/moss-plugin-sdk/model-families` over the plugin's own `family-models.json`, which the same `generate.ts` writes). The apps have no order of their own.
 - `moss plugin validate <folder>` says what a folder is and adds, without running it.
 - The older kind of plugin (Claude Code's format) is separate: `moss plugin claude …`, `packages/core/src/plugins/`.
 

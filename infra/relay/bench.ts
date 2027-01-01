@@ -21,7 +21,7 @@
  * one load level vs another), which is what this bench exists for.
  *
  * Usage:
- *   bun infra/relay/bench.ts --url https://relay-1.yanlinglabs.com./ [--n 200] [--ssh-host ubuntu@relay-1.yanlinglabs.com]
+ *   bun infra/relay/bench.ts --url https://relay-1.example.com./ [--n 200] [--ssh-host ubuntu@relay-1.example.com]
  */
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";

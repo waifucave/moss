@@ -188,6 +188,13 @@ An entry that is a key (a provider's, or a field a plugin's own settings declare
 field's place in its key store or refuses, and never gives it back. An engine that knows this names `settings.secret` in its hello; to one that doesn't,
 the phone sends no key and says that MOSS has to be updated there. The fields of the connectors a person sets up by hand (`SET_UP` in
 `registry/connector-list.ts`) are listed while they are off too, since they can't be switched on before; any other plugin's only while it is on.
+An environment whose settings don't fit its record (60 KB) shows first as its copy, with the entry `settings.partial`. The engine the phone is linked to asks that
+environment for the whole list (`settings-list/whole.ts`) and says `settings_changed` when it is in: read `settings.list` again on that event. Away or older, the copy stays.
+Only a page of settings is given whole lists, at most 2 MiB of them in one answer: both apps read the list with `look: true` while one is open (`settingsLook`), a
+bot's settings and a connector's page too. An app from before that doesn't say so. The engine knows its Settings by `reads.list`, which they read after the list, and
+nothing else on a phone reads. Its page for a connector on another environment, and a bot's settings on Android, don't read it: those keep the copy until the app is updated.
+What needs the phone's own environment alone asks for it by name (`ownSettings`).
+
 The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
 A fourth call only shows: `settings.icon` gives the own icon (a PNG of at most 48 KB) of an app that stands in the list under OpenSky, or whose
 card is open. It takes that entry's id and nothing else, so a phone learns of no other app.

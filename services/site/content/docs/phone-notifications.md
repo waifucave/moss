@@ -3,7 +3,7 @@ title: Phone notifications
 description: Get a reply, a finished task or a request for your attention when the app is closed.
 ---
 
-> The phone apps are in development. Notifications need a build and service configured for Apple or Google push.
+> Notifications need a phone app built for Apple's or Google's push service. The first ones come without it, so none arrive yet.
 
 ## Turn notifications on
 

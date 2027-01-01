@@ -71,7 +71,8 @@ export class KeptWork {
     if (this.#made && this.#now() - this.#since <= FRESH_MS) return "behind";
     return this.#sent === undefined ? undefined : "older";
   }
-  /** What the hold says of it (`useHoldAwake`'s `kept`). */
+  /** What the hold says of it (`useHoldAwake`'s `kept`). While there is none the hold says "older": nothing of the work is safe yet, but a copy may be on
+   *  its way, so the panel has to hear when the person closes it with its changes. */
   get kept(): boolean | "older" { const is = this.state; return is === "older" ? is : is !== undefined; }
 
   #tab?: string;
@@ -93,6 +94,10 @@ export class KeptWork {
   /** The document was saved while its copy was on its way. */
   #over = false;
   #ended = false;
+  /** The person put the document away with its changes: nothing more of it is handed over. */
+  #away = false;
+  /** The work that is coming back now. */
+  #coming?: Promise<unknown>;
   #tooLarge = false;
   #sent?: string;
   /** A copy under this name was handed over, whether or not its answer came. */
@@ -186,7 +191,12 @@ export class KeptWork {
   /** The document was written to its file, and the copy `id` went with that. */
   written(id: string): void {
     if (this.#ended || id !== this.#id) return;
-    if (this.#copying) { this.#over = true; return; }
+    // A later one is on its way: it holds no more than the file does, and goes too, as the panel may be closed before it is done.
+    if (this.#copying) {
+      this.#over = true;
+      void this.#say({ op: "kept-drop", id }).catch(() => undefined);
+      return;
+    }
     this.#id = crypto.randomUUID();
     this.#handed = this.#made = false;
     this.#sent = this.#last = undefined;
@@ -240,14 +250,14 @@ export class KeptWork {
         return;
       }
       const is = await sum(bytes);
-      if (this.#over) return;
+      if (this.#over || this.#away) return;
       if (is === undefined || is !== this.#sent || this.#sentOnDisk !== this.#disk) {
         const disk = this.#disk;
         const hand = () => {
           this.#handed = true;
           return this.#say({ op: "kept-save", id: this.#id, of: { ...of, app: this.o.app, ...(this.#tab !== undefined ? { tab: this.#tab } : {}) }, disk }, bytes);
         };
-        if (((await hand()).msg as { taken?: boolean } | undefined)?.taken === true && !this.#over) {
+        if (((await hand()).msg as { taken?: boolean } | undefined)?.taken === true && !this.#over && !this.#away) {
           this.#id = crypto.randomUUID();
           await hand();
         }
@@ -349,7 +359,13 @@ export class KeptWork {
     this.#tell();
   }
 
-  async #open(k: KeptFound): Promise<string | undefined> {
+  #open(k: KeptFound): Promise<string | undefined> {
+    const coming = this.#bring(k);
+    this.#coming = coming;
+    return coming.finally(() => { if (this.#coming === coming) this.#coming = undefined; });
+  }
+
+  async #bring(k: KeptFound): Promise<string | undefined> {
     this.#busy = true;
     try {
       const { bytes } = await this.#say({ op: "kept-read", id: k.id });
@@ -397,9 +413,12 @@ export class KeptWork {
     void this.#next();
   }
 
-  /** The person puts the document away with its changes: its copy goes with it, and no other is made. */
+  /** The person puts the document away with its changes: its copy goes with it, one that is just being made too, and no other is made. Work that is
+   *  still coming back is this document's once it is there, and its copy goes then. */
   async forget(): Promise<void> {
+    this.#away = true;
     this.dispose();
+    await this.#coming;
     await this.#say({ op: "kept-drop", id: this.#id }).catch(() => undefined);
   }
 

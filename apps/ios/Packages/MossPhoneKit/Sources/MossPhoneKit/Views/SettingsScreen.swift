@@ -209,6 +209,7 @@ public struct SettingsScreen: View {
                 Text(phoneText("Change {0} to {1}?", phoneText(pending.entry.title), choiceWords(pending.entry.id, pending.choice.title)))
             }
         }
+        .settingsPage(model)
         .task {
             // Code observes the account setting while its main window is open.
             if model.app == .code { await model.load() } else { await model.run() }

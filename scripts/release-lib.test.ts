@@ -881,7 +881,7 @@ describe("row16IdentityCheck (P9a-8: the STRONG checksum-equality path)", () => 
     });
     expect(r.ok).toBe(false);
     expect(r.strong).toBe(true);
-    expect(r.detail).toContain("no @yanlinglabs/winter-agent-sdk-darwin-arm64 platform package is installed");
+    expect(r.detail).toContain("no winter-agent-sdk-darwin-arm64 platform package is installed");
   });
 
   test("an unparseable VERSIONS.json fails cleanly, never throws", () => {

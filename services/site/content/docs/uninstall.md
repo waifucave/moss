@@ -43,6 +43,8 @@ Dragging an app to the Trash leaves its caches, preferences and logs. These are 
 | Preferences | `~/Library/Preferences/com.waifucave.moss.plist` | `~/Library/Preferences/com.waifucave.moss.code.plist` |
 | Logs | `~/Library/Logs/MOSS` | `~/Library/Logs/MOSS Code` |
 
+On Windows each uninstaller also takes away the copy of the setup file kept for updates. Small folders with the apps' own data stay: `MOSS` in `%LOCALAPPDATA%`, and `MOSS` and `MOSS Host` in `%APPDATA%`. You can delete them yourself once both apps are gone.
+
 ### Windows: the protected area for bots' commands
 
 Setting up **Bash for bots** makes a few things in Windows itself: five local accounts whose names begin with `moss-sb-` with their profiles and network filters, the scheduled tasks **MOSS Sandbox Reset** and **MOSS Sandbox Reap**, and a folder `MOSS Sandbox` in both `C:\Program Files` and `C:\ProgramData`. While one of the two apps is installed, all of it stays and keeps working. Removing the last one takes it away, after Windows asks for your permission. This can take a few minutes. Your bots, sessions and settings in `~/.moss` stay.

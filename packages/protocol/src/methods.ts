@@ -1472,7 +1472,7 @@ export const VersionsGetResult = z.object({
     /** The installed `@waifucave/clover-agent-sdk` wrapper's own declared `SDK_VERSION`. Always
      *  present. */
     winterAgentSdk: z.string(),
-    /** The installed `@yanlinglabs/winter-runtime-sdk` (router)'s own manifest version, or absent
+    /** The installed `winter-runtime-sdk` (router)'s own manifest version, or absent
      *  when it cannot be resolved (a compiled `$bunfs` binary — `readResolvedManifestVersion`'s own
      *  doc: there is no real `node_modules` to walk up from inside the bundle). */
     winterRuntimeSdk: z.string().optional(),

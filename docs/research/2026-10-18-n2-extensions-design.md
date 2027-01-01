@@ -7,7 +7,7 @@ Sources, read at these revisions:
 | Abbreviation | Revision |
 | --- | --- |
 | OI | `cowork/output-integration` at `f55ea4bd` (this branch's base) |
-| SDK | `yanlingLabs/winter-agent-sdk` main at `5183d3a9` (`packages/runtime/src/guest/`, `packages/runtime/src/engine.ts`, `packages/runtime/src/messaging/`, `packages/sdk/src/`). First written against `68e57c64`; every SDK line number below was re-checked at `5183d3a9` |
+| SDK | `waifucave/clover-sdk` main at `5183d3a9` (`packages/runtime/src/guest/`, `packages/runtime/src/engine.ts`, `packages/runtime/src/messaging/`, `packages/sdk/src/`). First written against `68e57c64`; every SDK line number below was re-checked at `5183d3a9` |
 | (note) | `<libkrun queue>` names the vendored libkrun patch-queue directory under `apple/Cowork/`. Its queue guard (`tests/test_queue_guards.py`, `AntiWiring`) requires that no file outside CI names that directory, so this document never spells it |
 | LK | upstream libkrun v1.19.6, commit `227b2de6ed323fe180e02f871c5f325a90c13cc2`, the pin in the vendored libkrun queue's `upstream-pin.json`. I read an extracted copy whose git tree hash I recomputed and found equal to the pinned `16c2ac4cdd03e394e813b244e4be3b6325215f0b` |
 | DOOR | `docs/research/2026-10-18-cowork-session-door-design.md` (PR #79, merged; read on `cowork/output-integration` at `23d1925e`) |
