@@ -289,6 +289,8 @@ private struct ScheduleEditor: View {
 private struct WholeChoice: ViewModifier {
     let large: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
+        if large, (ProcessInfo.processInfo.arguments.contains("-iwForm=I")) { content.pickerStyle(.inline) }
+        else if large, (ProcessInfo.processInfo.arguments.contains("-iwForm=F")) { content.pickerStyle(.navigationLink).fixedSize(horizontal: false, vertical: true) }
+        else if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
     }
 }
