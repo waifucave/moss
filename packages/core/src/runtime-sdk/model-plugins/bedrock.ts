@@ -2,7 +2,7 @@
 // ID. Keep selection, helper calls, prices and retirement on the same connection.
 // https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html
 // https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards-anthropic.html (2026-12-27)
-import { bedrockInferenceId, bedrockModelForRegion, loadCatalog, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
+import { bedrockInferenceId, bedrockModelForRegion, loadCatalog, pricingAt, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import type { PluginSettingView } from "@waifucave/moss-protocol";
 import { BEDROCK_REGIONS } from "./bundled";
 import { rateWords } from "./price-words";
@@ -102,7 +102,7 @@ export function bedrockRoute(id: string, choice: BedrockChoice): { model: string
 const unavailable = new WeakMap<WinterModelDescriptor, string>();
 export const locationRefusal = (row: WinterModelDescriptor) => unavailable.get(row);
 export function bedrockPrice(row: WinterModelDescriptor): string | undefined {
-  const p = row.pricing?.value;
+  const p = row.pricing?.value && pricingAt(row.pricing.value);
   return row.providerId === "bedrock" && row.modelFamily === "claude" && p ? rateWords(p.inputPerMTokUsd, p.outputPerMTokUsd) : undefined;
 }
 

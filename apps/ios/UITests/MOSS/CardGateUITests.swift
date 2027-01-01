@@ -287,7 +287,9 @@ final class CardGateUITests: XCTestCase {
         print("IW huge: \(seen.count) of 120 paths seen after opening; Allow enabled \(enabledAfterOpening); last seen \(seen.contains("notes/file-120.md"))")
         XCTAssertFalse(enabledAfterOpening, "opening is not reading: 120 paths do not fit")
         XCTAssertLessThan(seen.count, 120, "opening does not show all 120 at once")
-        scroll(app, up: true, tries: 60, guardrail: {
+        // In short steps: the words have the room their answers leave, and every path has to stand in one of the pictures this takes.
+        for _ in 0..<120 where !allow.isEnabled { nudge(app, towardsTop: false); seen.formUnion(visiblePaths(app)) }
+        scroll(app, up: true, tries: 1, guardrail: {
             seen.formUnion(visiblePaths(app))
             if allow.isEnabled {
                 XCTAssertTrue(seen.contains("notes/file-120.md"), "Allow enabled before the last line was on screen")
@@ -300,7 +302,8 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
-    /// A long card in the message box stands at its top, its heading in sight, and its answers are reached by scrolling on in it. (Until 2026-12-24 it
+    /// A long card in the message box stands at its top, its heading in sight, and its answers under it from the start: a no is taken at once, a yes once its words were
+    /// read to their end. (Until 2026-12-24 it
     /// stood at the foot of the conversation, opened at its bottom, and Allow waited for its heading; that rule is `CardsModel`'s, tested there.)
     func testATallCardStandsInTheBoxFromItsTop() throws {
         let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
@@ -310,8 +313,9 @@ final class CardGateUITests: XCTestCase {
         let bar = topBarFrame(app)
         print("IW tall: heading \(title.frame) bar \(bar) allow \(allow.frame) hittable \(allow.isHittable)")
         XCTAssertGreaterThanOrEqual(title.frame.minY, bar.maxY - 1, "the heading is in sight under the bar")
-        XCTAssertFalse(allow.isHittable, "the card is higher than its box")
-        scroll(app, up: true, until: { allow.isHittable })
+        XCTAssertTrue(allow.isHittable, "its answers never have to be looked for")
+        XCTAssertTrue(app.buttons["Deny"].firstMatch.isEnabled); XCTAssertFalse(allow.isEnabled, "its words go on below")
+        scroll(app, up: true, until: { allow.isEnabled })
         XCTAssertTrue(allow.isHittable); XCTAssertTrue(allow.isEnabled, "the heading was seen, nothing is cut: Allow answers")
         allow.tap()
         XCTAssertTrue(allow.waitForNonExistence(timeout: 10), "answered: the card goes")
@@ -326,6 +330,9 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(deny.waitForExistence(timeout: 30))
         sleep(2)
         XCTAssertTrue(deny.isHittable)
+        let allow = app.buttons["Allow"].firstMatch, since = Date()
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: allow)], timeout: 10), .completed, "the whole card is in sight: a yes is taken")
+        print(String(format: "IW waiting: Allow answers after %.1f s", Date().timeIntervalSince(since)))
         XCTAssertFalse(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "a field stands beside the card")
         XCTAssertFalse(bar.staticTexts["kept-draft"].exists)
         deny.tap()
@@ -341,7 +348,9 @@ final class CardGateUITests: XCTestCase {
         let deny = app.buttons["Deny"].firstMatch, allow = app.buttons["Allow"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 30))
         sleep(4)
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists, "it is in sight whole")
+        let words = app.scrollViews["card-words"].firstMatch
+        print("IW ready: words \(words.exists ? words.frame : .zero) heading \(words.staticTexts.firstMatch.frame) deny \(deny.frame) allow \(allow.isEnabled) keys \(app.keyboards.firstMatch.exists)")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists, "the card stands whole in sight, but was not counted as seen")
         XCTAssertTrue(allow.isEnabled); XCTAssertTrue(deny.isHittable)
         let kept = bar.staticTexts["kept-draft"].firstMatch
         XCTAssertTrue(kept.waitForExistence(timeout: 10))
@@ -354,7 +363,24 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue((field.value as? String ?? "").hasPrefix("Could you also write up"), "the draft is there: \(field.value ?? "")")
     }
 
-    /// The same with a card higher than the room it has: it stands from its heading, and its answers come by scrolling on in it.
+    /// A card that spends money, a little higher than its room: its words go on under the edge, so a yes waits for their last line.
+    func testACardThatSpendsWaitsForItsLastLine() throws {
+        // Also without motion and after a longer wait, as its pictures are taken.
+        for (args, wait) in [([], 4), (["-stillMotion"], 14)] as [([String], UInt32)] {
+            let app = launch(["-screen", "conversation", "-scenario", "pictureCard", "-open", "alpha"] + args)
+            let once = app.buttons["Allow once"].firstMatch, always = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Always'")).firstMatch, deny = app.buttons["Deny"].firstMatch
+            XCTAssertTrue(deny.waitForExistence(timeout: 30))
+            sleep(wait)
+            XCTAssertTrue(once.isHittable && always.isHittable && deny.isHittable, "its answers are in sight")
+            XCTAssertTrue(app.staticTexts["card-price"].firstMatch.isHittable, "the price stands beside them")
+            XCTAssertFalse(once.isEnabled || always.isEnabled, "its words go on below"); XCTAssertTrue(deny.isEnabled)
+            scroll(app, up: true, until: { once.isEnabled })
+            XCTAssertTrue(once.isEnabled && always.isEnabled)
+            app.terminate()
+        }
+    }
+
+    /// The same with a card higher than the room it has: it stands from its heading, its answers under it, and a yes is taken once its words were read to their end.
     func testATallCardStandsFromItsTopWhenTheConversationOpensToWriteIn() throws {
         let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-focus", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
         let allow = app.buttons["Allow"].firstMatch, title = app.staticTexts["Run this command?"].firstMatch
@@ -362,7 +388,8 @@ final class CardGateUITests: XCTestCase {
         sleep(4)
         XCTAssertGreaterThanOrEqual(title.frame.minY, topBarFrame(app).maxY - 1.5, "its heading is under the top bar")
         XCTAssertTrue(title.isHittable, "nothing lies over its heading")
-        scroll(app, up: true, until: { allow.isHittable })
+        XCTAssertTrue(allow.isHittable)
+        scroll(app, up: true, until: { allow.isEnabled })
         XCTAssertTrue(allow.isHittable); XCTAssertTrue(allow.isEnabled)
     }
 

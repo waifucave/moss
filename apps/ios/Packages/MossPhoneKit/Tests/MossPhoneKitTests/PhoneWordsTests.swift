@@ -91,6 +91,26 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(modelWords("Any line."), "Any line.")
     }
 
+    func testACardThatSpendsIsSaidInTheLanguageChosenWithItsNamesAsTheyAre() {
+        let before = PhoneWords.current.choice
+        defer { PhoneWords.current.choose(before) }
+        let line = "Fern wants to spend money with Generate image from moss on Studio."
+        PhoneWords.current.choose("en")
+        XCTAssertEqual(cardWords(line), line)
+        PhoneWords.current.choose("ja")
+        XCTAssertEqual(cardWords(line), "Fernが確認を求めています：Studioでmossの「Generate image」を使い、料金のかかる操作をする")
+        XCTAssertEqual(cardWords("Use MOSS Pictures?"), "MOSS Picturesを使いますか？")
+        XCTAssertEqual(cardWords("Three of your pictures go to Google."), "あなたの画像3枚がGoogleに送られます。")
+        XCTAssertEqual(cardRowWords("Price", "About $0.134").value, "約$0.134")
+        XCTAssertEqual(cardRowWords("Price", "From about $0.05").value, "約$0.05から")
+        XCTAssertEqual(cardRowWords("MOSS Pictures says", "Lite from Google · 1 picture · from about $0.05").value, "Lite（Google） · 画像1枚 · 約$0.05から")
+        XCTAssertEqual(cardRowWords("Price", "The price isn't known.").value, "料金はわかりません。")
+        XCTAssertEqual(cardRowWords("MOSS Pictures says", "Lite from Google · 2 pictures · about $0.07").value, "Lite（Google） · 画像2枚 · 約$0.07")
+        // A name that holds the line's own words can't be told from them, and another plugin's words are its own.
+        for own in ["Fern wants to use Letters from home from moss.", "Fern wants to delete Morning.", "Wait"] { XCTAssertEqual(cardWords(own), own) }
+        XCTAssertEqual(cardRowWords("Acme says", "1 picture").value, "1 picture")
+    }
+
     func testOneHasItsOwnWords() {
         XCTAssertEqual([0, 1, 2].map(CountWords.needYou), ["0 need you", "1 needs you", "2 need you"])
         XCTAssertEqual([1, 3].map(CountWords.sessions), ["1 session", "3 sessions"])

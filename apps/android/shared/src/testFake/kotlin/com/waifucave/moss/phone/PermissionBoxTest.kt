@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -103,6 +105,20 @@ class PermissionBoxTest {
         settle()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("composer-row").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("box-card-" + first.id).assertDoesNotExist()
+    }
+
+    /** A card longer than its part of the page: its answers stand under its words from the start, the price beside them; a no is taken at once, a yes once the
+     *  words were read to their end. */
+    @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+    @Test fun theAnswersOfALongCardStandInSightWhileItsWordsScroll() {
+        open(SampleData.pictureCard)
+        for (answer in listOf("Allow once", "Always allow, and remember", "Deny")) compose.onNodeWithContentDescription(answer).assertIsDisplayed()
+        compose.onNodeWithTag("card-price").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Deny").assertIsEnabled()
+        compose.onNodeWithContentDescription("Allow once").assertIsNotEnabled()
+        repeat(12) { compose.onNodeWithTag("card-values").performTouchInput { swipeUp() }; compose.waitForIdle() }
+        settle()
+        for (answer in listOf("Allow once", "Always allow, and remember", "Deny")) compose.onNodeWithContentDescription(answer).assertIsDisplayed().assertIsEnabled()
     }
 
     private fun allowIs(name: String, dark: Boolean) {

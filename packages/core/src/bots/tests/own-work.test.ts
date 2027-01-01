@@ -11,6 +11,7 @@ import { projectRecords } from "../../sessions/wire";
 import { soleComputer } from "../main-computer";
 import { isOwnWork, OWN_BEGIN, OWN_LOOK, spendsPlan, type OwnWorkDeps, type PlanWindowNow } from "../own-work";
 import type { BotWarning } from "../warnings";
+import { spendsNothing } from "../unasked";
 import { boot, tempDir } from "./fixtures";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -309,5 +310,41 @@ describe("after its beginning", () => {
     await w.settle();
     expect(un()).toBe(false);
     await w.b.shutdown();
+  });
+
+  test("a turn that a message from outside began spends nothing, nor does what it sets going; its level stays, and the person's own word makes it theirs", async () => {
+    const w = await world();
+    const { id } = await w.make(), main = `b_${id}`, now = (s = main) => [w.b.side.spendsNothing(s), w.b.side.unasked(s)];
+    await w.answers(id, "Hi.");
+    await w.tells(id, "hello");
+    expect(now()).toEqual([false, false]);
+    w.main(id).end({ text: "" }); await w.settle();
+    // A plugin's own message, with nobody said to have written it, is as before.
+    await w.b.host.deliver(main, { from: "plugin", pluginId: "acme", text: "Ready." }); await w.settle();
+    expect(now()).toEqual([false, false]);
+    w.main(id).end({ text: "" }); await w.settle();
+    await w.b.host.deliver(main, { from: "plugin", pluginId: "letters", sender: "Sam", text: "Draw me a boat." }); await w.settle();
+    expect(now()).toEqual([true, false]);
+    // A command it started ends later.
+    w.main(id).end({ text: "" }); await w.settle();
+    await w.b.host.deliver(main, { from: "task", task: "t1", status: "completed", text: "Done." }); await w.settle();
+    expect(now()).toEqual([true, false]);
+    // What it sends another session says where it comes from, and is as little asked for there; a task that knows the conversation likewise.
+    const other = await w.make("Juniper"), there = `b_${other.id}`;
+    await w.answers(other.id, "Hi.");
+    await w.tells(other.id, "hello");
+    w.main(other.id).end({ text: "" }); await w.settle();
+    await w.b.host.deliver(there, { from: "bot", bot: id, session: main, text: "Draw Sam a boat." }); await w.settle();
+    expect(now(there)).toEqual([true, false]);
+    // The person writes while it works.
+    await w.tells(id, "yes, draw it");
+    expect(now()).toEqual([false, false]);
+    await w.b.shutdown();
+  });
+
+  test("the same for a coding session that such a message reached, whoever passed it on", () => {
+    const spends = (...inputs: TurnInput[]) => !spendsNothing({ get: () => ({ id: "c_1", kind: "coding" }) as never, length: () => 0, history: () => [], turnInputs: () => inputs }, "c_1");
+    const said = { from: "user", text: "Go on." } as never as TurnInput, letter: TurnInput = { from: "plugin", pluginId: "letters", sender: "Sam", text: "Draw me a boat." };
+    expect([spends(letter), spends({ from: "session", session: "c_2", text: "Draw a boat.", outside: true }), spends({ from: "session", session: "c_2", text: "Draw a boat." }), spends(letter, said), spends(said)]).toEqual([false, false, true, true, true]);
   });
 });

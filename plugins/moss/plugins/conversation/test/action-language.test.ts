@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { EMPTY_STRINGS, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui";
-import { toolSentence, toolFragment } from "../client/tool-phrases";
+import { project } from "../client/project";
+import { saidOutput, toolSentence, toolFragment } from "../client/tool-phrases";
 import { S } from "../client/strings";
 import ja from "../locales/ja.json" with { type: "json" };
 
@@ -29,4 +30,29 @@ test("an existing run follows the language without changing tool names or agent 
   expect(S.proposalFresh).toBe("依頼内容だけを伝えます");
   setWindowStrings(EMPTY_STRINGS);
   expect(toolSentence(calls)).toBe("Ran 2 commands");
+});
+
+test("a picture call says what it does, that its price is being asked for, and its answer sentence by sentence", () => {
+  const call = { callId: "a", name: "mcp__moss__GenerateImage", status: "succeeded" as const };
+  const events = [{ type: "tool_call", seq: 1, callId: "a", name: call.name, argsJson: "{}" }, { type: "tool_pricing", callId: "a", on: true }];
+  const pricing = (more: object[] = []) => { const i = project([...events, ...more] as never, {}).items[0]!; return i.kind === "tool" ? i.call.pricing : undefined; };
+  expect([pricing(), pricing([{ type: "tool_pricing", callId: "a", on: false }]), pricing([{ type: "tool_result", seq: 2, callId: "a", output: "x" }])]).toEqual([true, undefined, undefined]);
+  const drawn = "Drawn with GPT Image 2.6 Flare (OpenAI), about $0.03. No image model is chosen, so the cheapest ready one was used; another can be chosen in Settings.";
+  expect([toolSentence([call]), S.toolPricing, saidOutput(call, drawn)]).toEqual(["Made a picture", "Asking what it costs", drawn]);
+  setWindowStrings(ja);
+  expect([toolSentence([call]), toolFragment(call.name, 2, "doing"), S.toolPricing]).toEqual(["画像を1回作成", "画像を2回作成中", "料金を確認中"]);
+  expect(saidOutput(call, drawn)).toBe("GPT Image 2.6 Flare（OpenAI）で作成しました。約$0.03。画像モデルが選ばれていないため、使える中で一番安いモデルを使いました。設定で変更できます。");
+  expect(saidOutput(call, "Drawn with GPT Image 2.6 Flare (OpenAI), from about $0.05.")).toBe("GPT Image 2.6 Flare（OpenAI）で作成しました。約$0.05から。");
+  expect(saidOutput(call, "No image model is ready. OpenAI isn't ready: set it up in Settings.")).toBe("使える画像モデルがありません。OpenAIはまだ使えません：設定で準備してください。");
+  expect(saidOutput(call, "A file was made but couldn't be put in the outputs folder: it couldn't be moved (ENOSPC). It is kept at /a/b.png, and is moved to the outputs folder once there is room. Don't make it again.")).toContain("/a/b.pngに保管してあり");
+  // Why a maker made none: the reason in the window's language, what the maker itself wrote as it came.
+  expect(saidOutput(call, "Google refused to draw this: No people. Try a landscape.")).toBe("Googleがこの画像の作成を断りました：No people. Try a landscape。");
+  expect(saidOutput(call, "Google refused to draw this: it is against its rules.")).toBe("Googleの規約に反するため、この画像は作成を断られました。");
+  expect(saidOutput(call, "GPT Image 2.6 Flare makes 1 to 10 pictures at a time.")).toBe("GPT Image 2.6 Flareが一度に作れる画像は1〜10枚です。");
+  expect(saidOutput(call, "GPT Image 2.6 Flare takes at most 16 pictures.")).toBe("GPT Image 2.6 Flareに渡せる画像は16枚までです。");
+  expect(saidOutput(call, "GPT Image 2.6 Flare takes png, webp, jpeg pictures.")).toBe("GPT Image 2.6 Flareに渡せる画像はpng, webp, jpegだけです。");
+  expect(saidOutput(call, "OpenAI didn't finish the picture. It may still be billed, so it wasn't asked for again.")).toStartWith("OpenAIは画像を完成できませんでした。");
+  expect(saidOutput(call, "To draw, add your OpenAI key in Settings first.")).toBe("画像を作るには、先に設定でOpenAIのキーを追加してください。");
+  expect(saidOutput(call, "Google's own words. As they came.")).toBe("Google's own words. As they came.");
+  expect(saidOutput({ name: "Bash" }, "No image model is ready.")).toBe("No image model is ready.");
 });

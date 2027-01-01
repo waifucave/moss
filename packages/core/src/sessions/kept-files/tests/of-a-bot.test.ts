@@ -5,12 +5,14 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmS
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
+import { holdFile, placeHeld } from "../../../computers/held-files";
 import { ContractError } from "../../../contracts/common";
 import { MossFence } from "../../../fence/fence";
 import { personReadRules } from "../../../fence/person-reads";
 import { SECRET_FILE_SEGMENTS } from "../../../secrets/secret-files";
 import { sessionLogPath } from "../../ids";
 import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "../../reply-files-deps";
+import { fileIdsIn, withFileIds } from "../../file-by-id";
 import { sendFileTool } from "../../send-file-tool";
 import { KeptFiles } from "../index";
 import { bringUnmade } from "../unmade";
@@ -18,7 +20,7 @@ import { bringUnmade } from "../unmade";
 const roots: string[] = [], close: (() => unknown)[] = [];
 afterEach(async () => { for (const c of close.splice(0)) await c(); for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
 
-function world() {
+function world(free = 1e13) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-of-a-bot-")));
   roots.push(root);
   const engines = new Map<string, KeptFiles>();
@@ -26,7 +28,7 @@ function world() {
     const userHome = join(root, self), mossHome = join(userHome, ".moss");
     mkdirSync(mossHome, { recursive: true });
     const kept = new KeptFiles({
-      home: mossHome, self: () => self, now: () => Date.now(), main: () => "Studio", others: () => ["Studio", "Laptop"].filter((c) => c !== self), up: () => true, out: undefined, free: async () => 1e13, waits: { soonMs: 30, laterMs: 30 },
+      home: mossHome, self: () => self, now: () => Date.now(), main: () => "Studio", others: () => ["Studio", "Laptop"].filter((c) => c !== self), up: () => true, out: undefined, free: async () => free, waits: { soonMs: 30, laterMs: 30 },
       ask: async (c, call, params) => { const e = engines.get(c); if (e === undefined) throw new ContractError("offline", "no link"); return e.answer(self, call, structuredClone(params)); },
     });
     engines.set(self, kept);
@@ -95,4 +97,34 @@ test("one that was sent to a bot and never kept comes in at a later start under 
   expect([await textOn(laptop, a), await textOn(laptop, b), await textOn(laptop, c), await textOn(laptop, d)]).toEqual(["sent before", { none: true }, { gone: true }, { none: true }]);
   // The next start finds nothing to do.
   expect([await again(), (await studio.kept.list()).files.length, readFileSync(path, "utf8")]).toEqual([0, 1, "sent before"]);
+});
+
+test("a picture that waits for room is sent by its id, and again by the same id once it was moved, whether or not the library had room", async () => {
+  for (const free of [1e13, 0]) {
+    const { studio: e } = world(free), out = join(e.mossHome, "outputs", "s_luna");
+    const held = await holdFile(e.file(join(e.mossHome, "run", "plugin-tmp", "moss", "x.png"), "the picture"), "s_luna", "c-0-boat.png");
+    const line = withFileIds(`A file was made but couldn't be put in the outputs folder: it couldn't be moved (ENOSPC). It is kept at ${held}, and is moved to the outputs folder once there is room. Don't make it again.`);
+    const ids = fileIdsIn(line), id = ids[0]!;
+    expect([ids.length, withFileIds(line)]).toEqual([1, line]);
+    const records: { type: string; ts: number; event: { type: string; [k: string]: unknown } }[] = [{ type: "driver", ts: Date.now(), event: { type: "tool_result", output: line } }];
+    const checks = replyFilesDepsFor({ ...e.w, records: () => records }, LUNA, "luna"), opened: string[] = [];
+    const tool = sendFileTool({ checks, resolve: async (path) => { opened.push(path); return { place: { path }, picture: true }; }, record: (files) => { records.push({ type: "driver", ts: Date.now(), event: { type: "reply_files", files } }); return true; } });
+    const sent = async () => { const r = await tool.run({ files: [id] }); return [r.isError, r.text.includes("Shown to the person: ")]; };
+    expect(await sent()).toEqual([false, true]);
+    expect(opened).toEqual([held]);
+    expect(await placeHeld(e.mossHome)).toBe(1);
+    expect(await sent()).toEqual([false, true]);
+    // The library has it from the first time on, or it is read where it was moved to.
+    expect(opened.slice(1)).toEqual(free === 0 ? [join(out, "c-0-boat.png")] : []);
+    expect(readFileSync(join(out, "c-0-boat.png"), "utf8")).toBe("the picture");
+  }
+});
+
+test("a picture that waits is its own session's alone, and the person's read rules hold for it", async () => {
+  const { studio: e } = world(), made = () => e.file(join(e.mossHome, "run", "plugin-tmp", "moss", "x.png"), "x");
+  const mine = await holdFile(made(), "s_luna", "a.png"), other = await holdFile(made(), "s_other", "a.png"), beside = made();
+  const why = (path: string, w = e.w) => replyRefusal(w, LUNA, "luna", path), engine = "that file is one of the engine's own guarded places";
+  expect([await why(mine), await why(other), await why(beside)]).toEqual([undefined, engine, engine]);
+  const ruled = { ...e.w, personReads: () => personReadRules({ user: ["Read(~/.moss/run/plugin-tmp/**)"], userHome: e.userHome, sdkHome: join(e.mossHome, "sdk") }) };
+  expect(await why(mine, ruled)).toBe("that file is one the person's read rules keep this session from reading");
 });

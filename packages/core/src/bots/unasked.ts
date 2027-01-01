@@ -4,6 +4,11 @@
 // sending in their name, deleting and accounts are asked first). The person's own word in the turn makes it theirs, at the level they set.
 // Who began it goes with each message a session sends (`unasked` on the input, set by the engine as the message leaves: `DurableSessionHost.deliver`), so
 // however many messages an unasked run goes through, the last is as unasked as the first, on every environment.
+//
+// For money alone one more kind of turn counts as one nobody asked for (`spendsNothing`): one begun by a message from outside that a plugin handed in and
+// says who wrote (`sender`), in which the person said nothing. Nothing is spent that they didn't ask for, so a call that costs money is refused there at every
+// level, "Fully automatic" and "Always allow" too, in any session. All else in it is judged as before: no lower level, and cards as ever. Carried on as
+// `outside`, the way `unasked` is.
 import { isUserTurn, type SessionView } from "@waifucave/moss-protocol";
 import { originOf, type SessionRecord, type TurnInput } from "../contracts/session-host";
 import { isOwnWork } from "./own-work";
@@ -24,11 +29,17 @@ function alone(input: TurnInput): boolean {
   return (input.from === "bot" || input.from === "session" || input.from === "agent" || input.from === "task-notification") && input.unasked === true;
 }
 
-/** Whether what the session did last, before what only follows, goes back to the bot alone. */
-function begunAlone(host: UnaskedHost, id: string): boolean {
+/** A message from outside that a plugin handed in, or what came of a turn that goes back to one. */
+function brought(input: TurnInput): boolean {
+  return input.from === "plugin" ? input.sender !== undefined
+    : (input.from === "bot" || input.from === "session" || input.from === "agent" || input.from === "task-notification") && input.outside === true;
+}
+
+/** Whether what the session did last, before what only follows, goes back to what `by` names. */
+function begunBy(host: UnaskedHost, id: string, by: (input: TurnInput) => boolean): boolean {
   for (const r of host.history(id, { afterSeq: Math.max(-1, host.length(id) - LAST) }).reverse()) {
     if (r.type !== "input") continue;
-    if (alone(r.input)) return true;
+    if (by(r.input)) return true;
     if (!FOLLOWS.has(r.input.from)) return false;
   }
   return false;
@@ -40,10 +51,17 @@ export function unaskedTurn(host: UnaskedHost, id: string, sentOffBy?: string): 
 }
 
 /** Whether the session's turn goes back to a bot alone: what its messages carry on. Any session's, also one that is no bot's and only passes the word on. */
-export function goesBackToABot(host: UnaskedHost, id: string, sentOffBy?: string): boolean {
+export const goesBackToABot = (host: UnaskedHost, id: string, sentOffBy?: string): boolean => goesBack(host, id, sentOffBy, alone);
+/** The same for a message from outside (`outside` on what it sends on). */
+export const goesBackOutside = (host: UnaskedHost, id: string, sentOffBy?: string): boolean => goesBack(host, id, sentOffBy, brought);
+
+/** Whether the session's turn may spend nothing of the person's: nobody of theirs asked for it. */
+export const spendsNothing = (host: UnaskedHost, id: string, sentOffBy?: string): boolean => unaskedTurn(host, id, sentOffBy) || goesBackOutside(host, id, sentOffBy);
+
+function goesBack(host: UnaskedHost, id: string, sentOffBy: string | undefined, by: (input: TurnInput) => boolean): boolean {
   if (host.get(id) === undefined) return false;
   const inputs = host.turnInputs(id, sentOffBy);
   if (inputs.some((i) => isUserTurn(originOf(i)))) return false;
-  if (inputs.some(alone)) return true;
-  return inputs.some((i) => !FOLLOWS.has(i.from)) ? false : begunAlone(host, id);
+  if (inputs.some(by)) return true;
+  return inputs.some((i) => !FOLLOWS.has(i.from)) ? false : begunBy(host, id, by);
 }

@@ -39,6 +39,7 @@ import { deletedHere } from "./tombstones";
 import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
+import { heldPaths } from "../computers/held-files";
 import { diffDirPath } from "../diffs/store";
 import { pagesDir } from "../mcp-apps/kept";
 import { chatFolderOf, receivedRootOf } from "../bots/staged-files";
@@ -104,6 +105,7 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
     }
   };
   tryAdd(() => outdirPath(home, s.id));
+  paths.push(...heldPaths(home, s.id));
   tryAdd(() => diffDirPath(home, s.id));
   tryAdd(() => pagesDir(home, s.id));
   tryAdd(() => transcriptPaths(home, s.id, s.bot).dir);

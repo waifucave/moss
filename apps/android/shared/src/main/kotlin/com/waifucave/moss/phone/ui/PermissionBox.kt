@@ -67,8 +67,6 @@ internal class BoxHold {
 /** The message box at rest, whose height the card's box begins and ends with. */
 private val REST = 48.dp
 private val BOX = RoundedCornerShape(24.dp)
-/** How much of the page the box takes at most; past it the card scrolls inside. */
-private const val PART_OF_PAGE = 0.62f
 
 /**
  * A permission card in the message box's place: the box grows from its own height to what the card needs, and folds back once nothing

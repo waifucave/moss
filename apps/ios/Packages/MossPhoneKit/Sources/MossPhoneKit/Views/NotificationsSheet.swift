@@ -21,7 +21,7 @@ struct NotificationsSheet: View {
                     // In the order they came: a new one never moves the list under the person's finger.
                     ForEach(cards.cards) { card in
                         let whose = bot(card), id = "card-" + card.id
-                        NotificationRow(title: Sealed.visible(card.about?.question ?? card.heading), whose: whose?.name ?? phoneText("A bot"), isOpen: open == id, onPress: { press(id) },
+                        NotificationRow(title: Sealed.visible(card.about?.question ?? cardWords(card.heading)), whose: whose?.name ?? phoneText("A bot"), isOpen: open == id, onPress: { press(id) },
                                         titled: { cards.sighted(card, on: $0) }, seenKey: card.hash) {
                             if let whose { BotPicture(bot: whose, size: 30) } else { NotificationSign(.hand) }
                         } more: {

@@ -249,6 +249,38 @@ final class CardFieldsTests: XCTestCase {
         XCTAssertTrue(model.mayAnswer(card))
     }
 
+    /// Where a card's answers stand beside its words, nobody passes them on the way to the buttons: a yes waits until their end has been on screen, a no never does.
+    @MainActor
+    func testWithItsAnswersInSightAYesWaitsForTheEndOfTheWords() async {
+        let (model, card) = await tallModel()
+        var frames = 0
+        model.nextFrame = { frames += 1; await Task.yield() }
+        func stands(end: Bool, front: Bool = true) async {
+            model.stands("box", .init(card, height: 600, room: 300, scrolls: true, endInSight: end, inFront: front))
+            for _ in 0..<50 { await Task.yield() }
+        }
+        await stands(end: false)
+        XCTAssertFalse(model.mayAnswer(card))
+        XCTAssertEqual(model.waitReason(card), "Scroll to the end of the card first.")
+        XCTAssertTrue(model.mayAnswer(card, with: CardOption(id: "deny", kind: .deny, label: "Deny")))
+        await stands(end: true, front: false)
+        XCTAssertFalse(model.mayAnswer(card), "something lies over it")
+        XCTAssertEqual(frames, 0, "nothing to ask yet")
+        model.stands("box", .init(card, height: 600, room: 300, scrolls: true, endInSight: true, inFront: true))
+        XCTAssertFalse(model.mayAnswer(card), "not before a frame is presented after it")
+        for _ in 0..<200 where !model.mayAnswer(card) { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(model.mayAnswer(card))
+        XCTAssertNil(model.waitReason(card))
+        await stands(end: false)
+        XCTAssertTrue(model.mayAnswer(card), "read once, whatever stands in sight now")
+        model.stands("box", .init(card, height: 900, room: 300, scrolls: true, endInSight: false, inFront: true))
+        XCTAssertFalse(model.mayAnswer(card), "its words are longer now: read to their end again")
+        await stands(end: true)
+        for _ in 0..<200 where !model.mayAnswer(card) { try? await Task.sleep(for: .milliseconds(10)) }
+        model.stands("box", .init(card, height: 900, room: 300, scrolls: true, endInSight: false, inFront: true, unfolded: "details"))
+        XCTAssertTrue(model.mayAnswer(card), "Details the person opened are beside its question")
+    }
+
     /// (c) The offset moved without a size change, by no hand of the person's (the anchor placing it at its bottom): the
     /// report made in that pass is dropped, and the wait starts over.
     @MainActor
