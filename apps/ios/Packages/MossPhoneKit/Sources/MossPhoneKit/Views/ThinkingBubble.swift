@@ -51,9 +51,11 @@ struct ThinkingBubble: View {
         ZStack(alignment: .leading) {
             // One line high whatever is there.
             Text(verbatim: " ").accessibilityHidden(true)
+            // In the chat the whole bubble is read, with whose it is (`ReadsAsTurn`): its words aren't an element beside it. (Said of the words themselves: where they
+            // fade they are drawn over their own room, and what is said of that doesn't reach them.)
             Group {
                 // Who has control names a computer at its end: it goes on in the next line whatever the letters' size.
-                if held != nil { BotScreenLine(words: there, whole: true) } else { Text(verbatim: there).fadesWhenLong(alwaysFade: true) }
+                if held != nil { BotScreenLine(words: there, whole: true) } else { Text(verbatim: there).accessibilityHidden(room != nil).fadesWhenLong(alwaysFade: true) }
             }
                 // The light is a cover over brighter words; without it they are simply grey.
                 .foregroundStyle(moves ? Theme.stepUnderLight : Theme.subtle)
@@ -63,8 +65,6 @@ struct ThinkingBubble: View {
         .overlay { if moves { StepLight().padding(.trailing, -ChatRhythm.horizontal) } }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
         .frame(minWidth: 48, alignment: .leading)
-        // In the chat the whole bubble is read, with whose it is (`ReadsAsTurn`): its words aren't an element beside it.
-        .accessibilityHidden(room != nil)
         .modifier(AroundScreen(screen: screen))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { room?.thinkingSize = $0 }
         .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
