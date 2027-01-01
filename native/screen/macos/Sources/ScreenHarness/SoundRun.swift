@@ -104,6 +104,7 @@ enum SoundRun {
                 let t = bothHear("browser", all: all, one: one)
                 // And it stays so, also over the capture that is begun a second later.
                 let later = ear.hears(one, after: 2.5)
+                row("a_browser_\(time)", t.words)
                 tries.append("\(t.words)\(later == ["browser"] ? "" : ", then \(later.sorted())")")
                 good = good && t.both && later == ["browser"]
                 listed = names()
@@ -120,12 +121,15 @@ enum SoundRun {
             let child = Process(), all = 40 + time * 2, one = all + 1
             child.executableURL = Fixture.program(second)
             child.arguments = ["tone", "1000", me]
+            child.standardOutput = FileHandle.nullDevice
+            child.standardError = FileHandle.nullDevice
             // Once it is asked for before it is there, once after.
             let wanted: [[String: Any]] = [["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.example.second-tone"]]
             if time == 0 { want(wanted) }
             try? child.run()
             if time == 1 { usleep(1_500_000); want(wanted) }
             began.append(bothHear("second", all: all, one: one).words)
+            row("started_by_another_\(time)", began[time])
             child.terminate()
         }
         row("an_app_started_by_another_program", "\(began)")
