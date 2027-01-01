@@ -85,6 +85,8 @@ class FakeEngineClient(
         botLimit,
         /** Paired; the one card waiting is the provider-consent card, whose provider is only in its `host` field. */
         providerConsent,
+        /** A plugin was installed from a terminal: its card is no bot's and no session's. */
+        looseCard,
         /** Paired; the one card waiting is the engine's with no internet. */
         noInternet,
         /** Paired; Alpha asks to start a coding agent on another environment, as an older engine sends that card. */
@@ -406,6 +408,7 @@ class FakeEngineClient(
                 botList = mutableListOf(); summaryList = mutableListOf(); sessionList.clear(); cardList = mutableListOf()
             }
             Scenario.providerConsent -> cardList = mutableListOf(SampleData.providerConsentCard)
+            Scenario.looseCard -> cardList = mutableListOf(SampleData.looseCard)
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)

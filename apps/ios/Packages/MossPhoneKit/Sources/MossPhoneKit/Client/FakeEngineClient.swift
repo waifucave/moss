@@ -66,6 +66,8 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// A plugin was installed from a terminal: its card is no bot's and no session's.
+        case looseCard
         /// Paired; the one card waiting is the engine's with no internet.
         case noInternet
         /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
@@ -616,6 +618,9 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .looseCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.looseCard]
         case .noInternet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.noInternetCard]

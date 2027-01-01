@@ -111,6 +111,7 @@ public struct AppLaunch {
             case "tallCardChat": l.scenario = .tallCardChat
             case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
+            case "looseCard": l.scenario = .looseCard
             case "noInternet": l.scenario = .noInternet
             case "modelRefused": l.scenario = .modelRefused
             case "botLimit": l.scenario = .botLimit

@@ -513,6 +513,11 @@ public enum SampleData {
              options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
 
     /// The card with no internet, as the engine makes it (core/src/local-model/card.ts): its title, one sentence, Wait and Allow.
+    public static let looseCard = Card(id: "card_loose0001", kind: "plugin-ok", computer: computerName, origin: "user",
+             issuedAt: ago(20), expiresAt: Int64.max, hash: String(repeating: "e", count: 64),
+             fields: ["title": .text("Allow the plugin Harbour?"), "source": .code("~/plugins/harbour", language: nil)],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
+
     public static let noInternetCard = Card(id: "card_offl0001", kind: "change", session: "s_alpha", bot: "alpha", origin: "user",
              issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "f", count: 64),
              fields: ["title": .text("No internet. Use the local model instead?"), "what": .text("LFM3-VL 2B answers until the connection is back.")],

@@ -59,18 +59,18 @@ class NotificationsTest {
     }
 
     @Test fun aCardOfNoChatShowsItselfOverThePageAndGoesOnceAnswered() {
-        val loose = SampleData.providerConsentCard.copy(id = "card_loose", bot = null, session = null)
+        val loose = SampleData.looseCard
         val waiting = androidx.compose.runtime.mutableStateOf(listOf(SampleData.noInternetCard, loose))
         val client = object : com.waifucave.moss.phone.client.EngineClient by FakeEngineClient(Scenario.idle) { override suspend fun cards() = waiting.value }
         val cards = CardsModel(client, PhoneApp.moss, now = { SampleData.now })
         runBlocking { cards.load() }
-        assertEquals(listOf("card_loose"), cards.loose.map { it.id })
+        assertEquals(listOf(loose.id), cards.loose.map { it.id })
         var opened: String? = null
         compose.setContent { MossTheme(dark = false) { LooseCardLine(cards, covered = false, open = { opened = it.id }) { androidx.compose.material3.Text("the page") } } }
         compose.waitForIdle()
         compose.onNodeWithText("the page").assertIsDisplayed()
         compose.onNodeWithTag("loose-card").assertIsDisplayed().performClick()
-        assertEquals("card_loose", opened)
+        assertEquals(loose.id, opened)
         // A bot's own card stands in its conversation alone.
         waiting.value = listOf(SampleData.noInternetCard)
         runBlocking { cards.load() }

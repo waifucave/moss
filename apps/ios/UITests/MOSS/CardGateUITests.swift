@@ -220,6 +220,19 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A card that is no bot's shows itself over the chat; a press opens it, and answered it is gone.
+    func testACardOfNoChatShowsItselfAndOpens() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "looseCard", "-open", "alpha"])
+        let line = app.buttons["loose-card"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 20), "the card shows itself over the chat")
+        line.tap()
+        let deny = app.buttons["Deny"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 10), "the press opens it")
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        app.terminate()
+    }
+
     func testTheProviderConsentCardDrawsItsProvider() throws {
         let app = launch(["-screen", "cards", "-scenario", "providerConsent"])
         openLine(app, "Use your stored key for Alpha?")
