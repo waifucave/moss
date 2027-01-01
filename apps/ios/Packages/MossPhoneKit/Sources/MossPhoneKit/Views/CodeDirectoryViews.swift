@@ -328,8 +328,8 @@ struct UsageList: View {
         .task(id: [computer ?? "", String(days), group.rawValue]) {
             next = nil; cursor = nil; rows = []; amounts = nil; models = nil; plans = nil; names = [:]; own = [:]; services = [:]
             loading = true; failed = false
-            let first = seen.insert(computer ?? "").inserted
-            async let p = try? client.planUsage(on: computer, opened: first)
+            let opening = seen.insert(computer ?? "").inserted
+            async let p = try? client.planUsage(on: computer, opened: opening)
             async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group.rawValue, bot: nil)
             async let m = group == .model ? nil : (try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.model.rawValue, bot: nil))
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)
