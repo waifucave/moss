@@ -485,6 +485,17 @@ describe("the new session page", () => {
     expect(d.of("agent.clone")).toEqual([{ computer: "Studio", repo: "acme/shop" }]);
   }, 10_000);
 
+  test("a clone that couldn't be stopped says why", async () => {
+    const d = door({ "agent.cloneStatus": () => ({ state: "cloning" }), "agent.cloneStop": () => ({ refused: { about: "clone", why: "Studio didn't answer." } }) });
+    show(d);
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search folders and repositories" }), { target: { value: "https://github.com/acme/shop.git" } });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Clone acme/shop" }));
+    fireEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: "Stop" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Studio didn't answer.");
+    expect(d.of("agent.cloneStop")).toEqual([{ computer: "Studio", clone: "k1" }]);
+  });
+
   test("a refusal says why, marks what it is about and keeps the words; the next send uses the fresh token", async () => {
     let n = 0;
     const d = door({ "agent.start": () => (n++ === 0 ? { refused: { about: "worktree", why: "That branch is open elsewhere.", folder: { token: "again", name: "web-app" } } } : { session: "s2" }) });

@@ -1,4 +1,4 @@
-import { saidWords } from "@waifucave/moss-plugin-sdk/ui";
+import { errorWords, saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { windowText } from "./window-text";
 // The slash menu's rules, apart from the DOM: when a line is a command line, which commands it matches, the name each
 // shows under, and how the rest of the line becomes the command's args.
@@ -181,6 +181,11 @@ export function resultText(result: unknown, max = RESULT_MAX): string {
   }
   const line = text.replace(/\s+/g, " ").trim() || windowText("moss.composer.dynamic.done");
   return line.length > max ? line.slice(0, max).replace(/[\uD800-\uDBFF]$/, "") : line;
+}
+
+/** Why a choice wasn't taken: the engine's or the agent's own sentence where it gave one, else ours. */
+export function reasonOr(err: unknown, ours: string): string {
+  return err instanceof Error && /^(?:[A-Za-z]*Error: )?(?:[a-z][A-Za-z]*(?:\.[A-Za-z]+)+: )?[\p{Lu}“"][^\n]{3,300}\.$/u.test(err.message.trim()) ? errorWords(err) : ours;
 }
 
 /** Why a run was refused, in the core's or the app's own words, without the transport's prefix. */
