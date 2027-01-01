@@ -2299,6 +2299,23 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(bots.map(\.id), ["cedar"])
     }
 
+    /// The same over and over, with several that ask at once: between any two of its steps the switch may be asked something.
+    func testTheChosenOneIsDialledHoweverOftenThePageAsks() async throws {
+        for round in 0..<40 {
+            let (c, off, on, _) = twoPaired()
+            off.conn.linkState = .down
+            off.closesIn = .milliseconds(round % 5)
+            _ = await c.pairedComputer
+            let pages = (0..<4).map { n in Task { while !Task.isCancelled { if n % 2 == 0 { _ = await c.linkReach() } else { _ = await c.pairedComputer }; await Task.yield() } } }
+            _ = try await c.selectHost(id: "b")
+            for page in pages { page.cancel(); await page.value }
+            XCTAssertEqual(off.connects, 1, "round \(round): the environment that was left isn't dialled again")
+            XCTAssertEqual(on.connectedTo, ["c_on"], "round \(round)")
+            let reach = await c.linkReach()
+            XCTAssertEqual(reach, .up, "round \(round)")
+        }
+    }
+
     /// A link that was still being opened when the person chose another environment is let go.
     func testALinkThatOpensLateToTheEnvironmentThatWasLeftIsLetGo() async throws {
         let (c, off, on, _) = twoPaired()
