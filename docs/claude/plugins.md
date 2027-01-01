@@ -60,7 +60,7 @@ For makers: [where-it-runs.md](../../packages/plugin-sdk/docs/where-it-runs.md).
 
 ## Marks on a plugin's own tools
 
-A `host` server's tool may ask five things of the engine through MCP `_meta` (`runtime-sdk/turn-loop/plugin-extras.ts`). A connector's or a command's server gets none of them.
+A `host` server's tool may ask five things of the engine through MCP `_meta` (`runtime-sdk/turn-loop/plugin-extras.ts`). A connector's or a command's server gets none of them. Such a tool runs on the session's own environment, also while the session is attached elsewhere: its marks, its card and its cost are kept there alone. So it has no `saveTo` and no `place`, and its server isn't `perComputer`.
 
 - A handed file (`resource_link`) marked `moss/output` goes to the calling session's outputs folder, under a name the engine picks; nothing is written over. A picture also reaches the model, made small. It is never lost: moved there (which takes no room), and where that fails it waits in the plugin's temporary folder as `held~<session>~<name>`, which the clearing at start leaves, until it can be put there (`computers/held-files.ts`).
 - `moss/spend` `{ provider, model, usd? }` is written to the ledger the Usage page reads (`moss.db`), per session and bot, as the plugin's estimate; no `usd`, unknown. Make the request `moss/spend` with the call's `requestId` before the money is asked for, and ask for none without its answer: the ledger then has it as an estimate, which neither a crash nor a stop loses, until the result's `moss/spend` says the sum; `{ "none": true }` there takes it out. An answer that comes just after a stop is still taken: its files are kept and shown in the conversation.
