@@ -1408,7 +1408,7 @@ export class LocalHolder implements Holder {
     await this.#mkdirs(dst.root, dirname(dst.real), to);
     try {
       // A new name too: the file just written beside it is what a scanner looks at then.
-      const replacing = call.replace === true && !sameName && src.st?.isFile() === true ? to : undefined;
+      const replacing = call.replace === true && !sameName && (src.st?.isFile() === true || dst.exists) ? to : undefined;
       const rename = (still?: () => Promise<void>) => this.#rename(src, dst, from, replacing, still);
       if (call.was !== undefined) await replaceUnchanged(dst.real, call.was, rename);
       else {
@@ -1432,7 +1432,7 @@ export class LocalHolder implements Holder {
     const at = this.#at();
     try {
       if (at) at.rename(src.root, this.#rel(src.root, src.real), dst.root, this.#rel(dst.root, dst.real), from);
-      else if (replacing !== undefined && this.os === "windows") await this.#renameOver(src.real, dst.real, replacing, still);
+      else if (replacing !== undefined && this.os === "windows") await this.#renameOver(src.real, dst.real, replacing, src.st?.isFile() === true, still);
       else await fsp.rename(src.real, dst.real);
     } catch (e) {
       // Only another disk is copied over (a folder not empty, replaced, is the OS's refusal as it stands).
@@ -1456,8 +1456,10 @@ export class LocalHolder implements Holder {
     return { platform: this.os === "windows" ? "win32" : "linux", ...(this.#o.renameWaits ? { waits: this.#o.renameWaits } : {}), ...(this.#o.holdersOf ? { holders: this.#o.holdersOf } : {}) };
   }
 
-  async #renameOver(from: string, to: string, shown: string, still?: () => Promise<void>): Promise<void> {
-    await whileHeld(to, () => fsp.rename(from, to), { doing: "tree: replacing", from, io: this.#heldIo(), ...(still ? { again: still } : {}) })
+  async #renameOver(from: string, to: string, shown: string, file: boolean, still?: () => Promise<void>): Promise<void> {
+    // (A folder isn't opened for writing: whether one may be replaced only the rename says.)
+    const io = { ...this.#heldIo(), ...(file ? {} : { look: async () => {} }) };
+    await whileHeld(to, () => fsp.rename(from, to), { doing: "tree: replacing", from, io, ...(still ? { again: still } : {}) })
       .catch((e: unknown) => {
         // (A read-only file or an access list, not a file that is open: said of the file itself, never of the new one beside it.)
         if (this.os === "windows" && isTransientRenameError(e)) throw new ContractError("refused", `this environment refused ${shown}`, { errno: (e as NodeJS.ErrnoException).code });

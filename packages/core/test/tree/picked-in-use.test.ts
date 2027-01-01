@@ -89,6 +89,7 @@ describe("a save over a picked file that is open elsewhere (the system's answers
     const no = await p.save("NEW");
     expect([no?.code, no?.message, no?.detail?.reason]).toEqual(["refused", TODAY, "unwritable"]);
     expect([s.waited, p.holds(), p.temps()]).toEqual([[], "OLD", []]);
+    expect(s.lines).toEqual([expect.stringContaining("was refused (EPERM): it may not be written there")]);
     shut = false;
     expect(await p.save("NEW")).toBeUndefined();
     expect(p.holds()).toBe("NEW");

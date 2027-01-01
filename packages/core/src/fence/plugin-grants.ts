@@ -411,7 +411,9 @@ export function grantFiles(grants: PluginGrants, held: Partial<HeldIo> = {}) {
           });
         },
         async abort() {
-          try { await whileHeld(temp, () => unlink(temp), { doing: "picked file: removing the new file", io: held }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+          // (Less than a second more: the person is waiting to hear that it wasn't saved, and a plugin's call ends after ten.)
+          const io = { ...held, waits: (held.waits ?? heldIo.waits).slice(0, 5) };
+          try { await whileHeld(temp, () => unlink(temp), { doing: "picked file: removing the new file", io }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
         },
       };
     },

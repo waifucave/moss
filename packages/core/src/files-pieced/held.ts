@@ -77,7 +77,10 @@ export async function whileHeld<T>(path: string, step: () => Promise<T>, o: Held
       let seen = await ask(path);
       // Not there yet: nobody has it open, so it is the new file beside it, or the folder takes no file.
       if (seen === "ENOENT") seen = o.from === undefined ? "EPERM" : await ask(o.from);
-      if (seen === "EPERM" || seen === "EACCES") throw e;
+      if (seen === "EPERM" || seen === "EACCES") {
+        io.log(`${o.doing} ${path} was refused (${codeOf(e)}): it may not be written there; not tried again`);
+        throw e;
+      }
       const last = i >= io.waits.length;
       if (i === 0 || last) {
         const found = who();
