@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class PhotoPicksTests: XCTestCase {
     /// A library whose photos come when the test says so.
-    private final class Library {
+    @MainActor private final class Library {
         private var waits: [String: CheckedContinuation<Data?, Never>] = [:]
         private(set) var asked: [String] = []
         func fetch(_ photo: PickedPhoto, _: PhotoFetch) async -> Data? {
