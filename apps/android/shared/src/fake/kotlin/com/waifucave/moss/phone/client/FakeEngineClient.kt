@@ -107,7 +107,7 @@ class FakeEngineClient(
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
-        unlockScreen, unlockKept, unlockWrong,
+        unlockScreen, unlockKept, unlockWrong, macosAsks, macosStays,
         /** What a bot proposes to connect: one in its conversation, and all of them. */
         connect,
         connectAll,
@@ -265,6 +265,10 @@ class FakeEngineClient(
                 "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
                 apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("who"), change = SettingChange.yes,
                 choices = listOf("who" to "Juniper, Notes", "bot:juniper" to "Remove Juniper", "session:s_notes" to "Remove Notes").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) }),
+            SettingsEntry("opensky:question.who", "opensky", "May answer macOS",
+                "You chose Always allow on their card. They answer macOS's questions on Studio without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("who"), change = SettingChange.yes,
+                choices = listOf("who" to "Juniper", "bot:juniper" to "Remove Juniper").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) }),
             SettingsEntry("opensky:unlock", "opensky", "Password to unlock this Mac", "Kept on Studio alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
                 apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("kept"), change = SettingChange.yes,
                 choices = listOf(SettingChoice(SettingValue.Text("kept"), "Kept"), SettingChoice(SettingValue.Text("removed"), "Delete"))),
@@ -432,6 +436,8 @@ class FakeEngineClient(
                 cardList = mutableListOf(if (scenario == Scenario.unlockWrong)
                     card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.changedPassword))) else card)
             }
+            Scenario.macosAsks -> cardList = mutableListOf(SampleData.questionCard)
+            Scenario.macosStays -> cardList = mutableListOf(SampleData.questionStaysCard)
             Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
             Scenario.connectThere -> {
                 cardList = mutableListOf(SampleData.setUpThereCard)

@@ -147,6 +147,23 @@ export function appCardsAt(now: number): Card[] {
   ];
 }
 
+/** A question of macOS that a bot needs answered (engine: approvals/question-card.ts): asked, asked again right after "Always allow" for its own answer, and
+ *  where macOS took no press from a program. */
+export function questionCardsAt(now: number): Card[] {
+  const card = (bot: string, name: string, state: "asks" | "given" | "stays"): Card => {
+    const title = state === "stays" ? "Press it at the Mac" : "Answer macOS on Studio?";
+    return sealedCard({
+      id: `card_${bot}_macos`, kind: "tool", access: "foreground", accessRow: "opensky:system-question", computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
+      fields: { ...(state === "stays" ? {} : { reason: { type: "text", text: `${name}: “I need it to run the tests you asked for.”` } }), detail: { type: "text", text: "macOS: “claude” is an app downloaded from the Internet. Are you sure you want to open it?" }, title: { type: "text", text: title }, computer: { type: "text", text: "Studio" } },
+      options: state === "stays" ? [{ id: "ok", kind: "deny", label: "OK" }] : [{ id: "b0", kind: "approve", label: "Cancel" }, { id: "b1", kind: "approve", label: "Open" }, ...(state === "given" ? [] : [{ id: "always", kind: "approve", label: "Always allow" }]), { id: "no", kind: "deny", label: "Not now" }],
+      say: { ask: title, labels: { title: "Request", computer: "Environment", reason: "Why", detail: "macOS asks" }, said: ["computer", "title"], title, acts: ["detail", "reason"],
+        ...(state === "asks" ? { always: `Always allow counts for ${name} on Studio. MOSS can then open programs and give them access to this Mac without asking you.` } : {}),
+        line: state === "stays" ? "macOS wants this pressed at the Mac itself. The question is still on Studio's screen." : state === "given" ? `${name} may answer macOS on Studio from now on. Choose the answer to this question yourself.` : `${name} wants the answer “Open”.` },
+    } as Omit<Card, "hash">);
+  };
+  return [card("juniper", "Juniper", "asks"), card("kite", "Kite", "given"), card("cobalt", "Cobalt", "stays")];
+}
+
 /** A locked Mac that three bots need (engine: approvals/unlock-card.ts): asked for the first time, with a password kept already, and back after the kept one no longer fits. */
 export const UNLOCK_KEPT = "card_kite_unlock";
 export function unlockCardsAt(now: number): Card[] {

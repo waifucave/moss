@@ -96,9 +96,20 @@ private let downloadLines = [
     "It can't be saved in {0}. See whether that disk works and MOSS may write there.",
 ]
 
-/// What the environment says on a card that asks to unlock its screen, and of its two rows in Settings: each line is known whole, by its fixed parts, and the
+/// What the environment says on a card that asks to unlock its screen or about a question of macOS there, and of their rows in Settings: each line is known whole, by its fixed parts, and the
 /// names in it stay as they are. The one about "this session" stands before the one with a bot's name.
 private let unlockLines = [
+    "Always allow counts for {0} on {1}. MOSS can then open programs and give them access to this Mac without asking you.",
+    "{0} may answer macOS on {1} from now on. Choose the answer to this question yourself.",
+    "macOS wants this pressed at the Mac itself. The question is still on {0}'s screen.",
+    "macOS's question on {0} changed in the meantime.",
+    "macOS's question on {0} is no longer open.",
+    "Something lies over macOS's question on {0}.",
+    "{0} is locked, with macOS's question behind the lock.",
+    "MOSS can't tell whether the answer was pressed on {0}.",
+    "Answer macOS on {0}?",
+    "{0} wants the answer “{1}”.",
+    "You chose Always allow on their card. They answer macOS's questions on {0} without asking you: MOSS can then open programs and give them access to this Mac. Passwords stay yours.",
     "Always allow counts for this session on {0}.",
     "Always allow counts for {0} on {1}.",
     "{0} needs {1}'s screen, and it is locked. MOSS types your password and locks {2} again when {3} is done.",
@@ -120,12 +131,12 @@ func unlockWords(_ said: String) -> String {
     }
     return phoneText(said)
 }
-let unlockRows: Set<String> = ["opensky:unlock", "opensky:unlock.who"]
+let unlockRows: Set<String> = ["opensky:unlock", "opensky:unlock.who", "opensky:question.who"]
 
 /// A choice of one of the environment's settings, as this phone says it.
 func choiceWords(_ setting: String, _ said: String) -> String {
-    // Who may unlock a Mac: their names, and "Remove" with one.
-    if setting == "opensky:unlock.who" { return said.hasPrefix("Remove ") ? phoneText("Remove {0}", String(said.dropFirst(7))) : said }
+    // Who may unlock a Mac, or answer macOS there: their names, and "Remove" with one.
+    if setting == "opensky:unlock.who" || setting == "opensky:question.who" { return said.hasPrefix("Remove ") ? phoneText("Remove {0}", String(said.dropFirst(7))) : said }
     guard setting == "model.localFiles" else { return phoneText(said) }
     for line in downloadLines {
         let fixed = line.replacingOccurrences(of: "{1}", with: "{0}").components(separatedBy: "{0}")
@@ -242,6 +253,13 @@ extension CardOption {
             return phoneText(label)
         default: return label
         }
+    }
+}
+
+extension Card {
+    /// A button of macOS's own question (`QUESTION_BUTTON_ID` in the engine's protocol) keeps macOS's word for it, in any language.
+    func phoneLabel(of option: CardOption) -> String {
+        accessRow == AccessAbout.questionRow && option.id.wholeMatch(of: /b[0-5]/) != nil ? option.label : option.phoneLabel
     }
 }
 

@@ -267,6 +267,7 @@ enum AlertCatalog {
         ("Open ", " again?", "{a}を開き直しますか？"),
         ("Sign ", " out?", "{a}からログアウトしますか？"),
         ("Connect ", "?", "{a}を接続しますか？"),
+        ("Answer macOS on ", "?", "{a}でmacOSの質問に答えますか？"),
         ("Unlock ", "?", "{a}のロックを解除しますか？"),
         ("Set up ", "?", "{a}を設定しますか？"),
         ("Start ", "?", "{a}を開始しますか？"),

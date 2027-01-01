@@ -40,6 +40,26 @@ class AccessCardTest {
         assertEquals("9", appLetterOf("  9 to 5")); assertEquals("?", appLetterOf("…"))
     }
 
+    /** A question of macOS (`approvals/question-card.ts`): the bot's words, macOS's in a box of their own, every answer in view, and the tapped one is the answer. */
+    @Test fun aQuestionOfMacOSStandsApartFromTheBotsWordsAndEachOfItsButtonsAnswers() {
+        val card = SampleData.questionCard
+        val about = card.about()!!
+        assertEquals("Answer macOS on Studio?", about.question)
+        assertEquals(listOf("Alpha: “I need it to run the tests you asked for.”"), about.open)
+        assertEquals("“claude” is an app downloaded from the Internet. Are you sure you want to open it?", about.asks)
+        assertEquals(AppMarkKind.Question, about.mark)
+        assertEquals(emptyList<String>(), about.lines)
+        assertEquals(listOf("ok"), SampleData.questionStaysCard.also { assertNull(it.about()!!.reach) }.options.map { it.id })
+        val pressed = mutableStateOf<CardOption?>(null)
+        compose.setContent { MossTheme(false) { CompositionLocalProvider(LocalNow provides SampleData.now) { CardView(card, busy = false, note = null, onAnswer = { pressed.value = it }, onSettle = {}) } } }
+        compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
+        for (said in listOf(about.does!!, about.open[0], "macOS asks", about.asks!!, about.reach!!)) compose.onNodeWithText(said).assertIsDisplayed()
+        for (option in card.options) {
+            compose.onNodeWithText(option.label).performClick(); compose.waitForIdle()
+            assertEquals(option, pressed.value)
+        }
+    }
+
     @Test fun anyOtherCardAndABrokenOneKeepTheOrdinaryDrawing() {
         assertNull(SampleData.startAgentCard.about())
         assertNull(app.copy(options = emptyList()).about())

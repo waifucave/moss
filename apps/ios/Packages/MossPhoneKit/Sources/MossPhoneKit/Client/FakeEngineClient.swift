@@ -97,6 +97,7 @@ public actor FakeEngineClient: EngineClient {
         case appAccessAll
         /// A locked Mac that Alpha needs: with the password's field, with one kept, and back after a wrong one.
         case unlockScreen, unlockKept, unlockWrong
+        case macosAsks, macosStays
         /// What a bot proposes to connect: one in its conversation, and all of them.
         case connect
         case connectHistory
@@ -702,6 +703,9 @@ public actor FakeEngineClient: EngineClient {
             if scenario == .unlockWrong { card.fields["reason"] = .text("The password kept on Delta is no longer right. Nothing was typed. Enter it again.") }
             cardList = [card]
             unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: true, kept: true, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
+        case .macosAsks, .macosStays:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [scenario == .macosAsks ? SampleData.questionCard : SampleData.questionStaysCard]
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]

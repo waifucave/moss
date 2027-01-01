@@ -68,7 +68,7 @@ export function questionRequest(q: QuestionCard, who: UnlockAsker, computer: str
     words: {
       title, labels: { reason: "Why", detail: "macOS asks" },
       ...(ended !== undefined ? { line: ended[1] } : q.given === true ? { line: `${named} may answer macOS on ${place} from now on. Choose the answer to this question yourself.` }
-        : { says: `wants the answer “${q.wants}”`, ...(q.may === true ? {} : { always: `Always allow counts for ${named} on ${place}. MOSS can then open programs and give them access to this Mac without asking you.` }) }),
+        : { line: `${named} wants the answer “${line(q.wants)}”.`, ...(q.may === true ? {} : { always: `Always allow counts for ${named} on ${place}. MOSS can then open programs and give them access to this Mac without asking you.` }) }),
     },
   };
 }

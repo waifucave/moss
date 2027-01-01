@@ -434,6 +434,7 @@ internal object NoticeCatalog {
         Triple("Open ", " again?", "{a}を開き直しますか？"),
         Triple("Sign ", " out?", "{a}からログアウトしますか？"),
         Triple("Connect ", "?", "{a}を接続しますか？"),
+        Triple("Answer macOS on ", "?", "{a}でmacOSの質問に答えますか？"),
         Triple("Unlock ", "?", "{a}のロックを解除しますか？"),
         Triple("Set up ", "?", "{a}を設定しますか？"),
         Triple("Start ", "?", "{a}を開始しますか？"),

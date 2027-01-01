@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.CardOption
+import com.waifucave.moss.phone.model.QUESTION_ROW
 import com.waifucave.moss.phone.model.SealedValue
 import com.waifucave.moss.phone.model.UNLOCK_ROW
 import com.waifucave.moss.phone.vm.ARM_MS
@@ -46,13 +47,18 @@ data class AccessAbout(
     val does: String? = null,
     /** What the engine wants read before the answer (`Card.say.acts`): in view under the sentence. */
     val open: List<String> = emptyList(),
+    /** What macOS asks, in its own words, on a card about a question of its: in a box of its own, apart from what the bot and MOSS say. */
+    val asks: String? = null,
+    /** What "Always allow" would do, on such a card: in view under that box. */
+    val reach: String? = null,
 )
-enum class AppMarkKind { App, Pointer, Browser, Lock }
+enum class AppMarkKind { App, Pointer, Browser, Lock, Question }
 
 const val MOUSE_ROW = "opensky:foreground"
 const val OWN_BROWSER_ROW = "opensky:browser-extension"
 fun appMarkOf(row: String?, access: String? = null): AppMarkKind = when {
     row == UNLOCK_ROW -> AppMarkKind.Lock
+    row == QUESTION_ROW -> AppMarkKind.Question
     access == "foreground" || row == MOUSE_ROW -> AppMarkKind.Pointer
     row == OWN_BROWSER_ROW -> AppMarkKind.Browser
     else -> AppMarkKind.App
@@ -69,8 +75,11 @@ fun Card.about(): AccessAbout? {
     val service = listOf("Connect ", "Set up ").firstOrNull { question.startsWith(it) }?.let { question.removePrefix(it) }
     val line = say?.line
     val acts = if (line == null) emptyList() else say?.acts.orEmpty()
-    // Who may open a whole Mac without a card stands in view, and not behind a control.
-    val locked = accessRow == UNLOCK_ROW && line != null
+    // Who may open a whole Mac, or answer macOS on it, without a card stands in view, and not behind a control.
+    val ofMac = accessRow == QUESTION_ROW && line != null
+    val locked = ofMac || (accessRow == UNLOCK_ROW && line != null)
+    val always = if (locked) say?.always?.ifBlank { null } else null
+    val asks = if (ofMac) words("detail")?.removePrefix("macOS: ") else null
     val lines = buildList {
         if ("reason" !in acts) words("reason")?.let { add(it) }
         // Whatever else the engine sent and didn't say yet, under its own heading.
@@ -80,7 +89,7 @@ fun Card.about(): AccessAbout? {
         if (line != null) say?.words?.ifBlank { null }?.let { add(it) }
     }
     return AccessAbout(say?.title ?: question, lines, appMarkOf(accessRow, access), if (service != null) appLetterOf(service) else if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "",
-        does = line ?: words("what"), open = acts.mapNotNull(::words) + listOfNotNull(if (locked) say?.always?.ifBlank { null } else null))
+        does = line ?: words("what"), open = acts.filter { !ofMac || it != "detail" }.mapNotNull(::words) + listOfNotNull(always.takeIf { !ofMac }), asks = asks, reach = always.takeIf { ofMac })
 }
 
 /** In dp: a phone lower than this hasn't the room for the password and three answers under each other. */
@@ -101,6 +110,7 @@ fun AppMark(icon: ByteArray?, mark: AppMarkKind, letter: String, size: Dp = 40.d
             AppMarkKind.Pointer -> Icon(MossIcon.Pointer.vector, null, tint = c.text, modifier = Modifier.size(size * 0.56f))
             AppMarkKind.Browser -> BrowserMark(size)
             AppMarkKind.Lock -> Icon(MossIcon.Lock.vector, null, tint = c.text, modifier = Modifier.size(size * 0.56f))
+            AppMarkKind.Question -> Icon(MossIcon.Question.vector, null, tint = c.text, modifier = Modifier.size(size * 0.56f))
         }
     }
 }
@@ -134,8 +144,8 @@ internal fun AccessCard(
     val first = card.options.filter { !it.more }.ifEmpty { card.options }
     val rest = if (first.size == card.options.size) emptyList() else card.options.filter { it.more }
 
-    // A line of the engine's: on a card that asks to unlock a screen it is said in the phone's language.
-    fun line(text: String) = Sealed.visible(if (unlock) unlockWords(text) else text)
+    // A line of the engine's: on a card that asks to unlock a screen, or about a question of macOS, it is said in the phone's language.
+    fun line(text: String) = Sealed.visible(if (unlock || about.mark == AppMarkKind.Question) unlockWords(text) else text)
     val button: @Composable (CardOption, Modifier) -> Unit = { option, m ->
         val quiet = option.kind == CardOption.Kind.deny
         val yes = unlock && option.kind == CardOption.Kind.approve
@@ -152,8 +162,8 @@ internal fun AccessCard(
                 }
             }
         }
-        val label = Sealed.visible(option.phoneLabel)
-        val said = Modifier.semantics { contentDescription = if (unlock) label else option.phoneLabel; stateDescription = if (quiet) phoneText("Refuses this request") else phoneText("Approves this request") }
+        val label = Sealed.visible(card.phoneLabelOf(option))
+        val said = Modifier.semantics { contentDescription = if (unlock) label else card.phoneLabelOf(option); stateDescription = if (quiet) phoneText("Refuses this request") else phoneText("Approves this request") }
         val padding = if (unlock) PaddingValues(horizontal = 16.dp, vertical = 8.dp) else ButtonDefaults.ContentPadding
         FilledTonalButton(press, m.then(said), enabled = ready, colors = answerColours(accent, quiet), contentPadding = padding) { Text(label, style = MossType.chat) }
     }
@@ -164,7 +174,18 @@ internal fun AccessCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (titled) Text(line(about.question), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
                 about.does?.let { Text(line(it), style = MossType.chat, color = c.text) }
-                for (said in if (about.does == null) about.lines else about.open) Text(line(said), style = MossType.footnote, color = c.quiet)
+                for (said in if (about.does == null) about.lines else if (about.asks != null) emptyList() else about.open) Text(line(said), style = MossType.footnote, color = c.quiet)
+            }
+        }
+        // The bot's own words, macOS's in their box, and what "Always allow" would do. (The bot's words and macOS's stay as they are, in any language.)
+        about.asks?.let { asks ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (said in about.open) Text(Sealed.visible(said), style = MossType.footnote, color = c.quiet)
+                Column(Modifier.fillMaxWidth().background(c.text.copy(alpha = 0.06f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 10.dp).testTag("macos-asks"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(phoneText("macOS asks"), style = MossType.footnote.copy(fontWeight = FontWeight.SemiBold), color = c.quiet)
+                    Text(Sealed.visible(asks), style = MossType.chat, color = c.text)
+                }
+                about.reach?.let { Text(line(it), style = MossType.footnote, color = c.quiet) }
             }
         }
         refusal?.let { Text(phoneText(it), style = MossType.footnote, color = c.quiet) }
@@ -200,7 +221,7 @@ internal fun AccessCard(
         if (largeText()) {
             toggle()
             first.forEach { button(it, Modifier.fillMaxWidth()) }
-        } else if (unlock && first.size > 2 && LocalConfiguration.current.screenHeightDp < SHORT_SCREEN) {
+        } else if ((unlock || about.asks != null) && first.size > 2 && LocalConfiguration.current.screenHeightDp < SHORT_SCREEN) {
             // On a short screen those that fit beside each other share a row, so "Not now" stays in view too.
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // (Each as wide as its words: in equal parts of a row "Always allow" would break.)

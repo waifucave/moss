@@ -103,6 +103,8 @@ public struct AppLaunch {
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
             case "unlockScreen": l.scenario = .unlockScreen
+            case "macosAsks": l.scenario = .macosAsks
+            case "macosStays": l.scenario = .macosStays
             case "unlockKept": l.scenario = .unlockKept
             case "unlockWrong": l.scenario = .unlockWrong
             case "browserAsks": l.scenario = .browserAsks

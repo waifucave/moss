@@ -17,6 +17,7 @@ Everything that needs the person's yes goes through one place, the approval brok
 | What the person set for each tool | `approvals/tool-permissions.ts`, `approvals/tool-settings.ts` |
 | Which apps a bot may use | `approvals/app-access.ts` |
 | Unlocking a locked Mac: the card, and who needs none | `approvals/unlock-card.ts`, `approvals/screen-lock.ts`, `approvals/unlock-always.ts` |
+| A question of macOS a bot needs answered | `approvals/question-card.ts`, `approvals/system-question.ts`, `approvals/unlock-always.ts` (`<home>/rules/question-always.json`) |
 | Drawing a card so that no plugin can read or press it | `apps/desktop/src/main/sealed.ts`, `apps/moss/src/main/sealed.ts` |
 | How a plugin styles and places one | [the SDK's cards page](../../packages/plugin-sdk/docs/cards.md) |
 
@@ -44,10 +45,29 @@ Work that touches two environments is judged at the stricter of their levels.
 - A plugin's OK, a sign-in link, the use of the person's own browser.
 - A path the fence protects. Writing where a file would run later outside the sandbox (shell start files, login items) is refused without a card.
 - An app a bot hasn't used before, until the person picks "Always allow".
-
 - Unlocking a locked Mac, until the person picks "Always allow" on that bot's or session's card. It counts for that one alone; Settings only takes it away.
+- A question of macOS that a bot needs answered, until the person picks "Always allow" on that bot's card. Bots only, a coding session never. It counts for that one alone; Settings only takes it away.
 
-These offer no saved "always", except the app's and the unlocking's.
+These offer no saved "always", except the app's, the unlocking's and the question's.
+
+## A question of macOS
+
+"“claude” is an app downloaded from the Internet. Are you sure you want to open it?", "“X” would like to access the camera." A bot reads it, calls `cua.systemQuestion(...)` with the button it needs and why, and goes on. Nothing is pressed by that.
+
+- **The card** says which bot, why in its own words, and apart from that what macOS asks with its buttons as macOS names them. None is drawn as the one to press. A tap presses that button once. "Not now" holds for that question until the person writes to the bot again.
+- **Before the press** OpenSky's driver, which runs in MOSS Screen, looks again: the same window, program, words and buttons, with nothing over the button. Otherwise nothing is pressed and a card says so.
+- **"Always allow"** is for that one bot, its routines and copies included. It answers no question: the card is back without it, for the present one. From then on the bot chooses the button itself, with the same look and the same one press. In a turn a message from outside began, in which the person said nothing, the card comes all the same.
+- **Never**, with "Always allow" either: a question with something to type in, one for Touch ID, MOSS's own permissions, and anything a coding session wants. Those keep OpenSky's refusal.
+- **The transcript** has it in words: what macOS asked and which button.
+
+**What macOS keeps for the person at the Mac.** Apple publishes no list of the questions that take no press from a program. What its documents say:
+
+- Apps the person allowed under Accessibility may press for them ([WWDC 2019, session 701](https://developer.apple.com/videos/play/wwdc2019/701/)). MOSS Screen is one. Some authorization dialogs find such presses out and refuse them ([WWDC 2018, session 702](https://developer.apple.com/videos/play/wwdc2018/702/)); which ones isn't said.
+- Accessibility, Screen Recording, Input Monitoring and Full Disk Access are switched on in System Settings. Their questions only lead there ([Apple Platform Security](https://support.apple.com/guide/security/secddd1d86a6/web), [screen recording](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac)).
+- An app macOS couldn't check opens only with "Open Anyway" under Privacy & Security, in System Settings ([Apple Support](https://support.apple.com/en-us/102445)). Its question has "Done" and "Move to Trash".
+- System and kernel extensions need an administrator ([deployment guide](https://support.apple.com/guide/deployment/depa5fb8376f/web)).
+
+Any other question is pressed once. If it still stands, a card says "macOS wants this pressed at the Mac itself", and nothing else is tried. On GitHub's Macs (macOS 15 and 26) the contacts question and the one about an unchecked download both took the press (OpenSky's `scripts/crash-alert/run.mjs`).
 
 ## What each tool may do
 
