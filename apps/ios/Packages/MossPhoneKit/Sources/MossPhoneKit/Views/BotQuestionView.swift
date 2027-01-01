@@ -8,10 +8,10 @@ struct BotQuestionView: View {
     @State private var run: QuestionRun
     private let asker: String
 
-    init(question: AskQuestion, asker: String, kept: QuestionWork? = nil, onKeep: ((QuestionWork) -> Void)? = nil, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: @escaping (AskQuestion) async -> Bool) {
+    init(question: AskQuestion, asker: String, kept: QuestionWork? = nil, onKeep: ((QuestionWork) -> Void)? = nil, onResize: (() -> Void)? = nil, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: @escaping (AskQuestion) async -> Bool) {
         self.asker = asker
         let run = QuestionRun(question, kept: kept, onKeep: onKeep, onSubmit: onSubmit, onSkip: onSkip)
-        run.cards = true
+        run.cards = true; run.onResize = onResize
         _run = State(initialValue: run)
     }
 

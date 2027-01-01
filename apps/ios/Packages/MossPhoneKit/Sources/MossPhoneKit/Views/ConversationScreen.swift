@@ -39,6 +39,8 @@ public struct ConversationScreen: View {
     /// The message under the eye stays there while earlier ones go in above it.
     @State private var keptPlace = KeptPlace()
     @State private var endVisible = false
+    /// The bubble of the running turn is in sight.
+    @State private var statusVisible = false
     private var movement: Animation? { reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2) }
     /// How the end is followed: in a bot's conversation it is there at once, and the bubbles make room by themselves (`MessageMotion`).
     private var following: Animation? { topBot == nil ? movement : nil }
@@ -84,34 +86,58 @@ public struct ConversationScreen: View {
         guard busy, topBot != nil else { return busy }
         return model.stepLine != nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
     }
+    /// The computer it uses now, for the thinking bubble to close round; a press opens it beside the chat or over the whole page.
+    private var screenInBubble: ScreenInBubble? {
+        guard model.computer.uses else { return nil }
+        return ScreenInBubble(name: speaker, face: topBot?.face, computer: model.computer) {
+            if topBot != nil, docked, let show = botControls?.showScreen { show(model.computer.now) } else { showsScreen = true }
+        }
+    }
+    /// The bubble stands on while there is a screen in it, or somebody has control: what is said meanwhile comes in over it, and it doesn't become that.
+    private var screenStays: Bool { model.computer.uses && (model.computer.shape != nil || model.computer.held) }
     /// Where each bubble of a bot's conversation in sight stands, from the end up (`MakesRoom`): a row's own last bubble, and what
     /// stands over the row.
-    private func bubblePlaces() -> [String: (end: BubblePlace, top: BubblePlace)] {
+    private func bubblePlaces(_ blocks: [RowBlocks.Block], seen: String?) -> [String: (end: BubblePlace, top: BubblePlace)] {
         guard topBot != nil else { return [:] }
-        let messages = model.messages
+        // What is drawn, not all there is: an answer picked in a question's card has no bubble, and nothing makes room for it.
+        let shown = blocks.flatMap(\.rows), quoted = Set(blocks.flatMap { $0.quotes.keys })
         let now = ProcessInfo.processInfo.systemUptime
         var place = BubblePlace(moves: room.awake && followsEnd && !reduceMotion && !Motion.stillForTests && now >= gliding && now - model.movedAt < 1.2)
         var below: CGFloat = 0, sight = CGFloat.infinity
         var out: [String: (end: BubblePlace, top: BubblePlace)] = [:]
-        if writing {
+        let next = ChatRhythm.extra(after: shown.last, before: nil, seen: seen)
+        if writing || screenStays {
+            // It rises from where it stood when the screen comes into it, and goes back down.
+            let tall = (screenStays ? room.heights[ChatRoom.thinkingScreen] : nil) ?? room.heights[ChatRoom.thinking]
+            out[ChatRoom.thinking] = (BubblePlace(below: tall, moves: place.moves), place)
             place.after = 1
-            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.stands, before: .bot)
+            below = (tall ?? 0) + ChatRhythm.sameSpeaker + (waitsOverBubble ? 0 : next)
         }
-        if model.computer.uses { below += (room.heights["computer"] ?? 0) + ChatRhythm.sameSpeaker }
-        for i in messages.indices.reversed() where below < sight {
-            let m = messages[i]
+        if let q = openAtEnd {
+            let seat = questionSeat(q.callId, place, below: below)
+            out[ChatRoom.question(q.callId)] = (seat, seat)
+            place.after += 1
+            below += (room.heights[ChatRoom.question(q.callId)] ?? 0) + ChatRhythm.sameSpeaker + next
+        }
+        for i in shown.indices.reversed() where below < sight {
+            let m = shown[i]
             place.below = below
-            let end = place, bubbles = MessageRow.bubbles(of: m)
-            for n in 0..<bubbles { below += (room.heights[ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
+            let end = m.question.map { questionSeat($0.callId, place, below: below) } ?? place, bubbles = MessageRow.bubbles(of: m)
+            for n in 0..<bubbles { below += (room.heights[m.question.map { ChatRoom.question($0.callId) } ?? ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
             place.after += bubbles
             place.below = below
             // What stood at the top of the screen before the newest message came still goes out of it.
-            if i == messages.count - 1 { sight = room.sight + below + 80 }
+            if i == shown.count - 1 { sight = room.sight + below + 80 }
             out[m.rowID] = (end, place)
+            if quoted.contains(m.id) { below += (room.heights[ChatRoom.quote(m.rowID)] ?? 0) + ChatRhythm.sameSpeaker }
             if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
-            else if i > 0 { below += ChatRhythm.extra(after: messages[i - 1].stands, before: m.stands) }
+            else if i > 0 { below += ChatRhythm.extra(after: shown[i - 1], before: m, seen: seen) }
         }
         return out
+    }
+    /// A question's card goes by where its top stands: it may lose its button, and then it is its top that moves.
+    private func questionSeat(_ call: String, _ at: BubblePlace, below: CGFloat) -> BubblePlace {
+        BubblePlace(after: at.after, below: room.heights[ChatRoom.question(call)].map { below + $0 }, moves: at.moves)
     }
     /// A coding session counts what came instead (`newReplies`).
     private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer && model.fresh == nil ? .answer : .arrow }
@@ -133,8 +159,12 @@ public struct ConversationScreen: View {
 
     /// A bot's open question, answered in the conversation: it doesn't hold the bot, nor the message box.
     private var chatQuestion: AskQuestion? { model.kind == .bot && !model.gone ? model.question : nil }
+    /// An open question whose message isn't among the loaded ones.
+    private var openAtEnd: AskQuestion? { chatQuestion.flatMap { q in model.messages.contains { $0.question?.callId == q.callId } ? nil : q } }
+    /// Something the bot waits for stands at the end, over its bubble.
+    private var waitsOverBubble: Bool { openAtEnd != nil || !privateRequests.isEmpty }
     private func answering(_ q: AskQuestion) -> some View {
-        BotQuestionView(question: q, asker: speaker, kept: model.work(on: q), onKeep: { [model] in model.keep($0) }, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+        BotQuestionView(question: q, asker: speaker, kept: model.work(on: q), onKeep: { [model] in model.keep($0) }, onResize: { [model] in model.makesRoom() }, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                              onSkip: { drawn in await model.skipQuestion(drawn) })
             // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
             .id(q.callId)
@@ -191,11 +221,12 @@ public struct ConversationScreen: View {
         let messages = model.messages
         let lastAnswer = model.kind == .codingSession ? messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
-        let places = bubblePlaces()
-        let blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let blocks = rows.of(messages, whole: topBot == nil), places = bubblePlaces(blocks, seen: seenID), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         // The blocks that hold the mark and the last answer: both are near the end.
         let seenIn = seenID.flatMap { id in Set(blocks.reversed().first { $0.rows.contains { $0.id == id } }.map { b in [b.id] + blocks.drop { $0.id != b.id }.dropFirst().prefix(1).map(\.id) } ?? []) } ?? []
         let answerIn = lastAnswer.flatMap { id in blocks.last { $0.rows.contains { $0.id == id } }?.id }
+        // How far under the last thing drawn the bot's next stands: its bubble, its question, what it asks for.
+        let last = blocks.last?.rows.last, next = topBot == nil ? ChatRhythm.extra(after: messages.last?.role, before: .bot) : ChatRhythm.extra(after: last, before: nil, seen: seenID)
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -247,51 +278,43 @@ public struct ConversationScreen: View {
                     if let topBot {
                         ForEach(privateRequests) { prompt in
                             PrivateEntryCard(prompt: prompt, entries: cards.privateEntries, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
-                                .padding(.top, ChatRhythm.extra(after: model.messages.last?.stands, before: .bot))
+                                .padding(.top, prompt.id == privateRequests.first?.id ? next : 0)
                                 .transition(.opacity)
                         }
                     }
 
                     // A question whose message isn't among the loaded ones stands at the end.
-                    if let q = chatQuestion, !messages.contains(where: { $0.question?.callId == q.callId }) {
+                    if let q = openAtEnd {
                         HStack { answering(q); Spacer(minLength: 0) }
-                            .padding(.top, ChatRhythm.extra(after: messages.last?.stands, before: .bot))
+                            .modifier(QuestionSeat(call: q.callId, place: places[ChatRoom.question(q.callId)]?.end ?? BubblePlace(), room: room))
+                            .padding(.top, privateRequests.isEmpty ? next : 0)
                     }
                     if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
-                    if writing {
+                    // The last thing in the chat. While the computer is used it stays and closes round the screen: what is said meanwhile comes in over it.
+                    if writing || screenStays {
+                        let screen = screenInBubble, stays = screenStays
                         HStack {
                             if topBot != nil {
-                                ThinkingBubble(step: model.stepLine ?? phoneText("Thinking"), room: room)
+                                ThinkingBubble(step: model.stepLine ?? (stays ? nil : phoneText("Thinking")), room: room, screen: screen)
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
-                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
-                                    .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(stays ? ChatRoom.thinkingScreen : ChatRoom.thinking, $0) }
+                                    .modifier(MakesRoom(place: places[ChatRoom.thinking]?.end ?? BubblePlace(), room: room))
+                                    // With a screen in it, it doesn't become the next message.
+                                    .onChange(of: stays, initial: true) { room.thinks = !stays }.onDisappear { room.thinks = false }
                                     // The words are the one element there is: they are read with the bot's name.
-                                    .accessibilityLabel("\(speaker): \(model.stepLine ?? phoneText("Thinking"))")
-                                    .accessibilityAddTraits(.updatesFrequently)
-                                    .accessibilityIdentifier("bot-turn-dots")
+                                    .modifier(ReadsAsTurn(line: screen == nil ? "\(speaker): \(model.stepLine ?? phoneText("Thinking"))" : model.stepLine ?? phoneText("Using the computer"), screen: screen, id: "bot-turn-dots"))
                             } else {
                                 let retry = waitingCards.isEmpty && !model.reconnecting ? model.retry : nil
-                                TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting && retry == nil ? model.activeTool : nil, retry: retry, since: model.turnBegan)
-                                    .accessibilityElement(children: .ignore)
-                                    .accessibilityLabel(retry?.line ?? model.turnLine ?? phoneText("{0} is {1}", speaker, botMood.rawValue))
-                                    .accessibilityAddTraits(.updatesFrequently)
-                                    .accessibilityIdentifier("session-turn-dots")
+                                TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting && retry == nil ? model.activeTool : nil, retry: retry, since: model.turnBegan, screen: screen)
+                                    .modifier(ReadsAsTurn(line: retry?.line ?? model.turnLine ?? phoneText("{0} is {1}", speaker, botMood.rawValue), screen: screen, id: "session-turn-dots", does: retry == nil))
                             }
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
+                        .padding(.top, waitsOverBubble ? 0 : next)
+                        // (Nearly as high as the page it may be: its foot is out of sight while its head is read.)
+                        .onScrollVisibilityChange(threshold: 0.01) { statusVisible = $0 }.onDisappear { statusVisible = false }
                         .id("status")
-                    }
-                    // The last thing in the chat for as long as it is there: what is said meanwhile comes in over it.
-                    if model.computer.uses {
-                        ComputerCard(name: speaker, face: topBot?.face, computer: model.computer) {
-                            if topBot != nil, docked, let show = botControls?.showScreen { show(model.computer.now) } else { showsScreen = true }
-                        }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured("computer", $0) }
-                        .padding(.top, writing ? 0 : ChatRhythm.extra(after: topBot == nil ? messages.last?.role : messages.last?.stands, before: .bot))
-                        .transition(.opacity)
-                        .id("computer")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
                     Color.clear.frame(height: ChatRhythm.endGap - ChatRhythm.sameSpeaker).id("end")
@@ -496,11 +519,12 @@ public struct ConversationScreen: View {
             }
             // A bot's question that comes in at the end stands over the message box.
             .onChange(of: chatQuestion?.callId) { _, asked in
-                if asked != nil, followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
+                if asked != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) } }
             }
             .modifier(FollowsComputer(computer: model.computer) {
-                if followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
+                if followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) } }
             })
+            .modifier(LooksAtComputer(computer: model.computer, seen: endVisible || statusVisible))
             .onChange(of: busy) { _, _ in
                 if followsEnd {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
@@ -728,14 +752,23 @@ struct TurnBubble: View {
     /// The request is tried again: the dots say so, with the turn's time.
     var retry: TurnRetry?
     var since: Int64?
+    /// While the computer is used: the screen this bubble closes round.
+    var screen: ScreenInBubble?
     var body: some View {
-        HStack(spacing: 7) {
-            if let tool { LiveToolGlyph(icon: tool) }
-            ThinkingDots()
-            if let retry { RetryWords(retry: retry, since: since).padding(.leading, 5) }
+        Group {
+            if let held = screen?.held {
+                BotScreenLine(words: held, whole: true).font(.body).foregroundStyle(Theme.subtle).padding(.vertical, ChatRhythm.vertical)
+            } else {
+                HStack(spacing: 7) {
+                    if let tool { LiveToolGlyph(icon: tool) }
+                    ThinkingDots()
+                    if let retry { RetryWords(retry: retry, since: since).padding(.leading, 5) }
+                }
+                .padding(.vertical, 16)
+            }
         }
-        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
-        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
+        .padding(.horizontal, ChatRhythm.horizontal)
+        .modifier(AroundScreen(screen: screen))
     }
 }
 
@@ -836,6 +869,12 @@ enum ChatRhythm {
         if followsSeen && next == .bot { return 1 }
         if previous == .note || next == .note { return 4 }
         return (previous == .user) == (next == .user) ? 0 : 12
+    }
+    /// The same in a bot's chat, between two things that are drawn. `m`: none is the bot's next, whatever it is (its bubble, a question, what it asks for).
+    /// A question answered in its card had the person's last word: the bubble and the bot's message after it stand as under a message of theirs.
+    static func extra(after previous: ChatMessage?, before m: ChatMessage?, seen: String?) -> CGFloat {
+        let next = m?.stands ?? .bot
+        return extra(after: next == .bot ? previous?.left : previous?.stands, before: next, followsSeen: seen != nil && previous?.id == seen)
     }
 
     static func wide(_ blocks: [MarkdownBlock]) -> Bool {

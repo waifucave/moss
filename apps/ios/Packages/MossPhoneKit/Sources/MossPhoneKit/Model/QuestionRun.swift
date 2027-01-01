@@ -18,12 +18,16 @@ final class QuestionRun {
     let question: AskQuestion
     private(set) var draft: QuestionDraft { didSet { keep() } }
     private(set) var at: Int { didSet { keep() } }
-    private(set) var sending = false
+    private(set) var sending = false { willSet { if newValue != sending { resizes() } } }
     /// Answers the question that was drawn (the model refuses if another one has taken its place meanwhile).
     @ObservationIgnored private let onSubmit: (AskQuestion, [String: String]) async -> Bool
     /// None where it can't be skipped.
     @ObservationIgnored private let onSkip: ((AskQuestion) async -> Bool)?
     var canSkip: Bool { onSkip != nil }
+
+    /// Said just before the card of a bot's question loses its button, or has it again: the chat makes room.
+    @ObservationIgnored var onResize: (() -> Void)?
+    private func resizes() { if question.questions.contains(where: \.multiSelect) { onResize?() } }
 
     /// Hears each change of what is picked, written or shown.
     @ObservationIgnored private var onKeep: ((QuestionWork) -> Void)?
@@ -50,7 +54,7 @@ final class QuestionRun {
     private(set) var writes = 0
     /// A bot's question stands as a card for each of its questions (`BotQuestionView`): a press answers one, and all go once each has its own.
     @ObservationIgnored var cards = false
-    private(set) var ended: Set<Int> { didSet { keep() } }
+    private(set) var ended: Set<Int> { willSet { if newValue != ended { resizes() } } didSet { keep() } }
     /// The first question without an answer: the keys are its.
     var turn: Int? { sending ? nil : question.questions.indices.first { !ended.contains($0) } }
     func press(_ i: Int, in p: Int) {

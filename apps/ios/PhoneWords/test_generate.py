@@ -12,7 +12,9 @@ class Controls(unittest.TestCase):
         older = {'this computer is locked or showing a Windows security prompt; the view comes back when it closes',
                  'waiting for someone at the computer to allow it'}
         self.assertLessEqual(older, set(labels))
-        self.assertEqual([s for s in labels if s not in older and re.search(r'\bcomputers?\b(?![- ]use\b)', s, re.I)], [])
+        # The environment's own words for that step of a bot, allowed on the desktop too (env-words.test.ts).
+        step = 'Using the computer'
+        self.assertEqual([s for s in labels if s not in older and s != step and re.search(r'\bcomputers?\b(?![- ]use\b)', s, re.I)], [])
 
     table = {'Save': '保存', 'Open {0}': '{0}を開く'}
 

@@ -58,6 +58,7 @@ public struct AppLaunch {
             switch args[i + 1] {
             case "paleRail": l.scenario = .paleRail
             case "seenSpacing": l.scenario = .seenSpacing
+            case "asking": l.scenario = .asking
             case "headerFade": l.scenario = .headerFade
             case "bottomEdge": l.scenario = .bottomEdge
             case "replyFiles": l.scenario = .replyFiles

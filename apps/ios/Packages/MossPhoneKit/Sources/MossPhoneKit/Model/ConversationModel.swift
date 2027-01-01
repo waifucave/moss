@@ -256,7 +256,7 @@ public final class ConversationModel {
     /// The bot's character for the top of its chat.
     func character(of bot: Bot) -> BotFigureModel { BotFigureModel(bot: bot, client: client) }
 
-    /// The computer it uses now (`ComputerCard`).
+    /// The computer it uses now (`AroundScreen`).
     @ObservationIgnored let computer: ComputerInUse
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
@@ -273,6 +273,7 @@ public final class ConversationModel {
         if let saved = draftStore?.draft(host: hostID, session: draftSessionID), !saved.isEmpty {
             self.draft = saved
         }
+        if kind == .bot { computer.changes = { [weak self] in self?.makesRoom() } }
     }
 
     public var title: String {
@@ -591,6 +592,7 @@ public final class ConversationModel {
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
+            if kind == .bot { makesRoom() }
             change { rows in
                 if let i = rows.firstIndex(where: { $0.question?.callId == callId }) { rows[i].question?.state = state; rows[i].question?.given = given }
             }
@@ -641,6 +643,8 @@ public final class ConversationModel {
 
     @ObservationIgnored private var comings = 0
     @ObservationIgnored private var comingEnded = false
+    /// Something in the chat is about to change its height: the bubbles go along as they do for a message.
+    func makesRoom() { movedAt = Self.uptime() }
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
     /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
@@ -846,7 +850,9 @@ public final class ConversationModel {
         // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
         // A message sent before that question appeared is still a message when retried.
         if resend == nil, kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
-            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
+            // These words leave the field like any others.
+            sending += 1
+            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { sending = max(0, sending - 1); return false }
             if draft == sent { draft = "" } else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
             return true
         }
@@ -1501,6 +1507,8 @@ public final class ConversationModel {
     /// The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes.
     private func asks(_ q: AskQuestion?) {
         questionRead += 1
+        // A bot's question stands in its chat: the bubbles make room as it comes or goes.
+        if kind == .bot, q?.callId != question?.callId { makesRoom() }
         question = q
         if works.work(host: hostID, session: draftSessionID).map({ $0.callId != q?.callId }) == true { works.setWork(nil, host: hostID, session: draftSessionID) }
     }
