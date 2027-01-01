@@ -5,14 +5,14 @@ import { APP_ACCESS_UNLOCK, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_SCREEN_LOCK, L
 import { AccessLink, type AccessConversation } from "../../src/approvals/app-access-link";
 import { AccessQuestion, AppAccess, accessRowId, type AccessAsker } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
-import { askedLine, declinedLine, lockedLine, ScreenLock, unlockedLine } from "../../src/approvals/screen-lock";
+import { askedLine, declinedLine, lockedLine, ScreenLock, unlockedLine, type ScreenLockOptions } from "../../src/approvals/screen-lock";
 import { UnlockAlways, type UnlockHolder } from "../../src/approvals/unlock-always";
 import { openPassword, sealPassword, UnlockCards } from "../../src/approvals/unlock-card";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import { BoxKey } from "../../src/identity/box-key";
 import type { MethodContext } from "../../src/rpc/handler";
-import type { DisplayState } from "../../src/screen/display";
+import { DisplayKeeper, type DisplayHelperSays, type DisplayState } from "../../src/screen/display";
 import type { ScreenOpener, UnlockEnd, UnlockWith } from "../../src/screen/unlock";
 
 const PASSWORD = "made up for this row";
@@ -59,7 +59,7 @@ class FakeMac implements ScreenOpener {
 }
 
 /** One environment with its broker, its cards and, with `mac`, its screen. */
-function environment(name: string, mac?: FakeMac, more: { agentWaitMs?: number; againMs?: number } = {}) {
+function environment(name: string, mac?: FakeMac, more: { agentWaitMs?: number; againMs?: number; display?: ScreenLockOptions["display"] } = {}) {
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic" });
   broker.setBotNames((id) => (id === "alpha" ? "Alpha" : undefined));
   const cards: Card[] = [], settled: string[] = [], told: [string, string][] = [], waits: (string | undefined)[] = [], blind: boolean[] = [], waiting = new Set<string>();
@@ -384,6 +384,51 @@ describe("\"Always allow\"", () => {
       await second.e.lock.ready(APP, bot);
       expect(text(second.e.cards[1]!, "reason")).toBe(says);
     }
+  });
+
+  test("the real display's keeper: after a try that didn't open it, the person unlocking it by hand is still heard, and the next time it is tried again", async () => {
+    // A helper that ends as soon as nobody needs or waits for the display, as the real one.
+    const mac = new FakeMac();
+    let says: DisplayHelperSays | undefined, running = 0, e: ReturnType<typeof environment>;
+    const keeper = new DisplayKeeper({
+      start: async (s) => {
+        running++;
+        says = s;
+        const look = () => s.line(JSON.stringify({ ev: "screen", awake: true, locked: mac.locked }));
+        queueMicrotask(look);
+        return { look: () => queueMicrotask(look), end: () => { running--; if (says === s) says = undefined; queueMicrotask(() => s.gone()); } };
+      },
+      unlocked: (session, really) => e.lock.unlocked(session, really), betweenMs: 5, afterMs: 1,
+    });
+    closing.push(() => keeper.close());
+    e = environment("Delta", mac, { display: keeper });
+    mac.saved = PASSWORD;
+    e.always.give(bot, "Alpha");
+    // (MOSS Screen takes its time to answer.)
+    e.lock.turnEnded("s_alpha");
+    const kept = mac.kept;
+    mac.kept = async () => { await Bun.sleep(10); return kept(); };
+    const byHand = async () => { mac.locked = false; says?.line(JSON.stringify({ ev: "unlocked" })); await settle(); };
+    for (const quiet of [false, true]) {
+      mac.locked = true;
+      mac.ends = "unexpected";
+      const steps = mac.steps.length, who = { ...bot, ...(quiet ? { quiet: true as const } : {}) };
+      expect(await e.lock.ready(APP, who)).toBe(quiet ? lockedLine("Delta", false) : askedLine("Delta"));
+      await turns(15);
+      expect(running).toBe(1);
+      await byHand();
+      expect([e.settled, e.told]).toEqual([["withdrawn"], [["s_alpha", unlockedLine("Delta")]]]);
+      mac.locked = true;
+      expect(await e.lock.ready(APP, who)).toBeUndefined();
+      expect(mac.steps.slice(steps).filter((s) => s !== "lock")).toEqual(["unlock kept", "unlock kept"]);
+    }
+  });
+
+  test("an act that looked at the locked screen when it began is told to look again once it is open", async () => {
+    const { mac, e } = await given();
+    expect(await e.lock.ready(APP, bot, 60, false, true)).toBe(unlockedLine("Delta"));
+    expect([mac.locked, mac.steps, e.cards.length]).toEqual([false, ["unlock kept"], 1]);
+    expect(await e.lock.ready(APP, bot, 60, false, true)).toBeUndefined();
   });
 
   test("two at once: it is opened once, for both", async () => {

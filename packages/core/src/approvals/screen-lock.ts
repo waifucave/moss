@@ -83,7 +83,7 @@ interface Waiting {
 /** How long an agent that was told may take to use the screen before it is locked again, and how soon after its turn it is. */
 const USE_MS = 3 * 60_000;
 const DONE_MS = 5_000;
-/** What the display's helper is asked to watch for after a try that didn't open it: no conversation. */
+/** Who watches with the display's helper for the screen being open again, through a try without a card and after one that didn't open it: no conversation. */
 const WATCH = "unlock:tried";
 const noteOf = (end: Exclude<UnlockEnd, "unlocked" | "open">, kept: boolean): UnlockNote => (end === "none" ? "missing" : end === "wrong" && kept ? "changed" : end);
 
@@ -115,7 +115,10 @@ export class ScreenLock {
     await this.#opening;
     await this.#locking;
     const behind = this.#o.behind?.() === true;
-    if (await this.#o.display.need(who.session) !== "locked") { this.#wasOpen(); this.#uses(who); return undefined; }
+    const state = await this.#o.display.need(who.session);
+    // ("none": nobody could look.)
+    if (state === "on") this.#wasOpen();
+    if (state !== "locked") { this.#uses(who); return undefined; }
     // Locked again meanwhile, by the person or by macOS.
     this.#letGo();
     if (works && behind) return undefined;
@@ -292,6 +295,8 @@ export class ScreenLock {
   async #alone(who: AccessAsker): Promise<true | UnlockNote | undefined> {
     const { opener, always } = this.#o;
     if (opener === undefined || always?.has(who) !== true || this.#tried) return undefined;
+    // Noted before anything is waited for: the helper rests at once where nobody needs it, and nobody would hear the person unlock it themselves.
+    this.#o.display.waitFor(WATCH);
     if (this.#opening !== undefined) { await this.#opening; return true; }
     let after: true | UnlockNote | undefined;
     this.#opening = (async () => {
@@ -310,13 +315,12 @@ export class ScreenLock {
     this.#o.blind?.(true);
     let end: UnlockEnd;
     try { end = await this.#o.opener!.unlock(how); } catch { end = "unexpected"; } finally { this.#o.blind?.(false); }
-    if (end === "unlocked" || end === "open") this.#wasOpen();
+    if (end === "unlocked" || end === "open") this.#tried = false;
     // (A typed one that wasn't right, or is no longer held, says nothing of the kept one.)
     else if (how === "kept" || (end !== "wrong" && end !== "none")) { this.#tried = true; this.#o.display.waitFor(WATCH); }
     return end;
   }
   #wasOpen(): void {
-    if (!this.#tried) return;
     this.#tried = false;
     this.#o.display.forget(WATCH);
   }
@@ -324,7 +328,7 @@ export class ScreenLock {
   /** It is open: everyone who waited goes on, and `who` needed no card. */
   #opened(end: "unlocked" | "open", who?: AccessAsker): void {
     this.#ours ||= end === "unlocked";
-    if (who !== undefined) { this.#byItself.add(who.session); if (this.#ours) this.#comes(who); }
+    if (who !== undefined) { this.#byItself.add(who.session); if (this.#ours) this.#comes(who); void this.#o.display.need(who.session); }
     for (const [session, one] of [...this.#waiting]) {
       if (this.#ours) this.#comes(one.who);
       // On until it uses it, so the display doesn't sleep and lock it before that.
