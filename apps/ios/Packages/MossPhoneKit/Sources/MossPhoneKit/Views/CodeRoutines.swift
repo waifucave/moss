@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct CodeRoutines: View {
     let client: EngineClient
@@ -193,19 +194,16 @@ private struct ScheduleEditor: View {
         .presentationSizing(.page)
     }
 
-    /// A choice's name as a view of its own: given as a bare title, the system's check found it fixed in size and cut on an iPad at the largest text.
-    private func name(_ words: LocalizedStringKey) -> some View { Text(words).fixedSize(horizontal: false, vertical: true) }
-
     private var when: some View {
         Section("When") {
-            Picker(selection: Binding(get: { form.every }, set: { form.choose($0) })) {
+            Picker("Runs", selection: Binding(get: { form.every }, set: { form.choose($0) })) {
                 ForEach(CodeRoutineForm.Every.allCases, id: \.self) { Text(phoneText($0.rawValue)).tag($0) }
-            } label: { name("Runs") }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-every")
+            }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-every")
             if form.every == .week {
-                Picker(selection: Binding(get: { form.day }, set: { form.on($0) })) {
+                Picker("Day", selection: Binding(get: { form.day }, set: { form.on($0) })) {
                     // From Monday on; the engine counts from Sunday.
                     ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(verbatim: Self.days[$0]).tag($0) }
-                } label: { name("Day") }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-day")
+                }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-day")
             }
             switch form.every {
             case .hour: EmptyView()
@@ -231,9 +229,9 @@ private struct ScheduleEditor: View {
     private var folder: some View {
         Section {
             if form.original == nil, form.environments.count > 1 {
-                Picker(selection: Binding(get: { form.draft.computer }, set: { to in Task { await form.move(to: to) } })) {
+                Picker("Environment", selection: Binding(get: { form.draft.computer }, set: { name in Task { await form.move(to: name) } })) {
                     ForEach(form.environments, id: \.self) { Text(verbatim: $0).tag($0) }
-                } label: { name("Environment") }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-environment")
+                }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-environment")
             } else { LabeledContent("Environment", value: Sealed.visible(form.draft.computer)) }
             if !form.folders.isEmpty {
                 Menu {
@@ -258,11 +256,11 @@ private struct ScheduleEditor: View {
                 Text("Couldn’t load from this environment").foregroundStyle(Theme.subtle)
                 Button("Try again") { Task { await form.load() } }
             } else if let agents = form.agents {
-                Picker(selection: Binding(get: { form.draft.backend }, set: { id in Task { await form.choose(agent: id) } })) {
+                Picker("Agent", selection: Binding(get: { form.draft.backend }, set: { id in Task { await form.choose(agent: id) } })) {
                     ForEach(agents) { Text($0.name).tag($0.id) }
                     // One that isn't offered there now still says its name.
                     if !agents.contains(where: { $0.id == form.draft.backend }) { Text(Sealed.visible(form.draft.backend)).tag(form.draft.backend) }
-                } label: { name("Agent") }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-agent")
+                }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-agent")
                 models
             } else { ProgressView() }
         }
@@ -270,10 +268,10 @@ private struct ScheduleEditor: View {
     @ViewBuilder private var models: some View {
         let groups = form.groups, group = ModelGroup.group(of: form.draft.model, in: groups)
         if !groups.isEmpty || !form.draft.model.isEmpty {
-            Picker(selection: Binding(get: { group?.base.id ?? form.draft.model }, set: { form.choose(model: $0) })) {
+            Picker("Model", selection: Binding(get: { group?.base.id ?? form.draft.model }, set: { form.choose(model: $0) })) {
                 ForEach(groups) { Text($0.row).tag($0.base.id) }
                 if group == nil { Text(form.unlisted).tag(form.draft.model) }
-            } label: { name("Model") }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-model")
+            }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-model")
         }
         if let group, group.hasModes {
             Picker("Speed", selection: Binding(get: { form.draft.model }, set: { form.choose(model: $0) })) {
@@ -288,10 +286,11 @@ private struct ScheduleEditor: View {
     }
 }
 
-/// At the accessibility sizes a choice has a page of its own, where its name stands whole.
+/// At the accessibility sizes a choice has a page of its own, where its name stands whole. An iPad's form, a page wide, has the room: there it stays the
+/// system's menu, as the system's check found the rows that lead to a page fixed in size and cut.
 private struct WholeChoice: ViewModifier {
     let large: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
+        if large, UIDevice.current.userInterfaceIdiom != .pad { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
     }
 }
