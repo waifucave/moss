@@ -398,9 +398,9 @@ extension CGFloat {
     /// laid out again, measured again and so on without an end: at some text sizes the message box's foot went between 874 and 873.9999999999999 some 400
     /// times a second, and the app never came to rest.
     mutating func moves(to place: CGFloat) { if abs(place - self) >= 0.1 { self = place } }
-    /// A height that something under or over it goes by, and so moves it: taken only when it is another by a whole point. Everything stands on whole pixels, and from another place the same
-    /// box measures up to half a point more or less. The photos took that up, moved the box, it measured something else again, some seventy times a second without an end: the app never came to
-    /// rest (MOSS Code's open message box with pictures over the photos, on the smallest iPhone with the largest letters).
+    /// A height that something under or over it goes by, and so moves it: taken only when it is another by a whole point. Everything stands on whole pixels, so the same box measures up to half a
+    /// point more or less from another place. MOSS Code's message box over the photos differed by 0.218 that way, and by just as much the page changed its height some seventy times a second,
+    /// without coming to rest (the smallest iPhone, the largest letters, pictures in the message).
     mutating func grows(to height: CGFloat) { if abs(height - self) >= 1 { self = height } }
 }
 

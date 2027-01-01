@@ -21,7 +21,7 @@ final class UnderTheClockTests: XCTestCase {
         XCTAssertEqual(clearance, 20)
         XCTAssertLessThan(turns, 5)
     }
-    /// The photos go by the message box's height, and the box stands on them: measured from another place it is a part of a pixel higher or lower, and that ends there.
+    /// The photos go by the message box's height, and the box stands on them: what it measures more or less from another place, a part of a pixel, goes no further.
     func testTheBoxOverThePhotosComesToRest() {
         var box: CGFloat = 0
         func measured(_ natural: CGFloat) -> CGFloat {
