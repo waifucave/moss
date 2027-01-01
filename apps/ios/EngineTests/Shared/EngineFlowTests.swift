@@ -478,12 +478,21 @@ class EngineFlowTests: XCTestCase {
         }
         let afterJoin = Set(try await harness.run("phones") as? [String] ?? [])
         XCTAssertEqual(afterJoin, initialPhones)
-        try await client.shareActivePairing()
-        let duplicate = MossEngine.client(app: other, service: service + ".duplicate", enrollmentService: service, relays: false)
-        await duplicate.unpair()
-        let refused = await PairingModel(client: duplicate, app: other).restore()
-        XCTAssertNil(refused, "an environment cannot accept a second copy of the same app")
-        await duplicate.unpair()
+        // The other app set up anew on this phone, with nothing left of its pairing: it comes in again by this one's word, in the earlier one's place, and the
+        // phone stays one.
+        let anew = MossEngine.client(app: other, service: service + ".anew", enrollmentService: service, relays: false)
+        await anew.unpair()
+        try await eventually("the other app in again without another code or approval") { await PairingModel(client: anew, app: other).restore() != nil }
+        try await eventually("it is connected") {
+            guard await anew.connectionState() == .connected else { return false }
+            return (try? await anew.bots()) != nil
+        }
+        try await eventually("the earlier one is out") { await sibling.connectionState() != .connected }
+        let afterAnew = Set(try await harness.run("phones") as? [String] ?? [])
+        XCTAssertEqual(afterAnew, initialPhones)
+        let own = await client.connectionState()
+        XCTAssertEqual(own, .connected, "the pairing of the app that gave its word stays as it was")
+        await anew.unpair()
         await sibling.unpair()
 
         // Settings' own pages of this environment, read and changed through the engine's phone doors.

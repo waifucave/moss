@@ -260,16 +260,16 @@ class MossEndToEndTest {
             assertTrue("the sibling joined without another code or approval", joined != null)
             eventually("both apps connected") { other.connectionState() == ConnectionState.Connected && runCatching { other.sessions() }.isSuccess }
             assertEquals(beforeJoin, Runner.text("/phones"))
-            val duplicate = sibling("code-duplicate-test")
-            duplicate.unpair()
-            val missing = PairingModel(duplicate, PhoneApp.code)
-            assertNull(missing.restore())
-            assertEquals(PairingModel.Step.Scanning, missing.step)
-            client.shareActivePairing()
-            assertTrue(invitations.environments().isNotEmpty())
-            assertNull(PairingModel(duplicate, PhoneApp.code).restore())
+            // MOSS Code set up anew on this phone, with nothing left of its pairing: it comes in again by MOSS's word, in the earlier one's place, and the phone
+            // stays one.
+            val anew = sibling("code-anew-test")
+            anew.unpair()
+            eventually("the other app in again without another code or approval") { PairingModel(anew, PhoneApp.code).restore() != null }
+            eventually("it is connected") { anew.connectionState() == ConnectionState.Connected && runCatching { anew.sessions() }.isSuccess }
+            eventually("the earlier one is out") { other.connectionState() != ConnectionState.Connected }
             assertEquals(beforeJoin, Runner.text("/phones"))
-            duplicate.unpair()
+            assertTrue("MOSS's own pairing stays as it was", client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess)
+            anew.unpair()
             other.unpair()
 
             // The app says when it was built and from which commit.
