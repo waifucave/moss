@@ -254,6 +254,25 @@ final class PhotoKeysUITests: XCTestCase {
         }
     }
 
+    func testWaysFirst() { ways(["none", "one", "slow"]) }
+    func testWaysSecond() { ways(["tall", "mid", ""]) }
+    private func ways(_ all: [String]) {
+        continueAfterFailure = true
+        for turn in 1...2 { for way in all {
+            launch(way.isEmpty ? [] : ["-photoWay", way])
+            openPhotos()
+            let ok = app.buttons["OK"].firstMatch
+            let note = ok.waitForExistence(timeout: 8)
+            if note { picture("note-\(way)-\(turn)"); ok.tap(); print("IW WAY \(way) \(turn) note gone \(ok.waitForNonExistence(timeout: 4))") }
+            Thread.sleep(forTimeInterval: 6)
+            let up = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'up after'")).firstMatch
+            print("IW WAY \(way) \(turn) note \(note) \(up.exists ? up.identifier : "-") card \(card.frame)")
+            press(0)
+            Thread.sleep(forTimeInterval: 2)
+            picture("way-\(way)-\(turn)")
+        } }
+    }
+
     /// The screen now, printed in the picture flow's format.
     private func picture(_ name: String) {
         Thread.sleep(forTimeInterval: 1)
