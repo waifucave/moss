@@ -67,7 +67,7 @@ These offer no saved "always", except the app's, the unlocking's and the questio
 - An app macOS couldn't check opens only with "Open Anyway" under Privacy & Security, in System Settings ([Apple Support](https://support.apple.com/en-us/102445)). Its question has "Done" and "Move to Trash".
 - System and kernel extensions need an administrator ([deployment guide](https://support.apple.com/guide/deployment/depa5fb8376f/web)).
 
-Any other question is pressed once. If it still stands, a card says "macOS wants this pressed at the Mac itself", and nothing else is tried. On GitHub's Macs (macOS 15 and 26) the contacts question and the one about an unchecked download both took the press (OpenSky's `scripts/crash-alert/run.mjs`).
+Any other question is pressed once. If it still stands, a card says "macOS wants this pressed at the Mac itself", and nothing else is tried. On GitHub's Macs (macOS 15 and 26) the contacts question took "Allow" and "Don't Allow", and the one about an unchecked download "Done" (OpenSky's `scripts/crash-alert/run.mjs`). "Open" on a checked download isn't shown yet.
 
 ## What each tool may do
 
