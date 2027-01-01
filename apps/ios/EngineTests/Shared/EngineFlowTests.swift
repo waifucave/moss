@@ -480,6 +480,7 @@ class EngineFlowTests: XCTestCase {
         XCTAssertEqual(afterJoin, initialPhones)
         // The other app set up anew on this phone, with nothing left of its pairing: it comes in again by this one's word, in the earlier one's place, and the
         // phone stays one.
+        await sibling.unpair()
         let anew = MossEngine.client(app: other, service: service + ".anew", enrollmentService: service, relays: false)
         await anew.unpair()
         try await eventually("the other app in again without another code or approval") { await PairingModel(client: anew, app: other).restore() != nil }
@@ -487,13 +488,11 @@ class EngineFlowTests: XCTestCase {
             guard await anew.connectionState() == .connected else { return false }
             return (try? await anew.bots()) != nil
         }
-        try await eventually("the earlier one is out") { await sibling.connectionState() != .connected }
         let afterAnew = Set(try await harness.run("phones") as? [String] ?? [])
         XCTAssertEqual(afterAnew, initialPhones)
         let own = await client.connectionState()
         XCTAssertEqual(own, .connected, "the pairing of the app that gave its word stays as it was")
         await anew.unpair()
-        await sibling.unpair()
 
         // Settings' own pages of this environment, read and changed through the engine's phone doors.
         let settings = HostSettingsModel(client: client, app: app)

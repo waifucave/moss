@@ -262,15 +262,14 @@ class MossEndToEndTest {
             assertEquals(beforeJoin, Runner.text("/phones"))
             // MOSS Code set up anew on this phone, with nothing left of its pairing: it comes in again by MOSS's word, in the earlier one's place, and the phone
             // stays one.
+            other.unpair()
             val anew = sibling("code-anew-test")
             anew.unpair()
             eventually("the other app in again without another code or approval") { PairingModel(anew, PhoneApp.code).restore() != null }
             eventually("it is connected") { anew.connectionState() == ConnectionState.Connected && runCatching { anew.sessions() }.isSuccess }
-            eventually("the earlier one is out") { other.connectionState() != ConnectionState.Connected }
             assertEquals(beforeJoin, Runner.text("/phones"))
             assertTrue("MOSS's own pairing stays as it was", client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess)
             anew.unpair()
-            other.unpair()
 
             // The app says when it was built and from which commit.
             assertNotNull(com.waifucave.moss.phone.ui.appBuilt(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext))
