@@ -108,7 +108,7 @@ import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./mos
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
 import { installMossProcessIdentity } from "./runtime-sdk/process-identity";
 import { acquireLock, type Lock } from "./lock";
-import { keychainService, resolveMossProfile } from "./profile";
+import { keychainService, profileFeatures, resolveMossProfile } from "./profile";
 import { describeHomePristineness, planMigrationB, runMigrationB, MigrationRefused } from "./migration/migrate-b";
 import { inspectCoworkSource } from "./migration/cowork-exclusion";
 import { markFresh } from "./migration/old-home/choice";
@@ -5304,7 +5304,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     processes: sessionProcesses,
     serverVersion: CORE_VERSION,
     // What the engine serves that a client asks about before relying on it (`app.unsavedHold`): an older engine lists none.
-    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE, PRIVATE_CHATS_FEATURE],
+    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE, PRIVATE_CHATS_FEATURE, ...profileFeatures()],
     // `app.openIn` to a program that isn't running (lane CA, spec revision 20, §9.5): the way the engine already starts an app (the
     // home's app records, through the OS). A test's engine passes its own (`opts.launchProgram`: the acceptance run's leaves a marker
     // and starts its own app from source); a test never starts a real app.
