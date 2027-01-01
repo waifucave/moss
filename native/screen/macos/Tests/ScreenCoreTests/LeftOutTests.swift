@@ -23,6 +23,9 @@ final class LeftOutTests: XCTestCase {
         var waits: [Double] = []
         for _ in 0..<4 { waits.append(t.wait); t.looked(onWord: false) }
         XCTAssertEqual(waits, [0.03, 0.1, 0.3, 1])
+        XCTAssertTrue(t.atRest)
+        t.onceMore()
+        XCTAssertEqual(t.wait, 0.3)
         // Another word in between begins them anew.
         t.looked(onWord: true); t.looked(onWord: false); t.looked(onWord: true)
         XCTAssertEqual(t.wait, 0.03)
@@ -35,6 +38,10 @@ final class LeftOutTests: XCTestCase {
         f.made(wanted: [1, 2], found: [1, 2])
         XCTAssertTrue(f.stands(for: [1, 2]))
         XCTAssertFalse(f.stands(for: [2]), "one that went is in the pictures' account again")
+        // Made once more a moment after the change, and then not again.
+        XCTAssertTrue(f.young)
+        f.made(wanted: [1, 2], found: [1, 2])
+        XCTAssertFalse(f.young)
     }
 
     func testAWindowTheCaptureDoesNotKnowYetIsAskedForAgainAndThenLetBe() {

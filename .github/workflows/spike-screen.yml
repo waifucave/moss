@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "apps: only MOSS's own windows left out of the pictures, and the sound of one app"
+        description: "apps: only MOSS's own windows left out of the pictures, and the sound of one app; sound: only the latter"
         type: string
         default: ""
       before:
@@ -37,7 +37,7 @@ permissions:
 jobs:
   macos:
     name: screen probe · ${{ matrix.os }}
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -65,7 +65,7 @@ jobs:
 
   host:
     name: host core · ${{ matrix.os }}
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -125,7 +125,7 @@ jobs:
         timeout-minutes: 8
         run: swift build -c release --package-path native/screen/macos
       - name: pictures with a window that stays out of them, before
-        if: ${{ inputs.before != '' }}
+        if: ${{ inputs.before != '' && inputs.only != 'sound' }}
         timeout-minutes: 12
         env:
           BEFORE: ${{ inputs.before }}
@@ -137,7 +137,8 @@ jobs:
           swift build -c release --package-path "$RUNNER_TEMP/before/native/screen/macos" --product moss-screen
           SCREEN_RUNNER="$SCREEN_RUNNER before" native/screen/macos/.build/release/screen-harness leftout "$RUNNER_TEMP/before/native/screen/macos/.build/release/moss-screen"
       - name: pictures with a window that stays out of them
-        timeout-minutes: 6
+        if: ${{ inputs.only != 'sound' }}
+        timeout-minutes: 7
         run: native/screen/macos/.build/release/screen-harness leftout
       - name: the sound of everything, of the app in front and of one app
         if: ${{ !cancelled() }}
@@ -148,7 +149,7 @@ jobs:
   # viewer that acknowledges what it gets. Config, keyframe, a keyframe on request and the stop, printed as rows.
   engine:
     name: engine host · ${{ matrix.os }}
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     permissions:
@@ -183,7 +184,7 @@ jobs:
   # macOS judges the disclaimed child as the app (the grants held by it alone) is the Beta runner's row (native/screen/macos/Beta/level1.sh).
   app:
     name: app helper · ${{ matrix.os }}
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     permissions:
@@ -227,7 +228,7 @@ jobs:
         run: bun packages/core/test/screen/part-app.row.ts "$RUNNER_TEMP/parts"
 
   windows:
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     name: screen probe · windows-2025
     runs-on: windows-2025
     timeout-minutes: 40
@@ -303,7 +304,7 @@ jobs:
   # drives it. The packages installed here are for this job only; the helper itself loads libopenh264 from the system if there is
   # one and ships none.
   screen-helper-linux:
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     name: screen helper · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -453,7 +454,7 @@ jobs:
   # printed, never counted. While the manifest is ahead of Cargo.lock, the updated lock is printed (gzip, base64, between two markers) and the
   # job builds unlocked so its other rows still run; the job then fails until that lock is committed.
   screen-helper-wayland:
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     name: screen helper wayland · ubuntu-24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -564,7 +565,7 @@ jobs:
   # scripts/release/screen-notices.ts, and compared with the committed THIRD-PARTY-NOTICES.txt. The generated file is printed in the log
   # (gzip, base64, between two markers) so it is committed from the log; nothing is uploaded. Windows joins once its Cargo.lock exists.
   screen-notices:
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     name: screen notices · ubuntu-24.04
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -648,7 +649,7 @@ jobs:
         run: bun --config=scripts/release/screen-notices.bunfig.toml test ./scripts/release/screen-notices.test.ts
 
   screen-core:
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     # The shared Rust core of the Windows and Linux screen helpers (native/screen/core): its tests (the macOS ScreenCore's Swift
     # tests are the oracle), clippy with warnings as errors, and the key tables against each system's own header.
     name: screen core (rust) · ${{ matrix.os }}
@@ -685,7 +686,7 @@ jobs:
   # that sends nothing, a keyframe on request, a lower ceiling that lowers the bytes, input read back in our own window, the
   # stop and the held keys, stills, the GDI fallback, no H.264, and glass to glass).
   windows-helper:
-    if: ${{ inputs.only != 'apps' }}
+    if: ${{ inputs.only == '' || inputs.only == null }}
     name: screen helper · windows-2025
     runs-on: windows-2025
     timeout-minutes: 45

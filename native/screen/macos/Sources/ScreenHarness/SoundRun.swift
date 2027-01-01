@@ -88,15 +88,22 @@ enum SoundRun {
         if failed { exit(1) }
     }
 
-    private static func command(_ args: [String]) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        p.arguments = args
-        try? p.run()
-        p.waitUntilExit()
+    /// Opened as the Finder opens it, so that it is an app of its own and no child of this run.
+    private static func open(_ app: URL, _ args: [String]) { launch(app, args, new: true) }
+    private static func front(_ app: URL) { launch(app, [], new: false) }
+    private static func launch(_ app: URL, _ args: [String], new: Bool) {
+        let c = NSWorkspace.OpenConfiguration(), came = DispatchSemaphore(value: 0), from = Date()
+        c.arguments = args
+        c.createsNewApplicationInstance = new
+        c.activates = true
+        c.promptsUserIfNeeded = false
+        NSWorkspace.shared.openApplication(at: app, configuration: c) { running, error in
+            if let error { Harness.row("sound_open_problem", "\(app.lastPathComponent): \(error.localizedDescription)") }
+            came.signal()
+        }
+        let there = came.wait(timeout: .now() + 20) == .success
+        Harness.row("sound_open", "\(app.lastPathComponent) \(there ? "after" : "said nothing in") \(String(format: "%.1f", Date().timeIntervalSince(from))) s")
     }
-    private static func open(_ app: URL, _ args: [String]) { command(["-n", "-a", app.path, "--args"] + args) }
-    private static func front(_ app: URL) { command(["-a", app.path]) }
     private static func end(_ id: String) { for a in NSRunningApplication.runningApplications(withBundleIdentifier: id) { kill(a.processIdentifier, SIGKILL) } }
     private static func questions() -> [String] {
         (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { $0[kCGWindowOwnerName as String] as? String }.filter { ["UserNotificationCenter", "universalAccessAuthWarn", "SecurityAgent", "CoreServicesUIAgent"].contains($0) }

@@ -134,7 +134,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 times.looked(onWord: said)
                 autoreleasepool {
                     let out = LeftOut.now()
-                    if filter.stands(for: out) { return }
+                    if filter.stands(for: out), !(filter.young && times.atRest) { return }
                     guard let found = try? Blocking.run(seconds: 3, { () -> Set<CGWindowID>? in
                         let content = try await ScreenCapture.windows()
                         guard let d = content.displays.first(where: { $0.displayID == display }) else { return nil }
@@ -143,6 +143,7 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
                         return Set(excluded.map(\.windowID))
                     }) else { return }
                     filter.made(wanted: out, found: found)
+                    if filter.young, times.atRest { times.onceMore() }
                     self.lock.lock(); self._refilters += 1; self.lock.unlock()
                 }
             }

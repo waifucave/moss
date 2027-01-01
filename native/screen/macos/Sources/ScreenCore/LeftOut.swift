@@ -39,24 +39,33 @@ struct LookTimes {
     /// Seconds until the next look, if no word comes before.
     var wait: Double { due.first ?? LookTimes.every }
 
+    /// The next look is the one of every second.
+    var atRest: Bool { due.isEmpty }
+
     mutating func looked(onWord: Bool) {
         if onWord { due = LookTimes.afterWord } else if !due.isEmpty { due.removeFirst() }
     }
+
+    mutating func onceMore() { due = [LookTimes.afterWord.last!] }
 }
 
 /// What the capture's filter leaves out, and whether it must be made again.
 struct FilterInForce {
     private(set) var ids: Set<CGWindowID>
+    /// It was made right at a change, and is made once more when that is a moment past: macOS 26 leaves such windows out by itself as well, and a filter made in
+    /// the very moment a window may be in the pictures again has been seen to keep it out (once in 24 times on a runner).
+    private(set) var young = false
     private var short: (wanted: Set<CGWindowID>, times: Int)?
     /// A window ScreenCaptureKit doesn't know yet is asked for again at the next looks, and then let be.
     static let tries = 5
 
-    init(wanted: Set<CGWindowID>, found: Set<CGWindowID>) { ids = []; made(wanted: wanted, found: found) }
+    init(wanted: Set<CGWindowID>, found: Set<CGWindowID>) { ids = []; made(wanted: wanted, found: found); young = false }
 
     /// The same windows, wherever they stand now, need no new one.
     func stands(for wanted: Set<CGWindowID>) -> Bool { wanted == ids }
 
     mutating func made(wanted: Set<CGWindowID>, found: Set<CGWindowID>) {
+        young = !stands(for: wanted)
         if wanted.isSubset(of: found) { ids = wanted; short = nil; return }
         let times = (short?.wanted == wanted ? short!.times : 0) + 1
         short = (wanted, times)

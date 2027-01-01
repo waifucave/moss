@@ -7,11 +7,13 @@ import ScreenCore
 /// sixty times a second.
 enum LeftOutRun {
     static let turns = 12
+    /// The window is made, shown, allowed in and left out again that often more, as quickly as a person who changes their mind.
+    static let more = 24
 
     static func run(card: Card, helper: String?) {
         func row(_ k: String, _ v: Any) { Harness.row("leftout_\(k)", "\(v)") }
-        Watchdog.start(runSeconds: 300)
-        Watchdog.enter("leftout", seconds: 290)
+        Watchdog.start(runSeconds: 360)
+        Watchdog.enter("leftout", seconds: 350)
         let exe = Bundle.main.executableURL!
         let v: Viewer
         do { v = try Viewer(card: card, helper: helper.map { URL(fileURLWithPath: $0) } ?? exe.deletingLastPathComponent().appendingPathComponent("moss-screen")) } catch { row("result", "can't run: \(error)"); exit(1) }
@@ -50,9 +52,20 @@ enum LeftOutRun {
                 again.append(seen.during { w.tell("out"); usleep(1_400_000) })
                 w.tell("close")
             }
+            if says {
+                w.tell("make"); w.tell("show"); usleep(800_000)
+                for turn in 0..<more {
+                    let from = Clock.nowNs()
+                    w.tell("in")
+                    if let c = seen.first(after: from, within: 2) { back.append(Int((c - from) / 1_000_000)) }
+                    usleep(useconds_t(100_000 + turn * 20_000))
+                    w.tell("out"); usleep(700_000)
+                }
+                w.tell("close")
+            }
             row("\(arm)_made_then_shown", "\(ahead.reduce(0, +)) pictures in \(turns) times \(ahead)")
             row("\(arm)_made_and_shown_at_once", "\(once.reduce(0, +)) pictures in \(turns) times \(once)")
-            row("\(arm)_allowed_in_seen_after_ms", "\(back.sorted()) of \(turns)")
+            row("\(arm)_allowed_in_seen_after_ms", "\(back.sorted()) of \(turns + (says ? more : 0))")
             row("\(arm)_left_out_again", "\(again.reduce(0, +)) pictures in \(turns) times \(again)")
             w.tell("make"); w.tell("show"); usleep(1_500_000)
             let before = ChildHarness.i(v.freshStats(), "refilters")
@@ -63,7 +76,7 @@ enum LeftOutRun {
             if helper == nil {
                 if after != before { failed = true }
                 // Seen before it is shown, where the app says that it made one.
-                if says, ahead.reduce(0, +) != 0 || back.count != turns { failed = true }
+                if says, ahead.reduce(0, +) != 0 || back.count != turns + more { failed = true }
             }
         }
         row("helper_errors", "\(v.errors.count)\(v.errors.first.map { " first=\($0)" } ?? "")")
