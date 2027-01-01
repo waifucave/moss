@@ -324,6 +324,8 @@
     "moss.kit.step.correctingAMessage": "メッセージを直しています",
     "moss.kit.step.reacting": "リアクションしています",
     "moss.kit.step.lookingThroughYourMessages": "これまでのメッセージを見ています",
+    "moss.kit.step.askingWhatItCosts": "料金を確認しています",
+    "moss.kit.step.makingAPicture": "画像を作っています",
     "moss.kit.step.lookingSomethingUp": "調べています",
     "moss.kit.step.readingASkill": "スキルを読んでいます",
     "moss.kit.step.runningAWorkflow": "ワークフローを実行しています",

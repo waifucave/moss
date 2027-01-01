@@ -93,6 +93,9 @@ public struct CardView: View {
     /// It stands in the message box (`PermissionBox`), whose ground it wears.
     private var boxed = false
     func inTheBox() -> Self { var copy = self; copy.boxed = true; return copy }
+    /// Whose cards they are: its words scroll in what its answers leave of a part of the page, so the answers never have to be looked for. Nil: as high as it is.
+    private var model: CardsModel?
+    @Environment(\.pageBounds) private var page
     /// "Show everything": the fields the sentence already says, and a title it stands for.
     @State private var everything = false
     /// Details opened or closed by a press.
@@ -119,6 +122,7 @@ public struct CardView: View {
                   waitReason: model.cards.contains { $0.id == card.id } ? model.waitReason(card) : nil, onSighted: { model.sighted(card, on: $0) }, onReadEnd: { model.readEnd($0, of: card, on: $1) },
                   onAnswer: { o in Task { await model.answer(card, with: o) } },
                   onSettle: { model.note(for: card) == .failed ? model.clearFailure(card) : model.dismiss(card) })
+        self.model = model
         self.ticked = { model.isTicked($0, of: card) }
         self.onTick = { model.toggle($0, of: card) }
         self.onBoxSeen = { model.boxSeen($0, of: card, on: $1) }
@@ -154,16 +158,24 @@ public struct CardView: View {
         }
     }
 
-    private var parts: some View {
+    @ViewBuilder private var parts: some View {
+        if let model {
+            WordsOverAnswers(model: model, card: card, room: max(leastOfCard, (page.isEmpty ? 700 : page.height) * 0.62 - 32), price: note == nil ? card.price : nil, unfolded: "\(detailsShown) \(everything) \(opened.sorted().joined(separator: ","))") { words } answers: { foot }
+        } else {
+            VStack(alignment: .leading, spacing: 12) { words; foot }
+        }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 // The heading counts as seen by its first line, wholly inside what the bars leave visible: what follows
                 // down to the buttons is passed on the way to them.
                 if !under {
-                    Text(Sealed.visible(card.heading)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(Sealed.visible(cardWords(card.heading))).font(.headline).fixedSize(horizontal: false, vertical: true)
                         .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                 }
-                if let line = card.say?.line { Text(Sealed.visible(line)).font(.body).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true) }
+                if let line = card.say?.line { Text(Sealed.visible(cardWords(line))).font(.body).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true) }
                 ForEach(card.lines, id: \.self) { name in
                     if case .text(let t)? = card.fields[name] { cutText(t, name: name, limit: Card.Cut.text).font(.body).foregroundStyle(Color.primary) }
                 }
@@ -174,6 +186,11 @@ public struct CardView: View {
             }
             if hasDetails { details }
             if let kids = card.children, !kids.isEmpty { checkboxes(kids) }
+        }
+    }
+
+    private var foot: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(phoneText(note.text), moss: note == .failed ? .alert : .timeout)
@@ -224,7 +241,7 @@ public struct CardView: View {
                     }
                     if let words = card.say?.words { Text(Sealed.visible(words)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     // What "Always" would keep.
-                    if let always = card.always { Text(Sealed.visible(always)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
+                    if let always = card.always { Text(Sealed.visible(cardWords(always))).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     footer
                 }
                 .transition(.opacity)
@@ -282,7 +299,7 @@ public struct CardView: View {
             case .list(let items):
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array((open ? items : Array(items.prefix(Card.Cut.items))).enumerated()), id: \.offset) { _, i in
-                        whole(open ? Sealed.visible(i) : Sealed.cut(i, limit: Card.Cut.line).shown).font(.callout)
+                        whole(open ? Sealed.visible(cardWords(i)) : Sealed.cut(cardWords(i), limit: Card.Cut.line).shown).font(.callout)
                     }
                     if !open && Card.isCut(value) {
                         showAll(name, items.count > Card.Cut.items ? phoneText("Cut short: {0} more. Show all {1}", items.count - Card.Cut.items, items.count) : phoneText("Cut short. Show all"))
@@ -316,10 +333,11 @@ public struct CardView: View {
 
     /// One row: its label beside a short value, above a long one.
     private func row(_ r: SealedValue.Row, open: Bool) -> some View {
-        let value = open ? Sealed.visible(r.value) : Sealed.cut(r.value, limit: Card.Cut.line).shown
+        let said = cardRowWords(r.label, r.value)
+        let value = open ? Sealed.visible(said.value) : Sealed.cut(said.value, limit: Card.Cut.line).shown
         let stacked = typeSize.isAccessibilitySize || r.value.count > 28 || r.value.contains("\n")
         return (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))) {
-            Text(Sealed.visible(r.label)).foregroundStyle(Theme.subtle)
+            Text(Sealed.visible(said.label)).foregroundStyle(Theme.subtle)
             if !stacked { Spacer(minLength: 12) }
             whole(value).multilineTextAlignment(stacked ? .leading : .trailing)
         }.font(.callout)
@@ -455,6 +473,97 @@ public struct CardView: View {
         if card.expiresAt == Int64.max { return nil }   // never expires: says nothing
         let s = (card.expiresAt - now) / 1000
         return s > 0 ? phoneText("Expires in {0} min", max(1, s / 60)) : nil
+    }
+}
+
+/// What a card's words and answers take together at least.
+private let leastOfCard: CGFloat = 200
+
+private extension Card {
+    /// What the thing asked for costs, as the engine says it on the card.
+    var price: String? {
+        guard case .rows(let rows)? = fields["source"] else { return nil }
+        return rows.first { $0.label == "Price" }?.value
+    }
+}
+
+/// A card's words over its answers: the answers take what they need and stay, the words scroll in what is left of `room`. The words are a surface of their own
+/// for what is opened in them: in the message box the only one, on a page that scrolls in front only while they stand wholly in sight there. With the answers beside them, an approval waits until
+/// their last line has been in sight: the model is told how the card stands now, whenever that changes, and asks by itself (`CardsModel.stands`).
+private struct WordsOverAnswers<Words: View, Answers: View>: View {
+    let model: CardsModel
+    let card: Card
+    let room: CGFloat
+    let price: String?
+    let unfolded: String
+    @ViewBuilder let words: Words
+    @ViewBuilder let answers: Answers
+    @State private var whole: CGFloat = 0
+    @State private var below: CGFloat = 0
+    /// The height of the price beside the answers, which stands there only while the words scroll: it is no part of whether they do.
+    @State private var priced: CGFloat = 18
+    /// The last line stands in what the words show.
+    @State private var atEnd = false
+    @State private var eye = CardEye()
+    @State private var inSight = false
+    @State private var here = false
+    @State private var place = UUID().uuidString
+    @Environment(\.cardsCovered) private var covered
+    @Environment(\.cardViewport) private var around
+    /// The page that scrolls around them, if one does.
+    @Environment(\.cardSurface) private var page
+
+    /// How far a pill's press area reaches past the words.
+    private static var reach: CGFloat { 8 }
+    private var free: CGFloat { max(96, room - below - 12) }
+    private var long: Bool { whole > free + 1 }
+    private var most: CGFloat { long && price != nil ? max(96, free - priced - 12) : free }
+    private func standing(here: Bool) -> CardsModel.Standing {
+        .init(card, height: whole, room: most, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight), unfolded: unfolded)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    words.frame(maxWidth: .infinity, alignment: .leading)
+                    // As much room as a pill's press area reaches past it, so the last one is never cut.
+                    Color.clear.frame(height: Self.reach)
+                        .background { CardEyeMark(eye: eye).allowsHitTesting(false).accessibilityHidden(true) }
+                }
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
+                    // Before it has its width its words stand in a narrow, very high column: that is no height of theirs.
+                    if new.width > 160 { whole = new.height }
+                }
+                // The same room at the sides, which the scroll view takes from the card's own margin: the words stand where they stood.
+                .padding(.horizontal, Self.reach)
+                .cardContent()
+            }
+            .onScrollGeometryChange(for: Bool.self, of: { g in g.containerSize.height > 1 && g.contentOffset.y + g.containerSize.height >= g.contentSize.height - 1 }) { _, now in atEnd = now }
+            .cardViewport(model, covered: !page.isEmpty && !inSight)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
+            .frame(height: whole == 0 ? most : min(whole, most))
+            .background {
+                GeometryReader { g in
+                    let frame = g.frame(in: .named(cardContentSpace))
+                    Color.clear.onChange(of: around.height > 1 && around.insetBy(dx: -1, dy: -1).contains(frame), initial: true) { _, now in inSight = now }
+                }
+            }
+            .padding(.horizontal, -Self.reach)
+            .accessibilityIdentifier("card-words")
+            VStack(alignment: .leading, spacing: 12) {
+                // Its words don't stand whole: what it costs stands beside the answers too.
+                if long, let price {
+                    Text(phoneText("Price: {0}", Sealed.visible(cardRowWords("Price", price).value))).font(.footnote).foregroundStyle(Color.primary).accessibilityIdentifier("card-price")
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { priced = $0 }
+                }
+                answers.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { below = $0 }
+            }
+        }
+        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now, eye: eye) }
+        .onAppear { here = true; model.stands(place, standing(here: true), eye: eye) }
+        .onDisappear { here = false; model.leaves(place) }
     }
 }
 

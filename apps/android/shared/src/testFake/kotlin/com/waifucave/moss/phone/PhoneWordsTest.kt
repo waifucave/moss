@@ -6,6 +6,8 @@ import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
 import com.waifucave.moss.phone.ui.notice
+import com.waifucave.moss.phone.ui.cardRowWords
+import com.waifucave.moss.phone.ui.cardWords
 import com.waifucave.moss.phone.ui.alertBody
 import com.waifucave.moss.phone.ui.told
 import com.waifucave.moss.phone.model.Told
@@ -156,5 +158,24 @@ class PhoneWordsTest {
             PhoneWords.choose("system")
             PhoneWords.bind(app, "en")
         }
+    }
+
+    @Test fun aCardThatSpendsIsSaidInTheLanguageChosenWithItsNamesAsTheyAre() {
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "en")
+        val line = "Fern wants to spend money with Generate image from moss on Studio."
+        assertEquals(line, cardWords(line))
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "ja-JP")
+        assertEquals("Fernが確認を求めています：Studioでmossの「Generate image」を使い、料金のかかる操作をする", cardWords(line))
+        assertEquals("MOSS Picturesを使いますか？", cardWords("Use MOSS Pictures?"))
+        assertEquals("あなたの画像3枚がGoogleに送られます。", cardWords("Three of your pictures go to Google."))
+        assertEquals("料金" to "約$0.134", cardRowWords("Price", "About $0.134"))
+        assertEquals("料金" to "約$0.05から", cardRowWords("Price", "From about $0.05"))
+        assertEquals("MOSS Picturesからの説明" to "Lite（Google） · 画像1枚 · 約$0.05から", cardRowWords("MOSS Pictures says", "Lite from Google · 1 picture · from about $0.05"))
+        assertEquals("料金" to "料金はわかりません。", cardRowWords("Price", "The price isn't known."))
+        assertEquals("MOSS Picturesからの説明" to "Lite（Google） · 画像2枚 · 約$0.07", cardRowWords("MOSS Pictures says", "Lite from Google · 2 pictures · about $0.07"))
+        // A name that holds the line's own words can't be told from them, and another plugin's words are its own.
+        for (own in listOf("Fern wants to use Letters from home from moss.", "Fern wants to delete Morning.", "Wait")) assertEquals(own, cardWords(own))
+        assertEquals("Acmeからの説明" to "1 picture", cardRowWords("Acme says", "1 picture"))
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "en")
     }
 }

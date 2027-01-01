@@ -72,6 +72,7 @@ public actor FakeEngineClient: EngineClient {
         case noInternet
         /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
         case modelRefused
+        case pictureCard
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
@@ -631,6 +632,9 @@ public actor FakeEngineClient: EngineClient {
         case .modelRefused:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.modelRefusedCard]
+        case .pictureCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.pictureCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]

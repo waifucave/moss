@@ -32,6 +32,8 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
+import { copyInputPictures, lookAtInputPictures, type InputPicturesDeps } from "./sessions/input-pictures";
+import { makePreview } from "./sessions/reply-files";
 import { type CommandShell, harmlessHere } from "./approvals/harmless-command";
 import { openEnv } from "./fence/open-env";
 import { judgesAt, openSandbox, opensAt } from "./fence/open-level";
@@ -99,7 +101,7 @@ import { coworkNativeProductionEnvironment } from "./cowork/native-activation";
 import { createCoworkNativeWiring, type CoworkNativeWiring, type CoworkNativeWiringOptions } from "./cowork/native-wiring";
 import { CoworkRepository } from "./cowork/repository";
 import { CoworkWorkspaceService, type CoworkHostPorts } from "./cowork/service";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { launchApp } from "./host/world";
@@ -136,7 +138,11 @@ import { APP_ACCESS_LABEL } from "./sessions/wire";
 import { isUnrunnableStoredMode } from "./sessions/session-mode";
 import { CallThreads } from "./sessions/call-threads";
 import { reapEmptySessions } from "./sessions/reaper";
-import { ensureOutdir } from "./sessions/outdir";
+import { ensureOutdir, outdirPath } from "./sessions/outdir";
+import { placeHeld } from "./computers/held-files";
+import { toolSpends } from "./usage/counter";
+import { isPictureName } from "./sessions/reply-files";
+import { showFiles } from "./sessions/send-file-tool";
 import { writeDiff, type DiffHeader } from "./diffs/store";
 import type { ActivityDeriver, SessionSignalsDeriver } from "./sessions/activity";
 import { startIpcServer, type InternalSessionCreator, type IpcServer, type IpcServerOptions } from "./ipc/server";
@@ -471,7 +477,7 @@ import { botApprovalsFrom, botProviderFill } from "./runtime-sdk/turn-loop/provi
 import { ContractError } from "./contracts/common";
 import { agentHookSource, pluginHooks, type TurnHooks } from "./runtime-sdk/turn-loop/hooks";
 import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
-import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
+import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting, type PluginMcpOptions } from "./runtime-sdk/turn-loop/plugin-mcp";
 import { agentBackendOf, agentPageAgain, agentPageEntries, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { watchReplacedKeys } from "./runtime-sdk/model-plugins/key-replaced";
@@ -3148,6 +3154,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     onTurnSettled: (sid) => { signals.onTurnSettled?.(sid); dispatchChildren?.onTurnSettled(sid); },
     onSupportedAgents: (sid, agents) => supportedAgentsCache.observe(sid, agents),
     onRateLimit: (sid, info) => codexWindows.noteRateLimit(sid, info, providerOf(sid)),
+    pluginSays: (sid, tool, input, callId) => pluginMcp?.cardRows(tool, input, { kind: "session", sessionId: sid, sessionKind: "coding" } as Caller, callId),
     onTurnUsage: (sid, u) => {
       let mode: string | undefined;
       try { mode = store.meta(sid).mode; } catch { mode = undefined; }
@@ -5731,6 +5738,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   // A-M3: the plugins' host MCP servers for bots (the web plugin's WebSearch and WebFetch first), over that host.
   let pluginMcp: PluginMcp | undefined;
+  let pluginInputFiles: ((as: Caller, session: string) => InputPicturesDeps | undefined) | undefined;
+  let toolCosts: ReturnType<typeof toolSpends> | undefined;
+  let showMade: PluginMcpOptions["showLate"];
   // The retired Browser tool's choices still decide availability. Both the attach gate and a
   // background page read respect off and always block, including the migrated setting.
   const browserSetting = () => {
@@ -5986,6 +5996,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The engine is stopping (the registry's open took the time): no plugin process is started, nothing is cleared.
     if (partsStopping) return opened.registry;
     clearPluginTemp(mossHome, (line) => console.error(line));
+    // What a tool made and couldn't put away before waits there still (`computers/held-files.ts`).
+    await placeHeld(mossHome).catch(() => 0);
     point("plugins: the plugin host starting");
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
       home: mossHome, computer: hostComputer, registry, secrets: contractSecrets, starts,
@@ -6461,6 +6473,31 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       } catch (err) { console.error(`tool permissions: couldn't drop values for tools no longer listed: ${(err as Error).message}`); }
     };
     pluginMcp = new PluginMcp({
+      // A plugin tool's marks (`runtime-sdk/turn-loop/plugin-extras.ts`): where its file goes, what it cost, and the pictures it may be handed.
+      outputs: (session) => {
+        // A disk with no room for a new folder: the file is then kept where it is and said so.
+        let real: string;
+        try { real = ensureOutdir(mossHome, session); } catch { real = outdirPath(mossHome, session); }
+        const tree = daemonParts?.node?.tree.toTreePath(thisComputer(), real);
+        return { real, ...(tree ? { tree } : {}) };
+      },
+      preview: (path) => makePreview(path, { side: 1568, maxBytes: 700_000 }),
+      spend: async (session, callId, spend, estimate) => {
+        // The ledger the Usage page reads (`moss.db`). A plugin that is told no asks for nothing.
+        try {
+          const ledger = daemonParts?.usage;
+          if (ledger === undefined) throw new Error("the usage ledger isn't open");
+          await (toolCosts ??= toolSpends(ledger, (id) => daemonParts?.bots?.host.get(id)))(session, callId, spend, estimate);
+        } catch (e) {
+          console.error(`[usage] could not record a tool's cost: ${String(e)}`);
+          throw e;
+        }
+      },
+      has: (session) => daemonParts?.bots?.host.get(session) !== undefined,
+      showLate: async (session, paths) => { await showMade?.(session, paths); },
+      sweepHeld: async () => { await placeHeld(mossHome); },
+      inputFiles: async (o) => { const d = pluginInputFiles?.(o.as, o.session); return d === undefined ? { refused: "Pictures of yours can't be read here yet." } : copyInputPictures(d, o.refs, o.into, o.signal); },
+      inputSizes: async (o) => { const d = pluginInputFiles?.(o.as, o.session); return d === undefined ? { refused: "Pictures of yours can't be read here yet." } : lookAtInputPictures(d, o.refs, o.signal); },
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
       picked: (id, key, bot) => {
@@ -6653,6 +6690,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The bots come from the plugin registry (`startPlugins`), and their hooks and MCP servers from its host.
     const host = pluginHost;
     const mcp = pluginMcp;
+    // (`pluginMcp` asks through `pluginInputFiles`, set below once the fence and the sessions are up.)
     if (host === undefined || mcp === undefined) throw new Error("the plugin host isn't running");
     // Each bot conversation's seen web addresses (lane C's `SeenUrls`): a fetch of one runs without asking.
     // One fetch budget per conversation (the adversarial review's block): a session another one started is charged to
@@ -6927,6 +6965,38 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Stage 2: what `RequestAccess` granted each conversation's shell commands (a folder, hosts), and R1's class of a
         // folder on this computer, as the broker judges an edit's.
         const userHome = opts.parts?.userHome ?? homedir();
+        // The pictures a plugin tool's call names, read as the session's own Read reads them (`sessions/input-pictures.ts`).
+        pluginInputFiles = (as, session) => {
+          const sessions = side()?.host;
+          if (node === undefined || sessions === undefined) return undefined;
+          const bot = sessions.callerOf(session).bot, kept = sessions.get(session)?.private === true ? undefined : daemonParts?.keptFiles;
+          const files = replyFilesDepsFor(
+            { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, out: daemonParts?.outOf, records: () => sessions.history(session), kept: () => kept },
+            as, bot,
+          );
+          // A session attached elsewhere names that environment's files.
+          const at = attachments.get(session);
+          const there = at === undefined ? undefined : node.registry.byDevice(at)?.name ?? node.registry.get(at)?.name ?? at;
+          const elsewhere = there === undefined || there === node.registry.self().name ? undefined : (path: string) => node.tree.toDiskPath(there, path) ?? undefined;
+          return {
+            files, kept, session, bot, elsewhere,
+            readTree: async (tree, offset, length) => {
+              const d = await node.tree.readPart(tree, { as, encoding: "base64", offset, length });
+              return d.encoding === "base64" ? Buffer.from(d.data, "base64") : Buffer.from(d.text, "utf8");
+            },
+          };
+        };
+        // What a call had made as it was stopped, shown in its conversation as `send_file` shows a file.
+        showMade = async (session, paths) => {
+          const sessions = side()?.host;
+          if (node === undefined || sessions?.get(session) === undefined) return;
+          const caller = sessions.callerOf(session), kept = sessions.get(session)?.private === true ? undefined : daemonParts?.keptFiles;
+          const checks = replyFilesDepsFor(
+            { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, out: daemonParts?.outOf, records: () => sessions.history(session), kept: () => kept },
+            caller, caller.bot,
+          );
+          await showFiles({ checks, record: (files, caption) => sessions.recordReplyFiles(session, files, caption), resolve: async (path) => ({ place: { path }, picture: isPictureName(basename(path)) }) }, paths);
+        };
         // The person's tool homes too on macOS and Linux (`hostShellHeldFolders`, lane PW): never granted to a shell.
         const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, {
           home: realOrSelfPath(userHome), os: hostOs(), mossHome: realOrSelfPath(mossHome),
@@ -7122,7 +7192,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
           readRulesHeld: () => { try { return personReads().held.length > 0; } catch { return false; } },
-          hostTools: ownTools, unasked,
+          hostTools: ownTools, unasked, spendsNothing: (session) => side()?.spendsNothing(session) === true,
           // The file tools' paths: one builder, shared with the tests of `botPathsJudge` (lane XC's C). Its run-later place
           // (the coordinator's ruling): what the session's sandbox write-denies (the runtime refuses it to the file tools
           // too), or, at every level and wherever it is, a run-later name, a `.git`, a git directory or a PATH folder.
@@ -7239,6 +7309,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           toolSetting: (_ctx, tool) => toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], tool, (server, name) => toolSettings.availabilityOf(server, name)),
           seenUrl: (ctx, url) => seenUrls.seen(ctx.sessionId, url),
+          pluginSays: (ctx, tool, input, callId) => pluginMcp?.cardRows(tool, input, ctx.caller, callId),
+          pricing: (session, callId, on) => side()?.host.pricing(session, callId, on),
           fetchBudget: (ctx, url) => seenUrls.take(ctx.sessionId, url),
           // Where a message goes (lane D's one resolution): the bot's own sessions, or a level no wider than its own.
           messageTarget: (ctx, to) => {

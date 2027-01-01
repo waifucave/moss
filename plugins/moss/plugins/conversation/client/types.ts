@@ -212,6 +212,8 @@ export interface ToolCall {
   sites?: { url: string; icon?: string }[];
   /** The safety reviewer is judging this call right now. */
   reviewing?: boolean;
+  /** What this call would cost is asked for now, before its card. */
+  pricing?: boolean;
   /** A plugin tool's own title for the call (plain text, one line): shown only with the plugin's name, or in its bot's own strip. */
   displayTitle?: string;
   /** A plugin tool's own short result (plain text; `swatch` is a validated #RRGGBB, used only as a colour). */

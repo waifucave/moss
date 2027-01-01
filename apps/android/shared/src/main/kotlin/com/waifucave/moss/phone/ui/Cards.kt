@@ -38,7 +38,11 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.waifucave.moss.phone.model.CardChild
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Constraints
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.CardOption
 import com.waifucave.moss.phone.model.SealedValue
@@ -110,11 +114,28 @@ val CARD_FIELD_LABELS = mapOf(
     "source" to "From", "host" to "Site", "paths" to "Files", "detail" to "Details", "expires" to "Expires", "rule" to "What Always would keep",
 )
 
-/** How many lines of a value show before "Show all", and the most the values take before they scroll inside the card. */
+/** How many lines of a value show before "Show all". */
 const val VALUE_LINES = 6
-val FIELDS_MAX = 360.dp
-/** The same in the message box, which takes no more than a part of the page. */
-private val BOXED_FIELDS_MAX = 260.dp
+/** How much of the page a card takes at most (its box in the conversation takes the same): its words scroll in what its answers leave of that, so the answers
+ *  never have to be looked for. */
+internal const val PART_OF_PAGE = 0.62f
+/** What its words keep at least, however large its answers stand. */
+private val WORDS_LEAST = 96.dp
+
+/** A card's words over its answers, the first two of [content]: the answers take what they need, the words what is left of [room]. */
+@Composable
+private fun WordsOverAnswers(room: Dp, modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { parts, limits ->
+    val free = limits.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+    val answers = parts[1].measure(free)
+    val words = parts[0].measure(free.copy(maxHeight = maxOf(room.roundToPx() - answers.height, WORDS_LEAST.roundToPx())))
+    layout(maxOf(words.width, answers.width), words.height + answers.height) {
+        words.place(0, 0)
+        answers.place(0, words.height)
+    }
+}
+
+/** What the thing asked for costs, as the engine says it on the card. */
+private fun Card.price(): String? = (fields["source"] as? SealedValue.Rows)?.rows?.firstOrNull { it.label == "Price" }?.value
 
 /** Every field the card carries, in the order they are drawn. */
 fun Card.drawnNames(): List<String> = CARD_FIELDS.filter { it in fields } + fields.keys.filter { it !in CARD_FIELDS }.sorted()
@@ -292,7 +313,7 @@ fun CardView(
     val details = pressed ?: (cut - acts.toSet() - CHILDREN_FIELD).isNotEmpty()
     // A cut checkbox list counts only when every box, by id, has been wholly on screen (the model holds the same rule).
     val boxesOk = CHILDREN_FIELD !in cut || boxesSeen.containsAll(card.children.map { it.id })
-    // The values area scrolls inside the card when it is taller than FIELDS_MAX: the buttons wait until it has been
+    // The card's words scroll in what its answers leave of its part of the page: the buttons wait until they have been
     // scrolled to its end once (every field has been on screen), with a cue while there is more below. When all fits,
     // nothing waits.
     val fieldsScroll = remember(card.id, card.hash) { ScrollState(0) }
@@ -326,17 +347,17 @@ fun CardView(
             }
         }
     }
-    Column(if (boxed) modifier.fillMaxWidth() else modifier.fillMaxWidth().cardSurface(c).padding(14.dp)) {
+    val room = LocalConfiguration.current.screenHeightDp.dp * PART_OF_PAGE - 32.dp
+    WordsOverAnswers(room, if (boxed) modifier.fillMaxWidth() else modifier.fillMaxWidth().cardSurface(c).padding(14.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(fieldsScroll).testTag("card-values")) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (titled) Text(Sealed.visible(card.heading()), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
-            card.say?.line?.let { Text(Sealed.visible(it), style = MossType.chat, color = c.text) }
+            if (titled) Text(Sealed.visible(cardWords(card.heading())), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+            card.say?.line?.let { Text(Sealed.visible(cardWords(it)), style = MossType.chat, color = c.text) }
             for (name in card.headLines()) Text(Sealed.visible((card.fields[name] as SealedValue.Text).text), style = MossType.chat, color = c.text)
         }
-        // What it is done to stands on the card, everything else behind Details, in a bounded area of their own: however much they hold, the buttons
-        // stay on screen.
+        // What it is done to stands on the card, everything else behind Details: however much they hold, the buttons stay on screen.
         Column(
-            Modifier.fillMaxWidth().padding(top = if (acts.isNotEmpty() || hasDetails || card.children.isNotEmpty()) 12.dp else 0.dp)
-                .heightIn(max = if (boxed) BOXED_FIELDS_MAX else FIELDS_MAX).verticalScroll(fieldsScroll).testTag("card-values"),
+            Modifier.fillMaxWidth().padding(top = if (acts.isNotEmpty() || hasDetails || card.children.isNotEmpty()) 12.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
         for (name in acts) field(name, !card.saysItself(name))
@@ -346,7 +367,7 @@ fun CardView(
             if (everything) for (name in behind) field(name, true)
             card.say?.words?.let { Text(Sealed.visible(it), style = MossType.footnote, color = c.quiet) }
             // What "Always" would keep.
-            always?.let { Text(Sealed.visible(it), style = MossType.footnote, color = c.quiet) }
+            always?.let { Text(Sealed.visible(cardWords(it)), style = MossType.footnote, color = c.quiet) }
             // The foot: which environment, and how long the card has left.
             if (behind.isNotEmpty() || card.footerComputer() != null || left > 0) Row(verticalAlignment = Alignment.CenterVertically) {
                 card.footerComputer()?.let {
@@ -413,7 +434,12 @@ fun CardView(
             }
         }
         }
+        }
         Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Its words don't stand whole: what it costs stands beside the answers too.
+        if (overflows && note == null) card.price()?.let {
+            Text(phoneText("Price: {0}", Sealed.visible(cardRowWords("Price", it).second)), style = MossType.footnote, color = c.text, modifier = Modifier.testTag("card-price"))
+        }
         if (overflows && fieldsScroll.canScrollForward) Row(verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = phoneText("More below: scroll the card to read it all") }) {
             Icon(MossIcon.ChevronDown.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
@@ -515,18 +541,19 @@ private fun Value(name: String, label: String, value: SealedValue, open: Boolean
             // Files read as code; any other list as words.
             val itemStyle = if (name == "paths") MossType.footnote.copy(fontFamily = FontFamily.Monospace) else MossType.body
             val shown = if (open) value.items else value.items.take(LIST_SHOWN)
-            shown.forEach { Whole(if (open) Sealed.visible(it) else Sealed.cutLines(it, ITEM_CHARS, ITEM_LINES).shown, itemStyle) }
+            shown.map { if (name == "paths") it else cardWords(it) }.forEach { Whole(if (open) Sealed.visible(it) else Sealed.cutLines(it, ITEM_CHARS, ITEM_LINES).shown, itemStyle) }
             if (!open) ShowAll(value.items.size - shown.size, value.items.size, onOpen)
         }
         is SealedValue.Rows -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val shown = if (open) value.rows else value.rows.take(LIST_SHOWN)
             shown.forEach { r ->
+                val (label, words) = cardRowWords(r.label, r.value)
                 val l = when {
                     name == "rule" && r.label == "computers" -> phoneText("Environments")
-                    open -> Sealed.visible(r.label)
-                    else -> Sealed.cutLines(r.label, 120, 1).shown
+                    open -> Sealed.visible(label)
+                    else -> Sealed.cutLines(label, 120, 1).shown
                 }
-                val v = if (open) Sealed.visible(r.value) else Sealed.cutLines(r.value, ROW_CHARS, ROW_LINES).shown
+                val v = if (open) Sealed.visible(words) else Sealed.cutLines(words, ROW_CHARS, ROW_LINES).shown
                 // A short value beside its label, a long one under it.
                 if (largeText() || v.length > 28 || l.length > 28 || '\n' in v) Column {
                     Text(l, style = MossType.body, color = c.quiet)

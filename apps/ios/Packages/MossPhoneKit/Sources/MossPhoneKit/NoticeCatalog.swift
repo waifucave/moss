@@ -155,6 +155,8 @@ enum NoticeCatalog {
         "step.correctingAMessage": ("Correcting a message", []),
         "step.reacting": ("Reacting", []),
         "step.lookingThroughYourMessages": ("Looking through your messages", []),
+        "step.askingWhatItCosts": ("Asking what it costs", []),
+        "step.makingAPicture": ("Making a picture", []),
         "step.lookingSomethingUp": ("Looking something up", []),
         "step.readingASkill": ("Reading a skill", []),
         "step.runningAWorkflow": ("Running a workflow", []),

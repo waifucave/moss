@@ -147,6 +147,49 @@ internal fun choiceWords(setting: String, said: String): String {
     return phoneText(said)
 }
 
+/** What the engine writes on a card about a tool, with names in it: each line is known by its fixed parts (`packages/app-release/src/card-language.ts` says the
+ *  same on the desktop). */
+private val CARD_LINES = listOf(
+    "{0} wants to spend money with {1} from {2} on {3}.", "{0} wants to spend money with {1} from {2}.",
+    "{0} wants to use {1} from {2} on {3}.", "{0} wants to use {1} from {2}.",
+    "Always: {0} may use {1} from {2} on {3}, whatever it is given", "Always: {0} may use {1} from {2}, whatever it is given",
+    "One of your pictures goes to {0}.", "{0} of your pictures go to {1}.", "Use {0}?", "About \${0}", "From about \${0}",
+)
+private val QUOTE_PARTS = listOf("1 picture", "billed by tokens", "{0} pictures", "about \${0}", "from about \${0}", "{0} from {1}")
+private val COUNTED = listOf("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+private val ASKERS = setOf("A session of yours", "A coding agent", "your own sessions")
+
+/** The names in [said] where it is [line], each between fixed parts that stand in it once: a name that holds one of them can't be told from the line. */
+private fun namesIn(line: String, said: String): List<String>? {
+    val fixed = line.split(Regex("""\{[0-9]\}"""))
+    if (fixed.size == 1) return if (said == line) emptyList() else null
+    if (said.length < fixed.first().length + fixed.last().length || !said.startsWith(fixed.first()) || !said.endsWith(fixed.last())) return null
+    var rest = said.substring(fixed.first().length, said.length - fixed.last().length)
+    val names = mutableListOf<String>()
+    for (part in fixed.drop(1).dropLast(1)) {
+        val at = rest.indexOf(part)
+        if (at < 0 || rest.indexOf(part, at + 1) >= 0) return null
+        names += rest.substring(0, at); rest = rest.substring(at + part.length)
+    }
+    return (names + rest).takeIf { all -> all.none { it.isEmpty() } }
+}
+private fun saidAs(lines: List<String>, said: String): String? = lines.firstNotNullOfOrNull { line ->
+    namesIn(line, said)?.let { names ->
+        PhoneWords.text(line, names.map { n -> COUNTED.indexOf(n).takeIf { it >= 0 && line.startsWith("{0} of your") }?.let { "${it + 1}" } ?: if (n in ASKERS) phoneText(n) else n }.toTypedArray())
+    }
+}
+
+/** A sentence the engine wrote for a card, as this phone says it; one it doesn't know stays as it came. */
+internal fun cardWords(said: String): String = if (PhoneWords.language != "ja") said else saidAs(CARD_LINES, said) ?: said
+
+/** A row of what a call costs: the engine's price, and what MOSS Pictures says of it, piece by piece. Any other row is as it came. */
+internal fun cardRowWords(label: String, value: String): Pair<String, String> = when {
+    PhoneWords.language != "ja" -> label to value
+    label == "Price" -> phoneText(label) to (saidAs(CARD_LINES, value) ?: phoneText(value))
+    label.endsWith(" says") -> PhoneWords.text("{0} says", arrayOf(label.removeSuffix(" says"))) to (if (label != "MOSS Pictures says") value else value.split(" · ").joinToString(" · ") { saidAs(QUOTE_PARTS, it) ?: it })
+    else -> label to value
+}
+
 /** Only the app's own controls are translated, and only for the corresponding kind of answer. */
 internal val CardOption.phoneLabel: String
     get() = when (kind) {

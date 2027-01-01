@@ -33,6 +33,16 @@ import XCTest
         XCTAssertNil(hold.card)
     }
 
+    func testACardThatDoesntScrollAsOneHearsTheFingersOnItsOwnPlace() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), around = UIScrollView(frame: window.bounds), marker = CardTouches.Marker(frame: CGRect(x: 0, y: 400, width: 402, height: 200))
+        window.addSubview(around)
+        marker.onItsPlace = true
+        around.addSubview(marker)
+        XCTAssertTrue(marker.watch.view === window && marker.watch.place === marker, "never the whole conversation it stands under")
+        marker.removeFromSuperview()
+        XCTAssertNil(marker.watch.view, "gone with the card")
+    }
+
     func testAnAnsweredCardIsLetGo() {
         let hold = CardHold()
         hold.asking = card("a")

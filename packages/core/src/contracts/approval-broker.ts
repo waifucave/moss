@@ -196,8 +196,9 @@ export interface ApprovalRequest {
 }
 
 /** `held`: a file change in one of the person's PATH folders or tool homes, in a turn the user didn't start (nobody to
- *  answer its card). `unasked`: it needs the person's yes, in a turn the bot began by itself, which shows no card (`bots/unasked.ts`). */
-export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound" | "held" | "unasked";
+ *  answer its card). `unasked`: it needs the person's yes, in a turn the bot began by itself, which shows no card (`bots/unasked.ts`).
+ *  `unable`: the plugin whose tool it is says that the call can't be made (`why`), so there is nothing to ask. */
+export type DecisionSource = "level" | "rule" | "bridge" | "card" | "expired" | "withdrawn" | "cancelled" | "fence" | "unbound" | "held" | "unasked" | "unable";
 
 /** Rule 9's first refusal: a binding whose computer, or `source`, isn't among the computers the request touches, or a
  *  `source` on any call but `tree.transfer` (which binds nothing there, `bindsComputer`). */
@@ -230,6 +231,8 @@ export function writesRunLater(req: Pick<ApprovalRequest, "effect" | "paths" | "
 export interface ApprovalDecision {
   allowed: boolean;
   by: DecisionSource;
+  /** For `by: "unable"`: the plugin's sentence. */
+  why?: string;
   /** The level that decided, for `by: "level"`. */
   level?: Level;
   cardId?: string;

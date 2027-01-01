@@ -12,6 +12,7 @@ import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import type { CoreTree } from "../tree/tree";
 import { treeToLocal } from "./reply-file-door";
 import type { ReplyFilesDeps } from "./reply-files";
+import { heldNow, isOwnHeld } from "../computers/held-files";
 import type { KeptFiles } from "./kept-files";
 import type { Taking } from "./kept-files/store";
 import type { OutOf } from "../links/away";
@@ -39,9 +40,10 @@ const originalHere = (w: ReplyFilesWiring, e: ReplyFile): string | undefined =>
 /** Whether this session may read `real` on this computer, or why not in plain words that never say what the
  *  file is: the person's read rules first (a person's rule always wins), then the guarded files, then — for a
  *  bot's session — what its own fence policy answers for a read of it, as its sandbox applies it: the closed places
- *  of MOSS's home, and what is open to it in there (its own work folder, where a file the person sends it lies). */
+ *  of MOSS's home, and what is open to it in there (its own work folder, where a file the person sends it lies). A file a tool made for this
+ *  very session that waits for room in its outputs folder is read as one there is: under the person's rules alone. */
 export function replyRefusal(w: ReplyFilesWiring, caller: Caller, bot: string | undefined, real: string): Promise<string | undefined> {
-  return Promise.resolve().then(() => {
+  return Promise.resolve().then(async () => {
     try {
       if (personReadDenied(real, w.personReads(), { userHome: w.userHome }) !== undefined) {
         return "that file is one the person's read rules keep this session from reading";
@@ -49,6 +51,7 @@ export function replyRefusal(w: ReplyFilesWiring, caller: Caller, bot: string | 
     } catch {
       return "its read rules could not be checked";
     }
+    if (caller.kind === "session" && await isOwnHeld(w.mossHome, caller.sessionId, real)) return undefined;
     try {
       if (readDeniedByRuntime(real, w.mossHome)) return "that file is one of the engine's own guarded places";
     } catch { /* the guarded list is best-effort alone; the rules above already refused */ }
@@ -66,6 +69,12 @@ const PIECE = 3 * 1024 * 1024;
 
 export function replyFilesDepsFor(w: ReplyFilesWiring, caller: Caller, bot?: string): ReplyFilesDeps {
   const kept = w.kept?.();
+  // A file that waited is named as the outputs folder is, by the folder tree: a session on another environment reads it here too.
+  const now = async (path: string): Promise<string> => {
+    if (caller.kind !== "session" || !isAbsolute(path)) return path;
+    const at = await heldNow(w.mossHome, caller.sessionId, path);
+    return at === path && !(await isOwnHeld(w.mossHome, caller.sessionId, path)) ? path : w.tree.toTreePath(w.self, at) ?? at;
+  };
   const who = { ...(caller.kind === "session" ? { session: caller.sessionId } : {}), ...(bot === undefined ? {} : { bot }) };
   return {
     ...(kept === undefined ? {} : {
@@ -85,8 +94,8 @@ export function replyFilesDepsFor(w: ReplyFilesWiring, caller: Caller, bot?: str
         },
       } }, 1_200),
       ...(caller.kind !== "session" || w.records === undefined ? {} : {
-        byId: (id: string) => fileById({ kept, session: caller.sessionId, records: w.records!, real: (e) => originalHere(w, e), out: w.out }, id),
-        promised: async (id: string) => { const path = savedAs(w.records!(), id); return path !== undefined && nothingKept(await kept.where(id)) ? path : undefined; },
+        byId: (id: string) => fileById({ kept, session: caller.sessionId, records: w.records!, real: (e) => originalHere(w, e), out: w.out, now }, id),
+        promised: async (id: string) => { const path = savedAs(w.records!(), id); return path !== undefined && nothingKept(await kept.where(id)) ? await now(path) : undefined; },
         madeFrom: (id: string, entry: ReplyFile) => kept.madeFrom(id, entry),
       }),
       attach: (path) => {

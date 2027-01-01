@@ -31,6 +31,16 @@
         "adapter": "adapter"
       }
     ],
+    "moss.image.providers": [
+      {
+        "id": "google",
+        "name": "Google",
+        "ready": "imageReady",
+        "models": "imageModels",
+        "quote": "imageQuote",
+        "draw": "imageDraw"
+      }
+    ],
     "moss.voice.providers": [
       {
         "id": "google",

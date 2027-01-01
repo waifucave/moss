@@ -57,6 +57,13 @@ export function refusal(err: unknown): string | undefined {
     ? saidWords(said) : undefined;
 }
 
+/** One choice of a bundled plugin's own list: what it says of itself and why it can't be picked are its sentences, and so is the title of the empty
+ *  choice. Any other title is a name. */
+export function choiceWords(id: string, c: ListedChoice): ListedChoice {
+  if (!id.startsWith("plugin:moss/")) return c;
+  return { ...c, ...(c.value === "" ? { title: sentence(c.title) } : {}), ...(c.detail === undefined ? {} : { detail: sentence(c.detail) }), ...(c.off === undefined ? {} : { off: sentence(c.off) }) };
+}
+
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
   const { id } = entry;
   if (!OURS.test(id)) return entry;

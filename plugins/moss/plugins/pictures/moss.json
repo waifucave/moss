@@ -1,0 +1,90 @@
+{
+  "manifest": 1,
+  "name": {
+    "en": "MOSS Pictures",
+    "ja": "MOSS 画像"
+  },
+  "description": {
+    "en": "Your bots and sessions make and change pictures with an image model on your own account. Each picture costs money there.",
+    "ja": "ボットやセッションが、ご自身のアカウントの画像モデルで画像を作成・編集します。画像ごとにそのアカウントで料金がかかります。"
+  },
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "declares": {
+      "moss.image.providers": {
+        "shape": "list",
+        "fields": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "ready",
+            "models",
+            "quote",
+            "draw"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "ready": {
+              "type": "string",
+              "format": "handler"
+            },
+            "models": {
+              "type": "string",
+              "format": "handler"
+            },
+            "quote": {
+              "type": "string",
+              "format": "handler"
+            },
+            "draw": {
+              "type": "string",
+              "format": "handler"
+            }
+          }
+        },
+        "doc": "A maker of pictures, on the person's own account. `ready` answers `{ ready, why? }`: whether the user set it up. `models` answers its image models (`id`, `title`, `words`: what a picture costs, `usd?`, `usdPerMillion?`, `sizes`, `maxCount`, `takesImages`, `mask`, `transparent`). `quote` answers `{ model, title, count, size?, usd?, words }` to what `draw` would be asked, or `{ refused }`, and costs nothing. `draw`, given `{ model, prompt, images?: [{ bytes, format }], mask?, size?, aspectRatio?, quality?, count?, transparent?, format? }`, answers a stream (through points.stream): one line of JSON, `{ model, images: [{ format, bytes }], costUsd? }` or `{ refused, billed? }`, then the pictures' bytes in that order. A picture is never asked for twice.",
+        "title": "Image models",
+        "fills": {
+          "ok": "when a bot or a session makes a picture with it, it is sent the words asked for and any picture given to change, on your own account there",
+          "warns": true
+        }
+      }
+    }
+  },
+  "settings": {
+    "model": {
+      "type": "string",
+      "title": {
+        "en": "Image model",
+        "ja": "画像モデル"
+      },
+      "description": {
+        "en": "What makes a picture when none is named. None chosen: the cheapest one that is ready.",
+        "ja": "モデルの指定がないときに画像を作るモデルです。未選択の場合は、使える中で一番安いモデルになります。"
+      },
+      "choices": "modelChoices",
+      "default": "",
+      "scope": "account"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "pictures": {
+        "type": "host",
+        "tools": {
+          "GenerateImage": "on-demand"
+        }
+      }
+    }
+  }
+}

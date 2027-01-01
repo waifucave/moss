@@ -240,12 +240,14 @@ export function priceRecord(pricer: UsagePricer, source: string, r: SourceRecord
   if (r.noPrice === true) return { ...base, costBasis: "unknown" };
   const priceProvider = r.priceAs?.provider ?? r.provider;
   const priceModel = r.priceAs?.model ?? (r.provider !== undefined && r.model.startsWith(`${r.provider}/`) ? r.model.slice(r.provider.length + 1) : r.model);
+  // A past record is priced at its own time's rates.
+  const at = new Date(r.at);
   if (r.costUsd !== undefined) {
-    return { ...base, costUsd: r.costUsd, costBasis: "reported", cacheSavingsUsd: pricer.savingsFor(priceProvider, priceModel, r.cacheRead) };
+    return { ...base, costUsd: r.costUsd, costBasis: "reported", cacheSavingsUsd: pricer.savingsFor(priceProvider, priceModel, r.cacheRead, at) };
   }
   const priced = pricer.price(priceProvider, priceModel, {
     input: r.input, output: r.output, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, ...(r.cacheWrite1h === undefined ? {} : { cacheWrite1h: r.cacheWrite1h }),
-  });
+  }, at);
   if (priced !== undefined) return { ...base, costUsd: priced.costUsd, costBasis: "estimate", cacheSavingsUsd: priced.cacheSavingsUsd };
   if (r.usdPerToken !== undefined) {
     return { ...base, costUsd: r.usdPerToken * (r.input + r.output + r.cacheRead + r.cacheWrite), costBasis: "estimate", cacheSavingsUsd: 0 };

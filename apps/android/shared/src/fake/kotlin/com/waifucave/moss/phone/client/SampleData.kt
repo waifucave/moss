@@ -463,6 +463,17 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /** A picture that costs money, as the engine makes its card: what it is given, whose pictures go where, and the price. */
+    val pictureCard = Card("card_d4a30001", "tool", computer = computerName, session = "s_alpha", bot = "alpha", origin = "bot",
+        issuedAt = now - 20_000, expiresAt = Long.MAX_VALUE, hash = "7".repeat(64),
+        fields = mapOf("title" to SealedValue.Text("Use a tool"), "what" to SealedValue.Text("mcp__moss__GenerateImage"), "computer" to SealedValue.Text(computerName),
+            "detail" to SealedValue.Code("{\n  \"prompt\": \"A red boat at dawn, soft light on the water\",\n  \"images\": [\n    \"file_harbour\"\n  ]\n}", "json"),
+            "host" to SealedValue.ListOf(listOf("One of your pictures goes to Google.")),
+            "source" to SealedValue.Rows(listOf(SealedValue.Row("Price", "About \$0.134"), SealedValue.Row("MOSS Pictures says", "Gemini 3 Pro Image from Google · 1 picture · about \$0.134")))),
+        options = listOf(CardOption("allow", CardOption.Kind.approve, "Allow once"), CardOption("always", CardOption.Kind.approve, "Always allow", rememberAlways = true), CardOption("deny", CardOption.Kind.deny, "Deny")),
+        say = CardSay("Alpha wants to spend money", labels = mapOf("detail" to "What it is given", "host" to "Leaves your environment", "source" to "What it costs", "what" to "Tool", "computer" to "Environment", "title" to "What"),
+            always = "Always: Alpha may use Generate image from moss on $computerName, whatever it is given", said = setOf("title", "what", "computer"), title = "Use MOSS Pictures?",
+            line = "Alpha wants to spend money with Generate image from moss on $computerName.", acts = listOf("detail", "host", "source")))
     /** The card with no internet, as the engine makes it (`local-model/card.ts`): its title, one sentence, Wait and Allow. */
     val noInternetCard = Card("card_0ff1e001", "change", session = "s_alpha", bot = "alpha", origin = "user",
         issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "f".repeat(64),

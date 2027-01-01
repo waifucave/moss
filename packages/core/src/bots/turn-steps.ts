@@ -89,6 +89,8 @@ export class TurnSteps {
       const words = stepOfTool(e["name"], typeof e["argsJson"] === "string" ? e["argsJson"] : undefined, typeof e["displayTitle"] === "string" ? e["displayTitle"] : undefined);
       this.#running.set(call, words);
       if (this.#from !== "title" || this.#text === null || !SAYS_LITTLE.has(words)) this.#set(words, "tool");
+    } else if (e.type === "tool_pricing" && call !== undefined && this.#running.has(call)) {
+      this.#set(e["on"] === true ? STATUS_WORDS.pricing : this.#running.get(call)!, "tool");
     } else if (e.type === "tool_result" && call !== undefined) {
       if (!this.#running.delete(call) || this.#from !== "tool") return;
       const others = [...this.#running.values()];

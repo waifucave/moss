@@ -49,8 +49,8 @@ export const BeginAgent = Begin.pick({ start: true, backend: true, model: true, 
   root: z.string().min(1).max(4096), session: SessionId, task: z.string().max(4_000_000),
   /** `level`: what the bot asked it to work at most at. */
   bot: BotId.optional(), level: z.enum(LEVELS).optional(), project: z.object({ id: SessionId, name: z.string().max(400) }).optional(),
-  /** The turn that starts it goes back to the bot alone (`bots/unasked.ts`). */
-  unasked: z.literal(true).optional(),
+  /** The turn that starts it goes back to the bot alone, or to a message from outside (`bots/unasked.ts`; an older MOSS drops the second). */
+  unasked: z.literal(true).optional(), outside: z.literal(true).optional(),
 }).refine((p) => (p.bot === undefined) !== (p.project === undefined), "a bot's or a project's");
 export const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });
 /** Starts a session on another computer, which keeps it: its id. Undefined where that computer's MOSS is too old to. */

@@ -76,11 +76,49 @@ interface SessionInfo {
   /** A side thread of one of the looks a bot had until 2026-12-29 (bots/own-work.ts): all of it is counted as what the bot did by itself. */
   own?: true;
 }
-const infoOf = (view: { bot?: string; model?: string; backend?: string; computer?: string; routine?: string; private?: boolean }, here: string): SessionInfo => ({
-  ...(view.backend === undefined || view.computer !== undefined && view.computer !== here ? {} : { backend: view.backend }),
+/** `here`: this computer, for the agent program of a session of its own; left out where only whose the session is counts. */
+const infoOf = (view: { bot?: string; model?: string; backend?: string; computer?: string; routine?: string; private?: boolean }, here?: string): SessionInfo => ({
+  ...(view.backend === undefined || here === undefined || view.computer !== undefined && view.computer !== here ? {} : { backend: view.backend }),
   ...(view.private === true ? { private: true as const } : {}),
   ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }), ...(isOwnWork(view.routine) ? { own: true as const } : {}),
 });
+
+/** The row for what one call of a plugin's tool cost, as the plugin estimates it (`moss/spend`): money with no tokens, and no sum where it couldn't say one. A
+ *  bot's and a private chat's are counted as their turns are. It is a service, as what a plugin reports itself is (`plugin-host/api/reports.ts`), so one with no
+ *  sum stands apart from the priced ones of its bot or session, whose line says that something isn't known. */
+export function toolSpendRow(view: Parameters<typeof infoOf>[0] | undefined, session: string, callId: string, spend: { provider: string; model: string; usd?: number }, at: number): LedgerRowInput {
+  const info = view === undefined ? {} : infoOf(view);
+  const row: LedgerRowInput = {
+    source: "moss", dedupe: `${session}:tool:${callId}`, at, session, ...(info.bot === undefined ? {} : { bot: info.bot }), ...(info.own === true ? { kind: "own" as const } : {}),
+    provider: `plugin:${spend.provider}`, model: spend.model, inputTokens: 0, outputTokens: 0, ...(spend.usd === undefined ? {} : { costUsd: spend.usd }),
+  };
+  return info.private === true ? { ...row, dedupe: `${PRIVATE_CHATS_USAGE}:tool:${callId}`, session: PRIVATE_CHATS_USAGE, at: new Date(at).setHours(0, 0, 0, 0) } : row;
+}
+
+/** What calls of plugins' tools cost, from the estimate written before the money is asked for to the sum of the answer. */
+export function toolSpends(ledger: Pick<UsageLedger, "add" | "settle" | "unspend" | "flushed">, viewOf: (session: string) => Parameters<typeof infoOf>[0] | undefined, now: () => number = Date.now) {
+  // Whose it is, as the call began: a chat that is private or was closed since is counted as it was then.
+  const open = new Map<string, LedgerRowInput>();
+  return async (session: string, callId: string, spend: { provider: string; model: string; usd?: number } | null, estimate: boolean): Promise<void> => {
+    const before = open.get(callId);
+    if (estimate) {
+      if (spend === null) return;
+      const row = toolSpendRow(viewOf(session), session, callId, spend, now());
+      ledger.add([{ ...row, estimate: true }]);
+      open.set(callId, row);
+      while (open.size > OPEN_SPENDS_MAX) open.delete(open.keys().next().value!);
+      await ledger.flushed();
+      return;
+    }
+    open.delete(callId);
+    if (spend === null) { if (before !== undefined) ledger.unspend(before); return; }
+    if (before === undefined) { ledger.add([toolSpendRow(viewOf(session), session, callId, spend, now())]); return; }
+    const { costUsd: _c, ...whose } = before;
+    ledger.settle({ ...whose, provider: `plugin:${spend.provider}`, model: spend.model, ...(spend.usd === undefined ? {} : { costUsd: spend.usd }) });
+  };
+}
+/** The most calls whose answer is still waited for; an older one keeps its estimate. */
+const OPEN_SPENDS_MAX = 1_000;
 
 /** A session the catch-up hasn't finished. */
 interface Behind {

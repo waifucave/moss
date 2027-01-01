@@ -157,6 +157,8 @@ internal object NoticeCatalog {
         "step.correctingAMessage" to Pair("Correcting a message", listOf<String>()),
         "step.reacting" to Pair("Reacting", listOf<String>()),
         "step.lookingThroughYourMessages" to Pair("Looking through your messages", listOf<String>()),
+        "step.askingWhatItCosts" to Pair("Asking what it costs", listOf<String>()),
+        "step.makingAPicture" to Pair("Making a picture", listOf<String>()),
         "step.lookingSomethingUp" to Pair("Looking something up", listOf<String>()),
         "step.readingASkill" to Pair("Reading a skill", listOf<String>()),
         "step.runningAWorkflow" to Pair("Running a workflow", listOf<String>()),
