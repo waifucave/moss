@@ -190,7 +190,10 @@ final class SettingsTests: XCTestCase {
 
         // Confirming sends with confirmed: true.
         await model.choose(afterLower, value: .text("automatic"))
-        await model.confirmPending()
+        let asked = try XCTUnwrap(model.pendingConfirmation)
+        // The question is gone before its button's task runs, as iOS does it.
+        model.cancelConfirmation()
+        await model.confirm(asked)
         XCTAssertNil(model.pendingConfirmation)
         calls = await client.settingsSetCalls
         XCTAssertEqual(calls.count, 2)

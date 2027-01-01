@@ -458,8 +458,9 @@ public final class SettingsModel {
         await sendSet(entry, value: value, confirmed: false)
     }
 
-    public func confirmPending() async {
-        guard let pending = pendingConfirmation else { return }
+    /// The person's yes to what was asked. The question hands over what it asked about: iOS takes the question away, and with it `pendingConfirmation`, before
+    /// the button's task runs.
+    public func confirm(_ pending: PendingSettingConfirmation) async {
         pendingConfirmation = nil
         await sendSet(pending.entry, computer: pending.computer, value: pending.choice.value, confirmed: true)
     }

@@ -197,9 +197,9 @@ public struct SettingsScreen: View {
             phoneText(model.pendingConfirmation?.entry.title ?? ""),
             isPresented: Binding(get: { model.pendingConfirmation != nil }, set: { if !$0 { model.cancelConfirmation() } }),
             presenting: model.pendingConfirmation
-        ) { _ in
+        ) { pending in
             Button("Cancel", role: .cancel) { model.cancelConfirmation() }
-            Button("Confirm") { Task { await model.confirmPending() } }
+            Button("Confirm") { Task { await model.confirm(pending) } }
         } message: { pending in
             if let bytes = pending.entry.downloadBytes, pending.choice.confirm {
                 Text(phoneText("There is no room for both. MOSS removes the local model on {1}, then downloads it again ({0}).", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file), pending.computer))
