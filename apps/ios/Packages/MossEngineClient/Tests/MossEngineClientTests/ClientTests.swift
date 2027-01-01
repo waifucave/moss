@@ -469,6 +469,7 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     var opensIn: Duration = .zero
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         connects += 1
+        self.areas = areas
         if let undialled { throw undialled }
         connectedTo.append(computerId)
         if opensIn > .zero { try? await Task.sleep(for: opensIn) }
@@ -494,6 +495,7 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     /// The store can't be read.
     var unreadable: LinkError?
     var undialled: LinkError?
+    var areas: [String] = []
     /// How long it takes to close: some seconds where its environment doesn't answer.
     var closesIn: Duration = .zero
     func shutdown() async {
@@ -2255,6 +2257,11 @@ final class ClientTests: XCTestCase {
         _ = await c.pairedComputer
         off.conn.push(.up)
         try await eventually { off.leftFor == ["c_off code-key"] }
+        // The other app was paired again: the environment tells of it at once, and the next one names its new key.
+        XCTAssertTrue(off.areas.contains("devices"))
+        off.conn.group = LinkGroup(environments: off.computers, otherApp: "code-key-2")
+        off.conn.push(.notification(method: "device_changed", paramsJSON: "{}"))
+        try await eventually { off.leftFor == ["c_off code-key", "c_off code-key-2"] }
     }
 
     // MARK: Another environment that answers

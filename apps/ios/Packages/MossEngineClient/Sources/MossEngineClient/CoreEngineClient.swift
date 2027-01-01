@@ -399,7 +399,7 @@ public actor CoreEngineClient: EngineClient {
 
     private func open(_ core: CoreLink, _ c: LinkComputer) async {
         do {
-            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "computers", "screen"])
+            let link = try await core.connect(computerId: c.id, clientName: clientName, areas: ["approvals", "bots", "sessions", "agents", "devices", "computers", "screen"])
             // Another environment was chosen while this one's was opened.
             guard self.core === core, conn == nil else { link.disconnect(); return }
             link.inFront(inView)
