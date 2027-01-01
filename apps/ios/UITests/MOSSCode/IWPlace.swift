@@ -10,6 +10,8 @@ final class IWPlace: XCTestCase {
         let open = app.buttons[menu].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 40), place)
         Thread.sleep(forTimeInterval: 8)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = place; shot.lifetime = .keepAlways; add(shot)
+        print("IW PLACE \(place) button \(open.frame) label \(open.label)")
         let began = Date()
         open.tap()
         print("IW PLACE \(place) rests after \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
@@ -21,16 +23,11 @@ final class IWPlace: XCTestCase {
         }
         app.terminate()
     }
-    func testAEmpty() { run("whole", ["-emptyPage"], menu: "empty-menu", held: true) }
-    func testBRoot() { run("root", menu: "empty-menu") }
-    func testCDrawer() { run("drawer", menu: "empty-menu") }
-    func testDBare() { run("bare", menu: "empty-menu") }
-    func testEBareAlone() { run("bare,alone", menu: "empty-menu") }
-    func testFNoDrawer() { run("nodrawer") }
-    func testGGlyph() { run("glyph") }
-    func testHNoBack() { run("noback") }
-    func testIAlone() { run("alone") }
-    func testJGlyphNoBack() { run("glyph,noback") }
-    func testKDrawerNone() { run("nodrawer,bare", menu: "empty-menu") }
-    func testLBase() { run("list") }
+    func testAWarm() { run("list") }
+    func testBIcon() { run("icon") }
+    func testCImage() { run("image", held: true) }
+    func testDDrawn() { run("drawn", held: true) }
+    func testEPlain() { run("plain") }
+    func testFIconAgain() { run("icon") }
+    func testGImageAgain() { run("image") }
 }

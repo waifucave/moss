@@ -195,7 +195,13 @@ struct SessionsSidebar: View {
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { if MenuPlace.at("glyph") { MossGlyph(.more, size: 20) } else { Label(phoneText("Session list actions"), moss: .more, mark: .more) } }
+                        } label: {
+                            if MenuPlace.at("icon") { Label(phoneText("Session list actions"), moss: .more, mark: .more).labelStyle(.iconOnly) }
+                            else if MenuPlace.at("image") { Image(uiImage: MossIcon.more.template(side: CodeMark.barSide, zoom: CodeMark.more.zoom, weight: CodeMark.more.weight)).renderingMode(.template).accessibilityLabel(phoneText("Session list actions")) }
+                            else if MenuPlace.at("drawn") { MossGlyph(.more, size: 22, weight: CodeMark.more.weight).dynamicTypeSize(.large).accessibilityLabel(phoneText("Session list actions")) }
+                            else if MenuPlace.at("plain") { Label(phoneText("Session list actions"), moss: .more) }
+                            else { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
+                        }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
