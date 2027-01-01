@@ -294,7 +294,7 @@ class DemoEngineClient(
     override suspend fun move(session: String, act: MoveAct): String? = throw NotInDemo()
     override suspend fun finishProject(session: String) = throw NotInDemo()
     override suspend fun unlockAbout(card: String): UnlockAbout? = null
-    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? = throw NotInDemo()
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? = throw NotInDemo()
     override suspend fun setMode(session: String, option: String, mode: String) = throw NotInDemo()
     override suspend fun setModel(session: String, model: String?, effort: String?) = throw NotInDemo()
     override suspend fun filePiece(at: FileAt, offset: Long): FilePiece = throw NotInDemo()

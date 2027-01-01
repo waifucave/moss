@@ -9,6 +9,8 @@ export const OPENSKY_ROWS = {
   extension: `${APP_ACCESS_ID_PREFIX}connect.state`,
   /** Seeing apps while the Mac is locked. */
   locked: `${APP_ACCESS_ID_PREFIX}locked`,
+  /** Who may unlock the Mac without a card. */
+  unlockWho: `${APP_ACCESS_ID_PREFIX}unlock.who`,
   /** The password it unlocks the Mac with. */
   unlock: `${APP_ACCESS_ID_PREFIX}unlock`,
 } as const;

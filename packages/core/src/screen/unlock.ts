@@ -1,6 +1,6 @@
-// This Mac's lock screen opened with the person's password on their yes for that time (`moss-screen --unlock`, native/screen). MOSS Screen checks the
-// password, keeps it when the person wants that, types it and locks the screen again after; what comes back is only how each step went. A password passes
-// through here once, on its way from the person to MOSS Screen, and is in no answer, error or line of the log.
+// This Mac's lock screen opened with the person's password, on their yes for that time or their "Always allow" (`moss-screen --unlock`, native/screen). MOSS
+// Screen checks the password, keeps it once "Always allow" was the answer, types it and locks the screen again after; what comes back is only how each step
+// went. A password passes through here once, on its way from the person to MOSS Screen, and is in no answer, error or line of the log.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { HelperIo, HelperProcess } from "./helper";
@@ -13,13 +13,16 @@ export type UnlockEnd = (typeof UNLOCK_ENDS)[number];
 export interface ScreenOpener {
   /** Whether a password of this Mac's is kept. `undefined`: this Mac can't be asked now (MOSS Screen isn't there, or its permissions' window is open). */
   kept(): Promise<boolean | undefined>;
-  /** What the person typed, checked by macOS: false when it isn't this Mac's password. Kept, or held for the next `unlock` alone. */
-  enter(password: string, keep: boolean): Promise<boolean>;
-  unlock(): Promise<UnlockEnd>;
+  /** What the person typed, checked by macOS: false when it isn't this Mac's password. Held for the next `unlock` with it, a minute at most. */
+  enter(password: string): Promise<boolean>;
+  /** One try. `typed`: what was entered just now and nothing else; `typed-and-keep`: the same, and kept from now on ("Always allow"); `kept`: the kept one. */
+  unlock(how: UnlockWith): Promise<UnlockEnd>;
   /** Locks it again if `unlock` opened it and the person hasn't begun to use it. */
   lock(): Promise<void>;
   forget(): Promise<void>;
 }
+
+export type UnlockWith = "typed" | "typed-and-keep" | "kept";
 
 /** How long a step may take: the lock screen has 5 s to come up and 12 to open. */
 const STEP_MS = 30_000;
@@ -55,13 +58,13 @@ export class MossScreenOpener implements ScreenOpener {
     const e = await this.#step({ op: "state" });
     return e?.ev === "kept" ? e.kept === true : undefined;
   }
-  async enter(password: string, keep: boolean): Promise<boolean> {
-    const e = await this.#step({ op: "enter", password, keep });
+  async enter(password: string): Promise<boolean> {
+    const e = await this.#step({ op: "enter", password });
     if (e?.ev !== "entered" && e?.ev !== "wrong") throw new Error("MOSS Screen didn't take the password");
     return e.ev === "entered";
   }
-  async unlock(): Promise<UnlockEnd> {
-    const e = await this.#step({ op: "unlock" });
+  async unlock(how: UnlockWith): Promise<UnlockEnd> {
+    const e = await this.#step({ op: "unlock", with: how === "kept" ? "kept" : "typed", ...(how === "typed-and-keep" ? { keep: true } : {}) });
     const end = UNLOCK_ENDS.find((x) => x === e?.ev) ?? "unexpected";
     if (end === "unlocked") this.#again = 0;
     if (e?.watched === false) this.#log("[unlock] macOS doesn't let MOSS Screen see whether the person uses this Mac: it is locked again in any case");

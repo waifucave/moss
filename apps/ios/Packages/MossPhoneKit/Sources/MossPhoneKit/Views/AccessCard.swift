@@ -35,13 +35,15 @@ public extension Card {
             let told = say.said.union(["title", "what", "computer", "source", "reason"]).union(acts)
             for name in fields.keys.sorted() where !told.contains(name) { if let t = words(name) { lines.append(say.labels[name].map { "\($0): \(t)" } ?? t) } }
         }
-        if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
+        // Who may open a whole Mac without a card stands in view, and not behind a control.
+        let locked = accessRow == UnlockCards.row && say?.line != nil
+        if let reach = say?.always, !reach.isEmpty, !locked { lines.append(reach) }
         if say?.line != nil, let more = say?.words, !more.isEmpty { lines.append(more) }
         // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
         let name = ["Connect ", "Set up "].first { title.hasPrefix($0) }.map { String(title.dropFirst($0.count)) } ?? title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
         var does: String?
         if let line = say?.line { does = line } else if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
-        return AccessAbout(question: say?.title ?? title, lines: lines, open: acts.compactMap(words), does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
+        return AccessAbout(question: say?.title ?? title, lines: lines, open: acts.compactMap(words) + (locked ? [say?.always].compactMap { $0 }.filter { !$0.isEmpty } : []), does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
     }
 }
 
@@ -103,11 +105,11 @@ public extension EnvironmentValues {
     @Entry var cardOpened: () -> Void = {}
 }
 
-/// The field on a card that asks to unlock a screen: whose password, what was wrong with the last one, and where Unlock goes with it.
+/// The field on a card that asks to unlock a screen: whose password, what was wrong with the last one, and where a yes goes with it.
 struct UnlockEntry {
-    let computer: String
+    let about: UnlockAbout
     let said: String?
-    let enter: (CardOption, _ password: String, _ keep: Bool) -> Void
+    let enter: (CardOption, _ password: String) -> Void
 }
 
 /// The small card: the icon, one question, "Always allow", and the other answers behind "More options".
@@ -128,7 +130,6 @@ struct AccessCard: View {
     /// The password's field, on a card that asks to unlock a screen and has one.
     var unlock: UnlockEntry?
     @State private var input = PrivateInput()
-    @State private var keep = true
     @State private var empty = false
     @Environment(\.scenePhase) private var phase
     @State private var pressed: Bool?
@@ -144,7 +145,9 @@ struct AccessCard: View {
     private var shown: [CardOption] { let s = card.options.filter { !$0.more }; return s.isEmpty ? card.options : s }
     private var rest: [CardOption] { shown.count == card.options.count ? [] : card.options.filter(\.more) }
 
-    private var several: Bool { shown.count > 1 && !rest.isEmpty }
+    private var several: Bool { shown.count > 2 || (shown.count > 1 && !rest.isEmpty) }
+    /// A line of the engine's: on a card that asks to unlock a screen it is said in the phone's language.
+    private func line(_ text: String) -> String { Sealed.visible(about.mark == .lock ? unlockWords(text) : text) }
 
     /// Without other answers there can still be more to know.
     private var opens: Bool { !rest.isEmpty || (about.does != nil && !about.lines.isEmpty) }
@@ -171,11 +174,11 @@ struct AccessCard: View {
                 AppMark(icon: icon, mark: about.mark, letter: about.letter)
                 VStack(alignment: .leading, spacing: 2) {
                     if titled {
-                        Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        Text(line(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
                             .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                     }
                     if let does = about.does {
-                        Text(Sealed.visible(does)).font(.body).fixedSize(horizontal: false, vertical: true)
+                        Text(line(does)).font(.body).fixedSize(horizontal: false, vertical: true)
                         small(about.open)
                     } else { small(about.lines) }
                 }
@@ -192,7 +195,7 @@ struct AccessCard: View {
                     Label(phoneText(waitReason), moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 if several {
-                    // Two answers in view and more behind: a row is too narrow for them.
+                    // Three answers in view, or two and more behind: a row is too narrow for them.
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(shown) { answer($0, wide: true) }
                         toggle
@@ -224,24 +227,25 @@ struct AccessCard: View {
     /// What to know about the app, and how far "Always allow" reaches: with the other answers, where the card says what the bot wants.
     private func small(_ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(lines, id: \.self) { line in
-                Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+            ForEach(lines, id: \.self) { text in
+                Text(line(text)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     @ViewBuilder private func entry(_ unlock: UnlockEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(phoneText("Password for {0}", Sealed.visible(unlock.computer))).font(.footnote).foregroundStyle(Theme.subtle)
-            PrivateEntryField(input: input, label: phoneText("Password for {0}", unlock.computer))
+            Text(phoneText("Password for {0}", Sealed.visible(unlock.about.computer))).font(.footnote).foregroundStyle(Theme.subtle)
+            PrivateEntryField(input: input, label: phoneText("Password for {0}", unlock.about.computer))
                 .privacySensitive()
                 .padding(.horizontal, 12).frame(minHeight: 44)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Toggle(isOn: $keep) { Text(phoneText("Keep it on {0} for next time", Sealed.visible(unlock.computer))).font(.subheadline) }
-                .tint(Theme.switchTint)
-                .frame(minHeight: 44).accessibilityIdentifier("unlock-keep")
-            if let why = empty ? phoneText("Enter {0}'s password first.", unlock.computer) : unlock.said {
-                Text(Sealed.visible(phoneText(why))).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
+            if unlock.about.kept {
+                Text(phoneText("Always allow needs no password: {0} keeps one.", Sealed.visible(unlock.about.computer))).font(.footnote).foregroundStyle(Theme.subtle)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-kept")
+            }
+            if let why = empty ? phoneText("Enter {0}'s password first.", unlock.about.computer) : unlock.said {
+                Text(Sealed.visible(unlockWords(why))).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("unlock-said")
             }
         }
         .disabled(busy)
@@ -251,9 +255,13 @@ struct AccessCard: View {
 
     private func press(_ option: CardOption) {
         guard let unlock, option.kind == .approve else { input.clear(); onAnswer(option); return }
-        guard let password = input.take() else { empty = true; return }
+        guard let password = input.take() else {
+            empty = unlock.about.asks(for: option)
+            if !empty { onAnswer(option) }
+            return
+        }
         empty = false
-        unlock.enter(option, password, keep)
+        unlock.enter(option, password)
     }
 
     /// Every answer that says yes stands filled in the bot's own colour; the refusal is grey.

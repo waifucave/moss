@@ -994,7 +994,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return all;
       }
       case "unlock.about":
-        return { card: { computer: "Delta", field: !String(params.card).startsWith(UNLOCK_KEPT), ask: "0".repeat(24), key: "A".repeat(43) } };
+        return { card: { computer: "Delta", field: true, ...(String(params.card).startsWith(UNLOCK_KEPT) ? { kept: true } : {}), ask: "0".repeat(24), key: "A".repeat(43) } };
       case "settings.icon":
         // The person's own apps on a Mac: their own pictures, where the pictures are drawn on one.
         if (CONNECTOR_PICTURES[String(params.id).slice(CONNECTOR_ROW.length)] !== undefined) return { png: CONNECTOR_PICTURES[String(params.id).slice(CONNECTOR_ROW.length)] };

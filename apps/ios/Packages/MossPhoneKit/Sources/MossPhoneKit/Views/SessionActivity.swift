@@ -203,7 +203,7 @@ struct SessionActivity: View {
                 let summary = [words, commands == list.running ? nil : list.commandCount].compactMap { $0 }.joined(separator: " · ")
                 let total = board.conversation?.turnClock == nil ? row.turnTokens : nil
                 Text(total.map { summary + phoneText(" · {0} tokens", $0) } ?? summary).font(.footnote.monospacedDigit())
-                    .frame(minHeight: 44)
+                    .frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityHint("Show background tasks")
         }
         if let request = row.shows, seen != request.n {
@@ -229,7 +229,7 @@ struct SessionActivity: View {
 
     private func link(_ title: String, _ request: SessionRequest, action: @escaping () -> Void) -> some View {
         Button { seen = request.n; action() } label: {
-            Text(verbatim: title).font(.subheadline.weight(.medium)).underline().fadesWhenLong().frame(minHeight: 44)
+            Text(verbatim: title).font(.subheadline.weight(.medium)).underline().fadesWhenLong().frame(minHeight: 44).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 }

@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 class UnlockCardTest {
     private val card = SampleData.unlockCard
     private val yes = card.options.first()
+    private val always = card.options[1]
     private val no = card.options.last()
     private val fake = FakeEngineClient(Scenario.unlockScreen)
     private var clock = 0L
@@ -49,16 +50,19 @@ class UnlockCardTest {
         assertEquals("Unlock Delta?", about.question)
         assertEquals("Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done.", about.does)
         assertEquals(AppMarkKind.Lock, about.mark)
-        assertTrue(card.options.none { it.rememberAlways })
+        assertEquals(listOf("Unlock once", "Always allow", "Not now"), card.options.map { it.label })
+        // Whom it counts for stands in view, with no control over more.
+        assertEquals(listOf("Always allow counts for Alpha on Delta."), about.open)
+        assertTrue(about.lines.isEmpty() && card.options.none { it.more })
     }
 
     @Test fun onlyAnAcceptedEntryLetsTheAnswerGo() = runTest {
         val model = shown()
-        model.answer(card, yes, "another", keep = true)
+        model.answer(card, always, "another")
         assertEquals(SampleData.wrongPassword, model.unlocks[card]?.said)
         assertTrue(fake.answered.isEmpty())
         model.answer(card, yes, "made up for a test")
-        assertEquals(listOf(card.id to true, card.id to false), fake.unlockEntries)
+        assertEquals(listOf(card.id, card.id), fake.unlockEntries)
         assertEquals(listOf(card.id to "unlock"), fake.answered)
         assertTrue(model.cards.isEmpty() && model.unlocks.isEmpty())
     }
@@ -67,6 +71,8 @@ class UnlockCardTest {
         val model = shown()
         model.answer(card, yes)
         assertEquals("Enter Delta's password first.", model.unlocks[card]?.said)
+        model.answer(card, always)
+        assertEquals("Enter Delta's password first.", model.unlocks[card]?.said)
         model.answer(card, yes, "a".repeat(1025))
         assertTrue(fake.answered.isEmpty())
         model.answer(card, no)
@@ -74,18 +80,26 @@ class UnlockCardTest {
         assertEquals(listOf(card.id to "no"), fake.answered)
     }
 
-    @Test fun aKeptPasswordNeedsOnlyTheAnswer() = runTest {
+    @Test fun withAPasswordKeptAlwaysAllowNeedsNoneAndUnlockOnceStillDoes() = runTest {
         val kept = FakeEngineClient(Scenario.unlockKept)
         val model = shown(kept)
-        assertEquals(false, model.unlocks[card]?.about?.field)
         model.answer(card, yes)
+        assertTrue(kept.answered.isEmpty())
+        model.answer(card, always)
         assertTrue(kept.unlockEntries.isEmpty())
-        assertEquals(listOf(card.id to "unlock"), kept.answered)
+        assertEquals(listOf(card.id to "always"), kept.answered)
+    }
+
+    @Test fun anOlderEngineThatKeepsOneAsksForNone() {
+        val older = SampleData.unlockAbout.copy(field = false)
+        assertFalse(older.asksFor(yes))
+        assertTrue(SampleData.unlockAbout.asksFor(yes) && SampleData.unlockAbout.asksFor(always))
+        assertFalse(SampleData.unlockAbout.asksFor(no))
     }
 
     @Test fun aFailedEntryShowsOnlyThePhonesOwnWords() = runTest {
         val model = shown(object : EngineClient by fake {
-            override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? =
+            override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? =
                 throw IllegalStateException("test failure")
         })
         model.answer(card, yes, "made up")
@@ -97,7 +111,7 @@ class UnlockCardTest {
         lateinit var model: CardsModel
         val changed = card.copy(hash = "b".repeat(64))
         model = shown(object : EngineClient by fake {
-            override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? {
+            override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? {
                 model.apply(EngineEvent.CardRequested(changed))
                 return null
             }
@@ -132,7 +146,7 @@ class UnlockFieldTest {
         }
         compose.waitUntil(10_000) { conversation.messages.isNotEmpty() }
         settle()
-        compose.onNodeWithTag("unlock-keep").assertIsOff()
+        compose.onNodeWithText("Always allow counts for Alpha on Delta.").assertIsDisplayed()
         return compose.runOnIdle { requireNotNull(input(window.decorView)) }
     }
 
@@ -164,16 +178,15 @@ class UnlockFieldTest {
         }
         compose.onNodeWithContentDescription("Hide password").performClick()
         compose.runOnIdle { assertTrue(field.transformationMethod is PasswordTransformationMethod) }
-        compose.onNodeWithTag("unlock-keep").performClick()
-        compose.onNodeWithContentDescription("Unlock").assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Always allow").assertIsEnabled().performClick()
         settle()
         compose.onNodeWithText(SampleData.wrongPassword).assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(field.text.isEmpty() && fake.answered.isEmpty())
-            assertEquals(listOf(SampleData.unlockCard.id to true), fake.unlockEntries)
+            assertEquals(listOf(SampleData.unlockCard.id), fake.unlockEntries)
             requireNotNull(input(window.decorView)).setText("made up for a test")
         }
-        compose.onNodeWithContentDescription("Unlock").performClick()
+        compose.onNodeWithContentDescription("Unlock once").performClick()
         settle()
         assertEquals(listOf(SampleData.unlockCard.id to "unlock"), fake.answered)
         compose.onNodeWithTag("private-field").assertDoesNotExist()
@@ -182,7 +195,7 @@ class UnlockFieldTest {
     @Test fun refusalClearsTheFieldWithoutSubmittingIt() {
         val field = open()
         compose.runOnIdle { field.setText("another") }
-        compose.onNodeWithContentDescription("Don’t unlock").performClick()
+        compose.onNodeWithContentDescription("Not now").performClick()
         settle()
         compose.runOnIdle {
             assertTrue(fake.unlockEntries.isEmpty() && field.text.isEmpty())

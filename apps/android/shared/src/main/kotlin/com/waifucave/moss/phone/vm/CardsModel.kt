@@ -207,7 +207,7 @@ class CardsModel(
     fun childrenFor(card: Card, option: CardOption): List<String> =
         if (option.kind == CardOption.Kind.deny) emptyList() else card.children.map { it.id }.filter { isTicked(it, card) }
 
-    suspend fun answer(card: Card, option: CardOption, password: String? = null, keep: Boolean = false) {
+    suspend fun answer(card: Card, option: CardOption, password: String? = null) {
         if (card.id in answering || note(card) != null) return
         refusals = refusals - card.id
         fun refuse(why: String) { refusals = refusals + (card.id to why) }
@@ -229,12 +229,12 @@ class CardsModel(
             if (card.accessRow == UNLOCK_ROW && option.kind == CardOption.Kind.approve) {
                 if (card !in cards || card.away != null || option !in card.options) return
                 val about = unlocks[card]?.about ?: return
-                if (about.field) {
+                if (about.field && (!password.isNullOrEmpty() || about.asksFor(option))) {
                     unlocks = unlocks + (card to UnlockState(about))
                     val why = when {
                         password.isNullOrEmpty() -> "Enter ${about.computer}'s password first."
                         password.length > 1024 -> "Enter a password up to 1,024 characters."
-                        else -> try { client.unlockEnter(card.id, about, password, keep) }
+                        else -> try { client.unlockEnter(card.id, about, password) }
                             catch (e: CancellationException) { throw e }
                             catch (_: Exception) { "The password couldn’t be sent. Try again." }
                     }

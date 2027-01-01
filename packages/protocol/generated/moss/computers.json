@@ -120,7 +120,7 @@
       }
     },
     "unlock.about": {
-      "doc": "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, and the key one is sealed to. Null once the card is over.",
+      "doc": "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, whether the always option can go without one, and the key one is sealed to. Null once the card is over.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -160,6 +160,10 @@
                   "field": {
                     "type": "boolean"
                   },
+                  "kept": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "ask": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{24}$"
@@ -190,7 +194,7 @@
       }
     },
     "unlock.enter": {
-      "doc": "The password typed on that card, before it is answered: checked by the environment it opens, and kept there when `keep`. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
+      "doc": "The password typed on that card, before it is answered: checked by the environment it opens, which keeps it only once the answer is the always option. `keep` is for an engine from before that answer: a client sends false. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [

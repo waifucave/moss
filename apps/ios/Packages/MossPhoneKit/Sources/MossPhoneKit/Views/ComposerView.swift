@@ -417,7 +417,9 @@ struct ComposerView: View {
         @Environment(\.dynamicTypeSize) private var letters
         @Environment(\.accessibilityReduceMotion) private var still
         var body: some View {
-            let limit = min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62)
+            // The password's field and its three answers have a little more, so "Not now" is in view on the smallest phone too.
+            let more: CGFloat = cards.unlocks.about[card.id]?.field == true ? 48 : 0
+            let limit = min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62 + more)
             ScrollView {
                 CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
                     .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
