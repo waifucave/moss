@@ -101,7 +101,7 @@ import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
 import { windowWords } from "../mcp-apps/window-words";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, WRAP_UP, WRAPPED_UP, WRAPPED_UP_ALREADY, WRAPPED_UP_ASKING, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { lateWords } from "./late-words";
 import { AgentToolDisplays, noticeTools } from "./tool-shows";
@@ -115,6 +115,7 @@ import { startRefusal, STARTS_IN_A_ROW, startsBehind } from "./start-chain";
 import { filesNamedLine, GET_FILE_TOOL, givenTo } from "../sessions/get-file-tool";
 import { deliveryOutcome, sentWords, type BridgeMessage } from "../sessions/send-message";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
+import { readClosing } from "../sessions/closing-card";
 import type { SessionProposals } from "../sessions/proposals";
 import type { ReadCopy } from "../sessions/kept-there";
 import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, PLUGIN_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
@@ -390,8 +391,8 @@ export type AgentCameUp = { up: true } | { up: false; why: string; theirs: boole
 export interface StartedAgent { sessionId: string; transcript: string; /** A bot's start only. */ up?: Promise<AgentCameUp> }
 
 export interface AgentRequest {
-  /** Started from another environment, in a turn that goes back to its bot alone (`BeginAgent.unasked`). */
-  unasked?: true;
+  /** Started from another environment, in a turn that goes back to its bot alone, or to a message from outside (`BeginAgent`). */
+  unasked?: true; outside?: true;
   caller: AgentCaller;
   /** A coding routine's run: the level it never works above (`CodeRoutineView.level`). */
   atMost?: Level;
@@ -1396,8 +1397,8 @@ export class AgentManager {
     const up = req.caller.kind === "bot" ? this.#cameUp(id) : undefined;
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
-      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, ...(req.unasked === undefined ? {} : { unasked: req.unasked }) });
-      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt });
+      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, ...(req.unasked === undefined ? {} : { unasked: req.unasked }), ...(req.outside === undefined ? {} : { outside: req.outside }) });
+      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, ...(req.outside === undefined ? {} : { outside: req.outside }) });
       else if (req.caller.kind === "routine") await this.#o.host.deliver(id, { from: "routine", routine: req.caller.routine, name: req.caller.name, sideThread: id, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
       // The person opened a coding session and has typed nothing: the agent starts now, while they write, so the first
@@ -1421,8 +1422,9 @@ export class AgentManager {
   /** An agent of a bot or a project on another environment: a session of that one, which this one follows. It gets its task with its start, and reports as
    *  every session does. Undefined where that environment's MOSS is older: the agent is then this one's, run there (remote.ts). */
   async #startThere(req: AgentRequest, caller: Extract<AgentCaller, { kind: "bot" | "project" }>, project: { id: string; name: string } | undefined, computer: string): Promise<StartedAgent | undefined> {
+    const began = this.#o.host as Partial<Pick<DurableSessionHost, "unasked" | "fromOutside">>;
     const id = await this.#agentThere?.(computer, {
-      backend: req.backend, root: req.root, session: caller.session, task: req.prompt, ...((this.#o.host as Partial<Pick<DurableSessionHost, "unasked">>).unasked?.(caller.session) === true ? { unasked: true as const } : {}),
+      backend: req.backend, root: req.root, session: caller.session, task: req.prompt, ...(began.unasked?.(caller.session) === true ? { unasked: true as const } : {}), ...(began.fromOutside?.(caller.session) === true ? { outside: true as const } : {}),
       ...(caller.kind === "bot" ? { bot: caller.bot, ...(caller.level === undefined ? {} : { level: caller.level }) } : { project: { id: project!.id, name: project!.name } }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...(req.title === undefined ? {} : { title: req.title.slice(0, 120) }), ...(req.definition === undefined ? {} : { definition: req.definition }),
     });
@@ -3940,6 +3942,12 @@ export class AgentManager {
           if (typeof message !== "string" || message.trim() === "") return { content: [{ type: "text", text: "NotifyPerson needs a message." }], isError: true };
           return { content: [{ type: "text", text: this.#o.tellPerson!.say(id, message) }], isError: false };
         }
+        if (c.tool === WRAP_UP.name && this.#mayTell(e)) {
+          const card = readClosing(c.input), leave = this.#o.host as Partial<Pick<DurableSessionHost, "leaveClosing">>;
+          if ("refused" in card) return { content: [{ type: "text", text: `Not recorded: ${card.refused}` }], isError: true };
+          if (leave.leaveClosing?.(id, card) !== true) return { content: [{ type: "text", text: WRAPPED_UP_ALREADY }], isError: true };
+          return { content: [{ type: "text", text: card.ask === undefined ? WRAPPED_UP : WRAPPED_UP_ASKING }], isError: false };
+        }
         if (c.tool === SUGGEST.name && this.#mayTell(e) && this.#o.suggest !== undefined) {
           const r = await this.#o.suggest(id, c.input);
           return { content: [{ type: "text", text: r.text }], isError: r.isError };
@@ -4115,7 +4123,7 @@ export class AgentManager {
     };
   }
 
-  /** Whether this session is offered `NotifyPerson`: one the person started, here, that no bot stands behind. */
+  /** Whether this session is offered `NotifyPerson` and `WrapUp`: one the person started, here, that no bot stands behind. */
   #mayTell(e: Entry): boolean {
     const view = this.#o.host.get(e.id) ?? e.opening;
     return this.#o.tellPerson !== undefined && e.bot === undefined && e.peer === undefined && view !== undefined && this.#o.tellPerson.may(view);
@@ -4169,7 +4177,7 @@ export class AgentManager {
         .filter((t) => t.name !== "run_tool" && !projectTools.some((p) => p.name === t.name)) : [];
       e.shows.listed(plugin);
       return {
-        tools: [...projectTools, ...checks, ...(this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(e.background ? [GLOSSARY, ...plugin] : [])],
+        tools: [...projectTools, ...checks, ...(this.#mayTell(e) ? [NOTIFY_PERSON, WRAP_UP] : []), ...(e.background ? [GLOSSARY, ...plugin] : [])],
         instructions: projectInstructions(this.#o.backends(), e.root, this.#o.host.projects?.get(id)),
       };
     }
@@ -4180,7 +4188,7 @@ export class AgentManager {
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0, own: e !== undefined && this.#personQuestionsOf(e) !== undefined, ...(e === undefined ? {} : { session: id }) });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin].filter((t) => mayHave(e?.daemon.held, t.full ?? t.name, true));
+    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON, WRAP_UP] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin].filter((t) => mayHave(e?.daemon.held, t.full ?? t.name, true));
     const instructions = own ? `${essentials}\n\n${own}` : essentials;
     // Put the fallback on a single preloaded tool, including when the system channel is optional.
     const attached = e === undefined ? undefined : this.#attachedInstructionOf(e, tools.map((t) => t.name));

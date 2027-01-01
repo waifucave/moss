@@ -3,6 +3,8 @@ package com.waifucave.moss.phone.ui
 import com.waifucave.moss.phone.model.PermissionLevel
 import androidx.compose.ui.draw.clipToBounds
 import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -409,6 +411,15 @@ fun ConversationScreen(
         if (made != model.movedRevision) room.makes = positioned && following && !list.isScrollInProgress
         LaunchedEffect(model.movedRevision) { withFrameNanos { }; made = model.movedRevision; room.makes = false }
     }
+    // A mark that comes under the newest message ("Seen") makes its row higher: whoever is at the end stays there, in the same layout.
+    val marked = newestUser to model.messages.lastOrNull { it.id == newestUser }?.delivery
+    val markedBefore = remember(model) { arrayOf(marked) }
+    SideEffect {
+        val before = markedBefore[0]
+        markedBefore[0] = marked
+        if (bot == null || before == marked || before.first != marked.first) return@SideEffect
+        if (positioned && following && !list.isScrollInProgress && !liveCard(list, cards) && itemCount > 0) list.requestScrollToItem(itemCount - 1, 1_000_000)
+    }
     val imeOpen = WindowInsets.isImeVisible
     val boxText = rememberBoxText(model, { model.draft }, { model.draft = it })
     // The keyboard goes while a card stands in the box, and is back with it.
@@ -774,7 +785,7 @@ fun ConversationScreen(
                             } else if (bot == null && item.m.quiet != null) {
                                 QuietLineRow(item.m, model, Modifier.padding(top = item.gapAbove).testTag("transcript-" + item.m.id), work)
                             } else if (item.m.warning != null) {
-                                WarningCard(item.m.warning, PhoneWords.notice(item.m.warning.code, item.m.text), Modifier.padding(top = item.gapAbove))
+                                WarningCard(item.m.warning, PhoneWords.told(item.m.told, item.m.text, item.m.warning.code), Modifier.padding(top = item.gapAbove))
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
@@ -895,6 +906,7 @@ fun ConversationScreen(
                         }
                     }
                     if (bot == null && row != null && drawn.question == null && waitingCards.isEmpty()) QuestionReminder(row, model)
+                    if (bot == null && drawn.question == null && !model.gone && !speaking) row?.closing?.let { ClosingCardView(it, model) }
                     val q = drawn.question.takeIf { bot == null && !speaking }
                     // The draft stays out of sight while a question or a permission card has the field's place.
                     if (!model.gone && (q != null || boxCard != null)) {
@@ -1292,8 +1304,10 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
 
 /** A small muted line under the person's bubble: "Queued", or "Not delivered: <why>" with the danger tone on the first words only. */
 @Composable
-internal fun DeliveryMark(delivery: Delivery) {
+internal fun DeliveryMark(delivery: Delivery, /** It comes while the person is here: it fades in. */ comes: Boolean = false) {
     val c = MossTheme.colors
+    val shown = remember { Animatable(if (comes) 0f else 1f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, tween((MessageMotion.SHOWS * 1_000).toInt())) }
     val text = androidx.compose.ui.text.buildAnnotatedString {
         val word = delivery.word
         // Only a fault is in danger tone; "Queued" and "Not run" (the person's own Stop) are muted throughout.
@@ -1305,7 +1319,7 @@ internal fun DeliveryMark(delivery: Delivery) {
     }
     Text(text, style = MossType.small, color = c.secondary,
         // Read with the bubble (its row's description names it), so it adds nothing of its own.
-        modifier = Modifier.padding(top = 2.dp).clearAndSetSemantics {})
+        modifier = Modifier.padding(top = 2.dp).graphicsLayer { alpha = shown.value }.clearAndSetSemantics {})
 }
 
 @Composable
@@ -1371,7 +1385,7 @@ internal fun MessageRow(
                     }
                 }
             }
-            message.delivery?.let { DeliveryMark(it) }
+            message.delivery?.let { DeliveryMark(it, comes = room?.makes == true) }
             if (message.files.isNotEmpty()) Box(Modifier.padding(top = 4.dp)) { ReplyFilesRow(message, onOpenReplyFile) }
         }
         MessageRole.bot, MessageRole.agent -> {
@@ -1485,7 +1499,7 @@ internal fun MessageRow(
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
                     }
                 }
-            } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else PhoneWords.notice(message.lineWarning?.code, message.text), style = MossType.footnote, color = c.secondary,
+            } else Text(if (message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice.") phoneText(message.text) else PhoneWords.told(message.told, message.text, message.lineWarning?.code), style = MossType.footnote, color = c.secondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
         MessageRole.question -> message.question?.let { if (it.given != null) AnsweredQuestionRow(it, speaker, modifier) else AskedQuestionRow(it, speaker, modifier) }

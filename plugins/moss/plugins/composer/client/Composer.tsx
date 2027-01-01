@@ -34,6 +34,7 @@ import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, Ic
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { RESULT_MAX, slashLine } from "./slash";
+import { ClosingCard } from "./ClosingCard";
 import { GoBack } from "./GoBack";
 import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
@@ -113,6 +114,7 @@ export function Composer(props: ComposerProps) {
     waiting = [],
     waitingOf,
     planNote,
+    closing,
     onStop,
     task,
     asleep,
@@ -747,6 +749,7 @@ export function Composer(props: ComposerProps) {
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
       {planNote && <PlanNoteLine {...planNote} />}
+      {closing && <ClosingCard {...closing} keyed={empty} />}
       {talk && <Talk {...talk} />}
       <Waiting key={waitingOf} messages={waiting} joins={whileRunning === "joins"} onNone={() => field.current?.focus()} />
       {next && !talks && (

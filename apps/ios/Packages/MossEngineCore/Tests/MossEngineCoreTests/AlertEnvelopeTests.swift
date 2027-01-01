@@ -18,6 +18,15 @@ final class AlertEnvelopeTests: XCTestCase {
         XCTAssertNil(none)
     }
 
+    func testOurOwnWordsAreSaidInThePhonesLanguageAndABotsStay() throws {
+        let read = { (json: String) in try JSONDecoder().decode(AlertText.self, from: Data(json.utf8)) }
+        let ours = try read(#"{"title":"Alpha","body":"Needs your OK","told":{"key":"alert.card"}}"#)
+        XCTAssertEqual(ours.words(in: "ja-JP"), "承認が必要です")
+        XCTAssertEqual(ours.words(in: "en-US"), "Needs your OK")
+        XCTAssertEqual(try read(#"{"title":"Alpha","body":"Needs your OK"}"#).words(in: "ja"), "Needs your OK")
+        XCTAssertEqual(try read(#"{"title":"Alpha","body":"A later one","told":{"key":"alert.later"}}"#).words(in: "ja"), "A later one")
+    }
+
     func testAQuietPushNamesWhatStillWaitsAndEveryOtherNotificationOfThatEnvironmentIsOver() throws {
         let key = SymmetricKey(size: .bits256)
         let pair = AlertKey(host: "one", key: key.withUnsafeBytes { Data($0) })

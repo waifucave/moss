@@ -25,6 +25,7 @@ import { askUserQuestionBridge, ASK_USER_QUESTION_TOOL } from "./question-bridge
 import { consoleBridgeLogger, NO_PARK_TIMEOUT_MS, REVIEWER_ESCALATION_REASON, takeReviewerCleared, type BridgeLogger } from "./bridge-common";
 import type { BridgedPlanRequest } from "./plan-bridge";
 import { isHumanTurnOrigin } from "../sessions/turn-origins";
+import { PRICE, PRICE_UNKNOWN } from "./turn-loop/plugin-extras";
 import { bashLooksSafe, ReviewerNoRunnableModel } from "../agent/reviewer";
 import { coworkCardPrefix, coworkDeniedMessage, projectCoworkCall, type CoworkApprovalPorts } from "./cowork-approval";
 import { connectorDenialMessage, connectorFactsFor, connectorVerdict, isConnectorToolName, statedServerFromCanUseTool, type ConnectorPermissionSource } from "../agent/mcp/connector-permissions";
@@ -64,6 +65,8 @@ export interface BridgedApprovalRequest {
 }
 
 export interface CanUseToolDeps {
+  /** What a plugin says of a call of its own tool, for the card (`turn-loop/plugin-extras.ts`). */
+  pluginSays?: (toolName: string, input: Record<string, unknown>, callId?: string) => { costs?: boolean; ask(signal?: AbortSignal): Promise<readonly { label: string; text: string }[] | { refused: string }> } | undefined;
   /** The OWNING MOSS session — every event the bridge emits lands here. */
   sessionId: string;
   /** Defaults to `"main"`, matching `daemon.ts`'s `buildLeasePolicy`, the other non-engine
@@ -471,7 +474,7 @@ export function canUseToolFor(deps: CanUseToolDeps): ApprovalBridge {
   const policyNow = (): SessionApprovalPolicy =>
     typeof deps.policy === "function" ? deps.policy() : deps.policy;
   // Per-callId suppression counts for the supersede and withdraw paths — see `raiseCard`.
-  const state: BridgeState = { supersededEmits: new Map(), withdrawnEmits: new Map() };
+  const state: BridgeState = { supersededEmits: new Map(), withdrawnEmits: new Map(), answers: new Map(), pricing: new Map() };
 
   const askQuestion = askUserQuestionBridge({
     sessionId: deps.sessionId,
@@ -858,6 +861,9 @@ export function canUseToolFor(deps: CanUseToolDeps): ApprovalBridge {
       }
     }
 
+    // A plugin's tool that spends the person's money (`moss/costs`): their card, unless they let everything run.
+    if (decision === "allow" && policy !== "bypass" && deps.pluginSays?.(toolName, input)?.costs === true) decision = policy === "dont-ask" ? "deny" : "ask";
+
     // A POLICY deny is not a user rejection — today it is a plain `isError` tool result and the
     // turn continues (only `deniedByHuman` ends it, engine.ts:5876-5882). `decisionClassification`
     // is deliberately omitted on both policy paths: claiming `user_reject` for "plan mode forbids
@@ -909,6 +915,9 @@ interface BridgeState {
   /** `callId` → how many stale invocations must SKIP their own `approval_resolved` emit, because
    *  the superseding invocation already emitted it synchronously and in the right order. */
   supersededEmits: Map<string, number>;
+  /** What the person answered on the card of a call that costs money, by its id (the newest few), and the asks for a price that such an answer ends. */
+  answers: Map<string, { of: string; result: PermissionResult }>;
+  pricing: Map<string, AbortController>;
   /** `callId` → how many parked invocations must skip their `aborted` emit because
    *  `withdrawPending` already emitted it (C2). Separate from `supersededEmits`: different `by`. */
   withdrawnEmits: Map<string, number>;
@@ -982,6 +991,8 @@ export function cardsRelayedToDispatch(deps: { mode: SessionMode; origin?: strin
   return deps.origin === "dispatch-child" && deps.mode === "code";
 }
 
+const ANSWERS_KEPT = 64;
+
 async function raiseCard(
   deps: CanUseToolDeps,
   env: {
@@ -1009,6 +1020,25 @@ async function raiseCard(
   // whenever MOSS re-evaluates against a newer `policyVersion`, so it is the wrong key for a card
   // a human may already be looking at.
   const callId = ctx.toolUseID;
+  const rows = deps.pluginSays?.(toolName, input, callId);
+  const argsJson = safeArgsJson(input);
+  // The runtime asks again for the same call when the permissions changed while its card stood. For a call that costs money the person's answer to that
+  // card counts, also one given while the price is asked for anew: nobody is asked twice about one purchase, and it is made as their card said.
+  const answered = (): PermissionResult | undefined => {
+    const a = rows?.costs === true ? env.state.answers.get(callId) : undefined;
+    return a !== undefined && a.of === `${toolName}\0${argsJson}` && env.revalidate?.() === undefined ? a.result : undefined;
+  };
+  const before = answered();
+  if (before !== undefined && !ctx.signal.aborted) return before;
+  // Asked first: nothing below may wait between the check for a pending card and the new one.
+  const over = new AbortController();
+  if (rows?.costs === true) env.state.pricing.set(callId, over);
+  const said = rows === undefined ? [] : await rows.ask(AbortSignal.any([ctx.signal, over.signal])).catch(() => (rows.costs === true ? [{ label: PRICE, text: PRICE_UNKNOWN }] : []));
+  if (env.state.pricing.get(callId) === over) env.state.pricing.delete(callId);
+  const meanwhile = answered();
+  if (meanwhile !== undefined && !ctx.signal.aborted) return meanwhile;
+  if (ctx.signal.aborted) return { behavior: "deny", message: `${gateToolName} was not run: the turn was stopped.` };
+  if ("refused" in said) return { behavior: "deny", message: said.refused };
 
   // A second request for the SAME toolUseID (MOSS re-asking after a policy-version bump) would
   // otherwise orphan the first promise inside the broker's Map — `wait()` overwrites the entry,
@@ -1032,7 +1062,6 @@ async function raiseCard(
     deps.emit({ type: "approval_resolved", sessionId, threadId: env.threadId, callId, approved: false, by: "superseded" });
   }
 
-  const argsJson = safeArgsJson(input);
   // **`approvalCardSummary` is the ONLY source of card text.** `ctx.title`, `ctx.displayName` and
   // `ctx.description` are all deliberately ignored.
   //
@@ -1047,7 +1076,7 @@ async function raiseCard(
   // "bash rm -rf x" today — approving a command they were never shown.
   //
   // Revisit only when a per-call semantic is observed on a live child, never on the field name.
-  const summary = `${env.summaryPrefix ?? ""}${approvalCardSummary({ name: gateToolName, argsJson })}`;
+  const summary = `${env.summaryPrefix ?? ""}${approvalCardSummary({ name: gateToolName, argsJson })}${said.map((r) => `\n${r.label}: ${r.text}`).join("")}`;
   // **A PRIVATE-ADDRESS CARD OFFERS ALLOW-ONCE AND NOTHING ELSE** (whole-branch review B1, and the
   // NIT beside it). Every rule-bearing option is dropped — which for `web_fetch` means exactly the
   // SDK's own suggestion, `WebFetch(domain:<host>)`, since `approvalOptionsFor` offers rules for
@@ -1154,6 +1183,15 @@ async function raiseCard(
     deps.emit({ type: "approval_resolved", sessionId, threadId: env.threadId, callId, approved, by });
   }
 
+  const remember = (result: PermissionResult): PermissionResult => {
+    if (rows?.costs === true) {
+      env.state.answers.set(callId, { of: `${toolName}\0${argsJson}`, result });
+      if (env.state.answers.size > ANSWERS_KEPT) env.state.answers.delete(env.state.answers.keys().next().value!);
+      env.state.pricing.get(callId)?.abort();
+    }
+    return result;
+  };
+
   if (!approved) {
     env.log.info(`canUseTool: resolved deny session=${sessionId} call=${callId} by=${by}`);
     // `user_reject` is claimed ONLY for an actual human answer. A timeout, an abort, a supersede or
@@ -1167,7 +1205,7 @@ async function raiseCard(
     // re-submits the same command and the AI reviewer re-approves it in-turn with no second human
     // confirmation — "a real gate bypass". A machine outcome must NOT interrupt: nobody refused, so
     // ending the turn would turn a timeout into a dead session.
-    return {
+    return (machine ? (r: PermissionResult) => r : remember)({
       behavior: "deny",
       ...(machine ? {} : { interrupt: true as const }),
       message: by === "policy-changed" && stale !== undefined
@@ -1182,18 +1220,18 @@ async function raiseCard(
         ? `${gateToolName} was not run — the approval request could not be completed. Nobody refused it.`
         : `The user denied this ${gateToolName} action — it was NOT run. Stop here and wait for the user to tell you how to proceed. Do not retry it, rephrase it, or attempt a workaround; the user will give further instructions.`,
       ...(machine ? {} : { decisionClassification: "user_reject" as const }),
-    };
+    });
   }
 
   const chosen = optionId ? record.options?.find((o) => o.id === optionId) : undefined;
   env.log.info(`canUseTool: resolved allow session=${sessionId} call=${callId} by=${by} option=${optionId ?? "none"}`);
   const updatedPermissions = updatedPermissionsFor(chosen);
-  return {
+  return remember({
     behavior: "allow",
     updatedInput: input,
     ...(updatedPermissions ? { updatedPermissions } : {}),
     decisionClassification: updatedPermissions ? "user_permanent" : "user_temporary",
-  };
+  });
 }
 
 /** `JSON.stringify` that can never throw on a cyclic/unserializable input — the card composers take

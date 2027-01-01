@@ -4,12 +4,13 @@
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. The dot wears the person's own colour for this window (root.ts sets it). Draws in the main window only, never a surface's.
 import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
-import { saidWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { toldIn, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import type { Told } from "@waifucave/moss-protocol";
 import type { Call, Translate } from "./pages";
 
 /** A session that waits for the person (main's waiting.ts): `open` is where a press goes. */
 export interface WaitingRow { id: string; open: string; title: string; since: number; side?: boolean; routine?: boolean }
-export interface NoticeRow { id: string; text: string; reviewFolder?: true; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
+export interface NoticeRow { id: string; text: string; told?: Told; warning?: string; reviewFolder?: true; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -53,7 +54,8 @@ export function noticeRows(raw: unknown): NoticeRow[] {
     const r = (n ?? {}) as Partial<NoticeRow> & { kind?: string };
     if (typeof r.id !== "string" || typeof r.text !== "string" || typeof r.at !== "number") continue;
     const review = (raw as { windows?: boolean }).windows === true && r.kind === "peer-folder-unchecked" && typeof r.where?.folder === "string" && r.where.folder !== "";
-    rows.push({ id: r.id, text: r.text, ...(review ? { reviewFolder: true } : {}), ...(r.where !== undefined && typeof r.where === "object" ? { where: r.where } : {}), at: r.at, count: typeof r.count === "number" && r.count > 1 ? r.count : 1, ...(typeof r.more === "number" && r.more > 0 ? { more: r.more } : {}), seen: r.seen === true });
+    const told = toldIn(r.told)?.text;
+    rows.push({ id: r.id, text: r.text, ...(told === undefined ? {} : { told }), ...(typeof r.warning === "string" ? { warning: r.warning } : {}), ...(review ? { reviewFolder: true } : {}), ...(r.where !== undefined && typeof r.where === "object" ? { where: r.where } : {}), at: r.at, count: typeof r.count === "number" && r.count > 1 ? r.count : 1, ...(typeof r.more === "number" && r.more > 0 ? { more: r.more } : {}), seen: r.seen === true });
   }
   return rows.sort((a, b) => b.at - a.at);
 }
@@ -123,7 +125,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
         const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
         const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, iconElement("close", 12));
         x.addEventListener("click", () => void call("notices.dismiss", { id: r.id }).then(refresh, refresh));
-        const item = el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, saidWords(r.text)), el("p", { class: "moss-notices__meta" }, meta), x);
+        const item = el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, toldWords(r.told, r.text, r.warning)), el("p", { class: "moss-notices__meta" }, meta), x);
         if (r.reviewFolder) {
           const state = reviews.get(r.id);
           const review = el("button", { type: "button", class: "moss-notices__review", "data-review-folder": "" }, t(state === "waiting" ? "notices.reviewing" : "notices.review-folder"));

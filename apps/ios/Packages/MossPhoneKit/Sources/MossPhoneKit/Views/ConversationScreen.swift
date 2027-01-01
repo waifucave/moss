@@ -175,6 +175,12 @@ public struct ConversationScreen: View {
         return cards.privateEntries.prompts.filter { $0.bot == topBot.id }
     }
 
+    /// What the session's agent left as its turn ended; a card that asks, a recording and an open thread come before it.
+    private var closing: ClosingCard? {
+        guard model.kind != .bot, asking == nil, !hold.speaking, model.openThread == nil, let row = sessionControls?.row, row.id == model.sessionID else { return nil }
+        return row.closing
+    }
+
     /// The permission card in the message box: one at a time, the oldest first. One that is over (answered on another device, or out of time)
     /// leaves by itself and the next one comes, but not under a finger.
     private var asking: Card? { hold.card ?? (hold.speaking ? nil : oldest) }
@@ -600,6 +606,10 @@ public struct ConversationScreen: View {
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
+                                if let card = closing {
+                                    // The next card is a new view: it stands again after one that was put away.
+                                    ClosingCardView(card: card, model: model).id(card.id)
+                                }
                                 ComposerView(model: model, placeholder: model.openThread != nil ? phoneText("Reply") : topBot.map { phoneText("Message {0}", $0.name) } ?? phoneText(model.placeholder),
                                              accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards, onCardTouch: { [hold] in hold.touched($0) }, onSpeaking: { [hold] in hold.speaking = $0 })
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }
@@ -1077,6 +1087,13 @@ struct MessageRow: View, Equatable {
         switch piece { case .words, .part(.choices): true; default: false }
     }
 
+    /// A mark that comes under the bubble lifts it out of its place: the bubble goes there as the ones over it do (`place` has the row's own way,
+    /// which ends under the mark).
+    private var markPlace: BubblePlace {
+        BubblePlace(after: place.after, below: mark == nil ? 0 : room?.heights[markKey].map { $0 + ChatRhythm.sameSpeaker } ?? 0, moves: place.moves)
+    }
+    private var markKey: String { "mark/" + message.rowID }
+
     /// It came while the person is here: what is new of it moves in.
     private var comes: Bool { room?.awake == true && !reduceMotion && MessageMotion.comes(message.cameAt) }
     /// Where this row's bubble `i` of `count` stands.
@@ -1197,7 +1214,7 @@ struct MessageRow: View, Equatable {
                     Text(answered[id] ?? message.answersQuestionText ?? phoneText("Answer to a question"))
                         .font(.caption2).foregroundStyle(.secondary).fadesWhenLong(alwaysFade: true)
                 }
-                if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true) }
+                if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true).modifier(MakesRoom(place: markPlace, room: room)) }
                 if !parts.body.isEmpty { userWords(parts.body)
                     .padding(.horizontal, style.hasBubble ? ChatRhythm.horizontal : 15)
                     .padding(.vertical, style.hasBubble ? ChatRhythm.vertical : 11)
@@ -1206,10 +1223,13 @@ struct MessageRow: View, Equatable {
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
                     .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
                     .holds().environment(\.heldPiece, HeldPiece(message, "0", words: parts.body, outgoing: true, theirs: message.reaction))
+                    .modifier(MakesRoom(place: markPlace, room: room))
                 }
                 if let mark {
                     DeliveryMarkView(mark: mark)
                         .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(markKey, $0) }
+                        .modifier(Arrives(place.moves, anchor: .topTrailing))
                 }
             }
 
@@ -1242,7 +1262,7 @@ struct MessageRow: View, Equatable {
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
-                let words = message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." ? phoneText(message.text) : PhoneWords.current.notice(message.lineWarning?.code, message.text)
+                let words = message.text == "This agent doesn't offer an effort setting for this model. MOSS cleared your choice." ? phoneText(message.text) : PhoneWords.current.told(message.told, message.text, message.lineWarning?.code)
                 Text(verbatim: words).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .center)
             }

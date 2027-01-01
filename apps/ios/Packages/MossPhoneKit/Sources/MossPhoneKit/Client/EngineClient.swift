@@ -201,7 +201,7 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// `unlock.about` and `unlock.enter`: a card that asks to unlock an environment's screen, and the password typed on it, sealed by the phone's core. Nil: it was
     /// taken; else the card's words for why not.
     func unlockAbout(card: String) async throws -> UnlockAbout?
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String?
     /// "Not now" on its card: the engine's `secret.submit` with no value, which ends the bot's request.
     func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
@@ -411,7 +411,7 @@ public extension EngineClient {
     func secretPending() async throws -> [PrivatePrompt] { [] }
     func secretSubmit(_ prompt: PrivatePrompt, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? { throw PrivateEntryUnavailable() }
     func secretRefuse(_ prompt: PrivatePrompt) async throws -> Bool { throw PrivateEntryUnavailable() }
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }

@@ -28,7 +28,8 @@ export interface TurnStepsOptions {
   now(): number;
   /** Runs `fn` after `ms`; what it returns takes that back. */
   later(ms: number, fn: () => void): () => void;
-  say(text: string | null): void;
+  /** `own`: the words are the one list's, not a title the model gave its work. */
+  say(text: string | null, own: boolean): void;
 }
 
 export class TurnSteps {
@@ -53,7 +54,7 @@ export class TurnSteps {
     for (const r of records) this.record(r);
     if (!running) { this.#inTurn = false; this.#text = null; }
     this.#live = true;
-    if (this.#inTurn) this.o.say(this.#text);
+    if (this.#inTurn) this.o.say(this.#text, this.#from !== "title");
   }
 
   /** Nobody follows any more. */
@@ -88,6 +89,8 @@ export class TurnSteps {
       const words = stepOfTool(e["name"], typeof e["argsJson"] === "string" ? e["argsJson"] : undefined, typeof e["displayTitle"] === "string" ? e["displayTitle"] : undefined);
       this.#running.set(call, words);
       if (this.#from !== "title" || this.#text === null || !SAYS_LITTLE.has(words)) this.#set(words, "tool");
+    } else if (e.type === "tool_pricing" && call !== undefined && this.#running.has(call)) {
+      this.#set(e["on"] === true ? STATUS_WORDS.pricing : this.#running.get(call)!, "tool");
     } else if (e.type === "tool_result" && call !== undefined) {
       if (!this.#running.delete(call) || this.#from !== "tool") return;
       const others = [...this.#running.values()];
@@ -117,6 +120,6 @@ export class TurnSteps {
     if (this.#text === text) return;
     this.#text = text;
     this.#at = this.o.now();
-    if (this.#live) this.o.say(text);
+    if (this.#live) this.o.say(text, from !== "title");
   }
 }

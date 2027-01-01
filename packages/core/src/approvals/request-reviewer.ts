@@ -10,6 +10,7 @@ import type { ApprovalRequest, Reviewer } from "../contracts/approval-broker";
 import type { ReviewInput } from "../agent/reviewer";
 import type { SafetyReviewer } from "../computers/node-parts";
 import { plainOf } from "./strings";
+import { PRICE, PRICE_UNKNOWN } from "../runtime-sdk/turn-loop/plugin-extras";
 
 const PRECIS_MAX = 600;
 
@@ -35,6 +36,12 @@ function asker(req: ApprovalRequest): string {
   const where = req.computers.length > 0 ? ` on ${req.computers.join(", ")}` : "";
   if (req.kind === "agent-permission") return `An agent${req.bot === undefined ? " the user started" : ` started by the bot ${req.bot}`}${where} asks.`;
   return `${req.bot === undefined ? "The user's session" : `The bot ${req.bot}`}${where} asks.`;
+}
+
+/** What a purchase costs, from its card's own row. */
+function priceOf(req: ApprovalRequest): string {
+  const row = req.fields.source?.type === "rows" ? req.fields.source.rows.find((r) => r.label === PRICE) : undefined;
+  return row === undefined || row.value === PRICE_UNKNOWN ? "price not known" : row.value;
 }
 
 /** An agent's tool input, on one line, cut short. */
@@ -72,7 +79,9 @@ function inputOf(req: ApprovalRequest, rules: readonly string[]): ReviewInput {
     return { class: "fs", precis: cut(`${req.effect} ${input}${req.paths.slice(0, 20).join(", ")}${req.paths.length > 20 ? ` and ${req.paths.length - 20} more` : ""} (${asker(req)})`), ...(req.open === true ? { open: true } : {}) };
   }
   const what = [fieldText(req, "title"), fieldText(req, "what"), fieldText(req, "host"), fieldText(req, "command"), fieldText(req, "detail")].filter((x) => x !== undefined).join(" ");
-  return { class: "external", precis: cut(`${req.effect}: ${what} (${asker(req)})`) };
+  // Money first, so that no long input cuts it off: what it costs, as the card has it.
+  const price = req.effect !== "purchase" ? "" : `It spends the user's money (${priceOf(req)}). `;
+  return { class: "external", precis: cut(`${req.effect}: ${price}${what} (${asker(req)})`) };
 }
 
 /** The broker's reviewer over the daemon's `SafetyReviewer` (none: always `unavailable`). */

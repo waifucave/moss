@@ -654,7 +654,7 @@ class CoreEngineClient(
             if (retry != null) { synchronized(this) { retried.add(i.session) }; events.tryEmit(EngineEvent.Retrying(i.session, retry)) }
             else if (Typed.answers(i) && synchronized(this) { retried.remove(i.session) }) events.tryEmit(EngineEvent.Retrying(i.session, null))
         }
-        (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
+        (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text, it.told?.let(Typed::told))) }
         (i.kind as? ItemKind.MessageChanged)?.let { events.tryEmit(EngineEvent.Corrected(i.session, "${i.session}#${it.of}", it.text)) }
         (i.kind as? ItemKind.MessageReaction)?.let { events.tryEmit(EngineEvent.Reacted(i.session, "${i.session}#${it.of}", it.byPerson, it.piece, it.emoji)) }
         (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first, it.replyTo?.let { r -> Typed.link(r, i.session) })) }
@@ -1415,6 +1415,7 @@ class CoreEngineClient(
     override suspend fun labels(id: String, of: List<String>, make: Boolean) = io { calls.labels(id, of, make) }
     override suspend fun stopTask(id: String, task: String?) = io { calls.stopTask(id, task) }
     override suspend fun clearTasks(id: String) = io { calls.clearTasks(id) }
+    override suspend fun putAway(id: String, card: String) = io { calls.putAway(id, card) }
     override suspend fun answerProposal(id: String, proposal: String, start: Boolean) = io { calls.answerProposal(id, proposal, start) }
     override suspend fun outputs(id: String) = io { calls.outputs(id) }
     override suspend fun pins(id: String) = io { calls.pins(id) }
@@ -1510,16 +1511,17 @@ class CoreEngineClient(
     }
 
     override suspend fun unlockAbout(card: String): UnlockAbout? = io {
-        c().unlockAbout(card)?.let { UnlockAbout(it.computer, it.field, it.ask, it.key) }
+        c().unlockAbout(card)?.let { UnlockAbout(it.computer, it.field, it.ask, it.key, it.kept) }
     }
 
     // The same live-link-only call as the iPhone. The core seals to the named environment, even through another one.
-    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? = io {
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? = io {
         require(password.length in 1..1024)
         val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
         try {
-            val to = com.waifucave.moss.phonecore.UnlockAbout(about.computer, about.field, about.ask, about.key)
-            val result = link.unlockEnter(card, to, password, keep)
+            val to = com.waifucave.moss.phonecore.UnlockAbout(computer = about.computer, field = about.field, kept = about.kept, ask = about.ask, key = about.key)
+            // An engine from before "Always allow" asks whether it is kept: never, without that answer.
+            val result = link.unlockEnter(card, to, password, false)
             if (result.ok) null else result.say ?: "The password wasn’t taken. Try again."
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { throw NotSaved() }

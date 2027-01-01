@@ -67,6 +67,7 @@ final class MossIconTests: XCTestCase {
         XCTAssertEqual(MossIcon.tool(named: "Simulator"), .preview)
         XCTAssertEqual(MossIcon.tool(named: "PreviewScreenshot"), .preview)
         XCTAssertEqual(MossIcon.tool(named: "EnterWorktree"), .worktree)
+        XCTAssertEqual(MossIcon.tool(named: "mcp__pictures__GenerateImage"), .imageCreate)
         XCTAssertEqual(MossIcon.tool(named: "mcp__notes__Read"), .plugin)
         XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 250).y, 0)
         XCTAssertEqual(ToolPose.sample(MossToolData.terminal, at: 700).y, -12, accuracy: 0.001)

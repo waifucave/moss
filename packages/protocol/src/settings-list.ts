@@ -52,8 +52,8 @@ export type AppAccessAnswer = (typeof APP_ACCESS_ANSWERS)[number];
 /** The two rows that are no app: the person's own mouse and keyboard, and their own browser. */
 export const APP_ACCESS_FOREGROUND = "foreground";
 export const APP_ACCESS_OWN_BROWSER = "browser-extension";
-/** What stands in such a card's row when it asks to unlock an environment's screen: no row of the list, and nothing of its answer is kept. A client that
- *  finds it on a card (`Card.accessRow`, after the prefix) reads `unlock.about` for the password's field. */
+/** What stands in such a card's row when it asks to unlock an environment's screen: no row of the list. A client that finds it on a card
+ *  (`Card.accessRow`, after the prefix) reads `unlock.about` for the password's field. */
 export const APP_ACCESS_UNLOCK = "unlock-screen";
 /** The record stream's prefix (sync/record-stream.ts): one record per environment, its id the device id. */
 export const SETTINGS_LIST_STREAM_PREFIX = "settings-list:";
@@ -183,8 +183,10 @@ export type SecretPrompt = z.infer<typeof SecretPrompt>;
 /** What a client draws on a card that asks to unlock an environment's screen, beside the card itself. */
 export const UnlockAbout = z.object({
   computer: ComputerName,
-  /** That environment keeps no password: the card has a field for it. */
+  /** The card has a field for the password. */
   field: z.boolean(),
+  /** That environment keeps one: "Always allow" (the option `always`) can go with the field left empty, every other yes needs it. */
+  kept: z.literal(true).optional(),
   ask: z.string().regex(/^[0-9a-f]{24}$/),
   /** That environment's own X25519 key, base64url. */
   key: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -232,14 +234,14 @@ export const SETTINGS_LIST_METHODS = {
     chat: "reads",
     params: z.object({ card: CardId }),
     result: z.object({ card: UnlockAbout.nullable() }),
-    doc: "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, and the key one is sealed to. Null once the card is over.",
+    doc: "What a card that asks to unlock an environment's screen needs to be drawn: whether it has a field for the password, whether the always option can go without one, and the key one is sealed to. Null once the card is over.",
   }),
   unlockEnter: defineMethod({
     name: "unlock.enter", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.answer,
     params: z.strictObject({ card: CardId, password: utf16(1024, 1).optional(), sealed: z.string().regex(/^[A-Za-z0-9_-]{60,8192}$/).optional(), keep: z.boolean() }),
     result: z.object({ ok: z.boolean(), say: utf16(300).optional() }),
-    doc: "The password typed on that card, before it is answered: checked by the environment it opens, and kept there when `keep`. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
+    doc: "The password typed on that card, before it is answered: checked by the environment it opens, which keeps it only once the answer is the always option. `keep` is for an engine from before that answer: a client sends false. A phone sends it `sealed` to that environment (HPKE to `key`, info `moss unlock v1`, the card's `ask` as its associated data). Never replay, queue or log.",
   }),
   secretSaved: defineMethod({
     name: "secret.saved", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,

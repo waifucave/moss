@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
-import { label, modelWords, refusal } from "./listed-words";
+import { choiceWords, label, modelWords, refusal } from "./listed-words";
 import { placeKey, placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, RowToCome, Saves, Subhead, TextBox, Toggle, useDraft } from "./rows";
 import { SetUp, useSetUp } from "./SetUp";
@@ -65,7 +65,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
     setMore(false);
     if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : row)); setMore(c.more === true); setReset(c.reset === true); } }, () => { if (live) setAll([]); });
+    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : choiceWords(entry.id, row))); setMore(c.more === true); setReset(c.reset === true); } }, () => { if (live) setAll([]); });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
@@ -203,7 +203,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
       // Where it stands isn't something to pick: it is said, and what can be done about it are buttons.
-      if (entry.id === "model.localFiles" || entry.id === "opensky:unlock") {
+      if (entry.id === "model.localFiles" || entry.id === "opensky:unlock" || entry.id === "opensky:unlock.who") {
         const all = entry.choices ?? [], stands = all.find((c) => c.value === entry.value)?.title ?? "";
         // Under the row's name where it and the buttons together would leave the name no room. (A Japanese letter is as wide as two others.)
         const long = all.map((c) => c.title).join("").replace(/[^\x00-\xff]/g, "xx").length > 60;

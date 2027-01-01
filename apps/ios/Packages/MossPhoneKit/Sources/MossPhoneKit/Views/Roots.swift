@@ -59,6 +59,7 @@ public struct AppLaunch {
             case "paleRail": l.scenario = .paleRail
             case "seenSpacing": l.scenario = .seenSpacing
             case "asking": l.scenario = .asking
+            case "seenLater": l.scenario = .seenLater
             case "headerFade": l.scenario = .headerFade
             case "bottomEdge": l.scenario = .bottomEdge
             case "replyFiles": l.scenario = .replyFiles
@@ -114,6 +115,7 @@ public struct AppLaunch {
             case "providerConsent": l.scenario = .providerConsent
             case "noInternet": l.scenario = .noInternet
             case "modelRefused": l.scenario = .modelRefused
+            case "pictureCard": l.scenario = .pictureCard
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
@@ -143,6 +145,8 @@ public struct AppLaunch {
             case "newRepliesDone": l.scenario = .newRepliesDone
             case "codeQuestionsOver": l.scenario = .codeQuestionsOver
             case "codePlan": l.scenario = .codePlan
+            case "closingCard": l.scenario = .closingCard
+            case "closingCardJa": l.scenario = .closingCardJa
             case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
@@ -970,6 +974,7 @@ public struct MossCodeRoot: View {
             #if DEBUG
             // As the list gives it: how far the person has seen it.
             if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            if [FakeEngineClient.Scenario.closingCard, .closingCardJa].contains(launch.scenario), s.id == "c1" { s = SampleData.withClosing(s, japanese: launch.scenario == .closingCardJa) }
             if launch.scenario == .codePlan { s.level = "plan:ask-risky" }
             #endif
             _path = State(initialValue: [s])

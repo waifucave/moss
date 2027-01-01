@@ -6,6 +6,11 @@ import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.failure
 import com.waifucave.moss.phone.ui.notice
+import com.waifucave.moss.phone.ui.cardRowWords
+import com.waifucave.moss.phone.ui.cardWords
+import com.waifucave.moss.phone.ui.alertBody
+import com.waifucave.moss.phone.ui.told
+import com.waifucave.moss.phone.model.Told
 import com.waifucave.moss.phone.ui.choiceWords
 import com.waifucave.moss.phone.ui.modelWords
 import com.waifucave.moss.phone.ui.phoneText
@@ -123,8 +128,26 @@ class PhoneWordsTest {
             for ((until, said) in listOf("13:00" to "13:00", "tomorrow at 01:00" to "明日01:00", "1 January" to "1月1日"))
                 assertEquals("MOSS Cloudの今日の利用枠を使い切りました。このメッセージは${said}まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。",
                     PhoneWords.notice("waiting_for_allowance", "MOSS Cloud is used up for today. This waits until $until, or goes on now with another model: the local model, an API key or a sign-in, in Settings."))
+            val rest = "he routines your bots made by themselves wait until it is new"; val used = "95 % of your Claude plan is used"
+            assertEquals("Claudeプランの利用枠を95%使いました", PhoneWords.notice("plan", used))
+            for ((time, said) in listOf("" to "新しくなるまで待ちます。", " (Fri, 1 Jan 2027, 18:00)" to "新しくなるまで（1月1日 18:00）待ちます。", " (Fri, 4 Sept 2026, 08:05)" to "新しくなるまで（9月4日 08:05）待ちます。")) {
+                val waits = "ボットが自分で作ったルーチンは、利用枠が${said}それ以外は今までどおり動きます。"
+                assertEquals("Claudeプランの利用枠を95%使いました。$waits", PhoneWords.notice("plan", "$used, so t$rest$time. Everything else goes on."))
+                assertEquals(waits, PhoneWords.notice("plan", "T$rest$time. Everything else goes on."))
+            }
             assertEquals("A later engine's sentence.", PhoneWords.notice("waiting_for_internet", "A later engine's sentence."))
             assertEquals("No internet", PhoneWords.notice(null, "No internet"))
+            // By its key: the sentence that comes with it can be one this build has never read.
+            assertEquals("ボットが自分で作ったルーチンは、利用枠が新しくなるまで（1月1日 18:00）待ちます。それ以外は今までどおり動きます。",
+                PhoneWords.told(Told("notice.planSaidUntil", mapOf("until" to "Fri, 1 Jan 2027, 18:00")), "Later words.", "plan"))
+            assertEquals("Fernがホームフォルダに\"/a/.zshrc\"を作ったため（ログインシェルが起動のたびに実行するファイル）、MOSSが隔離しました。自分で作ったもの（インストーラやログインなど）なら、ターミナルで次を実行してください：moss-core quarantine restore q-7",
+                PhoneWords.told(Told("said.madeInYourHomeAndMossPut", mapOf("a" to "Fern", "b" to "\"/a/.zshrc\"", "c" to "your login shell runs this file at every start", "d" to "q-7")), "Later words."))
+            assertEquals("Later words.", PhoneWords.told(Told("said.aLaterOne"), "Later words."))
+            assertEquals("notes.mdを読んでいます", PhoneWords.told(Told("step.readingNamed", mapOf("a" to "notes.md")), "Reading notes.md"))
+            assertEquals("Comparing two recipes", PhoneWords.told(null, "Comparing two recipes"))
+            assertEquals("インターネット接続なし", PhoneWords.told(null, "No internet", "waiting_for_internet"))
+            assertEquals("承認が必要です", alertBody(app, "alert.card", "Needs your OK"))
+            assertEquals("Needs your OK", alertBody(app, null, "Needs your OK"))
             assertEquals(body, PhoneWords.failure(null, body))
             PhoneWords.choose("en")
             assertEquals(body, PhoneWords.failure("billing", body))
@@ -135,5 +158,24 @@ class PhoneWordsTest {
             PhoneWords.choose("system")
             PhoneWords.bind(app, "en")
         }
+    }
+
+    @Test fun aCardThatSpendsIsSaidInTheLanguageChosenWithItsNamesAsTheyAre() {
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "en")
+        val line = "Fern wants to spend money with Generate image from moss on Studio."
+        assertEquals(line, cardWords(line))
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "ja-JP")
+        assertEquals("Fernが確認を求めています：Studioでmossの「Generate image」を使い、料金のかかる操作をする", cardWords(line))
+        assertEquals("MOSS Picturesを使いますか？", cardWords("Use MOSS Pictures?"))
+        assertEquals("あなたの画像3枚がGoogleに送られます。", cardWords("Three of your pictures go to Google."))
+        assertEquals("料金" to "約$0.134", cardRowWords("Price", "About $0.134"))
+        assertEquals("料金" to "約$0.05から", cardRowWords("Price", "From about $0.05"))
+        assertEquals("MOSS Picturesからの説明" to "Lite（Google） · 画像1枚 · 約$0.05から", cardRowWords("MOSS Pictures says", "Lite from Google · 1 picture · from about $0.05"))
+        assertEquals("料金" to "料金はわかりません。", cardRowWords("Price", "The price isn't known."))
+        assertEquals("MOSS Picturesからの説明" to "Lite（Google） · 画像2枚 · 約$0.07", cardRowWords("MOSS Pictures says", "Lite from Google · 2 pictures · about $0.07"))
+        // A name that holds the line's own words can't be told from them, and another plugin's words are its own.
+        for (own in listOf("Fern wants to use Letters from home from moss.", "Fern wants to delete Morning.", "Wait")) assertEquals(own, cardWords(own))
+        assertEquals("Acmeからの説明" to "1 picture", cardRowWords("Acme says", "1 picture"))
+        PhoneWords.bind(RuntimeEnvironment.getApplication(), "en")
     }
 }

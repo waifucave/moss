@@ -39,8 +39,24 @@ final class PhoneWordsTests: XCTestCase {
             XCTAssertEqual(words.notice("waiting_for_allowance", used.replacingOccurrences(of: "{until}", with: until)),
                            "MOSS Cloudの今日の利用枠を使い切りました。このメッセージは\(said)まで待ちます。別のモデル（ローカルモデル、または設定のAPIキーかサインイン）なら、今すぐ続けられます。")
         }
+        let rest = "he routines your bots made by themselves wait until it is new", used95 = "95 % of your Claude plan is used"
+        XCTAssertEqual(words.notice("plan", used95), "Claudeプランの利用枠を95%使いました")
+        for (time, said) in [("", "新しくなるまで待ちます。"), (" (Fri, 1 Jan 2027, 18:00)", "新しくなるまで（1月1日 18:00）待ちます。"), (" (Fri, 4 Sept 2026, 08:05)", "新しくなるまで（9月4日 08:05）待ちます。")] {
+            let waits = "ボットが自分で作ったルーチンは、利用枠が\(said)それ以外は今までどおり動きます。"
+            XCTAssertEqual(words.notice("plan", "\(used95), so t\(rest)\(time). Everything else goes on."), "Claudeプランの利用枠を95%使いました。\(waits)")
+            XCTAssertEqual(words.notice("plan", "T\(rest)\(time). Everything else goes on."), waits)
+        }
         XCTAssertEqual(words.notice("waiting_for_internet", "A later engine's sentence."), "A later engine's sentence.")
         XCTAssertEqual(words.notice(nil, "No internet"), "No internet")
+        // By its key: the sentence that comes with it can be one this build has never read.
+        XCTAssertEqual(words.told(Told(key: "notice.planSaidUntil", names: ["until": "Fri, 1 Jan 2027, 18:00"]), "Later words.", "plan"),
+                       "ボットが自分で作ったルーチンは、利用枠が新しくなるまで（1月1日 18:00）待ちます。それ以外は今までどおり動きます。")
+        XCTAssertEqual(words.told(Told(key: "said.madeInYourHomeAndMossPut", names: ["a": "Fern", "b": "\"/a/.zshrc\"", "c": "your login shell runs this file at every start", "d": "q-7"]), "Later words."),
+                       "Fernがホームフォルダに\"/a/.zshrc\"を作ったため（ログインシェルが起動のたびに実行するファイル）、MOSSが隔離しました。自分で作ったもの（インストーラやログインなど）なら、ターミナルで次を実行してください：moss-core quarantine restore q-7")
+        XCTAssertEqual(words.told(Told(key: "said.aLaterOne"), "Later words."), "Later words.")
+        XCTAssertEqual(words.told(Told(key: "step.readingNamed", names: ["a": "notes.md"]), "Reading notes.md"), "notes.mdを読んでいます")
+        XCTAssertEqual(words.told(nil, "Comparing two recipes"), "Comparing two recipes")
+        XCTAssertEqual(words.told(nil, "No internet", "waiting_for_internet"), "インターネット接続なし")
         XCTAssertEqual(words.failure(nil, body), body)
         words.choose("en")
         XCTAssertEqual(words.failure("billing", body), body)
@@ -73,6 +89,26 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(modelWords("$4.40 in · $22 out / 1M tokens"), "100万トークンあたり 入力 $4.40・出力 $22")
         XCTAssertEqual(modelWords(off), "「ヨーロッパのみ」では Claude Opus 5.6 を利用できません。 Claude の実行場所を変更してください。")
         XCTAssertEqual(modelWords("Any line."), "Any line.")
+    }
+
+    func testACardThatSpendsIsSaidInTheLanguageChosenWithItsNamesAsTheyAre() {
+        let before = PhoneWords.current.choice
+        defer { PhoneWords.current.choose(before) }
+        let line = "Fern wants to spend money with Generate image from moss on Studio."
+        PhoneWords.current.choose("en")
+        XCTAssertEqual(cardWords(line), line)
+        PhoneWords.current.choose("ja")
+        XCTAssertEqual(cardWords(line), "Fernが確認を求めています：Studioでmossの「Generate image」を使い、料金のかかる操作をする")
+        XCTAssertEqual(cardWords("Use MOSS Pictures?"), "MOSS Picturesを使いますか？")
+        XCTAssertEqual(cardWords("Three of your pictures go to Google."), "あなたの画像3枚がGoogleに送られます。")
+        XCTAssertEqual(cardRowWords("Price", "About $0.134").value, "約$0.134")
+        XCTAssertEqual(cardRowWords("Price", "From about $0.05").value, "約$0.05から")
+        XCTAssertEqual(cardRowWords("MOSS Pictures says", "Lite from Google · 1 picture · from about $0.05").value, "Lite（Google） · 画像1枚 · 約$0.05から")
+        XCTAssertEqual(cardRowWords("Price", "The price isn't known.").value, "料金はわかりません。")
+        XCTAssertEqual(cardRowWords("MOSS Pictures says", "Lite from Google · 2 pictures · about $0.07").value, "Lite（Google） · 画像2枚 · 約$0.07")
+        // A name that holds the line's own words can't be told from them, and another plugin's words are its own.
+        for own in ["Fern wants to use Letters from home from moss.", "Fern wants to delete Morning.", "Wait"] { XCTAssertEqual(cardWords(own), own) }
+        XCTAssertEqual(cardRowWords("Acme says", "1 picture").value, "1 picture")
     }
 
     func testOneHasItsOwnWords() {

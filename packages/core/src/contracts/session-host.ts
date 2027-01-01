@@ -84,19 +84,19 @@ export type DeliveredInput = DeliveredBody & { deliveryId?: string };
 type DeliveredBody =
   /** `summary` (a bot's, an agent's and a session's): what it is about, in its sender's few words, for the person's screens alone. Over a link only to an
    *  environment that takes it (`inputForPeer`). `unasked` (the same, and a report): the turn it was sent from goes back to a bot alone (`bots/unasked.ts`),
-   *  set by the engine as it leaves the sender. */
-  | { from: "bot"; bot: string; session: string; text: string; summary?: string; unasked?: true }
-  | { from: "agent"; agent: string; text: string; summary?: string; unasked?: true }
+   *  set by the engine as it leaves the sender. `outside` (the same): that turn goes back to a message from outside, so what it sets going spends nothing. */
+  | { from: "bot"; bot: string; session: string; text: string; summary?: string; unasked?: true; outside?: true }
+  | { from: "agent"; agent: string; text: string; summary?: string; unasked?: true; outside?: true }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
    *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
    *  the person's words. */
   | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
-  | { from: "session"; session: string; text: string; summary?: string; unasked?: true }
+  | { from: "session"; session: string; text: string; summary?: string; unasked?: true; outside?: true }
   | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
       /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number;
-      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string; unasked?: true }
+      /** The person's sentence for a report of a failed turn, drawn in place of `text`. Over a link only to an environment that takes it (`inputForPeer`). */ said?: string; unasked?: true; outside?: true }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
@@ -264,6 +264,10 @@ export interface TurnControl {
    *  ends (or when a restart finds it cut off) are put back in line once. The host always supplies it; it is optional here
    *  only so a test's or a remote's own control needn't. */
   inputsTaken?(count: number): void;
+  /** For a driver with `tellsSent`: a request that holds these of the turn's inputs has gone out to the model's provider, or to the model on this
+   *  computer. By their place in the turn, as `inputsTaken` counts them: the start is 1, then each fold. What the person sees as "Seen", and nothing
+   *  more: what goes back in line is `inputsTaken`'s alone. The host records each input once. */
+  inputsSent?(which: readonly number[]): void;
   /** The tokens this turn's model has written so far: the session's view shows them while the turn runs; never recorded. */
   written?(tokens: number): void;
 }
@@ -283,6 +287,9 @@ export interface SessionDriver {
    *  back none of the person's own messages, and another session's wait for the next turn instead of starting one. Without
    *  it, only the folds no listener was handed go back (with the same rule for a turn the person stopped). */
   readonly acksInputs?: true;
+  /** Set when the driver says which of a turn's inputs have gone out to the model (`TurnControl.inputsSent`). Without it a turn's start counts
+   *  as that, as clients always read it. */
+  readonly tellsSent?: true;
   /** Set for a session an outside ACP client drives (its name): MOSS's own surfaces don't message it; a sender is told to
    *  message it there. */
   readonly drivenFrom?: string;

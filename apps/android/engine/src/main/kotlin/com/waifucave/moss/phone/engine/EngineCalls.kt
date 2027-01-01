@@ -732,6 +732,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     suspend fun stopTask(id: String, task: String?): Int =
         requireNotNull(call("session.stopTask", p("id" to id, "task" to task))["stopped"].long()).toInt()
     suspend fun clearTasks(id: String) { call("session.clearTasks", p("id" to id)) }
+    suspend fun putAway(id: String, card: String) { call("session.putAway", p("id" to id, "card" to card)) }
     suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? =
         call("session.answerProposal", p("id" to id, "proposal" to proposal, "start" to start))["session"].str()
     suspend fun pins(id: String): List<AnswerPin> = (call("session.pins", p("id" to id))["pins"] as JsonArray).mapNotNull {

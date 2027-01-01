@@ -32,7 +32,7 @@ export function smallPreview(realPath: string, name?: string): Promise<string | 
 }
 
 /** How much of a file its size is read from: a photo's comes after its own small picture. */
-const HEADER_MAX = 256 * 1024;
+export const HEADER_MAX = 256 * 1024;
 /** How large a picture is shown, from the head of its file: its size, turned where the photo says it is (EXIF). Undefined where the head
  *  doesn't say. */
 export function shownSize(path: string): { width: number; height: number } | undefined {
@@ -44,6 +44,10 @@ export function shownSize(path: string): { width: number; height: number } | und
       head = buffer.subarray(0, readSync(fd, buffer, 0, HEADER_MAX, 0));
     } finally { closeSync(fd); }
   } catch { return undefined; }
+  return shownSizeOf(head);
+}
+/** The same from the first bytes themselves (`HEADER_MAX` of them are enough). */
+export function shownSizeOf(head: Buffer): { width: number; height: number } | undefined {
   const size = headerDimensions(head);
   if (size === undefined || size.width < 1 || size.height < 1 || size.width > 1_000_000 || size.height > 1_000_000) return undefined;
   return lying(head) ? { width: size.height, height: size.width } : size;

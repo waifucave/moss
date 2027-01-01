@@ -1,3 +1,4 @@
+import type { Told } from "@waifucave/moss-plugin-sdk/ui";
 // The conversation view's props contract: everything it draws arrives as plain data (structured-clone
 // shapes, spec §5.4's limits), plus callbacks the host routes back. Nothing here is read from the
 // daemon directly; in M2 the shell maps the core's conversation stream onto these shapes.
@@ -211,6 +212,8 @@ export interface ToolCall {
   sites?: { url: string; icon?: string }[];
   /** The safety reviewer is judging this call right now. */
   reviewing?: boolean;
+  /** What this call would cost is asked for now, before its card. */
+  pricing?: boolean;
   /** A plugin tool's own title for the call (plain text, one line): shown only with the plugin's name, or in its bot's own strip. */
   displayTitle?: string;
   /** A plugin tool's own short result (plain text; `swatch` is a validated #RRGGBB, used only as a colour). */
@@ -376,6 +379,8 @@ export interface NoteItem extends ItemBase {
   failureDetail?: string;
   /** The engine's own notice (no internet, an allowance used up, a model that has ended), said in the window's language. */
   notice?: string;
+  /** Its words by their key, where the engine sends one. */
+  told?: Told;
   delivery?: Delivery;
 }
 

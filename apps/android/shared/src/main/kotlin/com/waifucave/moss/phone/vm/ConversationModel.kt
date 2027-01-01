@@ -1,6 +1,8 @@
 package com.waifucave.moss.phone.vm
 
+import com.waifucave.moss.phone.ui.PhoneWords
 import com.waifucave.moss.phone.ui.phoneText
+import com.waifucave.moss.phone.ui.told
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -106,7 +108,7 @@ class ConversationModel(
     /** Nothing of a turn was heard yet since the conversation opened: a bot at work says "Thinking". */
     private var heardAny by mutableStateOf(false)
     /** The words of the bot's thinking bubble now; `null`: there is none (it answered, or its last message only just came). A coding session has none. */
-    val stepLine: String? get() = if (source !is Source.OfBot) null else if (heardAny) thinkingWords else "Thinking"
+    val stepLine: String? get() = if (source !is Source.OfBot) null else if (heardAny) thinkingWords else phoneText("Thinking")
     /** Counts what comes and goes here while the person is in the conversation: the bubbles make room for it. */
     var movedRevision by mutableStateOf(0L)
         private set
@@ -620,6 +622,8 @@ class ConversationModel(
             is EngineEvent.Delivered -> if (event.subject == sessionID) {
                 // Taken back in a bot's conversation, its place stays, and the files sent with it go.
                 kept = if (event.mark == Delivery.TakenBack) kept.mapNotNull { if (it.id != event.id) it else if (it.message == null || it.withMessage) null else it.tookBack() } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+                // "Seen" can come well after its message: what stands over it makes room as it does for a new one.
+                if (source is Source.OfBot && event.mark != Delivery.TakenBack) movedRevision++
                 if (event.mark != Delivery.Queued) box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != seqOf(event.id) }) }
                 refreshBox()
             }
@@ -632,7 +636,7 @@ class ConversationModel(
                 }
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
-                else if (!heard) { heard = true; think { step("Thinking", it) } }
+                else if (!heard) { heard = true; think { step(phoneText("Thinking"), it) } }
                 turnLine = event.line
                 if (event.line == null) retry = null
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
@@ -645,7 +649,7 @@ class ConversationModel(
             }
             is EngineEvent.TurnStep -> if (event.subject == sessionID) {
                 heard = true
-                think { step(event.text, it) }
+                think { step(event.text?.let { words -> PhoneWords.told(event.told, words) }, it) }
             }
             is EngineEvent.ReplyBubble -> if (event.subject == sessionID) bubble(event.text, event.first, event.answers)
             // Asked or closed here or on another device: the composer's place shows what is open now.
@@ -881,6 +885,7 @@ class ConversationModel(
 
     suspend fun openPage(call: String): ConnectorPage = client.openPage(sessionID, call)
     suspend fun pageMessage(call: String, message: String, pressed: Boolean): ConnectorPageReply = client.pageMessage(sessionID, call, message, pressed)
+    suspend fun putAway(card: String) = client.putAway(sessionID, card)
     suspend fun sendPress(text: String): Boolean {
         if (gone) return false
         val words = text.trim()

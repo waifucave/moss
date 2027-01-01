@@ -439,7 +439,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
   "look-session-icons": [".cl-sidebar", ".cl-tabs__scroll [data-agent-mark=mask]", ".cl-tab__agent [data-status=done]"],
-  "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
+  "look-closing": ".cl-closing", "look-input": ".cl-conv-input", "look-input-plan": [".cl-conv-input", ".cl-composer__plan"],
   "look-input-later": ".cl-conv-input", "look-input-back": ".cl-conv-input",
   "browser-did-not-load": ".cl-browser__placeholder",
   "refused-page": ".cl-window__main .moss-part-missing",
@@ -809,6 +809,11 @@ const inputStory = (scene: "alone" | "plan" | "later" | "back"): ScreenConfig =>
     ...(scene === "back" ? { act: { kind: "press", target: ".cl-conv-input__go", closes: ".cl-conv__jump" } } : {}),
   };
 };
+/** The same decision, left by the agent as its turn ended: the card over the box, and the session's row marked. */
+const closingStory = (): ScreenConfig => {
+  const c = inputStory("alone"), { inputQuestion: _reminder, ...session } = c.world!.extraSessions![0]!;
+  return { ...c, world: { ...c.world, extraSessions: [{ ...session, needsYou: { cards: 0, questions: 1 }, closing: { id: "closing-1", recap: "All twelve walks have a trail map and a route card. The index is still empty.", ask: "Group the index by distance?", actions: ["Group by distance", "By starting point"] } }] } };
+};
 /** The overview beside a conversation, its sections in an order of the person's. */
 const sections = (more: Partial<ScreenConfig> = {}, order?: string): ScreenConfig => { const c = code(["session"], LONG_ITEMS); return { ...c, world: { ...c.world, ...(order === undefined ? {} : { settings: { sections: order } }) }, ...more }; };
 /** Commands and a task their agent gave no words for: what a list shows of them until each has its short label, and then. */
@@ -865,6 +870,7 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-live-open", title: "The same, opened from the step", notes: "1512 × 950. View live output was pressed: the background tasks beside the conversation, that task unfolded with its command and what it printed. The conversation is narrow: the plan's note in three lines, signs alone under the box.", config: poster([], { act: { kind: "press", target: ".cl-conv-tools__live" } }) },
   { id: "look-live-printed", title: "The same once it printed something", notes: "1512 × 950. What it prints stands under its command and goes on by itself.", config: poster([], { act: { kind: "press", target: ".cl-conv-tools__live" } }, "proof: drawing\nproof: drawing\nproof: colours checked\n") },
   { id: "look-input", title: "A question in a reply", notes: "The reminder stands just over the box.", config: inputStory("alone") },
+  { id: "look-closing", title: "What an agent leaves as its turn ends", notes: "Over the box: where things stand, its question and two answers. The session's row says it waits.", config: closingStory() },
   { id: "look-input-plan", title: "A question and the plan", notes: "The plan row sits between the reminder and the box.", config: inputStory("plan") },
   { id: "look-input-later", title: "A question several messages back", notes: "Later work leaves the decision open.", config: inputStory("later") },
   { id: "look-input-back", title: "Back at the question", notes: "A press brings the question into view. The way back to the end is above the reminder.", config: inputStory("back") },

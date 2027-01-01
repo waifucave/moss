@@ -22,6 +22,7 @@
 // | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
 // | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
 // | inputs a turn took after its end         | `message_delivery`, `taken`                                    |
+// | inputs that went out to the model        | `message_delivery`, `taken`                                    |
 // | a message a bot took back                | `message_delivery`, `not_delivered`, `takenBack`               |
 // | the person's reaction given to the bot   | none: its `message_reaction` was shown as it was made          |
 // | a status change                          | none: it reaches clients as `session_changed`                  |
@@ -35,6 +36,7 @@
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
 import { SecretName, AgentOpenedEvent, type MessageReply, type MessageReplyOn, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { toldOf } from "@waifucave/moss-plugin-sdk/told";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import { PACKING_LABEL } from "../agents/move-list";
@@ -45,7 +47,7 @@ import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
 import { saidOfAnyWait } from "../local-model/load-status";
 import { MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageOf, reactionsOn, type BotMessage } from "../bots/messages/ledger";
-import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
+import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_SENT_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
 export type WireEvent = { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown };
 
@@ -95,6 +97,9 @@ function replyFilesOfEvent(event: { type: string; [key: string]: unknown }): { f
   return parsed.success && parsed.data !== undefined ? { files: parsed.data } : {};
 }
 
+/** The call that leaves a card at a turn's end (`closing-card.ts`), as each make of agent names a tool of the session's bridge. */
+const WRAP_UP_CALL = /^(?:mcp__moss_[0-9a-f]{16}__|mcp\.moss_[0-9a-f]{16}\.|(?:Tool: )?moss_[0-9a-f]{16}[/.])WrapUp(?![A-Za-z_])/;
+
 /** How lane K's ACP driver's records read on the wire (item 90's live tab): its text as the assistant's message, a
  *  tool call as a tool call, a call's end as its result, a thought as the thinking block a runtime's reasoning is (titled by
  *  the same rules: the provider's bold heading, else an action title from the text, else none). Usage stays in the daemon.
@@ -135,7 +140,8 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     case "agent_tool_call": {
       const id = s("id");
       const name = bridgeToolName(s("title")) || s("kind");
-      if (!id || !name) return undefined;
+      // The card shows what it said; the conversation keeps the agent's closing words alone.
+      if (!id || !name || WRAP_UP_CALL.test(s("title") ?? "")) return undefined;
       let argsJson = "{}";
       try {
         argsJson = JSON.stringify(event["rawInput"] ?? {}) ?? "{}";
@@ -215,6 +221,8 @@ const TO_THE_BOT = new Set(["Routine paused", "Background command"]);
 
 /** The label of the notice that a plugin a bot built has crashed and stands still: the bot is woken by it and tells the person. */
 export const PLUGIN_STOPPED_LABEL = "Plugin stopped";
+/** The label of the note that the person's plan is nearly used up: a card in the bot's conversation. */
+export const PLAN_NOTE_LABEL = "Paused by itself";
 /** The label of the note that opens what another environment held before it followed the conversation here (`DurableSessionHost`), and of no other. */
 export const EARLIER_ON = "Earlier on ";
 
@@ -257,8 +265,18 @@ function turnCompletedStopReason(reason: TurnEnd["reason"]): "end_turn" | "abort
   }
 }
 
+/** MOSS's own words to the person go to the apps with their key; the log keeps the English alone. */
+function withKey(event: WireEvent): WireEvent {
+  const { type, text, warning, label, from } = event;
+  if (typeof text !== "string") return event;
+  const plan = type === "note" && label === PLAN_NOTE_LABEL && (from as { kind?: unknown } | undefined)?.kind === "core";
+  if (!plan && type !== "continuity_warning") return event;
+  const told = toldOf(text, plan ? "plan" : typeof warning === "string" ? warning : undefined) ?? toldOf(text);
+  return told === undefined ? event : { ...event, told };
+}
+
 export function projectRecord(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
-  const event = eventOf(record, opts);
+  const said = eventOf(record, opts), event = said === undefined ? undefined : withKey(said);
   if (event === undefined || opts.kind !== "bot") return event;
   // A bot's own words and files, and the person's: with the message's id and what became of it (`MessageStamp`).
   const files = event.type === "reply_files" && typeof event["of"] === "string" ? event["of"] : undefined;
@@ -305,9 +323,9 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "turn_started": {
       // The messages it takes: the record's own list, or (a log written before it) the input it started with, by that input's
       // record (for a message put back in line, its put-back record's seq, not the first one's).
-      const body = record as { takes?: unknown; inputSeq?: unknown };
+      const body = record as { takes?: unknown; inputSeq?: unknown; tellsSent?: unknown };
       const takes = messageSeqs(body.takes) ?? messageSeqs([body.inputSeq]);
-      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }) };
+      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }), ...(body.tellsSent === true ? { tellsSent: true } : {}) };
     }
     case "turn_ended":
       return {
@@ -342,10 +360,10 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
         return { type: "note", ...envelope, from: { kind: "core" }, label: "Saved secret", text: name.data };
       }
       if (record.event.type === APPROVED_RUN_STARTED_EVENT) return opts.kind === "bot" && opts.botsOwn !== true ? undefined : approvedRunNote(record.event, envelope);
-      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
+      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT || record.event.type === INPUTS_SENT_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
         if (messages === undefined) return undefined;
-        if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
+        if (record.event.type !== INPUTS_DROPPED_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }), ...(record.event["takenBack"] === true ? { takenBack: true } : {}) };
       }

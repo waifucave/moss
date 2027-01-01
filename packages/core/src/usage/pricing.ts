@@ -95,27 +95,27 @@ export class UsagePricer {
   }
 
   /** The list price of `usage` on `model`, or undefined when the catalog has no official price for it. */
-  price(provider: string | undefined, model: string, usage: NormalizedUsage): PriceAnswer | undefined {
+  price(provider: string | undefined, model: string, usage: NormalizedUsage, at: Date = new Date()): PriceAnswer | undefined {
     const descriptor = this.descriptorFor(provider, model);
     if (descriptor === undefined) return undefined;
     const est = estimateCostUsd({
       inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite,
       ...(usage.cacheWrite1h === undefined ? {} : { cacheWrite1hTokens: usage.cacheWrite1h }),
-    }, descriptor);
+    }, descriptor, at);
     if (est.costBasis !== "list") return undefined;
-    return { costUsd: est.costUsd, cacheSavingsUsd: this.cacheSavings(descriptor, usage.cacheRead), model: descriptor.key };
+    return { costUsd: est.costUsd, cacheSavingsUsd: this.cacheSavings(descriptor, usage.cacheRead, at), model: descriptor.key };
   }
 
   /** What `cacheRead` tokens saved on `model` (same price function, the reads priced as plain input instead). */
-  savingsFor(provider: string | undefined, model: string, cacheRead: number): number {
+  savingsFor(provider: string | undefined, model: string, cacheRead: number, at: Date = new Date()): number {
     const d = this.descriptorFor(provider, model);
-    return d === undefined ? 0 : this.cacheSavings(d, cacheRead);
+    return d === undefined ? 0 : this.cacheSavings(d, cacheRead, at);
   }
 
-  private cacheSavings(descriptor: WinterModelDescriptor, cacheRead: number): number {
+  private cacheSavings(descriptor: WinterModelDescriptor, cacheRead: number, at: Date): number {
     if (cacheRead <= 0) return 0;
-    const asInput = estimateCostUsd({ inputTokens: cacheRead, outputTokens: 0 }, descriptor).costUsd;
-    const asRead = estimateCostUsd({ inputTokens: 0, outputTokens: 0, cacheReadTokens: cacheRead }, descriptor).costUsd;
+    const asInput = estimateCostUsd({ inputTokens: cacheRead, outputTokens: 0 }, descriptor, at).costUsd;
+    const asRead = estimateCostUsd({ inputTokens: 0, outputTokens: 0, cacheReadTokens: cacheRead }, descriptor, at).costUsd;
     return Math.max(0, asInput - asRead);
   }
 }

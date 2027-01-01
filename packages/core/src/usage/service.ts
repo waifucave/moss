@@ -343,9 +343,9 @@ export class UsageService {
         input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite,
       };
       if (r.costBasis !== undefined && r.costUsd !== undefined) {
-        return { ...base, costUsd: r.costUsd, costBasis: r.costBasis, cacheSavingsUsd: this.deps.pricer.savingsFor(provider, r.canonicalModel ?? r.model, usage.cacheRead) };
+        return { ...base, costUsd: r.costUsd, costBasis: r.costBasis, cacheSavingsUsd: this.deps.pricer.savingsFor(provider, r.canonicalModel ?? r.model, usage.cacheRead, new Date(at)) };
       }
-      const est = this.deps.pricer.price(provider, r.canonicalModel ?? r.model, usage);
+      const est = this.deps.pricer.price(provider, r.canonicalModel ?? r.model, usage, new Date(at));
       return est === undefined ? { ...base, costBasis: "unknown" as const } : { ...base, costUsd: est.costUsd, costBasis: "estimate" as const, cacheSavingsUsd: est.cacheSavingsUsd };
     });
     try { this.deps.db.insert(records); } catch (err) { this.deps.log?.warn?.("[usage] could not record a turn", { error: String(err) }); }

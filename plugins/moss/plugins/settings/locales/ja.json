@@ -534,6 +534,7 @@
     "moss.settings.list.seeAppsWhileThisMacIs": "このMacのロック中もアプリを表示",
     "moss.settings.list.botsAndAgentsCanStillLook": "ボットとエージェントは許可済みのアプリを見たりメニューを使ったりできます。クリックや文字入力はロック解除まで待ちます。",
     "moss.settings.list.passwordToUnlockThisMac": "このMacのロック解除用パスワード",
+    "moss.settings.list.mayUnlockThisMac": "このMacのロックを解除できる相手",
     "moss.settings.list.kept": "保存済み",
     "moss.settings.list.delete": "削除",
     "moss.settings.list.whatBotsAndAgentsOnThis": "この環境のボットとエージェントが確認なしでできる操作です。",
@@ -860,6 +861,8 @@
     "moss.settings.list.avatar.overFullScreenHelp": "フルスクリーンのアプリの上にも、画面上のアバターを表示します。",
     "moss.settings.list.avatar.inPictures": "スクリーンショットと画面収録に含める",
     "moss.settings.list.avatar.inPicturesHelp": "画面上のアバターを、スクリーンショット、画面収録、画面共有にも表示します。オフの場合、MacとWindowsではMOSSが撮る画像に含めません。Macでは他のアプリの画像に写ることがあり、Linuxでは常に表示されます。",
-    "moss.settings.said.phoneAlertsForName": "{name}のスマートフォン通知"
+    "moss.settings.said.phoneAlertsForName": "{name}のスマートフォン通知",
+    "moss.settings.list.imageModel": "画像モデル",
+    "moss.settings.list.imageModelHelp": "モデルの指定がないときに画像を作るモデルです。未選択の場合は、使える中で一番安いモデルになります。"
   }
 }

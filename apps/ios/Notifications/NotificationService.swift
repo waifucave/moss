@@ -8,7 +8,7 @@ final class NotificationService: UNNotificationServiceExtension {
             return
         }
         content.title = text.title
-        content.body = text.body
+        content.body = text.words(in: AlertEnvelope.language)
         UNUserNotificationCenter.current().getDeliveredNotifications { all in
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: AlertEnvelope.earlier(AlertEnvelope.shown(all), host: host, than: text))
             handler(content)

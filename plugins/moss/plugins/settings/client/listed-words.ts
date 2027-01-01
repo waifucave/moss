@@ -42,7 +42,7 @@ export function sentence(text: string): string {
 /** Whose words an entry has: the engine's or a bundled plugin's. Another plugin's are its own. */
 const OURS = /^(?:ui|model|coding|devices|sandbox|push|computer|computers|screen|links|talks|bots|browser|telemetry|key|tools|opensky|bot)[.:]|^plugin:(?:moss\/|alpha\.|office\.)/;
 /** Titles that are a name: an app's, a provider's, a plugin's. OpenSky's own rows and the two that stand for the person's things are said. */
-const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlock|foreground|browser-extension)$)/;
+const NAMED = /^(?:key|tools):|^opensky:(?!(?:connect|connect\.state|locked|unlock|unlock\.who|foreground|browser-extension)$)/;
 /** Choices that are names. */
 const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
 
@@ -55,6 +55,13 @@ export function refusal(err: unknown): string | undefined {
   // The shared sentence table translates the size and folder without changing their values.
   return /^(?:It needs 3 GB of free space, and there is .+|It can't be saved in .+\. See whether that disk works and MOSS may write there)\.$/.test(said)
     ? saidWords(said) : undefined;
+}
+
+/** One choice of a bundled plugin's own list: what it says of itself and why it can't be picked are its sentences, and so is the title of the empty
+ *  choice. Any other title is a name. */
+export function choiceWords(id: string, c: ListedChoice): ListedChoice {
+  if (!id.startsWith("plugin:moss/")) return c;
+  return { ...c, ...(c.value === "" ? { title: sentence(c.title) } : {}), ...(c.detail === undefined ? {} : { detail: sentence(c.detail) }), ...(c.off === undefined ? {} : { off: sentence(c.off) }) };
 }
 
 export function listedWords(entry: ListedSetting, computer?: string): ListedSetting {
@@ -74,7 +81,7 @@ export function listedWords(entry: ListedSetting, computer?: string): ListedSett
     ...(entry.hereLine ? { hereLine: sentence(entry.hereLine) } : {}),
     // How something stands is said too; the main environment's is its name.
     ...(entry.kind === "state" && typeof entry.value === "string" && id !== "devices.main" ? { value: id === "ui.deviceTimeZone" ? windowText("moss.settings.jobChoice.deviceClock", { zone: entry.value }) : sentence(entry.value) } : {}),
-    ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
+    ...(!NAMED_CHOICES.has(id) && entry.choices ? { choices: entry.choices.map(c => ({ ...c, title: id === "opensky:unlock.who" ? (c.value === "who" ? c.title : windowText("moss.settings.remove", { name: c.title.replace(/^Remove /, "") })) : id === "ui.theme" && !String(c.value).startsWith("moss/base-theme#") ? c.title : sentence(c.title) })) } : {}),
   };
 }
 /** Only the two complete formats sent by the model lists of the two clouds. Keep the

@@ -413,6 +413,7 @@ for AP in light dark; do
   # These fixtures live in the new Debug client only. The existing floating-middle
   # and seen-spacing shots compare the same states on both revisions.
   if [ "$LABEL" = after ]; then
+    shoot "$AP" moss "$MOSS" seen-not-yet -screen conversation -scenario seenLater -stillMotion
     for target in long card user; do
       shoot "$AP" moss "$MOSS" "edge-$target" -screen conversation -scenario bottomEdge -scrollTo "edge-$target"
       shoot "$AP" code "$CODE" "edge-$target" -screen session -open c2 -scenario bottomEdge -scrollTo "edge-$target"
@@ -540,6 +541,10 @@ for AP in light dark; do
   shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions
   shoot $AP code $CODE questions-over -screen session -open c1 -scenario codeQuestionsOver -scrollTo 'c1#1'
   shoot $AP code $CODE plan -screen session -open c1 -scenario codePlan
+  shoot $AP code $CODE closing-card -screen session -open c1 -scenario closingCard
+  shoot $AP code $CODE closing-card-largest -screen session -open c1 -scenario closingCard -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP code $CODE closing-card-ja -screen session -open c1 -scenario closingCardJa -moss.phone.language ja
+  shoot $AP code $CODE closing-card-list -screen sessions -scenario closingCard
   shoot $AP code $CODE questions-over-end -screen session -open c1 -scenario codeQuestionsOver
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
@@ -604,6 +609,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
   shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
   shoot $AP moss $MOSS model-refused -screen conversation -open alpha -scenario modelRefused
+  shoot $AP moss $MOSS picture-card -screen conversation -open alpha -scenario pictureCard
+  shoot $AP moss $MOSS picture-card-ja -screen conversation -open alpha -scenario pictureCard -moss.phone.language ja
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
@@ -831,6 +838,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS warnings -screen conversation -scenario warnings
   shoot $AP moss $MOSS warnings-bell -screen cards -scenario warnings
   shoot $AP moss $MOSS warnings-ja -screen conversation -scenario warnings -moss.phone.language ja
+  shoot $AP moss $MOSS warnings-ja-bell -screen cards -scenario warnings -moss.phone.language ja
   shoot $AP moss $MOSS warnings-top -screen conversation -scenario warnings -scrollTop
   shoot $AP moss $MOSS warnings-largest -screen conversation -scenario warnings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # A message waiting for the next turn ("Queued"), one dropped ("Not delivered: why"), one the person's Stop dropped ("Not run").

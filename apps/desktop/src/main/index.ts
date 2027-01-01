@@ -58,6 +58,7 @@ import { SETTINGS_PART, type KeyTarget } from "./ui/tree-calls";
 import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } from "./answer-key";
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
+import { cardSentence } from "../../../../packages/app-release/src/card-language";
 import { REPLY_FAILURE } from "../../../../packages/app-release/src/reply-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { answerAside, SmallWindow, useShown } from "@waifucave/moss-app-release/small-window";
@@ -77,7 +78,7 @@ import type { PressRef } from "./press-bound";
 import { PressPoints, pressDownFor } from "./press-point";
 import { BrowserAreaFrames, isBrowserEvent, ViewBindings } from "./ui/browser-calls";
 import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinVisible, SEALED_LOOK_NOW } from "./sealed-pages";
-import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { alertWords, translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { LostWork } from "./lost-work";
 import { automaticQuestion, joinWords, nativeText, pageQuestionWords, pageSaveWords } from "./native-words";
 import { AtDesk } from "./at-desk";
@@ -1073,7 +1074,7 @@ async function ready(): Promise<void> {
           sealed.confirmedAnswer(out.card.id, false);
           if (sealed.isPending(out.card.id) && fallbacks.get(out.card.id)?.win === undefined) void armFallback(out.card.id);
           log("sealed: the password wasn't taken");
-          return { accepted: false, say: taken.say ?? "The password wasn't taken. Try again." };
+          return { accepted: false, say: cardSentence(taken.say ?? "The password wasn't taken. Try again.", runtime.language) };
         }
       }
       const r = await client.request<{ accepted: boolean; reason?: string }>("card.answer", { id: out.card.id, hash: out.card.hash, option: option_, proof: out.proof, ...(out.kids !== undefined ? { children: out.kids } : {}) }, 15_000).catch((err: unknown) => ({ accepted: false, reason: err instanceof Error ? err.message.slice(0, 200) : "refused" }));
@@ -2471,7 +2472,8 @@ function makePair(): Pair {
     const parsed = APP_METHODS.appNotify.params.safeParse(raw);
     if (!parsed.success) throw new Error("app.notify needs an id and a title");
     rememberAbout(parsed.data.id, parsed.data.session);
-    const r = notifications.notify({ ...parsed.data, ...(raw.urgent === true ? { urgent: true } : {}) }, front());
+    const { told, ...asked } = parsed.data;
+    const r = notifications.notify({ ...asked, ...alertWords(runtime.coreStrings().lang, { ...asked, told }), ...(raw.urgent === true ? { urgent: true } : {}) }, front());
     return { ok: true, ...r };
   });
   p.handle("app.atDesk", () => ({ active: atDesk.active(headless ? undefined : powerMonitor.getSystemIdleTime(), screenIsLocked) }));

@@ -39,6 +39,8 @@ export const STATUS_WORDS = {
   agentModelsBare: "Listing the models",
   agentStart: "Starting {}",
   agentStartBare: "Starting an agent",
+  /** What a call would cost is asked for, before its card. */
+  pricing: "Asking what it costs",
 } as const;
 
 /** MOSS's own tools (and the agent SDK's built-in ones) in plain words, by the last name segment. */
@@ -52,7 +54,7 @@ const OWN: Readonly<Record<string, string>> = {
   listmcpresourcestool: "Checking its tools", readmcpresourcetool: "Checking its tools", readmcpresourcedirtool: "Checking its tools",
   messageperson: STATUS_WORDS.writing, editmessage: "Correcting a message", reacttomessage: "Reacting",
   searchconversation: "Looking through your messages", readconversation: "Looking through your messages",
-  glossary: "Looking something up", skill: "Reading a skill", workflow: "Running a workflow",
+  generateimage: "Making a picture", glossary: "Looking something up", skill: "Reading a skill", workflow: "Running a workflow",
   todowrite: "Planning the steps", taskcreate: "Planning the steps", taskupdate: "Planning the steps", tasklist: "Planning the steps", taskget: "Planning the steps",
   enterplanmode: "Planning the steps", exitplanmode: "Planning the steps",
   editbotinstructions: "Changing a bot's instructions", askuserquestion: "Asking you a question", requestaccess: "Asking for access",
@@ -63,6 +65,9 @@ const OWN: Readonly<Record<string, string>> = {
   pluginvalidate: "Checking a plugin", pluginstatus: "Checking a plugin", plugininstall: "Installing a plugin",
   enterworktree: "Preparing a work folder", exitworktree: "Tidying up the work folder",
 };
+/** Every phrase a step can be, `{}` for its detail: each has its key and its Japanese in the kit (`moss.kit.step.*`; `apps/desktop/test/said-words.test.ts` holds them to it). */
+export const STEP_PHRASES: readonly string[] = [...new Set([...Object.values(STATUS_WORDS), ...Object.values(OWN)])];
+
 /** The outside agents by their own names: an agent named in a call is said by this list, and no other word of the call. */
 const AGENTS: Readonly<Record<string, string>> = {
   antigravity: "Antigravity", "claude-code": "Claude Code", codex: "Codex", copilot: "Copilot", cursor: "Cursor", deepseek: "DeepSeek", devin: "Devin",

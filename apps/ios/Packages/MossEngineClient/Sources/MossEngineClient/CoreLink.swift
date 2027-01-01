@@ -69,13 +69,14 @@ public enum LinkItem: Sendable, Equatable {
     case toolActivity(callId: String, icon: MossIcon?, row: ChatMessage? = nil)
     /// A call that drew a page: it ended, and a coding session shows its page there. (A bot sends one with a message of its own.)
     case drew(ChatMessage)
-    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
-    case turnStarted(messages: [UInt64], at: Int64? = nil)
+    /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued). `tellsSent`: a `delivery` says when the
+    /// model has them; else the start does.
+    case turnStarted(messages: [UInt64], at: Int64? = nil, tellsSent: Bool = false)
     case turnEnded
     /// A failed turn is distinct from an interruption and an ordinary status update.
     case turnFailed(ChatMessage)
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
-    case turnStep(String?)
+    case turnStep(String?, told: Told? = nil)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
     case replyBubble(String, first: Bool, answers: ReplyLink? = nil)
     /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
@@ -285,7 +286,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func secretRefuse(request: String) async throws -> Bool
     func secretSubmit(request: String, value: String) async throws -> Bool
     func unlockAbout(card: String) async throws -> UnlockAbout?
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String?
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String?
     func settingsList(computer: String?) async throws -> [SettingsComputerList]
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry
@@ -348,7 +349,7 @@ public extension ConnectionLink {
     func secretRefuse(request: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func secretSubmit(request: String, value: String) async throws -> Bool { throw PrivateEntryUnavailable() }
     func unlockAbout(card: String) async throws -> UnlockAbout? { nil }
-    func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? { throw PrivateEntryUnavailable() }
+    func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? { throw PrivateEntryUnavailable() }
     func settingsList(computer: String?) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }

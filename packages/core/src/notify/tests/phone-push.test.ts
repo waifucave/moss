@@ -64,6 +64,7 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
   expect(open(old)).toMatchObject({ title: "MOSS", body: "private preview", bot: "alpha" });
   await alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "its own words", { title: "Agent · Panels" });
   expect(open(old)).toMatchObject({ title: "Agent · Panels", body: "its own words" });
+  expect(open(old)).not.toHaveProperty("told");
   // Without words of its own: who, and what, as the desktop says it.
   const said = [];
   for (const n of [{ kind: "message" }, { kind: "message", failed: true }, { kind: "card" }, { kind: "question" }, { kind: "agent-finished" }, { kind: "agent-finished", failed: true }] as const) {
@@ -71,6 +72,7 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
     said.push(open(old));
   }
   expect(said.map((s) => `${s.title}: ${s.body}`)).toEqual(["Alpha: Sent you a message", "Alpha: Couldn't answer", "Alpha: Needs your OK", "Alpha: Has a question for you", "Alpha: Is done", "Alpha: Failed"]);
+  expect(said.map((s) => s.told)).toEqual(["message", "unanswered", "card", "question", "done", "failed"].map((k) => ({ key: `alert.${k}` })));
   phone.revokedAt = now;
   await alerts.remove(id);
   await send();

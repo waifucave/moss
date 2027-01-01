@@ -42,8 +42,10 @@ public struct TabWatchScreen: View {
                 ScrollView { parts }.scrollBounceBehavior(.basedOnSize)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if atFoot { buttons.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar) }
+                        if atFoot { buttons.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground)) }
                     }
+                    // The sheet wears the same ground: on an iPad its own is greyer, and the buttons' stood on it as a band.
+                    .background { if bar { Color(uiColor: .systemBackground).ignoresSafeArea() } }
             }
         }
         .modifier(SheetBar(shown: !within && bar) { dismiss() })

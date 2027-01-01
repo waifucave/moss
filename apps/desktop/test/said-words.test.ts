@@ -3,10 +3,12 @@
 // is reworded there without its Japanese is reported here, and so is a new refusal written for a person.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Glob } from "bun";
 import ts from "typescript";
-import { errorWords, saidWords, setWindowStrings } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { fillsLine } from "@waifucave/moss-plugin-sdk";
+import { alertOf, toldOf } from "@waifucave/moss-plugin-sdk/told";
+import { alertWords, errorWords, saidWords, setWindowStrings, stepWords, toldWords } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import said from "../../../packages/plugin-sdk/src/ui/said/en.json" with { type: "json" };
 import saidJa from "../../../packages/plugin-sdk/src/ui/said/ja.json" with { type: "json" };
 import { UNSAVED } from "../../../packages/core/src/devices/json-file";
@@ -15,10 +17,29 @@ import { CONNECTORS, MAC_PARTS, setUpList } from "../../../packages/core/src/reg
 import { LOCAL_MODEL_LIMIT } from "../../../packages/core/src/local-model/model";
 import { activeCatalog } from "../../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 import { movedText } from "../../../packages/core/src/model-ended";
+import { planNearlyUsedWords } from "../../../packages/core/src/bots/own-work";
+import { shellFoldersNotice } from "../../../packages/core/src/approvals/shell-grant-watch";
+import { holderNoticeText } from "../../../packages/core/src/computers/fenced-executor";
+import { CREDENTIAL_NOTICE_TEXT } from "../../../packages/core/src/fence/win-credential-notice";
+import { PORTS_NOTICE_TEXT } from "../../../packages/core/src/fence/win-ports-notice";
+import { linkAdvice } from "../../../packages/core/src/fence/win-home-registry";
+import { TOO_MANY_HOMES_LINE } from "../../../packages/core/src/fence/mount-homes";
+import { PEER_FOLDER_MOVED_TEXT } from "../../../packages/core/src/fence/peer-folder-windows-spawner";
+import { heldChangeNotice, placeInWords, putAwayNotice } from "../../../packages/core/src/fence/quarantine-log";
+import { personReadRules } from "../../../packages/core/src/fence/person-reads";
+import { readRulesUnreadableSentence } from "../../../packages/core/src/fence/person-reads-live";
+import { HOST_UNCONFIRMED_NOTICE } from "../../../packages/core/src/host/engine";
+import { NO_PACKAGE_LINE } from "../../../packages/core/src/mount/engine-mounts";
+import { stuckMountLine } from "../../../packages/core/src/mount/helper-starter";
+import { TOKENS_WAITING_SENTENCE } from "../../../packages/core/src/secrets/boot-tokens";
+import { cutRulesText } from "../../../packages/core/src/sessions/atomic-file";
+import { TWO_RELAYS_NOTICE } from "../../../packages/core/src/sync/relay-mailbox";
+import { STEP_PHRASES } from "../../../packages/protocol/src/status-line";
 import { compactionNoticeText } from "../../../packages/core/src/projector/index";
 import { knownWords } from "../../../plugins/moss/plugins/plugin-index/client/known-words";
 import { sentence } from "../../../plugins/moss/plugins/settings/client/listed-words";
 import cards from "../../../packages/app-release/src/locales/en.json" with { type: "json" };
+import notifier from "../../../plugins/moss/plugins/notifications/locales/en.json" with { type: "json" };
 import plugins from "../../../plugins/moss/plugins/plugin-index/locales/en.json" with { type: "json" };
 import pluginsJa from "../../../plugins/moss/plugins/plugin-index/locales/ja.json" with { type: "json" };
 import settings from "../../../plugins/moss/plugins/settings/locales/en.json" with { type: "json" };
@@ -69,7 +90,7 @@ interface Refusal { text: string; code: string; at: string }
 /** Every sentence of the sources, and every refusal among them with its place. */
 function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
   const all = new Set<string>(), refusals: Refusal[] = [], onCards: Refusal[] = [];
-  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/{model-alibaba,model-azure-openai,model-vertex,voice,system-voice,usage,fish-audio,elevenlabs}/{host,src}/**/*.ts"];
+  const globs = ["packages/core/src/**/*.ts", "packages/protocol/src/**/*.ts", "packages/plugin-sdk/src/api/*.ts", "services/shared/telemetry.ts", "apps/moss/src/main/*.ts", "apps/desktop/src/main/*.ts", "plugins/moss/plugins/*/{host,src}/**/*.ts", "plugins/*/{host,src}/**/*.ts"];
   for (const g of globs) for (const found of new Glob(g).scanSync(root)) {
     // Use the same source folders and card checks on Windows and POSIX.
     const path = found.replaceAll("\\", "/");
@@ -86,6 +107,17 @@ function read(): { all: Set<string>; refusals: Refusal[]; cards: Refusal[] } {
     visit(file);
     if (path.startsWith("packages/core/src/")) if (!/plugin-host\/own-tools|computers\/stdio-mcp/.test(path)) for (const [text, line] of forCards(file).filter(([t]) => !JAPANESE.test(t))) onCards.push({ text, code: "", at: `${path}:${line}` });
   }
+  // What a maker's model answers a person is worded in the runtime's own package, as it is installed (bundled: a name used twice has a number). Why it came to nothing is said with the maker's words after it.
+  const runtime = dirname(Bun.resolveSync("@waifucave/clover-provider-runtime", join(root, "packages/core")));
+  for (const found of new Glob("**/*.js").scanSync(runtime)) {
+    const file = ts.createSourceFile(found, readFileSync(join(runtime, found), "utf8"), ts.ScriptTarget.Latest, true);
+    const visit = (n: ts.Node): void => {
+      if (ts.isStringLiteralLike(n) || ts.isTemplateExpression(n)) for (const t of says(n)) all.add(plain(t));
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && /^(?:why|refused)\d*$/.test(n.expression.text) && n.arguments[0] !== undefined) for (const t of says(n.arguments[0])) if (/[a-z]{3}/.test(t)) all.add(plain(`${t}: {}`));
+      ts.forEachChild(n, visit);
+    };
+    visit(file);
+  }
   for (const g of ["plugins/*/moss.json", "plugins/moss/plugins/*/moss.json"]) for (const path of new Glob(g).scanSync(root)) JSON.parse(readFileSync(join(root, path), "utf8"), (_, v: unknown) => { if (typeof v === "string") all.add(plain(v)); return v; });
   return { all, refusals, cards: onCards };
 }
@@ -95,9 +127,15 @@ test("the scan includes the approval card in the engine and keeps its test fixtu
   expect(source.cards.some(c => c.at.startsWith("packages/core/src/computers/rpc.ts:") && c.text === "Switch to Fully automatic?")).toBe(true);
   expect(source.refusals.some(r => r.at.includes("conformance"))).toBe(false);
 });
+/** What a plugin's own point says on another plugin's card, as the engine writes it from the point's manifest. */
+const pointLines = ["plugins/*/moss.json", "plugins/moss/plugins/*/moss.json"].flatMap((g) => [...new Glob(g).scanSync(root)]).flatMap((path) => {
+  const m = JSON.parse(readFileSync(join(root, path), "utf8")) as { name: string | { en: string }; host?: { declares?: Record<string, { title?: string; fills?: { ok: string } }> } };
+  return Object.values(m.host?.declares ?? {}).flatMap((p) => p.title !== undefined && typeof p.fills?.ok === "string" ? [fillsLine({ by: typeof m.name === "string" ? m.name : m.name.en, id: path.replaceAll("\\", "/").split("/").at(-2)!, title: p.title, ok: p.fills.ok })] : []);
+});
 /** What the engine puts together from pieces, by the engine's own functions. */
 const NOW = 1_800_000_000_000;
 const made = [
+  ...pointLines,
   // Speed labels in the settings list come from the model catalog.
   ...activeCatalog().models.flatMap(m => m.variant?.value ? [m.variant.value.label] : []),
   ...[true, false].flatMap((local) => [NOW + 3_600_000, NOW + 9 * 86_400_000].flatMap((until) => { const o = { name: "MOSS Cloud", now: NOW, until, local }, n = usedUpNotice(o); return [usedUpText(o), n.title, n.said]; })),
@@ -112,6 +150,7 @@ const valued = whole.filter((t) => t.includes("{}") && t.replaceAll("{}", "").le
 const byValue = (line: string): boolean => valued.some((t) => t.test(line));
 /** Sentences the engine joins from a value and pieces that stand apart in its sources: here each piece has to be there still. */
 const JOINED: ReadonlySet<string> = new Set([
+  "You removed an environment that was off. It deletes its copies of these keys and sign-ins when it is next online: {}. If you lost it, change these keys and sign out of these sign-ins at their providers now.",
   "Downloading, {}% of {}",
   "Goes on by itself, {}% of {}",
   "Paused, {}% of {}",
@@ -126,6 +165,7 @@ const JOINED: ReadonlySet<string> = new Set([
   "{} can use {} once you have closed it and opened it again.",
   "click and type on {} on {}",
   "start another session on {}",
+  "spend money with {} from {}",
   "remove {} worktrees",
   "have you always allow {}",
   "have MOSS ask before {}",
@@ -279,6 +319,55 @@ test("a refusal the engine writes as a whole sentence has its Japanese, or is li
   expect(saidWords("Studio isn't a file this environment can reach.")).toBe("この環境からStudioを開けません。");
   const missing = source.refusals.filter((r) => /^[A-Z]/.test(r.text) && !NOT_FOR_A_PERSON.has(plain(r.text)) && !JAPANESE.test(saidWords(filled(r.text))));
   expect(missing.map((r) => `${r.at} ${r.text}`)).toEqual([]);
+});
+
+test("what the engine puts behind the bell by itself, and a project's rules that were cut short, are said in Japanese with the names in them", () => {
+  const away = { by: "Fern", original: "/Users/sam/.zshrc", place: placeInWords(join("Users", "sam", ".zshrc")), id: "q-7" } as never as Parameters<typeof putAwayNotice>[0];
+  const held = (more: object) => heldChangeNotice({ ...away, ...more } as never).text;
+  const rules = (["macos", "linux", "windows"] as const).flatMap((os) => { const r = personReadRules({ user: ["Read", "Read(~fern/x)", "Read(../x)", "Read(~/a/*.key)", "Read(*.pem)", "Bash(ls)", `Read(${"x".repeat(3_000)})`], userHome: os === "windows" ? "C:\\Users\\sam" : "/Users/sam", sdkHome: os === "windows" ? "C:\\Users\\sam\\.moss\\sdk" : "/Users/sam/.moss/sdk", os }); return [...r.unmapped, ...r.partial].map((u) => u.say); });
+  expect(rules.length).toBeGreaterThan(8);
+  const lines: [text: string, holds: string[]][] = [
+    [TWO_RELAYS_NOTICE, []], [HOST_UNCONFIRMED_NOTICE, []], [CREDENTIAL_NOTICE_TEXT, []], [PORTS_NOTICE_TEXT, []], [PEER_FOLDER_MOVED_TEXT, []], [TOKENS_WAITING_SENTENCE, []], [NO_PACKAGE_LINE, []], [TOO_MANY_HOMES_LINE, []],
+    [holderNoticeText({ unswept: ["x"], notMoved: [] } as never), []], [holderNoticeText({ unswept: [], notMoved: [{ path: "x" }] } as never), []],
+    [shellFoldersNotice("Fern", ["/a/one", "/a/two", "/a/three", "/a/four"]), ["Fern", "/a/one"]], [stuckMountLine("Studio", "/home/sam/Studio"), ["Studio", "/home/sam/Studio"]],
+    [linkAdvice("/a/one"), ["/a/one"]], [cutRulesText("/a/.claude/settings.json"), ["/a/.claude/settings.json"]], [readRulesUnreadableSentence("/a/settings.json", "EACCES"), ["/a/settings.json", "EACCES"]],
+    [putAwayNotice(away).text, ["Fern", "/Users/sam/.zshrc", "q-7", "ログインシェル"]], [held({ kind: "replaced" }), ["Fern"]], [held({ kind: "gone" }), ["Fern"]], [held({ kind: "gone", movedTo: "/a/other" }), ["Fern", "/a/other"]],
+    ...rules.map((t): [string, string[]] => [t, []]),
+  ];
+  expect(lines.filter(([t, holds]) => !JAPANESE.test(saidWords(t)) || holds.some((h) => !saidWords(t).includes(h))).map(([t]) => t)).toEqual([]);
+  // MOSS Code's bell on an engine that sends no keys: a warning's few words.
+  for (const [t, name] of [[planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }).title, "Claude"], ["No internet", ""], ["The local model answers", ""], ["North Old has ended", "North Old"]] as const) expect([t, JAPANESE.test(saidWords(t)), saidWords(t).includes(name)]).toEqual([t, true, true]);
+  // The engine sends each with its key, so the sentence that comes with it can be one this build has never read.
+  const byKey = (t: string): string => toldWords(toldOf(t), "Words of a later engine.");
+  expect(lines.filter(([t, holds]) => !JAPANESE.test(byKey(t)) || holds.some((h) => !byKey(t).includes(h))).map(([t]) => t)).toEqual([]);
+  expect(toldWords({ key: "said.aLaterOne" }, "Words of a later engine.")).toBe("Words of a later engine.");
+});
+
+test("a system notification goes with the keys of MOSS's own words, and the app says them; a bot's own words and a session's name stay", () => {
+  const say = (title: string, body?: string, lang = "ja") => alertWords(lang, { title, ...(body === undefined ? {} : { body }), ...(alertOf(title, body) === undefined ? {} : { told: alertOf(title, body)! }) });
+  expect(say("Alpha", "Needs your OK")).toEqual({ title: "Alpha", body: "承認が必要です" });
+  expect(say("Alpha", "Sent you a message · 3 unseen")).toEqual({ title: "Alpha", body: "メッセージが届きました・未読3件" });
+  expect(say("3 coding sessions", "Garden: needs your OK\nOrchard: is done\nand 2 more")).toEqual({ title: "コーディングセッション3件", body: "Garden：承認が必要です\nOrchard：完了しました\nほか2件" });
+  expect(say("Relays", TWO_RELAYS_NOTICE)).toEqual({ title: "中継", body: saidWords(TWO_RELAYS_NOTICE) });
+  for (const [title, body] of [["Garden: is done", "I found the tickets."], ["Alpha", "Needs your OK\nand here is why"]] as const) expect(say(title, body)).toEqual({ title, body });
+  expect(say("Alpha", "Needs your OK", "en-US")).toEqual({ title: "Alpha", body: "Needs your OK" });
+  expect(alertWords("ja", { title: "Alpha", body: "Needs your OK" })).toEqual({ title: "Alpha", body: "Needs your OK" });
+});
+
+test("every step a bot's line can say has its key and its Japanese, with the name in it", () => {
+  expect(STEP_PHRASES.length).toBeGreaterThan(60);
+  const said = STEP_PHRASES.map((p) => { const text = p.replace("{}", "notes.md"); return [text, toldWords(toldOf(text, "step"), "Words of a later engine.")] as const; });
+  expect(said.filter(([text, ja]) => !JAPANESE.test(ja) || text.includes("notes.md") !== ja.includes("notes.md")).map(([text]) => text)).toEqual([]);
+  // Each its own: a phrase with a name in it doesn't take another's place.
+  expect(new Set(STEP_PHRASES.map((p) => toldOf(p.replace("{}", "notes.md"), "step")!.key)).size).toBe(STEP_PHRASES.length);
+  expect(stepWords("Using the browser")).toBe("ブラウザを使っています");
+});
+
+test("every word the engine and the notifier write for a notification has its key", () => {
+  const written = given("packages/core/src/notify/phone-push.ts", new Set(["message", "card", "question", "agent-finished"])).concat(given("packages/core/src/notify/desk-notices.ts", new Set(["question", "card", "failed", "done"])),
+    ["message", "card", "question", "routine", "agent"].map((k) => (notifier.strings as Record<string, unknown>)[`moss.notifications.${k}`] as string));
+  expect(written).toHaveLength(12);
+  expect(written.filter((w) => toldOf(w, "alert") === undefined)).toEqual([]);
 });
 
 /** The sentences a file gives under some names (`title`, `help`, `why`). */

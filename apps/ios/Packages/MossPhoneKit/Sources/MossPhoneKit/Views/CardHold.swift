@@ -38,26 +38,32 @@ import UIKit
     }
 }
 
-/// Hears the fingers on the scroll view it stands in (the card's, in the message box).
+/// Hears the fingers on the scroll view it stands in (the card's, in the message box), or, where the card doesn't scroll as one, on its own place.
 struct CardTouches: UIViewRepresentable {
+    var onItsPlace = false
     let changed: (Bool) -> Void
     final class Marker: UIView {
         let watch = TouchWatch()
+        var onItsPlace = false
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard window != nil, let scroll = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UIScrollView }).first else {
+            watch.place = onItsPlace ? self : nil
+            let heard: UIView? = onItsPlace ? window : sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? UIScrollView }).first
+            guard window != nil, let heard else {
                 watch.view?.removeGestureRecognizer(watch); return
             }
-            if watch.view !== scroll { scroll.addGestureRecognizer(watch) }
+            if watch.view !== heard { heard.addGestureRecognizer(watch) }
         }
     }
-    func makeUIView(context: Context) -> Marker { let m = Marker(); m.isUserInteractionEnabled = false; updateUIView(m, context: context); return m }
+    func makeUIView(context: Context) -> Marker { let m = Marker(); m.isUserInteractionEnabled = false; m.onItsPlace = onItsPlace; updateUIView(m, context: context); return m }
     func updateUIView(_ marker: Marker, context: Context) { marker.watch.changed = { [changed] in changed($0 != nil) } }
 }
 
 /// Tells where a finger came down on its view and when the last one lifted, and takes nothing from anyone.
 final class TouchWatch: UIGestureRecognizer, UIGestureRecognizerDelegate {
     var changed: ((CGPoint?) -> Void)?
+    /// Only what comes down inside this view counts; none: anywhere on the view it listens to.
+    weak var place: UIView?
     private var down: Set<UITouch> = []
 
     init() {
@@ -67,8 +73,9 @@ final class TouchWatch: UIGestureRecognizer, UIGestureRecognizerDelegate {
         delegate = self
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        down.formUnion(touches)
-        for t in touches { changed?(t.location(in: nil)) }
+        let mine = touches.filter { t in place.map { $0.bounds.contains(t.location(in: $0)) } ?? true }
+        down.formUnion(mine)
+        for t in mine { changed?(t.location(in: nil)) }
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches) }

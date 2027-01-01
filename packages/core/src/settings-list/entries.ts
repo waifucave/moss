@@ -135,6 +135,9 @@ export interface SettingsSources {
   /** Whether this Mac keeps the password that unlocks it for the person's bots and agents (screen/unlock.ts), and its deletion. Never the password. */
   unlockKept?(): boolean;
   forgetUnlock?(): Promise<void>;
+  /** Who may unlock this Mac without a card (approvals/unlock-always.ts), by name, and taking it away from one. Nothing here gives it. */
+  unlockWho?(): { holder: string; name: string }[];
+  takeUnlock?(holder: string): Promise<void>;
   /** Whether the apps the person allowed can still be looked at while this Mac is locked, and the switch; undefined where that doesn't work. */
   whileLocked?(): boolean | undefined;
   setWhileLocked?(on: boolean): Promise<void>;
@@ -340,14 +343,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
     const { model, explicit, effort, efforts } = s.jobs!.get(role);
     return { id, role, title, effortTitle, model, explicit, effort, efforts };
   });
-  return { self, jobs, zone: s.zone?.read(), browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
+  return { self, jobs, zone: s.zone?.read(), browserProxy: s.browserProxy?.(), telemetry: s.telemetry && { available: s.telemetry.available, values: s.telemetry.values() }, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, unlockKept: s.unlockKept?.() === true, unlockWho: s.unlockWho?.() ?? [], whileLocked: s.whileLocked?.(), localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), helperLimit: s.helperLimit?.(), talks: s.talks?.(), smallWindow: s.smallWindow?.(), attachedPointer: s.attachedPointer?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
+export type SettingsSetters = Pick<SettingsSources, "zone" | "jobs" | "telemetry" | "setBrowserProxy" | "setHelperLimit" | "call" | "setLevel" | "setCodingStart" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "forgetUnlock" | "takeUnlock" | "setWhileLocked" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks" | "setSmallWindow" | "setAttachedPointer"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript" | "setNotices" | "setStatusLabels"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -752,8 +755,14 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     id: OPENSKY_ROWS.locked, section: APP_ACCESS_SECTION, title: "See apps while this Mac is locked", apps: BOTH, kind: "toggle", value: state.whileLocked, belongs: "computer", rule: "open",
     help: "Bots and agents can still look at the apps you allowed and use their menus. Clicking and typing in them waits until you unlock it.",
   }, async (value) => { await s.setWhileLocked?.(value === true); });
+  if (state.unlockWho.length > 0) put({
+    id: OPENSKY_ROWS.unlockWho, section: APP_ACCESS_SECTION, title: "May unlock this Mac", apps: BOTH, kind: "choice",
+    help: `You chose Always allow on their card. They unlock ${self.name} without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.`,
+    choices: [{ value: "who", title: cut(state.unlockWho.map((w) => w.name).join(", "), 200) }, ...state.unlockWho.slice(0, 63).map((w) => ({ value: w.holder, title: cut(`Remove ${w.name}`, 200) }))],
+    value: "who", belongs: "computer", rule: "open",
+  }, async (value) => { if (value !== "who") await s.takeUnlock?.(value as string); });
   if (state.unlockKept) put({
-    id: OPENSKY_ROWS.unlock, section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only when you press Unlock on its card.`, apps: BOTH, kind: "choice",
+    id: OPENSKY_ROWS.unlock, section: APP_ACCESS_SECTION, title: "Password to unlock this Mac", help: `Kept on ${self.name} alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.`, apps: BOTH, kind: "choice",
     choices: [{ value: "kept", title: "Kept" }, { value: "removed", title: "Delete" }], value: "kept", belongs: "computer", rule: "open",
   }, async (value) => { if (value === "removed") await s.forgetUnlock?.(); });
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));

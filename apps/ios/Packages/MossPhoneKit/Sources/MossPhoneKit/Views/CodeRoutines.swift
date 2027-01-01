@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct CodeRoutines: View {
     let client: EngineClient
@@ -189,6 +190,8 @@ private struct ScheduleEditor: View {
                 }
             }
         }.tint(.primary)
+        // On an iPad a form's small sheet cut its rows at the foot and its headers didn't read on it: the form takes a page's size.
+        .presentationSizing(.page)
     }
 
     private var when: some View {
@@ -283,10 +286,11 @@ private struct ScheduleEditor: View {
     }
 }
 
-/// At the accessibility sizes a choice has a page of its own, where its name stands whole.
+/// At the accessibility sizes a choice has a page of its own, where its name stands whole. An iPad's form, a page wide, has the room: there it stays the
+/// system's menu, as the system's check found the rows that lead to a page fixed in size and cut.
 private struct WholeChoice: ViewModifier {
     let large: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
+        if large, UIDevice.current.userInterfaceIdiom != .pad { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
     }
 }

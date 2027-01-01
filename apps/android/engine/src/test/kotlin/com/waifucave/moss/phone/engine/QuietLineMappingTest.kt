@@ -20,14 +20,14 @@ class QuietLineMappingTest {
 
     @Test fun anUnfinishedProjectSaveKeepsItsFileNameInTheConversation() {
         val words = "/work/Studio/.moss/settings.local.json could not be finished."
-        val message = line(ItemKind.Note(null, words, null))!!
+        val message = line(ItemKind.Note(null, words, null, null))!!
         assertFalse(message.forBot)
         assertEquals(words, message.text)
     }
 
     @Test fun eachRecordIsItsLine() {
         val all = listOf(
-            ItemKind.TurnStarted(emptyList()) to QuietLine.Began,
+            ItemKind.TurnStarted(emptyList(), false) to QuietLine.Began,
             ItemKind.ConnectionProblem to QuietLine.Connection,
             ItemKind.Compacted(317_842uL) to QuietLine.Compacted(317_842),
             ItemKind.Compacted(null) to QuietLine.Compacted(null),
@@ -39,7 +39,7 @@ class QuietLineMappingTest {
             assertEquals(quietLine(quiet, "c1#7", 9), line(kind))
             assertNull("a bot's conversation has none", line(kind, bot = true))
         }
-        assertEquals("a", Typed.message(item(ItemKind.Note("Background command", "Two labels were missing.", null), "a"), false) { null }!!.reportOf)
+        assertEquals("a", Typed.message(item(ItemKind.Note("Background command", "Two labels were missing.", null, null), "a"), false) { null }!!.reportOf)
     }
 
     @Test fun aRetryIsNoLineAndEndsWithAnythingOfAnAnswer() {
@@ -48,6 +48,6 @@ class QuietLineMappingTest {
         assertEquals(TurnRetry(3, 10, 8000), Typed.retry(item(retry)))
         assertNull(Typed.retry(item(ItemKind.ConnectionProblem)))
         for (kind in listOf(ItemKind.Other("assistant_delta"), ItemKind.Assistant("Done.", emptyList(), null), ItemKind.TurnEnded("end_turn"), ItemKind.Compacted(null))) assertTrue("$kind", Typed.answers(item(kind)))
-        for (kind in listOf(retry, ItemKind.ConnectionProblem, ItemKind.TaskEnded("a", "Count the crates", TaskEnd.FAILED), ItemKind.Note(null, "A reminder.", null), ItemKind.Other("model_changed"))) assertFalse("$kind", Typed.answers(item(kind)))
+        for (kind in listOf(retry, ItemKind.ConnectionProblem, ItemKind.TaskEnded("a", "Count the crates", TaskEnd.FAILED), ItemKind.Note(null, "A reminder.", null, null), ItemKind.Other("model_changed"))) assertFalse("$kind", Typed.answers(item(kind)))
     }
 }

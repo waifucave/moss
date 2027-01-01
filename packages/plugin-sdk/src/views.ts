@@ -87,6 +87,12 @@ export type SessionView = {
     start: number;
     end: number;
   };
+  closing?: {
+    id: string;
+    recap: string;
+    ask?: string;
+    actions?: string[];
+  };
   rebasedAt?: number;
   archived?: boolean;
   archivedWhy?: string;

@@ -123,6 +123,21 @@ class ComingAnswerTest {
     private val s = SampleData.bots.first().mainSession
     private fun alpha() = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first()), FakeEngineClient(FakeEngineClient.Scenario.quiet))
 
+    /** MOSS's own words are said in the app's language by their key; what the model calls its own work stays. */
+    @Test fun whatTheBotDoesIsSaidInTheAppsLanguage() = runTest {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        com.waifucave.moss.phone.ui.PhoneWords.bind(context, "ja-JP")
+        try {
+            for ((step, words) in listOf(EngineEvent.TurnStep(s, "Reading notes.md", com.waifucave.moss.phone.model.Told("step.readingNamed", mapOf("a" to "notes.md"))) to "notes.mdを読んでいます",
+                EngineEvent.TurnStep(s, "Comparing two recipes") to "Comparing two recipes")) {
+                val model = alpha()
+                assertEquals("思考中", model.stepLine)
+                model.apply(step)
+                assertEquals(words, model.stepLine)
+            }
+        } finally { com.waifucave.moss.phone.ui.PhoneWords.bind(context, "en") }
+    }
+
     @Test fun anAnswerComesBubbleByBubbleAndWhatStandsStaysTheSameRow() = runTest {
         val model = alpha()
         model.apply(EngineEvent.StatusLine(s, "Alpha is thinking"))

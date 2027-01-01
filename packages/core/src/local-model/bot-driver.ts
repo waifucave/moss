@@ -55,6 +55,8 @@ export function withLocalModel(d: LocalAwareDeps): DriverFactory {
 class LocalAwareDriver implements SessionDriver {
   readonly canFold: boolean;
   readonly acksInputs = true as const;
+  /** As the bot's own says it: both of a bot's drivers are the same one. */
+  readonly tellsSent?: true;
   readonly #own: SessionDriver;
   readonly #ctx: BotSessionContext;
   readonly #d: LocalAwareDeps;
@@ -67,6 +69,7 @@ class LocalAwareDriver implements SessionDriver {
     this.#d = d;
     this.#own = d.own(ctx);
     this.canFold = this.#own.canFold;
+    if (this.#own.tellsSent === true) this.tellsSent = true;
     this.#meanwhile = d.meanwhile(ctx.sessionId);
   }
 

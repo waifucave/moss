@@ -14,6 +14,9 @@ import { HANDBACK_LABEL, pageOpenedText, tabClosedWhileHeldText, tabGivenBackTex
 import { SCREEN_LABEL, screenGivenBackText, screenTakenText } from "../../screen/bot-screen";
 import { DurableSessionHost } from "../durable-host";
 import { projectRecord, projectRecords, WIRE_EVENT_TYPES } from "../wire";
+import { planNearlyUsedWords } from "../../bots/own-work";
+import { WAITING_TEXT } from "../../local-model/offline";
+import { cutRulesText } from "../atomic-file";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -190,7 +193,10 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     expect(projectRecord(back, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 9, sessionId: "b_alpha", ts: 1, messages: [4], state: "waiting" });
     const taken: SessionRecord = { type: "driver", seq: 10, sessionId: "b_alpha", ts: 2, event: { type: "inputs_withdrawn", orders: [4, 6] } };
     expect(projectRecord(taken, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 10, sessionId: "b_alpha", ts: 2, messages: [4, 6], state: "taken" });
-    for (const e of [projectRecord(back, { kind: "bot" })!, projectRecord(taken, { kind: "bot" })!]) expect(MossSessionEvent.safeParse(e).success).toBe(true);
+    // One that went out to the model reads the same: what an older client knows.
+    const sent: SessionRecord = { type: "driver", seq: 11, sessionId: "b_alpha", ts: 3, event: { type: "inputs_sent", orders: [4] } };
+    expect(projectRecord(sent, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 11, sessionId: "b_alpha", ts: 3, messages: [4], state: "taken" });
+    for (const e of [projectRecord(back, { kind: "bot" })!, projectRecord(taken, { kind: "bot" })!, projectRecord(sent, { kind: "bot" })!]) expect(MossSessionEvent.safeParse(e).success).toBe(true);
   });
 
   test("a driver's own message_delivery never reaches clients; a log written before turn_started named its messages reads its input's seq", () => {
@@ -224,6 +230,13 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       { from: "user", text: "Hi", device: "d", sentAt: 1, clientMessageId: "c" }, { from: "plugin", pluginId: "weather", text: "Rain", app: { callId: "call_1" } },
       { from: "note", label: "Paused by itself", text: "Your plan is nearly used.", by: { kind: "core" } },
     ]) expect(projectRecord(record(input), { kind: "bot" })).toMatchObject({ text: input.text });
+    // MOSS's own words to them go with their key; the log keeps the English alone.
+    const { text } = planNearlyUsedWords({ usedPercent: 95, plan: "Claude" }), plan = record({ from: "note", label: "Paused by itself", text, by: { kind: "core" } });
+    expect(projectRecord(plan, { kind: "bot" })).toMatchObject({ text, told: { key: "notice.plan", names: { percent: "95", plan: "Claude" } } });
+    expect(JSON.stringify(plan)).not.toContain("told");
+    for (const [type, warning, words, key] of [["continuity_warning", "waiting_for_internet", WAITING_TEXT, "notice.internet"], ["agent_notice", "waiting_for_internet", WAITING_TEXT, "notice.internet"], ["agent_notice", "project_rules_unfinished", cutRulesText("/a/settings.json"), "said.couldntBeFinishedAfterASave"]] as const)
+      expect(projectRecord({ type: "driver", seq: 5, sessionId: "s_1", ts: 1, event: { type, warning, text: words } } as unknown as SessionRecord, { kind: type === "agent_notice" ? "coding" : "bot" })).toMatchObject({ type: "continuity_warning", text: words, told: { key } });
+    expect(projectRecord(record({ from: "note", label: "Paused by itself", text, by: { kind: "plugin", pluginId: "pack" } }), { kind: "bot", botsOwn: true })).not.toHaveProperty("told");
     // A plugin a bot built that stands still after a crash: the bot is woken by it, reads where the log is, and tells the person.
     const stopped = record({ from: "notice", label: "Plugin stopped", text: crashNoticeText("Weather", "weather", "it crashed 3 times", true) });
     expect(projectRecord(stopped, { kind: "bot" })).toBeUndefined();

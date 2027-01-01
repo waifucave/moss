@@ -327,7 +327,7 @@ struct ConversationRows: View, Equatable {
                         SavedSecretBlock(name: name)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                     } else if let warning = m.warning {
-                        WarningCard(words: PhoneWords.current.notice(warning.code, m.text), red: warning == .modelEnded)
+                        WarningCard(words: PhoneWords.current.told(m.told, m.text, warning.code), red: warning == .modelEnded)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(m.rowID, 0), $0) }
                             .modifier(MakesRoom(place: places[m.rowID]?.end ?? BubblePlace(), room: room))
                     } else if chat, let q = m.question {

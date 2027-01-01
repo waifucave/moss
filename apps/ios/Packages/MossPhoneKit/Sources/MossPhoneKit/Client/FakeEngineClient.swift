@@ -39,6 +39,8 @@ public actor FakeEngineClient: EngineClient {
         case seenSpacing
         /// Paired; under a message that was seen Luna asks one thing, Juniper two (several may be picked), and Ember thinks. `-asked end`: the questions' own messages aren't loaded.
         case asking
+        /// The same conversation as its newest message's turn begins; its request goes out a while later.
+        case seenLater
         case headerFade
         case bottomEdge
         /// Paired, and Alpha's turn is running (status line, Stop showing).
@@ -72,6 +74,7 @@ public actor FakeEngineClient: EngineClient {
         case noInternet
         /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
         case modelRefused
+        case pictureCard
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
@@ -169,6 +172,8 @@ public actor FakeEngineClient: EngineClient {
         case codeQuestionsOver
         /// A coding session that plans: its finished plan waits, an earlier one is over.
         case codePlan
+        /// The coding session c1 ended its turn with a card: where things stand, a question and its answers (the second in Japanese, four of them).
+        case closingCard, closingCardJa
         /// Paired; two chats among the sessions, one still without a title.
         case chats
         /// The same, the first chat with two versions.
@@ -331,7 +336,7 @@ public actor FakeEngineClient: EngineClient {
             if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
                 botList[i].face = BotFaceSpec(shape: "tile", color: "ink", eyes: "round", seed: 70)
             }
-        case .seenSpacing:
+        case .seenSpacing, .seenLater:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             let rows = [
@@ -343,6 +348,11 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "seen6", role: .bot, text: "Both introductions are in the folder.", at: SampleData.now - 1000)
             ]
             conversations["s_alpha"] = rows
+            if scenario == .seenLater {
+                conversations["s_alpha"]?.removeLast()
+                conversations["s_alpha"]?[4].delivery = nil
+                statusLines["s_alpha"] = "Alpha is thinking"
+            }
             conversations["c1"] = rows.map { row in
                 var copy = row
                 if copy.role == .bot { copy.role = .agent }
@@ -634,6 +644,9 @@ public actor FakeEngineClient: EngineClient {
         case .modelRefused:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.modelRefusedCard]
+        case .pictureCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.pictureCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]
@@ -665,9 +678,9 @@ public actor FakeEngineClient: EngineClient {
         case .unlockScreen, .unlockKept, .unlockWrong:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             var card = SampleData.unlockCard
-            if scenario == .unlockWrong { card.fields["reason"] = .text("That isn't Delta's password. Nothing was typed.") }
+            if scenario == .unlockWrong { card.fields["reason"] = .text("The password kept on Delta is no longer right. Nothing was typed. Enter it again.") }
             cardList = [card]
-            unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: false, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
+            unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: true, kept: true, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
@@ -753,7 +766,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.warningConversation()
-            noticeList = SampleData.warningNotices + SampleData.notices.suffix(1)
+            noticeList = SampleData.warningNotices + [SampleData.keyedNotice]
         case .approvals:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -849,6 +862,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; if r.id == "c1" { r.level = "plan:ask-risky" }; return r }
             conversations["c1"] = SampleData.codePlan
+        case .closingCard, .closingCardJa:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { $0.id == "c1" ? SampleData.withClosing($0, japanese: scenario == .closingCardJa) : $0 }
+            conversations["c1"] = SampleData.closingTurn(japanese: scenario == .closingCardJa)
         case .codeQuestionsOver:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1754,6 +1772,18 @@ public actor FakeEngineClient: EngineClient {
     }
     public func clearTasks(_ id: String) async throws { jobs.removeAll { !$0.running } }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? { start ? (id == "c1" ? "c3" : "c1") : nil }
+    public private(set) var cardsPutAway: [(session: String, card: String)] = []
+    public func putAway(_ id: String, card: String) async throws {
+        try await maybeFail()
+        cardsPutAway.append((id, card))
+        if sessionList.contains(where: { $0.id == id && $0.closing?.id == card }) { closingGoes(id) }
+    }
+    /// The person wrote or put it away.
+    private func closingGoes(_ session: String) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session && $0.closing != nil }) else { return }
+        sessionList[i].closing = nil; sessionList[i].needsYou = nil
+        emit(.sessionChanged(sessionList[i]))
+    }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         SessionOutputs(items: [.init(id: "Test report.html", name: "Test report.html", kind: "page")], more: 0)
     }
@@ -1980,6 +2010,7 @@ public actor FakeEngineClient: EngineClient {
         conversations[session, default: []].append(m)
         if loseAnswer { loseAnswer = false; throw Failure("No answer") }
         emit(.message(subject: session, m))
+        closingGoes(session)
         let isBot = botList.contains { $0.mainSession == session }
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
         statusLines[session] = line
@@ -2832,12 +2863,12 @@ public actor FakeEngineClient: EngineClient {
     /// Tests and pictures: what an unlock card needs, the password it takes, and what was sent for it (never the password).
     private var unlockable: [String: UnlockAbout] = [:]
     private var unlockPassword = ""
-    public private(set) var unlockEntries: [(card: String, keep: Bool)] = []
+    public private(set) var unlockEntries: [String] = []
     public func setUnlock(_ card: String, _ about: UnlockAbout?, password: String = "") { unlockable[card] = about; unlockPassword = password }
     public func unlockAbout(card: String) async throws -> UnlockAbout? { unlockable[card] }
-    public func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? {
+    public func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? {
         guard unlockable[card] == about else { throw PrivateEntryUnavailable() }
-        unlockEntries.append((card, keep))
+        unlockEntries.append(card)
         return password == unlockPassword ? nil : "That isn't \(about.computer)'s password. Nothing was typed."
     }
 
@@ -3159,10 +3190,16 @@ public actor FakeEngineClient: EngineClient {
         if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
         if ProcessInfo.processInfo.arguments.contains("-comesWhileSpeaking"), !playing { playing = true; Task { await comesWhileSpeaking() } }
         if scenario == .computer { Task { await playComputer() } }
+        if scenario == .seenLater, !playing, !ProcessInfo.processInfo.arguments.contains("-stillMotion") { playing = true; Task { try? await Task.sleep(for: .seconds(15)); wentOut("seen5", in: "s_alpha") } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+    /// Tests: the request that holds a message went out.
+    public func wentOut(_ id: String, in session: String) {
+        if let i = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[i].delivery = .taken }
+        emit(.delivered(subject: session, id: id, mark: .taken))
+    }
 
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false

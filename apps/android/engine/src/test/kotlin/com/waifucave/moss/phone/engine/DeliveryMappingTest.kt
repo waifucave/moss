@@ -70,8 +70,16 @@ class DeliveryMappingTest {
 
     @Test fun queuedThenATurnStartNamingItRemovesTheMark() {
         val t = DeliveryTracker()
-        val changes = feed(t, user(1, Disposition.Queued), item(2, ItemKind.TurnStarted(listOf(1uL))))
+        val changes = feed(t, user(1, Disposition.Queued), item(2, ItemKind.TurnStarted(listOf(1uL), false)))
         assertEquals(listOf(MarkChange(1, null)), changes)
+    }
+
+    /** An environment that says when a request went out: a turn's start ends the waiting, and no more. */
+    @Test fun aMessageIsSeenOnceItsRequestWentOut() {
+        val t = DeliveryTracker(recordTaken = true)
+        assertEquals(listOf(MarkChange(1, null)), feed(t, user(1, Disposition.Queued), item(2, ItemKind.TurnStarted(listOf(1uL), true))))
+        assertEquals(listOf(MarkChange(1, Delivery.Taken)), feed(t, delivery(3, 1, DeliveryState.TAKEN)))
+        assertEquals(listOf(MarkChange(4, Delivery.Taken)), feed(t, user(4, Disposition.Turn), item(5, ItemKind.TurnStarted(listOf(4uL), false))))
     }
 
     @Test fun waitingThenNotDeliveredSaysWhy() {
@@ -115,7 +123,7 @@ class DeliveryMappingTest {
     @Test fun aTakenOrATurnStartClearsADroppedMarkWhenNewer() {
         val t = DeliveryTracker()
         feed(t, user(1, Disposition.Queued), delivery(2, 1, DeliveryState.NOT_DELIVERED, "x"))
-        assertEquals(listOf(MarkChange(1, null)), feed(t, item(3, ItemKind.TurnStarted(listOf(1uL)))))
+        assertEquals(listOf(MarkChange(1, null)), feed(t, item(3, ItemKind.TurnStarted(listOf(1uL), false))))
     }
 
     @Test fun aMessageReadAgainFromAnOlderPageKeepsWhatANewerEventSettled() {
@@ -158,12 +166,12 @@ class DeliveryMappingTest {
         val kinds = listOf(WarningKind.WAITING_FOR_INTERNET to Warning.internet, WarningKind.LOCAL_MODEL to Warning.localModel,
             WarningKind.WAITING_FOR_ALLOWANCE to Warning.allowance, WarningKind.PLAN to Warning.plan, WarningKind.MODEL_ENDED to Warning.modelEnded)
         for ((kind, warning) in kinds) {
-            val i = item(6, ItemKind.Warning(kind, "Said."))
+            val i = item(6, ItemKind.Warning(kind, "Said.", null))
             assertEquals(warning, Typed.message(i, true) { null }!!.warning)
             assertEquals(null to "Said.", message(i)!!.let { it.warning to it.text })
         }
         for ((label, bots) in listOf("Plugin stopped" to true, "Earlier on Studio" to true, "Forecast" to false))
-            assertEquals(label, bots, Typed.message(item(7, ItemKind.Note(label, "Said.", null)), true) { null }!!.forBot)
+            assertEquals(label, bots, Typed.message(item(7, ItemKind.Note(label, "Said.", null, null)), true) { null }!!.forBot)
     }
 
     @Test fun anAgentTheBotStartedIsItsSessionsBlock() {

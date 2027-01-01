@@ -73,7 +73,7 @@ final class UnlockTests: XCTestCase {
     }
 
     /// A keychain file of the test's own, on a runner only.
-    func testAPasswordIsKeptReadReplacedAndDeleted() throws {
+    private func onARunnersKeychain(_ row: (KeptPassword) throws -> Void) throws {
         guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { throw XCTSkip("a runner's row") }
         let path = NSTemporaryDirectory() + "moss-unlock-\(UUID().uuidString).keychain"
         var made: SecKeychain?
@@ -81,7 +81,10 @@ final class UnlockTests: XCTestCase {
         XCTAssertEqual(SecKeychainCreate(path, UInt32(word.utf8.count), word, false, nil, &made), errSecSuccess)
         let keychain = try XCTUnwrap(made)
         defer { SecKeychainDelete(keychain) }
-        let kept = KeptPassword(service: "moss.unlock.test", account: "someone", keychain: keychain)
+        try row(KeptPassword(service: "moss.unlock.test", account: "someone", keychain: keychain))
+    }
+
+    func testAPasswordIsKeptReadReplacedAndDeleted() throws { try onARunnersKeychain { kept in
         XCTAssertFalse(kept.has())
         XCTAssertNil(kept.read())
         XCTAssertTrue(kept.keep("made up"))
@@ -91,5 +94,29 @@ final class UnlockTests: XCTestCase {
         XCTAssertTrue(kept.forget())
         XCTAssertFalse(kept.has())
         XCTAssertTrue(kept.forget())
-    }
+    } }
+
+    func testOneTypedForThisOnceIsNotKeptAndLeavesTheKeptOne() throws { try onARunnersKeychain { kept in
+        kept.after(.unlocked, typed: true, keep: false, "made up")
+        XCTAssertFalse(kept.has())
+        kept.keep("kept before")
+        for end in [UnlockEnd.unlocked, .wrong, .unexpected, .stayed] { kept.after(end, typed: true, keep: false, "made up") }
+        XCTAssertEqual(kept.read(), "kept before")
+    } }
+
+    func testWithAlwaysAllowTheTypedOneIsKeptUnlessItWasWrong() throws { try onARunnersKeychain { kept in
+        kept.after(.wrong, typed: true, keep: true, "another")
+        kept.after(.none, typed: true, keep: true, nil)
+        XCTAssertFalse(kept.has())
+        kept.after(.unlocked, typed: true, keep: true, "made up")
+        XCTAssertEqual(kept.read(), "made up")
+    } }
+
+    func testAKeptOneThatIsNoLongerRightGoesAndAnyOtherEndLeavesIt() throws { try onARunnersKeychain { kept in
+        kept.keep("made up")
+        for end in [UnlockEnd.unlocked, .open, .unexpected, .stayed] { kept.after(end, typed: false, keep: false, kept.read()) }
+        XCTAssertTrue(kept.has())
+        kept.after(.wrong, typed: false, keep: false, kept.read())
+        XCTAssertFalse(kept.has())
+    } }
 }

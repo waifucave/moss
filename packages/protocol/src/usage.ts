@@ -34,6 +34,8 @@ export const UsageRow = z.object({
   cacheWriteTokens: z.number().int().nonnegative().optional(),
   /** Absent for a subscription or an unpriced model. */
   costUsd: z.number().nonnegative().optional(),
+  /** The sum is what a service was expected to cost before it was asked, and its answer hasn't come (or never will). */
+  estimate: z.literal(true).optional(),
   /** The part of `costUsd` that the provider or the program itself reported. The rest, all of it without this, MOSS reckoned from a price list. */
   reportedUsd: z.number().nonnegative().optional(),
   /** Without a cost because it comes with a plan the person has: nobody bills it. */

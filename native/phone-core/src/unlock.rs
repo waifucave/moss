@@ -17,8 +17,10 @@ use crate::error::CoreError;
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct UnlockAbout {
     pub computer: String,
-    /// That environment keeps no password: the card has a field for it.
+    /// The card has a field for the password.
     pub field: bool,
+    /// That environment keeps one: "Always allow" can go with the field left empty. False from an older engine.
+    pub kept: bool,
     /// What the password is bound and sealed to.
     pub ask: String,
     pub key: String,
@@ -39,7 +41,7 @@ pub(crate) fn about_of(r: &Value) -> Option<UnlockAbout> {
     let ask = text("ask").filter(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))?;
     let key = text("key").filter(|s| key_of(s).is_some())?;
     let computer = text("computer").filter(|s| !s.is_empty() && s.encode_utf16().count() <= 256)?;
-    Some(UnlockAbout { computer: crate::visible::sealed_escape(computer, true), field: c.get("field")?.as_bool()?, ask: ask.into(), key: key.into() })
+    Some(UnlockAbout { computer: crate::visible::sealed_escape(computer, true), field: c.get("field")?.as_bool()?, kept: c.get("kept").and_then(Value::as_bool).unwrap_or(false), ask: ask.into(), key: key.into() })
 }
 
 fn key_of(s: &str) -> Option<[u8; 32]> {
@@ -55,6 +57,7 @@ pub async fn about(c: &impl Caller, card: &str) -> Result<Option<UnlockAbout>, C
     Ok(about_of(&c.call_json("unlock.about", json!({ "card": card })).await?))
 }
 
+/// `keep` is for an engine from before "Always allow", which says itself whether the password is kept.
 pub async fn enter(c: &impl Caller, card: &str, about: &UnlockAbout, password: String, keep: bool) -> Result<UnlockEntered, CoreError> {
     let password = Zeroizing::new(password);
     need_card(card)?;

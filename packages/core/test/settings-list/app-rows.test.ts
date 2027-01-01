@@ -104,9 +104,9 @@ describe("the apps in the settings list", () => {
 
   test("OpenSky's own rows, which are no app, are the ones its logo is answered for; an app's row and the mouse and keyboard aren't", async () => {
     const w = world([{ row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], { more: {
-      ownBrowser: async () => ({ name: "Chrome", extension: "OpenSky for Chrome", on: true, connected: true }), setOwnBrowser: async () => {}, whileLocked: () => true, setWhileLocked: async () => {}, unlockKept: () => true, forgetUnlock: async () => {},
+      ownBrowser: async () => ({ name: "Chrome", extension: "OpenSky for Chrome", on: true, connected: true }), setOwnBrowser: async () => {}, whileLocked: () => true, setWhileLocked: async () => {}, unlockKept: () => true, forgetUnlock: async () => {}, unlockWho: () => [{ holder: "bot:alpha", name: "Alpha" }], takeUnlock: async () => {},
     } });
-    expect((await w.shown()).filter((e) => isOpenskyRow(e.id)).map((e) => e.title)).toEqual(["Connect Chrome", "OpenSky for Chrome", "See apps while this Mac is locked", "Password to unlock this Mac"]);
+    expect((await w.shown()).filter((e) => isOpenskyRow(e.id)).map((e) => e.title)).toEqual(["Connect Chrome", "OpenSky for Chrome", "See apps while this Mac is locked", "May unlock this Mac", "Password to unlock this Mac"]);
     expect(["opensky:com.apple.TextEdit", "opensky:foreground", "opensky:browser-extension", "opensky:unlock-screen", "computer.smallWindow"].filter(isOpenskyRow)).toEqual([]);
   });
 
@@ -117,6 +117,20 @@ describe("the apps in the settings list", () => {
     await w.list.set(w.app, { computer: "Studio", id: "opensky:locked", value: false });
     expect([on, (await w.shown())[0]!.value]).toEqual([false, false]);
     expect(await world([], { more: { whileLocked: () => undefined, setWhileLocked: async () => {} } }).shown()).toEqual([]);
+  });
+
+  test("who may unlock this Mac without a card is one row: it lists them, each can be taken away, and nothing in it gives it to anybody", async () => {
+    const who = [{ holder: "bot:alpha", name: "Alpha" }, { holder: "session:s_code", name: "Notes" }], taken: string[] = [];
+    const w = world([], { more: { unlockWho: () => who, takeUnlock: async (h) => { taken.push(h); who.splice(who.findIndex((x) => x.holder === h), 1); } } });
+    const [row] = await w.shown();
+    expect([row!.id, row!.title, row!.kind, row!.value, row!.belongs]).toEqual(["opensky:unlock.who", "May unlock this Mac", "choice", "who", "computer"]);
+    expect(row!.choices).toEqual([{ value: "who", title: "Alpha, Notes" }, { value: "bot:alpha", title: "Remove Alpha" }, { value: "session:s_code", title: "Remove Notes" }]);
+    for (const value of ["always", "bot:beta", true]) await expect((async () => w.list.set(w.app, { computer: "Studio", id: "opensky:unlock.who", value }))()).rejects.toThrow();
+    await w.list.set(w.app, { computer: "Studio", id: "opensky:unlock.who", value: "bot:alpha" });
+    expect([taken, (await w.shown())[0]!.choices!.map((c) => c.title)]).toEqual([["bot:alpha"], ["Notes", "Remove Notes"]]);
+    await w.list.set(w.app, { computer: "Studio", id: "opensky:unlock.who", value: "session:s_code" });
+    expect(await w.shown()).toEqual([]);
+    expect(await world([], { more: { unlockWho: () => [], takeUnlock: async () => {} } }).shown()).toEqual([]);
   });
 
   test("a row's own line stands behind its question mark", async () => {

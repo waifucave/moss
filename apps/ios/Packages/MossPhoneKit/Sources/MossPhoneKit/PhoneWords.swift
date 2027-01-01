@@ -96,8 +96,36 @@ private let downloadLines = [
     "It can't be saved in {0}. See whether that disk works and MOSS may write there.",
 ]
 
+/// What the environment says on a card that asks to unlock its screen, and of its two rows in Settings: each line is known whole, by its fixed parts, and the
+/// names in it stay as they are. The one about "this session" stands before the one with a bot's name.
+private let unlockLines = [
+    "Always allow counts for this session on {0}.",
+    "Always allow counts for {0} on {1}.",
+    "{0} needs {1}'s screen, and it is locked. MOSS types your password and locks {2} again when {3} is done.",
+    "The password kept on {0} is no longer right. Nothing was typed. Enter it again.",
+    "That isn't {0}'s password. Nothing was typed.",
+    "{0}'s lock screen didn't look as expected, so nothing was typed. Unlock it yourself.",
+    "{0} stayed locked. Unlock it yourself.",
+    "Enter {0}'s password in MOSS on an environment or a phone.",
+    "Unlock {0}?",
+    "Kept on {0} alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
+    "You chose Always allow on their card. They unlock {0} without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+]
+func unlockWords(_ said: String) -> String {
+    for line in unlockLines {
+        var pattern = NSRegularExpression.escapedPattern(for: line)
+        for n in 0...3 { pattern = pattern.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: "{\(n)}"), with: "(.+)") }
+        guard let all = try? NSRegularExpression(pattern: "^" + pattern + "$"), let m = all.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)) else { continue }
+        return PhoneWords.current.text(line, (1..<m.numberOfRanges).compactMap { Range(m.range(at: $0), in: said).map { String(said[$0]) } })
+    }
+    return phoneText(said)
+}
+let unlockRows: Set<String> = ["opensky:unlock", "opensky:unlock.who"]
+
 /// A choice of one of the environment's settings, as this phone says it.
 func choiceWords(_ setting: String, _ said: String) -> String {
+    // Who may unlock a Mac: their names, and "Remove" with one.
+    if setting == "opensky:unlock.who" { return said.hasPrefix("Remove ") ? phoneText("Remove {0}", String(said.dropFirst(7))) : said }
     guard setting == "model.localFiles" else { return phoneText(said) }
     for line in downloadLines {
         let fixed = line.replacingOccurrences(of: "{1}", with: "{0}").components(separatedBy: "{0}")
@@ -113,6 +141,59 @@ func choiceWords(_ setting: String, _ said: String) -> String {
         if values.count == fixed.count - 1 { return PhoneWords.current.text(line, values) }
     }
     return phoneText(said)
+}
+
+/// What the engine writes on a card about a tool, with names in it: each line is known by its fixed parts (`packages/app-release/src/card-language.ts` says
+/// the same on the desktop).
+private let cardLines = [
+    "{0} wants to spend money with {1} from {2} on {3}.", "{0} wants to spend money with {1} from {2}.",
+    "{0} wants to use {1} from {2} on {3}.", "{0} wants to use {1} from {2}.",
+    "Always: {0} may use {1} from {2} on {3}, whatever it is given", "Always: {0} may use {1} from {2}, whatever it is given",
+    "One of your pictures goes to {0}.", "{0} of your pictures go to {1}.", "Use {0}?", "About ${0}", "From about ${0}",
+]
+private let quoteParts = ["1 picture", "billed by tokens", "{0} pictures", "about ${0}", "from about ${0}", "{0} from {1}"]
+private let counted = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+private let askers: Set<String> = ["A session of yours", "A coding agent", "your own sessions"]
+
+/// The names in `said` where it is `line`, each between fixed parts that stand in it once: a name that holds one of them can't be told from the line.
+private func namesIn(_ line: String, _ said: String) -> [String]? {
+    var fixed: [String] = [], from = line.startIndex
+    for slot in line.matches(of: #/\{[0-9]\}/#) { fixed.append(String(line[from..<slot.range.lowerBound])); from = slot.range.upperBound }
+    fixed.append(String(line[from...]))
+    if fixed.count == 1 { return said == line ? [] : nil }
+    guard let first = fixed.first, let last = fixed.last, said.count >= first.count + last.count, said.hasPrefix(first), said.hasSuffix(last) else { return nil }
+    var rest = String(said.dropFirst(first.count).dropLast(last.count)), names: [String] = []
+    for part in fixed.dropFirst().dropLast() {
+        let pieces = rest.components(separatedBy: part)
+        guard pieces.count == 2 else { return nil }
+        names.append(pieces[0]); rest = pieces[1]
+    }
+    names.append(rest)
+    return names.contains("") ? nil : names
+}
+private func saidAs(_ lines: [String], _ said: String) -> String? {
+    for line in lines {
+        guard let names = namesIn(line, said) else { continue }
+        return PhoneWords.current.text(line, names.map { n -> Any in
+            if line.hasPrefix("{0} of your"), let count = counted.firstIndex(of: n) { return count + 1 }
+            return askers.contains(n) ? phoneText(n) : n
+        })
+    }
+    return nil
+}
+
+/// A sentence the engine wrote for a card, as this phone says it; one it doesn't know stays as it came.
+func cardWords(_ said: String) -> String {
+    PhoneWords.current.language == "ja" ? saidAs(cardLines, said) ?? said : said
+}
+
+/// A row of what a call costs: the engine's price, and what MOSS Pictures says of it, piece by piece. Any other row is as it came.
+func cardRowWords(_ label: String, _ value: String) -> (label: String, value: String) {
+    guard PhoneWords.current.language == "ja" else { return (label, value) }
+    if label == "Price" { return (phoneText(label), saidAs(cardLines, value) ?? phoneText(value)) }
+    guard label.hasSuffix(" says") else { return (label, value) }
+    return (phoneText("{0} says", String(label.dropLast(5))),
+            label == "MOSS Pictures says" ? value.components(separatedBy: " · ").map { saidAs(quoteParts, $0) ?? $0 }.joined(separator: " · ") : value)
 }
 
 /// Why an environment doesn't keep a coding routine (`code-routines/service.ts`). Any other line stays as it is said.
@@ -139,11 +220,16 @@ extension CardOption {
     /// Limit translations to the app's own controls for this kind of answer.
     var phoneLabel: String {
         switch kind {
-        case .approve where ["Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock"].contains(label):
+        case .approve where ["Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock", "Unlock once"].contains(label):
             return phoneText(label)
         case .deny where ["Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject"].contains(label):
             return phoneText(label)
         default: return label
         }
     }
+}
+
+/// The language the app speaks now, for what speaks outside its window (a push).
+public enum PhoneLanguage {
+    @MainActor public static var current: String { PhoneWords.current.language }
 }

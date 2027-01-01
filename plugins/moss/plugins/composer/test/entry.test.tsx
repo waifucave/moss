@@ -2,7 +2,8 @@
 import { card, computerView, emitLayerMessage, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
-import { afterEach, describe, expect, test } from "bun:test";
+import { FRESH_MS } from "@waifucave/moss-plugin-sdk/answers";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -120,6 +121,74 @@ describe("what the person might write next", () => {
       expect(document.querySelector(".cl-composer__next")).toBeNull();
       cleanup();
     }
+  });
+});
+
+describe("the card an agent leaves as its turn ends", () => {
+  const CARD = { id: "card-1", recap: "The rows are in.", ask: "Publish the page?", actions: ["Publish it", "Show me first"] };
+  const code = (extra: Partial<SessionView> = {}) => session({ id: "code-1", kind: "coding", closing: CARD, ...extra });
+  const shown = () => document.querySelector<HTMLElement>(".cl-closing");
+  const mac = /mac/i.test(navigator.platform);
+  /** Command or Ctrl with Return, as the person's own press. */
+  const key = async () => {
+    const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+    Object.defineProperty(e, "isTrusted", { value: true });
+    await act(async () => { (document.activeElement ?? document.body).dispatchEvent(e); await settle(); });
+  };
+  const stood = () => act(() => new Promise((r) => setTimeout(r, FRESH_MS + 20)));
+  const real = HTMLElement.prototype.getClientRects;
+  beforeEach(() => { HTMLElement.prototype.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList; });
+  afterEach(() => { HTMLElement.prototype.getClientRects = real; });
+
+  test("is read as the recap, the question, the answers and the cross; it goes with its session's view", async () => {
+    const { changed } = await mount(code());
+    expect([...shown()!.children].map((e) => e.className.split(" ").at(-1))).toEqual(["cl-closing__recap", "cl-closing__ask", "cl-answers", "cl-closing__away"]);
+    expect([...shown()!.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label") ?? b.querySelector(".cl-closing__words")!.textContent, b.dataset.main, b.querySelectorAll("kbd").length])).toEqual([["Publish it", "true", 2], ["Show me first", undefined, 0], ["Dismiss", undefined, 0]]);
+    const { closing: _gone, ...after } = code();
+    act(() => changed(after));
+    expect(shown()).toBeNull();
+  });
+
+  test("a press sends the answer's words as the person's message, once; one that didn't go says so and can be pressed again", async () => {
+    const { sends } = await mount(code());
+    fireEvent.click(screen.getByRole("button", { name: "Show me first" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show me first" }));
+    await act(() => settle());
+    expect(sends).toEqual([{ to: { session: "code-1" }, message: { text: "Show me first" } }]);
+    cleanup();
+    await mount(code(), { refuse: "no link" });
+    fireEvent.click(screen.getByRole("button", { name: "Show me first" }));
+    await act(() => settle());
+    expect(document.querySelector(".cl-composer__error")).not.toBeNull();
+    expect((screen.getByRole("button", { name: "Show me first" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("the key presses the first answer while the box is empty; with words in it the key sends those", async () => {
+    const { sends } = await mount(code());
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    box.focus();
+    await stood();
+    fireEvent.change(box, { target: { value: "Wait" } });
+    expect(shown()!.querySelectorAll("kbd").length).toBe(0);
+    await key();
+    expect(sends.map((s) => s.message)).toEqual([{ text: "Wait" }]);
+    await stood();
+    await key();
+    expect(sends.map((s) => s.message)).toEqual([{ text: "Wait" }, { text: "Publish it" }]);
+  });
+
+  test("the cross puts it away and sends nothing; a recap alone has only the cross", async () => {
+    const { core, sends } = await mount(code({ closing: { id: "card-2", recap: "It is tidy." } }), { calls: { "session.putAway": () => ({ ok: true }) } });
+    expect(within(shown()!).getAllByRole("button").length).toBe(1);
+    fireEvent.click(within(shown()!).getByRole("button", { name: "Dismiss" }));
+    await act(() => settle());
+    expect([core.calls.filter((c) => c.method === "session.putAway").map((c) => c.params), sends]).toEqual([[{ id: "code-1", card: "card-2" }], []]);
+  });
+
+  test("beside its answers no messages are suggested, nor asked for", async () => {
+    const calls = { "session.nextMessages": () => ({ messages: ["Add a test"] }) };
+    const { core } = await mount(code(), { calls });
+    expect([document.querySelector(".cl-composer__next"), core.calls.filter((c) => c.method === "session.nextMessages")]).toEqual([null, []]);
   });
 });
 

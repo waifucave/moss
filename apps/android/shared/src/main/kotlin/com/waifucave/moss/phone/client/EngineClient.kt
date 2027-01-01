@@ -106,6 +106,8 @@ interface EngineClient {
     suspend fun labels(id: String, of: List<String>, make: Boolean): WorkLabels = throw UnsupportedOperationException()
     suspend fun stopTask(id: String, task: String?): Int = throw UnsupportedOperationException()
     suspend fun clearTasks(id: String): Unit = throw UnsupportedOperationException()
+    /** `session.putAway`: the card an agent left as its turn ended goes; nothing is sent. */
+    suspend fun putAway(id: String, card: String): Unit = throw UnsupportedOperationException()
     suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? = throw UnsupportedOperationException()
     suspend fun outputs(id: String): SessionOutputs = throw UnsupportedOperationException()
     suspend fun pins(id: String): List<AnswerPin> = throw UnsupportedOperationException()
@@ -155,7 +157,7 @@ interface EngineClient {
     suspend fun answer(card: Card, option: CardOption, children: List<String> = emptyList())
     /** A screen's password goes once through the core's private call, before the signed answer. Null from enter means accepted. */
     suspend fun unlockAbout(card: String): UnlockAbout?
-    suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String?
+    suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String?
     /** The engine's answer to which cards this app shows: a setting of the client's answer, never a split the screens hard-code. */
     suspend fun shows(card: Card, app: PhoneApp): Boolean
 

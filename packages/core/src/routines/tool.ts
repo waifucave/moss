@@ -36,7 +36,8 @@ export interface RoutineCaller {
   bot: string;
   /** The level of the routine's run that calls, now. */
   level?: () => Level | undefined;
-  /** Whether nobody asked for the running turn (`bots/unasked.ts`). */
+  /** Whether the person asked for nothing in the running turn (`spendsNothing`, `bots/unasked.ts`): what it makes then counts as the bot's own routine, also in a
+   *  turn that a message from outside began, so none of its later runs spends either. */
   unasked?: () => boolean;
 }
 

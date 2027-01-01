@@ -1,4 +1,4 @@
-import { cardAsk, cardField, cardRow, cardSentence, cardWord } from "../../../../packages/app-release/src/card-language";
+import { cardAsk, cardField, cardLeaves, cardRow, cardSentence, cardWord } from "../../../../packages/app-release/src/card-language";
 // MOSS's own copy of MOSS Code's sealed-pages.ts (apps/desktop/src/main/sealed-pages.ts), unchanged but for its own name in WINDOW_OVER_TEXTS.this: the sealed pages MOSS's window places
 // are the same core pages (spec §5.5); the spine's lane map gives MOSS its own copy so the two apps' lanes never meet.
 /** What a sealed frame's own page says. Each card's field and each button is a frame of its own from the app's sealed
@@ -16,7 +16,7 @@ import { cardAsk, cardField, cardRow, cardSentence, cardWord } from "../../../..
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, UNLOCK_ENTRY_CSS, UNLOCK_ENTRY_SCRIPT, unlockEntryHtml, type UnlockField, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { AnswerColours } from "./card-colours";
@@ -462,7 +462,7 @@ export function ownCardPage(input: {
   /** A card that asks whether an app may be used (`accessCardOf`), and the app's own icon where the system gave one: a small card of its own. */
   access?: AccessCardSaid;
   /** The environment such a card asks the password of, on one with a field for it. */
-  unlock?: string;
+  unlock?: UnlockField;
   icon?: string;
   who?: { bot?: string; pluginId?: string };
   /** What the app says of a tool call in a line and a preview (card-summary.ts); absent for any other card. */
@@ -506,9 +506,9 @@ export function ownCardPage(input: {
     const body = value.type === "text"
       ? `<p class="text">${esc(sealedNow(cardField(name, value.text, input.kind, input.language)))}</p>`
       : value.type === "code"
-        ? `<pre class="code"><code>${esc(sealedNow(value.code))}</code></pre>`
+        ? `<pre class="code"><code>${esc(sealedNow(name === "host" ? cardLeaves(value.code, input.language) : value.code))}</code></pre>`
         : value.type === "list"
-          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(cardField(name, i, input.kind, input.language)))}</li>`).join("")}</ul>`
+          ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(input.kind === "plugin-ok" ? cardSentence(i, input.language) : cardField(name, i, input.kind, input.language)))}</li>`).join("")}</ul>`
           : `<dl class="rows">${value.rows.map((r, _, all) => `<dt>${esc(sealedNow(cardRow(r, all, input.language).label))}</dt><dd>${valueHtml(sealedEscape(cardRow(r, all, input.language).value, r.name === true))}</dd>`).join("")}</dl>`;
     return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(sealedEscape(cardWord(headingOf(name, value), input.language)))}</h3>${body}</section>`;
   };
@@ -587,6 +587,8 @@ ${asker}${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.w
   const review = input.reviewable === true
     ? `<section class="review" data-review="idle"><div class="review-row"><button type="button" class="review-button">${esc(cardWord(REVIEW_BUTTON_TEXT, input.language))}</button><span class="review-note">${esc(cardWord(REVIEW_NOTE_TEXT, input.language))}</span></div><h3 class="review-head" hidden>${esc(cardWord(REVIEW_HEAD_TEXT, input.language))}</h3><pre class="review-report" role="status" aria-live="polite"></pre></section>`
     : "";
+  // In the message box and behind the bell the words scroll and the answers stay.
+  const pinned = input.stands !== undefined && pair === undefined;
   const where = input.stands === undefined ? "seal-own" : `seal-own stands-${input.stands}`;
   const look = `${input.stands !== undefined ? `<style>${STANDS_CSS}${input.stands === "bell" ? ".access-ask { display: none }" : ""}</style>` : ""}${input.answers !== undefined && pair === undefined ? `<style>${answersCss(input.answers)}</style>` : ""}`;
   const script = `(() => {
@@ -609,8 +611,8 @@ ${asker}${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.w
   // starts at nothing and every word wraps: it read 3082 px, and a frame only grows, so it stayed that tall): nothing is said until the frame has
   // a width, and it is said when it does (the observer fires as the body takes its width).
   let sized = false;
-  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); sized = true; } catch (e) { /* no window to tell */ } };
-  addEventListener("DOMContentLoaded", () => { new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`}); size(); });
+  const size = () => { try { if (window.innerWidth < 120) return; b.size?.(Math.ceil(${pinned ? `whole()` : input.stands !== undefined ? `document.querySelector(".own").getBoundingClientRect().height` : `document.documentElement.scrollHeight`})); sized = true; } catch (e) { /* no window to tell */ } };
+${pinned ? PINNED_SCRIPT : ""}  addEventListener("DOMContentLoaded", () => { ${pinned ? `const o = new ResizeObserver(size); for (const part of document.querySelectorAll(".own-all, .own-foot, .own:not(:has(> .own-read))")) o.observe(part);` : `new ResizeObserver(size).observe(${input.stands !== undefined ? `document.querySelector(".own")` : `document.body`});`} size(); });
   addEventListener("load", size);
   // The page's own "ready to answer" (body[data-ready]); a real press before it says to press again, never nothing.
   const isReady = () => pointerEntered && Date.now() - openedAt >= 1000;
@@ -691,7 +693,7 @@ ${asker}${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.w
       return;
     }
     e.preventDefault();
-    const given = b2.dataset.kind === "approve" ? unlockGiven() : null;
+    const given = b2.dataset.kind === "approve" ? unlockGiven(b2.dataset.option) : null;
     if (given === undefined) return;
     say("received", press);
     // Exactly the boxes ticked on screen at the press go with an approve; a deny carries none.
@@ -770,14 +772,40 @@ ${entry === "" ? "" : "<form>"}<div class="own-foot">${entry}<div class="access-
 </main>`, where, true, script);
   }
   return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `${look}<main class="own">
-<header class="own-head">${pair === undefined && input.stands === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
+${pinned ? '<div class="own-read"><div class="own-all">' : ""}<header class="own-head">${pair === undefined && input.stands === undefined ? SHIELD : ""}<div class="own-words">${head}</div></header>
 ${pairHtml ?? `${preview}\n${all}`}
 ${kidsHtml(kids, input.language)}
 ${review}
-${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p></div>` : `<div class="own-foot"${input.stands === undefined && pair === undefined ? ' data-row="yes"' : ""}>${input.stands === undefined && input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always, input.language) : ""}<div class="buttons"${ordered.length === 2 ? ' data-two="yes"' : ""}>${buttons}</div>
+${pinned ? "</div></div>" : ""}${input.notHere !== undefined ? `<div class="own-foot" data-not-here="yes"><p class="state not-here" data-state="not-here" role="status">${esc(input.notHere).replace(/\u0060([^\u0060]+)\u0060/g, "<code>$1</code>")}</p></div>` : `<div class="own-foot"${input.stands === undefined && pair === undefined ? ' data-row="yes"' : ""}>${pinned ? priceHtml(input.fields, input.language) : ""}${input.stands === undefined && input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always, input.language) : ""}<div class="buttons"${ordered.length === 2 ? ' data-two="yes"' : ""}>${buttons}</div>
 <p class="state" data-state="waiting" role="status"></p></div>`}
 </main>`, where, true, script);
 }
+
+/** What the thing asked for costs, again beside the answers: drawn only while the card's words are too long to stand whole, so it is always in sight once. */
+function priceHtml(fields: Readonly<Record<string, unknown>>, language?: string): string {
+  const source = fields.source as SealedValue | undefined;
+  const row = source?.type === "rows" ? source.rows.find((r) => r.label === "Price") : undefined;
+  if (row === undefined) return "";
+  const said = cardRow(row, [row], language);
+  return `<p class="foot-price"><span>${esc(sealedEscape(said.label))}</span> ${esc(sealedEscape(said.value))}</p>`;
+}
+
+/** Holds the words of a card to what its frame leaves over its answers. The height it asks for is what it would take whole; where there is hardly room for the
+ *  answers alone, the page scrolls as one. */
+const PINNED_SCRIPT = `  const whole = () => {
+    const own = document.querySelector(".own"), all = document.querySelector(".own-all"), read = document.querySelector(".own-read"), foot = document.querySelector(".own-foot"), price = document.querySelector(".foot-price");
+    // A small card about an app is as high as it is.
+    if (read === null) return own.getBoundingClientRect().height;
+    const words = all.getBoundingClientRect().height, answers = foot.getBoundingClientRect().height, again = price === null ? 0 : price.getBoundingClientRect().height;
+    own.dataset.low = innerHeight < answers + 85 ? "yes" : "no";
+    const long = words + answers - again + 13 > innerHeight + 1;
+    own.dataset.long = long ? "yes" : "no";
+    own.dataset.more = long && read.scrollTop + read.clientHeight < read.scrollHeight - 2 ? "yes" : "no";
+    return words + answers - again + 13;
+  };
+  addEventListener("resize", () => size());
+  addEventListener("DOMContentLoaded", () => document.querySelector(".own-read")?.addEventListener("scroll", () => size(), { passive: true }));
+`;
 
 /** The control over what a card knows beside its question. */
 export const DETAILS_TEXT = "Details";
@@ -815,6 +843,15 @@ const STANDS_CSS = `
 .own .field { margin: 0 }
 .own .fname { font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none }
 .always { margin: 0; font-size: 13px }
+.own:has(> .own-read) { max-height: 100vh }
+.own:has(> .own-read)[data-low="yes"] { max-height: none }
+.own-read { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none }
+.own[data-more="yes"] > .own-read { mask-image: linear-gradient(to top, transparent, #000 18px) }
+.own-all { display: flex; flex-direction: column; gap: 12px }
+.own:has(> .own-read) > .own-foot { flex: none }
+.foot-price { display: none; margin: 0; padding-bottom: 6px; font-size: 13px }
+.foot-price > span { color: var(--seal-muted) }
+.own[data-long="yes"][data-low="no"] .foot-price { display: block }
 .own-foot, .own-access .own-foot { position: static; margin: 0; padding: 0; border: 0; background: transparent }
 .own .buttons { display: grid; gap: 6px }
 .own .buttons[data-two] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }

@@ -510,6 +510,15 @@ describe("one disk is one bot's: the image is the recorded file, a late call lea
     expect(readFileSync(join(home, "socket-disks", "nova.sparseimage"), "utf8")).toBe("found");
     expect(attaches()).toBe(2); // none of the three refusals attached anything
   });
+  test("the same image is attached after a restart of the computer, which numbers its volumes anew", async () => {
+    const home = tmpHome(); const ops = new FakeOps(); const d = make(home, ops);
+    await d.ensure("luna");
+    await d.shutdown(); ops.mounts.clear();
+    const file = join(home, "socket-disks", "records.json");
+    const records = JSON.parse(readFileSync(file, "utf8")) as { disks: Record<string, { imageDev: string }> };
+    records.disks.luna!.imageDev = String(Number(records.disks.luna!.imageDev) + 1); writeFileSync(file, JSON.stringify(records));
+    expect(await make(home, ops).ensure("luna")).toMatchObject({ ok: true });
+  });
   test("an attach that ends after the budget is detached, the bot is refused until it ends, and then it gets a disk", async () => {
     const home = tmpHome(); const ops = new FakeOps(); ops.attachDelayMs = 80;
     const d = make(home, ops, { budgetMs: 25 });

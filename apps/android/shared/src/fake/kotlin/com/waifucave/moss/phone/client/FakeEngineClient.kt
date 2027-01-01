@@ -87,6 +87,7 @@ class FakeEngineClient(
         providerConsent,
         /** Paired; the one card waiting is the engine's with no internet. */
         noInternet,
+        pictureCard,
         /** Paired; Alpha asks to start a coding agent on another environment, as an older engine sends that card. */
         startAgentOld,
         /** The same, from an engine that says the card in words. */
@@ -118,6 +119,8 @@ class FakeEngineClient(
         codeQuestionsOver,
         /** A coding session that plans: its finished plan waits, one is over. */
         codePlan,
+        /** The agent of the coding session c1 left a card as its turn ended: a question with two answers; the same in Japanese, with four. */
+        closingCard, closingCardJa,
         /** Paired; Luna asks a call of two questions, answered together. */
         severalQuestions,
         /** Paired; the one card waiting is a plugin's OK card with a checkbox per child plugin. */
@@ -256,6 +259,13 @@ class FakeEngineClient(
                 apps = listOf("moss", "moss-code"), kind = "text", value = SettingValue.Text("http://192.168.1.5:3128"), change = SettingChange.yes),
             SettingsEntry("opensky:connect", "opensky", "Connect Chrome", apps = listOf("moss", "moss-code"), kind = "toggle", value = SettingValue.Bool(true), change = SettingChange.yes),
             SettingsEntry("opensky:connect.state", "opensky", "OpenSky for Chrome", apps = listOf("moss", "moss-code"), kind = "state", value = SettingValue.Text("Connected")),
+            SettingsEntry("opensky:unlock.who", "opensky", "May unlock this Mac",
+                "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("who"), change = SettingChange.yes,
+                choices = listOf("who" to "Juniper, Notes", "bot:juniper" to "Remove Juniper", "session:s_notes" to "Remove Notes").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) }),
+            SettingsEntry("opensky:unlock", "opensky", "Password to unlock this Mac", "Kept on Studio alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
+                apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Text("kept"), change = SettingChange.yes,
+                choices = listOf(SettingChoice(SettingValue.Text("kept"), "Kept"), SettingChoice(SettingValue.Text("removed"), "Delete"))),
             app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
@@ -405,6 +415,7 @@ class FakeEngineClient(
             }
             Scenario.providerConsent -> cardList = mutableListOf(SampleData.providerConsentCard)
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
+            Scenario.pictureCard -> cardList = mutableListOf(SampleData.pictureCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
             Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
@@ -416,7 +427,7 @@ class FakeEngineClient(
             Scenario.unlockScreen, Scenario.unlockKept, Scenario.unlockWrong -> {
                 val card = SampleData.unlockCard
                 cardList = mutableListOf(if (scenario == Scenario.unlockWrong)
-                    card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.wrongPassword))) else card)
+                    card.copy(fields = card.fields + ("reason" to SealedValue.Text(SampleData.changedPassword))) else card)
             }
             Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
             Scenario.connectThere -> {
@@ -437,6 +448,10 @@ class FakeEngineClient(
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.codeQuestionsOver -> { cardList = mutableListOf(); conversations["c1"] = SampleData.codeQuestionsOver.toMutableList() }
+            Scenario.closingCard, Scenario.closingCardJa -> {
+                cardList = mutableListOf(); conversations["c1"] = SampleData.closingTurn(scenario == Scenario.closingCardJa).toMutableList()
+                sessionList.replaceAll { if (it.id == "c1") SampleData.withClosing(it, scenario == Scenario.closingCardJa) else it }
+            }
             Scenario.codePlan -> {
                 cardList = mutableListOf(); conversations["c1"] = SampleData.codePlan.toMutableList()
                 val i = sessionList.indexOfFirst { it.id == "c1" }
@@ -661,6 +676,8 @@ class FakeEngineClient(
     fun setFace(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
     /** Tests: a live record as the engine sends it, changing nothing stored. */
     fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
+    /** Tests: the request that holds a message went out. */
+    fun wentOut(session: String, id: String) = emit(EngineEvent.Delivered(session, id, Delivery.Taken))
     /** Tests: events went past before they were read (the core's `Lagged`). */
     fun linkSessions(from: String, to: String) = emit(EngineEvent.SessionLink(from, to))
     fun missEvents() = emit(EngineEvent.EventsMissed)
@@ -1152,6 +1169,15 @@ class FakeEngineClient(
         return count
     }
     override suspend fun clearTasks(id: String) { jobs.removeAll { !it.running } }
+    val putAway = mutableListOf<Pair<String, String>>()
+    override suspend fun putAway(id: String, card: String) { maybeFail(); putAway += id to card; if (sessionList.any { it.id == id && it.closing?.id == card }) closingGoes(id) }
+    /** The person wrote or put it away, here or on another device. */
+    fun closingGoes(session: String) {
+        val i = sessionList.indexOfFirst { it.id == session && it.closing != null }
+        if (i < 0) return
+        sessionList[i] = sessionList[i].copy(closing = null, needsYou = null)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
+    }
     val proposalAnswers = mutableListOf<Triple<String, String, Boolean>>()
     override suspend fun answerProposal(id: String, proposal: String, start: Boolean): String? {
         proposalAnswers += Triple(id, proposal, start)
@@ -1320,6 +1346,7 @@ class FakeEngineClient(
         val m = ChatMessage(clientMessageId, MessageRole.user, text, clock()).answers(to?.let { ReplyLink(it.id, it.thread ?: it.id, ReplyLink.Said(it.role == MessageRole.user, it.text), on) })
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
+        closingGoes(session)
         val bot = botList.firstOrNull { it.mainSession == session }
         val line = if (bot != null) "${bot.name} is thinking" else "Working"
         statusLines[session] = line
@@ -1717,13 +1744,13 @@ class FakeEngineClient(
 
     override suspend fun cards(): List<Card> { maybeFail(); return cardList.toList() }
     override suspend fun unlockAbout(card: String): UnlockAbout? =
-        if (card == SampleData.unlockCard.id) SampleData.unlockAbout.copy(field = scenario != Scenario.unlockKept) else null
+        if (card == SampleData.unlockCard.id) SampleData.unlockAbout.copy(kept = scenario == Scenario.unlockKept) else null
 
-    /** Record only the request and its switch. No typed value is retained. */
-    val unlockEntries = mutableListOf<Pair<String, Boolean>>()
-    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? {
+    /** Record only the request. No typed value is retained. */
+    val unlockEntries = mutableListOf<String>()
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? {
         check(about == unlockAbout(card) && about.field)
-        unlockEntries.add(card to keep)
+        unlockEntries.add(card)
         return if (password == "made up for a test") null else SampleData.wrongPassword
     }
 

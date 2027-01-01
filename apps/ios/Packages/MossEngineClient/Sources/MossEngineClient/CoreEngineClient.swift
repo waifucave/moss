@@ -577,13 +577,13 @@ public actor CoreEngineClient: EngineClient {
             if bot == nil { signs[session]?.drawn(m) }
             emit(.message(subject: session, out))
             if m.role == .question { emit(.questionChanged(subject: session)) }
-        case .turnStarted(let seqs, let began):
+        case .turnStarted(let seqs, let began, let tellsSent):
             if bot == nil { signs[session, default: QuietSigns()].began(); emit(.message(subject: session, .quiet(.began, id: "\(session)#\(seq)", at: began ?? 0))) }
             emit(.statusLine(subject: session, line: bot.map { "\($0.name) is thinking" } ?? "Working"))
             if app == .code, bot == nil, let began, began > 0 { emit(.turnClock(subject: session, at: began)) }
-            emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
-        case .turnStep(let text):
-            emit(.turnStep(subject: session, text: text))
+            emitDelivered(session) { $0.turnStarted(seqs, at: seq, tellsSent: tellsSent) }
+        case .turnStep(let text, let told):
+            emit(.turnStep(subject: session, text: text, told: told))
         case .replyBubble(let text, let first, let answers):
             emit(.replyBubble(subject: session, text: text, first: first, answers: answers))
         case .turnEnded, .turnFailed:
@@ -687,7 +687,7 @@ public actor CoreEngineClient: EngineClient {
         for i in p.items {
             switch i.item {
             case .message(let m) where m.role == .user || botSession && m.role == .agent: marks.message(seq: i.seq, queued: m.delivery == .queued)
-            case .turnStarted(let seqs, _): _ = marks.turnStarted(seqs, at: i.seq)
+            case .turnStarted(let seqs, _, let tellsSent): _ = marks.turnStarted(seqs, at: i.seq, tellsSent: tellsSent)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break
             }
@@ -698,7 +698,7 @@ public actor CoreEngineClient: EngineClient {
             let note: ChatMessage
             let place = "\(p.session)#\(item.seq)"
             switch item.item {
-            case .turnStarted(_, let began):
+            case .turnStarted(_, let began, _):
                 signs.began()
                 return botSession ? nil : .quiet(.began, id: place, at: began ?? 0)
             case .toolActivity(_, _, let row?) where !botSession && app == .code: note = row
@@ -1585,10 +1585,10 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func unlockAbout(card: String) async throws -> UnlockAbout? { try await link().unlockAbout(card: card) }
-    public func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? {
+    public func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? {
         // Never dial, replay or hold it for a link that comes back.
         guard let c = conn, c.state() == .up, !password.isEmpty, password.utf16.count <= 1024 else { throw PrivateEntryUnavailable() }
-        do { return try await c.unlockEnter(card: card, about: about, password: password, keep: keep) }
+        do { return try await c.unlockEnter(card: card, about: about, password: password) }
         catch { throw PrivateEntryUnavailable() }
     }
 
@@ -2105,6 +2105,9 @@ public actor CoreEngineClient: EngineClient {
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? {
         struct Answer: Decodable { let session: String? }
         return try JSONDecoder().decode(Answer.self, from: try await boxCall("session.answerProposal", ["id": id, "proposal": proposal, "start": start], link())).session
+    }
+    public func putAway(_ id: String, card: String) async throws {
+        _ = try await boxCall("session.putAway", ["id": id, "card": card], link())
     }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         try JSONDecoder().decode(SessionOutputs.self, from: try await boxCall("session.outputs", ["id": id, "limit": 100], link()))

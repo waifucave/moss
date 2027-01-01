@@ -267,8 +267,14 @@ public enum SampleData {
     public static let notices: [EngineNotice] = [
         EngineNotice(id: "n3", text: "This reply couldn't be spoken. The voice service needs a working key or sign-in. Check Voice in Settings.", first: ago(600), at: ago(120)),
         EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
-        EngineNotice(id: "n1", text: "A file was moved aside because another environment changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
+        EngineNotice(id: "n1", text: "Your theme and text size were changed on two of your environments at about the same time; the ones from the environment shown are kept.", names: "\"Laptop\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
+    /// The plain one of them as an engine sends it, with its key.
+    static var keyedNotice: EngineNotice {
+        var n = notices[notices.count - 1]
+        n.told = Told(key: "said.yourWereChangedOnTwoOf", names: ["a": "theme and text size"])
+        return n
+    }
 
     /// What a bot or a coding session said before it went to the computer.
     static func usesComputer(role: MessageRole) -> [ChatMessage] {
@@ -333,7 +339,7 @@ public enum SampleData {
             ChatMessage(id: "w2", role: .user, text: "Is it still on time?", at: ago(600)),
             .warning(.modelEnded, id: "w3", text: "Claude Opus 5 has ended. Claude Opus 5.6 answers from now on.", at: ago(590)),
             .warning(.localModel, id: "w4", text: "No internet: answered by Gemma on this environment. Your own model is back when the connection is.", at: ago(580)),
-            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (18:00). Everything else goes on.", at: ago(400)),
+            .warning(.plan, id: "w5", text: "95 % of your Claude plan is used, so the routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on.", at: ago(400)),
             .warning(.allowance, id: "w6", text: "MOSS Cloud is used up for today. This waits until tomorrow at 01:00, or goes on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
             .warning(.internet, id: "w7", text: "No internet. This is sent when the connection is back.", at: ago(100)),
         ]
@@ -343,7 +349,7 @@ public enum SampleData {
     public static let warningNotices: [EngineNotice] = [
         .warning(.internet, id: "nw1", title: "No internet", said: "What you write is sent when the connection is back.", at: ago(100)),
         .warning(.allowance, id: "nw2", title: "MOSS Cloud is used up for today", said: "Your messages wait until tomorrow at 01:00, or go on now with another model: the local model, an API key or a sign-in, in Settings.", at: ago(200)),
-        .warning(.plan, id: "nw3", title: "95 % of your Claude plan is used", said: "The routines your bots made by themselves wait until it is new (18:00). Everything else goes on.", at: ago(400)),
+        .warning(.plan, id: "nw3", title: "95 % of your Claude plan is used", said: "The routines your bots made by themselves wait until it is new (Fri, 1 Jan 2027, 18:00). Everything else goes on.", at: ago(400)),
         .warning(.localModel, id: "nw4", title: "The local model answers", said: "No internet: Gemma answers on this environment. Your own model is back when the connection is.", at: ago(580)),
         .warning(.modelEnded, id: "nw5", title: "Claude Opus 5 has ended", said: "Claude Opus 5.6 answers from now on.", at: ago(590)),
     ]
@@ -511,6 +517,17 @@ public enum SampleData {
              issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "f", count: 64),
              fields: ["title": .text("No internet. Use the local model instead?"), "what": .text("LFM3-VL 2B answers until the connection is back.")],
              options: [CardOption(id: "wait", kind: .deny, label: "Wait"), CardOption(id: "allow", kind: .approve, label: "Allow")])
+    /// A picture that costs money, as the engine makes its card: what it is given, whose pictures go where, and the price.
+    public static let pictureCard = Card(id: "card_draw0001", kind: "tool", computer: computerName, session: "s_alpha", bot: "alpha", origin: "bot",
+             issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "7", count: 64),
+             fields: ["title": .text("Use a tool"), "what": .text("mcp__moss__GenerateImage"), "computer": .text(computerName),
+                      "detail": .code("{\n  \"prompt\": \"A red boat at dawn, soft light on the water\",\n  \"images\": [\n    \"file_harbour\"\n  ]\n}", language: "json"),
+                      "host": .list(["One of your pictures goes to Google."]),
+                      "source": .rows([.init(label: "Price", value: "About $0.134"), .init(label: "MOSS Pictures says", value: "Gemini 3 Pro Image from Google · 1 picture · about $0.134")])],
+             options: [CardOption(id: "allow", kind: .approve, label: "Allow once"), CardOption(id: "always", kind: .approve, label: "Always allow", rememberAlways: true), CardOption(id: "deny", kind: .deny, label: "Deny")],
+             say: .init(ask: "Alpha wants to spend money", labels: ["detail": "What it is given", "host": "Leaves your environment", "source": "What it costs", "what": "Tool", "computer": "Environment", "title": "What"],
+                        always: "Always: Alpha may use Generate image from moss on \(computerName), whatever it is given", said: ["title", "what", "computer"], title: "Use MOSS Pictures?",
+                        line: "Alpha wants to spend money with Generate image from moss on \(computerName).", acts: ["detail", "host", "source"]))
     /// Claude Opus 5.6 refused for want of data retention, as the engine makes it (core/src/model-retention.ts).
     public static let modelRefusedCard = Card(id: "card_ret0001", kind: "change", session: "s_alpha", bot: "alpha", origin: "user",
              issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "e", count: 64),
@@ -538,8 +555,8 @@ public enum SampleData {
     public static let unlockCard: Card = {
         var c = accessCard(9, app: "", row: UnlockCards.row, access: "foreground")
         c.fields["title"] = .text("Unlock Delta?")
-        c.options = [CardOption(id: "unlock", kind: .approve, label: "Unlock"), CardOption(id: "no", kind: .deny, label: "Not now")]
-        c.say = .init(ask: "Unlock Delta?", labels: c.say?.labels ?? [:], always: nil, said: ["title", "computer"], title: "Unlock Delta?",
+        c.options = [CardOption(id: "unlock", kind: .approve, label: "Unlock once"), CardOption(id: "always", kind: .approve, label: "Always allow"), CardOption(id: "no", kind: .deny, label: "Not now")]
+        c.say = .init(ask: "Unlock Delta?", labels: c.say?.labels ?? [:], always: "Always allow counts for Alpha on Delta.", said: ["title", "computer"], title: "Unlock Delta?",
                       line: "Alpha needs Delta's screen, and it is locked. MOSS types your password and locks Delta again when Alpha is done.", acts: ["reason"])
         return c
     }()
@@ -946,6 +963,15 @@ public enum SampleData {
                     SettingsEntry(id: "browser.proxyAddress", section: "opensky", title: "Your proxy's address",
                         help: "Like http://192.168.1.5:3128 or socks5://proxy.example:1080. Saving an address turns it on. Empty: none.",
                         apps: ["moss", "moss-code"], kind: "text", value: .text("http://192.168.1.5:3128"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "opensky:unlock.who", section: "opensky", title: "May unlock this Mac",
+                        help: "You chose Always allow on their card. They unlock Studio without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+                        apps: ["moss", "moss-code"], kind: "choice",
+                        choices: [SettingChoice(value: .text("who"), title: "Juniper, Notes"), SettingChoice(value: .text("bot:juniper"), title: "Remove Juniper"), SettingChoice(value: .text("session:s_notes"), title: "Remove Notes")],
+                        value: .text("who"), belongs: .computer, change: .yes, asOf: studioAt),
+                    SettingsEntry(id: "opensky:unlock", section: "opensky", title: "Password to unlock this Mac",
+                        help: "Kept on Studio alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
+                        apps: ["moss", "moss-code"], kind: "choice", choices: [SettingChoice(value: .text("kept"), title: "Kept"), SettingChoice(value: .text("removed"), title: "Delete")],
+                        value: .text("kept"), belongs: .computer, change: .yes, asOf: studioAt),
                     accessEntry("foreground", "Your mouse and keyboard", "ask", studioAt),
                     accessEntry("browser-extension", "Your own browser", "ask", studioAt),
                     accessEntry("com.example.notebook", "Notebook", "always", studioAt),

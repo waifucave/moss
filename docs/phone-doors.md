@@ -102,6 +102,10 @@ These are open to a paired phone today and were not changed by the later doors:
   worktree of its own, held to what `agent.start` holds a phone to, and made on the environment that keeps the session. What an agent can do is read from
   `agent.backends` (`branches`: any finished answer, or the last one only; absent: it can't copy its conversation). The new session names the one it goes on
   from (`branchOf`), and stands under it in the list. An engine from before this refuses it, and the app shows its words.
+- Read the card an agent left as it ended its turn (`closing` in the session's view: where things stand and, with a question, up to four short answers),
+  and put it away (`session.putAway {id, card}`), done on the environment that keeps the session. An answer on it is no call of its own: the phone sends its
+  words as the person's message (`session.send`, signed as any). With a question it counts in `needsYou.questions`, and `session.openQuestions` doesn't
+  have it. An engine without it sends no `closing`.
 - What a coding session's message box does on the desktop, by the same calls: read what its agent takes after a `/`, whether a message joins the
   running turn, and the person's own messages still waiting (`session.offers {id}`, which changes nothing); take one of those back
   (`session.takeBack {id, seq}`) or send it now (`session.sendWaiting {id, seq}`); and make the conversation short (`session.compact {id}`). Each is done
@@ -198,8 +202,10 @@ does too, always on the environment it is linked to (none of these names another
   `tool.setAvailability`, `tool.takeBackRule`.
 - Private files: `reads.list`, `reads.deny`, `reads.remove`.
 - What MOSS's coding agent is told and noted: `coding.list`, `coding.get`, `coding.set`.
-- Unlocking an environment's screen: `unlock.about` (whether its card has a field for the password, and the key it is sealed to) and `unlock.enter`, sent
-  once on the live link before the card's own answer; the phone core seals the password to the environment it opens.
+- Unlocking an environment's screen: `unlock.about` (whether its card has a field for the password, whether "Always allow" can go without one, and the key it
+  is sealed to) and `unlock.enter`, sent once on the live link before the card's own answer; the phone core seals the password to the environment it opens.
+  Whether it is kept is the answer's to say, so the switch an older phone still shows keeps nothing. An older phone draws the three answers it is sent and asks
+  for the password with both yeses; with an older engine a phone draws that engine's two.
 - A bot at work on an environment's screen: `screen.bot` (what it does there, in which app, and the newest picture it took itself, made smaller; nothing is
   captured for it), `screen.take` (through the phone's own `screen.watch`: the bot's acts on that screen and its apps are refused and it is told) and
   `screen.giveBack`. The phone gone, or its watch ended, gives the screen back too. `screen_bot_changed` says what changed, without the picture.

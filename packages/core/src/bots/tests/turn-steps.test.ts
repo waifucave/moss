@@ -5,19 +5,20 @@ import { ANSWERED_MS, THINK_AGAIN_MS, TurnSteps } from "../turn-steps";
 
 function follow(records: { type: string; [k: string]: unknown }[] = [], running = false) {
   let at = 1_000;
-  const said: (string | null)[] = [];
+  const said: (string | null)[] = [], titles: string[] = [];
   let timers: { at: number; fn: () => void }[] = [];
-  const steps = new TurnSteps({ session: "b_cook", now: () => at, say: (t) => said.push(t), later: (ms, fn) => { const t = { at: at + ms, fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; } });
+  const steps = new TurnSteps({ session: "b_cook", now: () => at, say: (t, own) => { said.push(t); if (!own && t !== null) titles.push(t); }, later: (ms, fn) => { const t = { at: at + ms, fn }; timers.push(t); return () => { timers = timers.filter((x) => x !== t); }; } });
   const record = (r: { type: string; [k: string]: unknown }) => ({ seq: 1, sessionId: "b_cook", ts: at, ...r }) as unknown as SessionRecord;
   steps.begin(records.map(record), running);
   const start = () => steps.record(record({ type: "turn_started", origin: { kind: "user" } }));
   return {
-    said, start, timers: () => timers.length, close: () => steps.close(),
+    said, titles, start, timers: () => timers.length, close: () => steps.close(),
     wait: (ms: number) => { at += ms; const due = timers.filter((t) => t.at <= at); timers = timers.filter((t) => t.at > at); for (const t of due) t.fn(); },
     end: () => steps.record(record({ type: "turn_ended", end: { reason: "end_turn" } })),
     think: (title?: string) => steps.event({ type: "thinking_delta", threadId: "main", blockId: "b", phase: title === undefined ? "start" : "delta", ...(title === undefined ? {} : { title }) }),
     tool: (callId: string, name: string, args: unknown = {}, more: Record<string, unknown> = {}) => steps.event({ type: "tool_call", threadId: "main", callId, name, argsJson: JSON.stringify(args), ...more }),
     done: (callId: string) => steps.event({ type: "tool_result", threadId: "main", callId, output: "", isError: false }),
+    pricing: (callId: string, on: boolean) => steps.event({ type: "tool_pricing", threadId: "main", callId, on }),
     write: () => steps.event({ type: "assistant_delta", threadId: "main", delta: "Do" }),
     loads: (on: boolean) => steps.event({ type: "model_loads", threadId: "main", on }),
     bubble: () => steps.event({ type: "reply_bubble", text: "Done.\n\n", first: true }),
@@ -27,6 +28,27 @@ function follow(records: { type: string; [k: string]: unknown }[] = [], running 
 }
 
 describe("a bot's steps", () => {
+  test("while a call's price is asked for the line says so, and then what the call does", () => {
+    const f = follow();
+    f.start();
+    f.tool("1", "mcp__moss__GenerateImage");
+    f.pricing("1", true);
+    f.pricing("1", false);
+    f.pricing("other", true);
+    expect(f.said).toEqual(["Thinking", "Making a picture", "Asking what it costs", "Making a picture"]);
+  });
+
+  test("a title the model gives its own work is told apart from the list's words", () => {
+    const f = follow();
+    f.start();
+    f.think("Comparing two fares");
+    f.answer();
+    f.start();
+    f.tool("1", "Read", { file_path: "/w/notes.md" });
+    expect(f.said).toEqual(["Thinking", "Comparing two fares", null, "Thinking", "Reading notes.md"]);
+    expect(f.titles).toEqual(["Comparing two fares"]);
+  });
+
   test("a chat with Cook: thinking, the agents' models, the start, the answer", () => {
     const f = follow();
     f.start();
