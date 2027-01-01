@@ -106,6 +106,18 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
             ?: "The ${if (chat) "chat" else "session"} was created but the level couldn’t be applied. Your message hasn’t been sent."
         return applied
     }
+    /** A start was confirmed but the session is missing. A failed list read never releases the pending start. */
+    fun missing(listRead: Boolean, asked: Boolean): Boolean {
+        val gone = listRead && asked
+        errorText = when {
+            !listRead -> phoneText("Can't reach your environment.")
+            gone -> phoneText("That session isn't there any more.")
+            else -> phoneText("The session list hasn’t refreshed yet.")
+        }
+        if (gone) noted()
+        return gone
+    }
+
     /** The person goes on without the level, or without sending. */
     fun letGo() { permission = null; errorText = null }
     /** A new session in this one's folder, or a new chat. */

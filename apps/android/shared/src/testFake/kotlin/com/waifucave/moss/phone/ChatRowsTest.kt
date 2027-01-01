@@ -136,6 +136,25 @@ class ChatRowsTest {
         assertEquals(listOf(true, false), listOf(false, true).map { PermissionLevel.OWN_MODE_LINE in PermissionLevel.more(it) })
     }
 
+    @Test fun openingAMissingChatKeepsTheWordsAndNeverStartsItAgain() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.home, FakeEngineClient.Scenario.chats).still()
+        val engine = launch.client()
+        var starts = 0
+        val client = object : EngineClient by engine {
+            override suspend fun startSession(request: StartRequest): String { starts++; return "not-listed" }
+        }
+        compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Chat").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("new-prompt").performTextInput("Read the notes")
+        compose.onNodeWithContentDescription("Start and send").performClick()
+        compose.onNodeWithText("The session list hasn’t refreshed yet.").assertExists()
+        compose.onNodeWithText("Open created chat").performClick()
+        compose.onNodeWithText("That session isn't there any more.").assertExists()
+        compose.onNodeWithTag("new-prompt").assertTextContains("Read the notes")
+        compose.onNodeWithContentDescription("Start and send").assertIsEnabled()
+        assertEquals(1, starts)
+    }
+
     @Test fun theStartIsAChatOrInAFolder() {
         open(AppLaunch.Screen.home)
         fun here(says: String) = compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(says).fetchSemanticsNodes().isNotEmpty() }
