@@ -90,6 +90,7 @@ export const S = {
   nothingIn: (kind: string) => t("moss.shell.nothingIn", { kind }),
   get stillLooking() { return t("moss.shell.stillLooking"); },
   /** Environments that can't be asked now: what was said only there isn't among the results. */
+  get fileGone() { return t("moss.shell.fileGone"); },
   notSearched: (names: readonly string[]) => t("moss.shell.notSearched", { names: windowList(names, names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`) }),
   get keyClose() { return t("moss.shell.keyClose"); },
   get keyKind() { return t("moss.shell.keyKind"); },

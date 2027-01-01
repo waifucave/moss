@@ -176,6 +176,21 @@ describe("the search window", () => {
     expect(box()).toBeNull();
   });
 
+  test("an action the engine refuses says why in the window, and goes when the next one is taken", async () => {
+    let refuses = true;
+    await mount({ answers: { "session.organize": () => { if (refuses) throw new Error("session.organize: That session is on an environment that is off."); return {}; } } });
+    await key("k", mod());
+    const pin = async () => {
+      await key("Enter", { altKey: true });
+      await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Pin" })); await settle(20); });
+    };
+    await pin();
+    expect(box()!.querySelector("[role=alert]")?.textContent).toBe("That session is on an environment that is off.");
+    refuses = false;
+    await pin();
+    expect(box()!.querySelector("[role=alert]")).toBeNull();
+  });
+
   test("Tab turns what is typed into a new session's first message, in the window itself, and back", async () => {
     let words: { words: string; onWords(w: string): void } | undefined;
     COMPONENTS.New = ({ props }) => { words = props.compose as typeof words; return <textarea aria-label="message" value={words?.words} onChange={(e) => words!.onWords(e.target.value)} />; };

@@ -1337,6 +1337,17 @@ describe("a coding agent's finished plan", () => {
     expect(said).toEqual([[PLAN.callId, true, undefined]]);
   });
 
+  test("a level the engine doesn't take is said on the card; one left as it was at the app's question says nothing", async () => {
+    let why = "Fully automatic wasn't confirmed: nothing changed";
+    renderView({ items: [PLAN], planThen: "ask-risky", onAnswerPlan: async () => {}, onPlanLevel: async () => { throw new Error(why); } });
+    const pick = async () => { await press(/goes on with: Ask if risky/); await act(async () => void fireEvent.click(screen.getByRole("menuitemradio", { name: /edits allowed/ }))); };
+    await pick();
+    expect(screen.queryByRole("alert")).toBeNull();
+    why = "session.planThen: The session has ended.";
+    await pick();
+    expect(screen.getByRole("alert").textContent).toBe("The session has ended.");
+  });
+
   test("words go along with Keep planning and are never lost to Start; one that didn't go through can be pressed again", async () => {
     const said: unknown[] = [];
     renderView({ items: [PLAN], onAnswerPlan: async (...a: unknown[]) => { said.push(a); throw new Error("no"); } });
@@ -2068,7 +2079,7 @@ describe("reply files", () => {
 });
 
 test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
-  const onPin = mock(async (_seq: number, _on: boolean) => undefined);
+  const onPin = mock(async (_seq: number | readonly number[], _on: boolean) => undefined);
   const items = longConversation(4).map((item, i) => (item.kind === "bot" ? { ...item, seq: i } : item));
   const first = items.findIndex((i) => i.kind === "bot"), second = items.findIndex((i, n) => n > first && i.kind === "user");
   const last = items.findLastIndex((i, n) => n < second && i.kind === "bot");
@@ -2111,6 +2122,12 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   expect(ticks[0]!.getAttribute("aria-label")).toContain("pinned");
   fireEvent.click(container.querySelector(".cl-turns__mark")!);
   expect(onPin.mock.calls.at(-1)).toEqual([last, false]);
+  // Two pinned answers of one turn go by one press.
+  const more = items.toSpliced(last + 1, 0, { ...items[last]!, id: "more", seq: 900 } as never);
+  rerenderWith({ ...props, items: more, pinned: new Set([last, 900]) });
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls.at(-1) as unknown).toEqual([[last, 900], false]);
+  rerenderWith(props);
   rows[0]!.scrollIntoView = mock(() => {});
   fireEvent.click(ticks[0]!);
   expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
@@ -2126,7 +2143,7 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
 
 test("a finished answer has a pin: pressed it says so by itself, and a refusal stands under the answer in the engine's words", async () => {
   const items = [{ id: "u1", kind: "user", at: NOW, text: "Which?" }, { id: "b1", kind: "bot", at: NOW, text: "Oak.", seq: 7 }] as never;
-  const onPin = mock(async (_seq: number, _on: boolean): Promise<unknown> => { throw new Error("This session has 50 pinned answers already. Take one off first."); });
+  const onPin = mock(async (_seq: number | readonly number[], _on: boolean): Promise<unknown> => { throw new Error("This session has 50 pinned answers already. Take one off first."); });
   const { rerenderWith } = renderView({ items, onPin });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pin" })); });
   expect(onPin.mock.calls).toEqual([[7, true]]);

@@ -69,7 +69,7 @@ function useAwake(viewport: RefObject<HTMLDivElement | null>): boolean {
 export function TurnNavigator({ units, viewport, onJump, pinned, onPin }: {
   /** The session's pinned answers, and pinning one: a turn's mark is its answer's pin. */
   pinned?: ReadonlySet<number>;
-  onPin?: (seq: number, on: boolean) => Promise<unknown>;
+  onPin?: (seq: number | readonly number[], on: boolean) => Promise<unknown>;
   units: readonly Unit[];
   viewport: RefObject<HTMLDivElement | null>;
   onJump: () => void;
@@ -186,8 +186,9 @@ export function TurnNavigator({ units, viewport, onJump, pinned, onPin }: {
           </button>
 {onPin !== undefined && turn.said.length > 0 && <button type="button" className="cl-turns__mark" aria-label={pinsOf(turn).length > 0 ? S.unpin : S.pin} aria-pressed={pinsOf(turn).length > 0}
             onClick={() => {
+              // All of the turn's pins go by the one press.
               const on = pinsOf(turn);
-              for (const seq of on.length > 0 ? on : turn.said.slice(-1)) void onPin(seq, on.length === 0).catch(() => undefined);
+              void onPin(on.length > 1 ? on : on[0] ?? turn.said.at(-1)!, on.length === 0).catch(() => undefined);
             }}>
             <MossIcon name="pin" size={15} selected={pinsOf(turn).length > 0} />
           </button>}

@@ -975,6 +975,15 @@ describe("the one settings list (G1) on the door", () => {
     expect(asked).toEqual([]);
   });
 
+  test("every pin of one turn goes by one press", async () => {
+    const sent: unknown[] = [];
+    let presses = 1;
+    const { r } = route({ tree: { windowId: 1, pluginId: "moss/conversation" }, method: "session.pin", params: { id: "s1", seqs: [4, 9], on: false }, gesture: true, request: async (m: string, p: unknown) => { sent.push([m, p]); return { ok: true }; } });
+    r.takeGesture = () => presses-- > 0;
+    expect(await routeCall(r)).toEqual({ ok: true });
+    expect(sent).toEqual([["session.pin", { id: "s1", seq: 4, on: false }], ["session.pin", { id: "s1", seq: 9, on: false }]]);
+  });
+
   test("the local model fetched anew with no room for both takes the answer given in its row, and asks nothing about levels", async () => {
     for (const confirmed of [true, undefined]) {
       const p = { computer: "Studio", id: "model.localFiles", value: "again", ...(confirmed === undefined ? {} : { confirmed }) };

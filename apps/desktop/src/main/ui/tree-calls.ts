@@ -893,6 +893,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (no key press or click of the user's just before)`);
     throw r.refuse(`${r.method} goes only right after the user's own key press or click`);
   }
+  // Every pin of one turn, taken off by its one press.
+  if (r.method === "session.pin" && Array.isArray(obj(r.params).seqs)) {
+    const { id, seqs, on } = obj(r.params) as { id?: unknown; seqs: unknown[]; on?: unknown };
+    for (const seq of seqs.slice(0, 100)) await r.request("session.pin", { id, seq, on });
+    return { ok: true };
+  }
   if (r.method === "ui.set") {
     const shape = uiSetShape(r.params);
     if (shape === "lists") {
