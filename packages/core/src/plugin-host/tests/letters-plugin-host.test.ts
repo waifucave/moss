@@ -230,7 +230,8 @@ describe.skipIf(process.platform === "win32")("Letters, a plugin that keeps an i
       expect(news(extra)).toEqual(["began", "ended"]);
       writeFileSync(join(letters, "names.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(letters, "names.json"), "utf8")), [extra]: "robin" }));
       post("off.json", { to: "robin", from: "Pen pal", text: "Are you there?" });
-      await until(() => existsSync(join(letters, "failed")), 10_000, "the refusal");
+      // (The file is there a moment before its words are.)
+      await until(() => existsSync(join(letters, "failed")) && readFileSync(join(letters, "failed"), "utf8") !== "", 10_000, "the refusal");
       expect(readFileSync(join(letters, "failed"), "utf8")).toBe(`${extra} has letters turned off, so nothing was sent`);
       expect(inputs(extra)).toEqual([]);
       for (const f of ["failed", join("in", "off.json")]) rmSync(join(letters, f));
