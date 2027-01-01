@@ -8,7 +8,7 @@ import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { forgetUnsent } from "../client/unsent";
-import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, MAX_PICTURE_BYTES, writtenPath, lastAnswer } from "../client/entry";
+import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, MAX_PICTURE_BYTES, writtenPath, lastAnswer, readLastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(() => { cleanup(); forgetUnsent(); });
@@ -777,7 +777,7 @@ describe("the composer entry", () => {
     let refuse = false;
     const { core } = await mount(CODING, { calls: {
       "session.context": () => null,
-      "session.branches": () => ({ current: "main", branches: [{ name: "main" }, { name: "fix-tabs" }, { name: "lane", elsewhere: true }] }),
+      "session.branches": () => ({ current: "main", branches: [{ name: "main" }, { name: "fix-tabs" }, { name: "lane", elsewhere: true }, ...Array.from({ length: 200 }, (_, i) => ({ name: `topic-${i}` }))] }),
       "session.switchBranch": ({ branch }: { branch: string }) => { if (refuse) throw new Error("An agent works in that folder."); return { branch }; },
     } as never });
     const open = async () => {
@@ -787,6 +787,7 @@ describe("the composer entry", () => {
     };
     const asked = () => core.calls.filter((c) => c.method === "session.switchBranch").map((c) => c.params);
     await open();
+    expect(screen.getByText(/Only some matches/)).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: "main" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: /^lane/ }));
     expect(asked()).toEqual([]);
@@ -1174,6 +1175,14 @@ describe("the composer entry", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
+    test("the folder menu says when only a page of a large folder was loaded", async () => {
+      const folders = Array.from({ length: 200 }, (_, i) => ({ token: `f${i}`, name: `Folder ${i}` }));
+      await mount({ ...CODING, computer: "Laptop" }, { commands: [], computers: [STUDIO, { ...STUDIO, name: "Laptop", device: "dev-laptop", link: "lan" }] as never, calls: calls({ folders: [] }, { "agent.folders": () => ({ home: true, folders, more: true }) }) });
+      await type("/add-dir");
+      await tick(() => { fireEvent.keyDown(document.querySelector("textarea")!, { key: "Enter" }); });
+      expect(screen.getByText(/Only some folders were loaded/)).toBeTruthy();
+    });
+
     test("memory opens the coding agent's page, for MOSS's own agent alone", async () => {
       let opened = 0;
       const has = async (backend: string) => {
@@ -1528,8 +1537,9 @@ describe("the composer entry", () => {
       expect(screen.getByText("Write the new name after /rename.")).toBeTruthy();
       await type("/rename " + "a".repeat(199) + "🎉");
       await enter();
-      // The name is cut between characters, never through one.
-      expect(did[1]).toEqual(["organize", { id: "code-1", edit: { title: "a".repeat(199) } }]);
+      expect(did).toHaveLength(1);
+      expect(box().value).toBe("/rename " + "a".repeat(199) + "🎉");
+      expect(screen.getByText(/limit is 200 characters/)).toBeTruthy();
     });
 
     test("every command given words it doesn't take, in Japanese, sends nothing and loses none of them", async () => {
@@ -1565,6 +1575,22 @@ describe("the composer entry", () => {
       await enter();
       expect(did).toEqual([["organize", { id: "code-1", edit: { title: "The big one" } }], ["export", { id: "code-1" }]]);
     });
+  });
+
+  test("copy looks past full pages in a 50,000-event chat and reports a bounded search honestly", async () => {
+    let pages = 0;
+    const read = async ({ before = 50_000, limit }: { before?: number; limit: number }) => {
+      pages++;
+      return { hasMore: before > limit, events: Array.from({ length: limit }, (_, i) => {
+        const seq = before - limit + i;
+        return seq === 49_399 ? { seq, type: "assistant_message", text: "Last answer" } : { seq, type: "tool_call" };
+      }) };
+    };
+    expect(await readLastAnswer(read)).toBe("Last answer");
+    expect(pages).toBe(4);
+    pages = 0;
+    await expect(readLastAnswer(p => read({ ...p, before: p.before ?? 40_000 }))).rejects.toThrow(/whole conversation/);
+    expect(pages).toBe(10);
   });
 
   test("the last answer is the newest thing the agent said", () => {

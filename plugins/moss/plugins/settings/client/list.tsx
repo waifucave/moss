@@ -49,11 +49,11 @@ export const PICK_SHOWN = 12;
 /** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
 function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string | null) => void; children: (now: string, change: ReactNode) => ReactNode }) {
   const [read, setAll] = useState<ListedChoice[] | undefined>(undefined);
+  /** Why the list couldn't be read: it is read again at the next press on Change. */
+  const [unread, setUnread] = useState<string>();
   /** The list isn't all there is: what is typed may be taken as it stands. */
   const [more, setMore] = useState(false);
   const [reset, setReset] = useState(false);
-  /** The list couldn't be read: it is read again at the next press on Change. */
-  const [lost, setLost] = useState(0);
   const [tries, setTries] = useState(0);
   // The entry's own choices, or the list it names.
   const all: ListedChoice[] | undefined = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
@@ -68,7 +68,9 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
     setMore(false);
     if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : choiceWords(entry.id, row))); setMore(c.more === true); setReset(c.reset === true); setLost(0); } }, () => { if (live) { setAll((was) => was ?? []); setLost((n) => n + 1); } });
+    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : choiceWords(entry.id, row))); setMore(c.more === true); setReset(c.reset === true); setUnread(undefined); } }, (err: unknown) => {
+      if (live) { setAll([]); setUnread(refusal(err) ?? S.choicesUnread); }
+    });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom, tries]);
   const value = typeof entry.value === "string" ? entry.value : "";
@@ -86,12 +88,12 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   return (
     <>
       {children(now, (
-        <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); if (!open && lost > 0) setTries((n) => n + 1); }}>{open ? S.cancel : S.change}</button>
+        <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); if (!open && unread !== undefined) setTries((n) => n + 1); }}>{open ? S.cancel : S.change}</button>
       ))}
       {open ? (
         <div className="cl-settings__pick" ref={list} data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
           {reset && value !== "" && <button type="button" className="cl-settings__pick-option" data-pick-reset disabled={busy} onClick={() => { setOpen(false); onPick(null); }}>{S.pickReset}</button>}
-          {(all ?? []).length === 0 && !more && !reset ? <p className="cl-settings__note">{lost > 0 ? S.notRead(entry.title) : entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
+          {unread ? <p className="cl-settings__note" role="alert">{unread}</p> : (all ?? []).length === 0 && !more && !reset ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
             <>
               <label className="cl-settings__search">
                 <IconSearch />
@@ -356,6 +358,7 @@ export function EnvironmentPage({ env, door, app, onBack }: { env: ListedEnviron
   }
   return (
     <SubPage title={env.computer} onBack={onBack}>
+      {env.entries.some(e => e.id === "settings.partial") && <p role="status" className="cl-settings__note">{S.copyLimited}</p>}
       {groups.size === 0 ? <p className="cl-settings__note">{S.environmentNone}</p> : null}
       {[...groups].map(([title, entries]) => (
         <section key={title} aria-label={title}>

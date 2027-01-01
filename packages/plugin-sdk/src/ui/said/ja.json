@@ -1010,6 +1010,7 @@
     "moss.kit.said.thereIsNoSettingOn": "{b}に{a}という設定はありません",
     "moss.kit.said.onlyThePersonCanTurnOn": "報告をオンにできるのは、設定を操作する本人だけです。",
     "moss.kit.said.chooseASecretField": "シークレットの項目を選んでください。",
+    "moss.kit.said.tooManyAppearanceChoices": "選択肢が10,000件を超えています。一部のプラグインを無効にして数を減らしてください。",
     "moss.kit.said.theLevelChangedReadItAgain": "レベルが変更されています。引き上げる前に、もう一度確認してください。",
     "moss.kit.said.thereIsNoChoiceList": "{a}という選択肢の一覧はありません",
     "moss.kit.said.thatConversationDidntCome": "会話が届きませんでした。",

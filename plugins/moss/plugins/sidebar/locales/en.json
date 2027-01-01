@@ -74,6 +74,7 @@
     "moss.sidebar.toTop": "Move to top level",
     "moss.sidebar.notNested": "The session wasn't put there.",
     "moss.sidebar.searchSessions": "Search sessions",
+    "moss.sidebar.sessionsLimited": "Only some sessions are shown. Type more to narrow the results.",
     "moss.sidebar.noSuchSession": "No session by that name",
     "moss.sidebar.noFolder": "No folder",
     "moss.sidebar.search": "Search",

@@ -36,8 +36,8 @@ export function OutsideList({ opener, beside, looking, rows, failed, onOpen, onC
   const [, setThere] = useState(false);
   useLayoutEffect(() => { opener.current?.scrollIntoView?.({ block: "nearest" }); setThere(true); }, [opener]);
   if (opener.current === null) return null;
-  const found = sessionsFound(rows, words, (r) => `${r.folder} ${r.agent ?? ""}`);
-  const note = [looking ? S.looking : rows.length === 0 ? (failed.length === 0 ? S.noneOutside : "") : found.length === 0 ? S.noSuchSession : "", failed.length > 0 ? S.notAsked(failed) : ""].filter((x) => x !== "").join(" ");
+  const { rows: found, limited } = sessionsFound(rows, words, (r) => `${r.folder} ${r.agent ?? ""}`);
+  const note = [looking ? S.looking : rows.length === 0 ? (failed.length === 0 ? S.noneOutside : "") : found.length === 0 ? S.noSuchSession : limited ? S.sessionsLimited : "", failed.length > 0 ? S.notAsked(failed) : ""].filter((x) => x !== "").join(" ");
   return (
     <MenuPlace opener={opener} beside=".cl-sidebar__find" width={beside ? 520 : 296} over={beside} past={beside} size={found.length + note.length}>
       <ChoiceMenu label={S.outside} side="start" place="below" opener={opener} onClose={onClose}

@@ -88,6 +88,15 @@ describe("the pickers' door", () => {
     expect(((await routePick(many.r)) as { grants: unknown[] }).grants).toHaveLength(2);
   });
 
+  test("a 30,000-file selection or drop explains the limit before granting a partial set", async () => {
+    const { routeDrop } = await import("../src/main/ui/file-grants");
+    const paths = Array<string>(30_000).fill(video);
+    const t = route({ paths, params: { multiple: true } });
+    await expect(routePick(t.r)).rejects.toThrow(/64 files/);
+    expect(await routeDrop({ ...t.r, paths })).toEqual({ grants: [], refused: "Choose up to 64 files at a time." });
+    expect(t.registered).toHaveLength(0);
+  });
+
   test("a cancelled dialog is no grant", async () => {
     const t = route({ paths: [] });
     expect(await routePick(t.r)).toEqual({ cancelled: true });

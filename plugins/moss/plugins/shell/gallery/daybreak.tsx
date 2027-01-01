@@ -13,7 +13,9 @@ export const guideStories: Story[] = (["bot", "code"] as const).flatMap(app =>
         // During a shoot load only the guide being photographed, after the
         // interactive gallery checks have finished with keyboard focus.
         const shooting = new URLSearchParams(globalThis.location?.search).has("shoot");
-        return <iframe className="guide-frame" loading="lazy" title={title} data-source={source} src={shooting ? undefined : source} />;
+        // The shooter assigns src itself. Don't also defer that navigation to
+        // a viewport intersection on a long page of changing story heights.
+        return <iframe className="guide-frame" loading={shooting ? "eager" : "lazy"} title={title} data-source={source} src={shooting ? undefined : source} />;
       },
     };
   }));

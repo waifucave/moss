@@ -315,7 +315,11 @@ describe("CI on a merge-queue group", () => {
     // A job keyed to an area the outputs leave out reads an empty string, is skipped every time, and the gate passes.
     const outputs = ci.jobs.changes?.outputs ?? {};
     // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read, and an own run's outputs.
-    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped", "left_to", "repeats", "covered"].sort());
+    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS, "screen_tests", "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped", "left_to", "repeats", "covered"].sort());
+    expect(ci.jobs.macos?.steps).toContainEqual(expect.objectContaining({
+      if: "needs.changes.outputs.screen_tests == 'true' && contains(matrix.parts, 'scripts')",
+      run: "swift test --package-path native/screen/macos",
+    }));
     // (who has tested a landing's very content is another step's answer: scripts/ci/proven.test.ts)
     for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.${name === "covered" ? "beside" : ["left_to", "repeats"].includes(name) ? "asked" : "areas"}.outputs.${name} }}`);
   });
@@ -602,7 +606,7 @@ describe("the path-to-area map", () => {
     { name: "the phone core (lane PC, when it lands)", files: ["native/phone-core/src/lib.rs", "native/phone-core/Cargo.toml"], areas: ["scripts"], units: [] },
     { name: "the native helpers", files: ["native/sandbox/windows-probe.cs", "native/input/macos/Package.swift", "native/link-sidecar/src/main.rs"], areas: ["scripts"], units: [] },
     // The macOS installer, the daemon and the packages carry the screen helper's app, built with the daemon.
-    { name: "the screen helper's app", files: ["native/screen/macos/Package.swift", "native/screen/README.md"], areas: ["daemon", "packages", "installers", "scripts"], units: [] },
+    { name: "the screen helper's app", files: ["native/screen/macos/Package.swift", "native/screen/README.md"], areas: ["daemon", "packages", "installers", "scripts", "scriptsmac"], units: [] },
     { name: "the link sidecar", files: ["native/link/src/main.rs"], areas: ["packages", "link"], units: [] },
     { name: "the cross-computer mount launcher", files: ["native/mount/src/linux/mod.rs", "native/mount/Cargo.toml"], areas: ["packages", "scripts", "mount"], units: [] },
     { name: "the macOS mount helper", files: ["native/mount/macos/main.go", "native/mount/macos/go.mod"], areas: ["installers", "packages", "scripts", "mount"], units: [] },

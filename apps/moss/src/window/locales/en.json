@@ -861,6 +861,8 @@
     "moss.bots.pages.ahead": "This MOSS (release {release}) is newer than the engine; asking the engine to switch to it…",
     "moss.bots.pages.behind": "MOSS needs release {version} to talk to this engine.",
     "moss.bots.pages.folder": "A folder can't go into a message. Its files can.",
+    "moss.bots.attach.batchLimit": "Nothing was attached. Choose up to {limit} items at a time.",
+    "moss.bots.report.shortened": "Only the beginning is shown.",
     "moss.bots.pages.wordsInBox": "{why} Your words are in the box.",
     "moss.bots.pages.pictureLimit": "A message can carry at most {limit} pictures.",
     "moss.bots.pages.imageRetry": "“{name}” can’t go along now. Press Send again to send your words alone.",

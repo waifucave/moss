@@ -75,6 +75,7 @@ export const S = {
   get toTop() { return t("moss.sidebar.toTop"); },
   get notNested() { return t("moss.sidebar.notNested"); },
   get searchSessions() { return t("moss.sidebar.searchSessions"); },
+  get sessionsLimited() { return t("moss.sidebar.sessionsLimited"); },
   get noSuchSession() { return t("moss.sidebar.noSuchSession"); },
   get noFolder() { return t("moss.sidebar.noFolder"); },
   get search() { return t("moss.sidebar.search"); },

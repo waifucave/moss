@@ -504,7 +504,7 @@ describe("the rows", () => {
     const open = () => document.querySelector<HTMLElement>("[data-item='model.default'] [data-pick-open]")!;
     fireEvent.click(open());
     await settle();
-    expect(document.querySelector("[data-pick='model.default']")!.textContent).toBe(S.notRead("Default model"));
+    expect(document.querySelector("[data-pick='model.default']")!.textContent).toBe(S.choicesUnread);
     fireEvent.click(open());
     there = true;
     fireEvent.click(open());
@@ -738,6 +738,14 @@ describe("devices", () => {
     expect(of("device.rename")).toEqual([{ id: "d3", name: "Pocket" }]);
   });
 
+  test("partial settings lists announce which environment is affected", () => {
+    const partial = entry("settings.partial", { kind: "state", change: "no" });
+    mount("devices", { entries: [partial, ...ENTRIES], others: [{ ...laptop, entries: [partial, ...laptop.entries] }] });
+    expect(screen.getByText("This list is too long to show every setting.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Laptop's settings" }));
+    expect(screen.getByText(/Some settings are missing from this copy/)).toBeTruthy();
+  });
+
   test("another environment that is on opens its own settings, and a change goes to it; one that is off has none", async () => {
     const { of } = mount("devices", { others: [laptop] });
     fireEvent.click(screen.getByRole("button", { name: "Laptop's settings" }));
@@ -750,6 +758,14 @@ describe("devices", () => {
     mount("devices", { others: [{ ...laptop, online: false }] });
     expect(screen.queryByRole("button", { name: "Laptop's settings" })).toBeNull();
   });
+});
+
+test("a list that could not be loaded shows its limit instead of an empty search", async () => {
+  const why = "This list has more than 10,000 choices. Disable some plugins to shorten it.";
+  mount("models", { entries: [entry("model.default", { kind: "choice", choicesFrom: "models" })], answers: { "settings.choices": () => { throw new Error(why); } } });
+  await settle();
+  fireEvent.click(document.querySelector<HTMLButtonElement>("[data-pick-open]")!);
+  expect(screen.getByRole("alert").textContent).toBe(why);
 });
 
 test("beside a list that isn't complete what he typed can be taken; one that is complete offers only what is on it; a value that isn't on it is shown as it is", async () => {

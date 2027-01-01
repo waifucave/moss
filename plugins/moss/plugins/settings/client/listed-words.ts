@@ -53,6 +53,8 @@ export const leftAsItWas = (err: unknown): boolean => /wasn't confirmed: nothing
 
 export function refusal(err: unknown): string | undefined {
   const said = err instanceof Error ? err.message : "";
+  const tooMany = "This list has more than 10,000 choices. Disable some plugins to shorten it.";
+  if (said.endsWith(tooMany)) return saidWords(tooMany);
   const key = REFUSALS.find((k) => said.includes(en.strings[k]));
   if (key !== undefined) return windowText(key);
   // Any other whole sentence of the engine's says why better than the row could; what isn't one (a code, a fragment) stays out.

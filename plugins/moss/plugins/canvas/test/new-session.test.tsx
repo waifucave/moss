@@ -459,6 +459,16 @@ describe("the new session page", () => {
     expect(screen.queryByRole("menuitem", { name: "Open a folder" })).toBeNull();
   });
 
+  test("a partial folder list says what the search can reach", async () => {
+    const folders = Array.from({ length: 200 }, (_, i) => ({ token: `folder-${i}`, name: `Topic ${i}` }));
+    show(door({ "agent.folders": (p) => p.at ? OPENED[p.at] : { ...HOME, folders, more: true } }));
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Folders/ }));
+    expect(await screen.findByText(/Only some folders were loaded/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search folders" }), { target: { value: "Topic 199" } });
+    expect(screen.getByRole("menuitem", { name: "Topic 199" })).toBeTruthy();
+  });
+
   test("folders open one inside the other, each chosen as it opens", async () => {
     show(door());
     fireEvent.click(await pill(/^Folder: web-app/));

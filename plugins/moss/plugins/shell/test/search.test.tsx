@@ -294,6 +294,18 @@ describe("the search window", () => {
     expect(rows()).toEqual(["chart.png"]);
   });
 
+  test("a limited search and a first library page are marked even when no session matched", async () => {
+    PACE.typedMs = 1;
+    const items = Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, name: `lantern-${i}.png`, kind: "picture", at: i, computer: "Studio" }));
+    await mount({ answers: {
+      "session.search": () => ({ hits: [], old: [], reading: false, cut: true }),
+      "library.list": () => ({ items, more: true, asking: false }),
+    }, entries: [entry("moss/library", "main", "Library", "library")] });
+    await key("k", mod()); await type("lantern", 30);
+    expect(screen.getByText("Some older messages weren’t searched.")).toBeTruthy();
+    expect(screen.getByText(/Only some matches/)).toBeTruthy();
+  });
+
   test("environments that couldn't be asked are named under what was found", async () => {
     PACE.typedMs = 1;
     await mount({ answers: { "session.search": () => ({ hits: [], old: [], reading: false, cut: false, away: ["Laptop", "Studio"] }) } });

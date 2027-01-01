@@ -18,6 +18,13 @@ const file = (name: string, body: string | Buffer = name.endsWith(".png") ? PNG 
 const sized = (name: string, bytes: number): string => { const p = file(name, PNG); truncateSync(p, bytes); return p; };
 
 describe("the store of picked attachments", () => {
+  test("an oversized batch leaves the current draft intact and says how many to choose", async () => {
+    const a = new PickedAttachments();
+    const first = a.take(file("draft.txt"))!;
+    const batch = Array<string>(30_000).fill(join(dir, "more.txt"));
+    expect(await a.takeDrop(batch, async () => undefined, () => undefined)).toEqual({ why: "Nothing was attached. Choose up to 20 items at a time." });
+    expect([...a.files.keys()]).toEqual([first.id]);
+  });
   test("eight clipboard pictures are kept in order, and a ninth gets a reason", async () => {
     const files = Array.from({ length: 9 }, (_, i) => new File([new Uint8Array([i])], i + ".png", { type: "image/png" }));
     const parts = await readDrop(files.slice(0, 8), () => "");
