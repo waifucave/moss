@@ -8,7 +8,7 @@ name: iOS apps on the real engine
 #
 # In parts since 2026-12-24 (two jobs of about 55 minutes, each of which built the core and the link for itself): the core's three slices, the link and
 # the client's tests start at once; the apps are built once, beside the binding's rows and the Release builds; then each hosted part has a Mac and an
-# engine of its own. At most five Macs at a time. What is built once is handed on as this run's artifacts.
+# engine of its own. At most seven Macs at a time. What is built once is handed on as this run's artifacts.
 on:
   push:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
@@ -264,9 +264,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One part to a Mac. (`only: page` starts that one alone.)
+        # One part to a Mac. (`only: page` starts the two with a bot's character alone. Each pairs its own phone: the row of the connector's page does that. A row that is added runs in the first of them.)
         include: >-
-          ${{ fromJSON(inputs.only == 'page' && '[{"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "results": "page character"}]' || '[{"part": "moss", "name": "MOSS", "results": "moss"}, {"part": "timing", "name": "MOSS, the way back", "results": "timing"}, {"part": "again", "name": "MOSS, installed again", "results": "again1 again2"}, {"part": "code", "name": "MOSS Code", "results": "code"}, {"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "results": "page character"}]') }}
+          ${{ fromJSON(inputs.only == 'page' && '[{"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests -skip-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}, {"part": "long", "name": "MOSS, a long chat under a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}]' || '[{"part": "moss", "name": "MOSS", "results": "moss"}, {"part": "timing", "name": "MOSS, the way back", "results": "timing"}, {"part": "again", "name": "MOSS, installed again", "results": "again1 again2"}, {"part": "code", "name": "MOSS Code", "results": "code"}, {"part": "page", "name": "MOSS, a connector''s page and a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests -skip-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}, {"part": "long", "name": "MOSS, a long chat under a bot''s character", "rows": "-only-testing:MOSSPageUITests/CharacterOnEngineUITests/testALongChatIsReadBackUnderHer", "results": "page character"}]') }}
     steps:
       - *checkout
       - *xcode
@@ -312,7 +312,7 @@ jobs:
         env:
           MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
         run: |
-          nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts ${{ matrix.part == 'page' && '--character' || '' }} --control-port 8790 --bind 127.0.0.1:47811 > "$RUNNER_TEMP/engine.log" 2>&1 &
+          nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts ${{ (matrix.part == 'page' || matrix.part == 'long') && '--character' || '' }} --control-port 8790 --bind 127.0.0.1:47811 > "$RUNNER_TEMP/engine.log" 2>&1 &
           for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/engine.log"
           grep -q "engine ready" "$RUNNER_TEMP/engine.log"
@@ -368,7 +368,7 @@ jobs:
           xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSCodeEngineTests_*.xctestrun)" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
       # The app a person runs, driven from outside: the page's button takes a touch.
       - name: A bot's message with a connector's page, drawn and used (UI test)
-        if: matrix.part == 'page'
+        if: matrix.part == 'page' || matrix.part == 'long'
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
@@ -382,13 +382,13 @@ jobs:
           exit "$status"
       # The same app, paired by the row before, with a bot that has the repository's figure.
       - name: A bot's character at the top of its chat (UI test)
-        if: matrix.part == 'page'
+        if: matrix.part == 'page' || matrix.part == 'long'
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
           # (Said as it comes: a job cut at its limit still shows how far the rows were.)
           set +e
-          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" -only-testing:MOSSPageUITests/CharacterOnEngineUITests -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/character.xcresult" 2>&1 | tee "$RUNNER_TEMP/character.log" | grep --line-buffered -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " | grep --line-buffered -oE "^.{1,400}"
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSPageUITests_*.xctestrun)" ${{ matrix.rows }} -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/character.xcresult" 2>&1 | tee "$RUNNER_TEMP/character.log" | grep --line-buffered -E "Test Case|error:|skipped|Executed|TEST (SUCC|FAIL)|IW " | grep --line-buffered -oE "^.{1,400}"
           status=${PIPESTATUS[0]}
           set -e
           echo "How far she came:"; xcrun simctl spawn "$SIM" log show --style compact --last 50m --predicate 'subsystem == "com.waifucave.moss.ios" AND (category == "character" OR category == "chat")' 2>&1 | cut -c1-320 | tail -160 || true
