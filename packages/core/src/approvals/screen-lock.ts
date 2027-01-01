@@ -260,7 +260,7 @@ export class ScreenLock {
     delete w.question;
     delete w.cardId;
     delete w.typed;
-    if (how === "once" || how === "always") { this.#opening ??= this.#open(w, how, typed).finally(() => { this.#opening = undefined; }); return; }
+    if (how === "once" || how === "always") { this.#start(w, how, typed); return; }
     // The card ended without an answer (the engine is stopping, its conversation is gone): the person can still unlock it themselves.
     if (how === undefined) { w.tell = true; for (const c of [...w.calls]) c(undefined); return; }
     this.#declined.add(w.who.session);
@@ -268,11 +268,19 @@ export class ScreenLock {
     this.#o.display.forget(w.who.session);
   }
 
+  /** One after the other. An answer that comes while it is being opened for somebody else counts after that: it may still be closed, and "Always allow" is kept. */
+  #start(w: Waiting, how: "once" | "always", typed: boolean): void {
+    if (this.#opening !== undefined) { void this.#opening.then(() => { if (how === "always" ? this.#isHere(w) : this.#waiting.get(w.who.session) === w) this.#start(w, how, typed); }); return; }
+    this.#opening = this.#open(w, how, typed).finally(() => { this.#opening = undefined; });
+  }
+  /** Its conversation still waits, or the screen was opened for it. */
+  #isHere(w: Waiting): boolean { return this.#waiting.get(w.who.session) === w || this.#users.has(w.who.session); }
+
   /** On the person's answer: once, with what they typed on that card and nothing else; always, with that or, where none was typed, with the kept one. */
   async #open(w: Waiting, how: "once" | "always", typed: boolean): Promise<void> {
     const end = how === "once" && !typed ? "none" : await this.#run(how === "once" ? "typed" : typed ? "typed-and-keep" : "kept");
     // It counts once the password is kept: without one there is nothing to open it with.
-    if (how === "always" && end !== "wrong" && end !== "none" && (await this.#o.opener!.kept().catch(() => undefined)) === true) {
+    if (how === "always" && end !== "wrong" && end !== "none" && (await this.#o.opener!.kept().catch(() => undefined)) === true && this.#isHere(w)) {
       this.#o.always?.give(w.who, w.who.named ?? this.#o.called?.(w.who) ?? this.#o.named?.(w.who) ?? w.who.agent ?? "");
       this.#byItself.add(w.who.session);
     }

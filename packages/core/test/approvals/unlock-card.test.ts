@@ -392,6 +392,26 @@ describe("\"Always allow\"", () => {
     expect(mac.steps).toEqual(["unlock kept"]);
   });
 
+  test("an \"Always allow\" pressed while the screen is being opened for another is kept too; one of a session deleted meanwhile isn't", async () => {
+    const mac = new FakeMac(), e = environment("Delta", mac), beta: AccessAsker = { session: "s_beta", bot: "beta", waits: false };
+    await e.lock.ready(APP, bot);
+    await e.lock.ready(APP, beta);
+    await e.enter(e.cards[0]!, PASSWORD);
+    // The second answer comes while the first one's opening goes on.
+    let second: Promise<void> | undefined;
+    mac.meanwhile = () => { mac.meanwhile = undefined; second = e.answer(e.cards[1]!, "always"); };
+    await e.answer(e.cards[0]!, "always");
+    await second;
+    await settle();
+    expect([mac.locked, e.listed().map((h) => h.holder)]).toEqual([false, ["bot:alpha", "bot:beta"]]);
+    const gone = new FakeMac(), d = environment("Delta", gone);
+    await d.lock.ready(APP, agent);
+    await d.enter(d.cards[0]!, PASSWORD);
+    gone.meanwhile = () => d.lock.sessionEnded("s_code");
+    await d.answer(d.cards[0]!, "always");
+    expect(d.always.list()).toEqual([]);
+  });
+
   test("taken away: that bot has its card again, and the password goes with the last one", async () => {
     const { mac, e } = await given();
     await e.lock.ready(APP, { session: "s_beta", bot: "beta", waits: false });
