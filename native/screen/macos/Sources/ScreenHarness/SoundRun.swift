@@ -100,14 +100,26 @@ enum SoundRun {
             check("only_a_browser", !after.contains { $0 < 0 } && others.isEmpty && listed.contains("Electron"), "heard \(after) ms after it was in everything, -1 for not, -2 for lost again; others in it \(others.sorted()); listed \(listed)")
         }
         // An app that another program started itself, and not macOS: how it is then is macOS's affair, and only said here.
-        end("com.example.second-tone")
-        let child = Process()
-        child.executableURL = Fixture.program(second)
-        child.arguments = ["tone", "1000", me]
-        try? child.run()
-        want([["n": 12, "kbps": 96, "from": "app", "app": "com.example.second-tone"]])
-        row("an_app_started_by_another_program", "\(ear.hears(12, after: 4).sorted()), listed \(names())")
-        child.terminate()
+        var began: [String] = []
+        for time in 0..<4 {
+            end("com.example.second-tone")
+            usleep(1_500_000)
+            let child = Process(), all = 40 + time * 2, one = all + 1
+            child.executableURL = Fixture.program(second)
+            child.arguments = ["tone", "1000", me]
+            // Every other time it is asked for before it is there.
+            let wanted: [[String: Any]] = [["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.example.second-tone"]]
+            if time % 2 == 0 { want(wanted) }
+            try? child.run()
+            if time % 2 == 1 { usleep(1_500_000); want(wanted) }
+            let from = Date()
+            while !ear.hears(all, after: 0.1).contains("second"), Date().timeIntervalSince(from) < 8 {}
+            let there = ear.last(all).contains("second"), since = Date()
+            while ear.last(one) != ["second"], Date().timeIntervalSince(since) < 8 { _ = ear.hears(one, after: 0.1) }
+            began.append("\(there ? "" : "not in everything, ")\(ear.last(one) == ["second"] ? "heard after \(Int(Date().timeIntervalSince(since) * 1000)) ms" : "silent")")
+            child.terminate()
+        }
+        row("an_app_started_by_another_program", "\(began)")
         want([])
         let none = ear.hears(9, after: 1.5).union(ear.last(12))
         check("none", none.isEmpty, "\(none.sorted())")
