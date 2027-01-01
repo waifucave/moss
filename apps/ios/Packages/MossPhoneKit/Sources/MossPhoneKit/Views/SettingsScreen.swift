@@ -654,7 +654,7 @@ struct SettingEntryRow: View {
     private var hereLine: String? { entry.change == .here ? entry.hereLine : nil }
     private var errorText: String? { model.error(for: entry) }
     /// The local model's download says where it stands in a sentence: under its label, whole.
-    private var saysItsState: Bool { entry.id == "model.localFiles" }
+    private var saysItsState: Bool { entry.id == "model.localFiles" || entry.id == "opensky:unlock.who" }
     /// An address, and what stands over it: beside their labels a phone would cut both.
     private var ownLine: Bool { entry.id == "coding.startLevel" || entry.id == "browser.proxy" || entry.id == "browser.proxyAddress" }
 

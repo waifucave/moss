@@ -805,8 +805,8 @@ internal fun SettingEntryRow(
     val editable = model.canEdit(entry)
     val hereLine = if (entry.change == SettingChange.here) entry.hereLine else null
     val errorText = model.error(entry)
-    // The local model's download says where it stands in a sentence: under its label, whole, as large text has it.
-    val largeText = LocalDensity.current.fontScale >= 1.5f || entry.id == "model.localFiles"
+    // The local model's download says where it stands in a sentence, and who may unlock a Mac is a list of names: under its label, whole, as large text has it.
+    val largeText = LocalDensity.current.fontScale >= 1.5f || entry.id == "model.localFiles" || entry.id == "opensky:unlock.who"
 
     Column(
         Modifier
