@@ -164,16 +164,26 @@ final class CodeHuntUITests: XCTestCase {
     }
 
     func testARefusedProjectMessageKeepsTheDraft() {
-        _ = openProject(["-workspaceRefused"])
+        let bar = openProject(["-workspaceRefused"])
         let field = app.descendants(matching: .any)["project-message"].firstMatch
-        for _ in 0..<4 where !field.isHittable { app.swipeUp() }
-        type("Review the draft", in: field)
         let send = app.descendants(matching: .any)["project-send"].firstMatch
-        for _ in 0..<4 where !send.isHittable { app.swipeUp() }
+        // Scroll the list inside the panel, above the keyboard. A swipe across the whole window can land on the keys.
+        func reveal(_ row: XCUIElement) {
+            let from = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 1)).withOffset(CGVector(dx: 0, dy: 210))
+            for _ in 0..<4 where !row.isHittable {
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -170)), withVelocity: .fast, thenHoldForDuration: 0.1)
+            }
+        }
+        reveal(send)
+        XCTAssertTrue(send.waitForExistence(timeout: 10))
+        type("Review the draft", in: field)
+        reveal(send)
         XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 20))
         XCTAssertTrue(send.isEnabled)
         send.tap()
-        XCTAssertTrue(app.staticTexts["The project is finished."].waitForExistence(timeout: 10))
+        let refusal = app.staticTexts["The project is finished."]
+        reveal(refusal)
+        XCTAssertTrue(refusal.waitForExistence(timeout: 10))
         XCTAssertEqual(field.stringValue, "Review the draft")
     }
 

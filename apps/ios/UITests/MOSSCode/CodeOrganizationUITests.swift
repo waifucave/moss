@@ -55,7 +55,8 @@ final class CodeOrganizationUITests: XCTestCase {
         let more = app.buttons["sessions-more"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 40))
         more.tap()
-        let other = app.buttons["rail-host-workstation"].firstMatch
+        // UIKit drops identifiers in menu sections. Use the same visible choice as FirstScreenUITests.
+        let other = app.buttons["Workstation"].firstMatch
         XCTAssertTrue(other.waitForExistence(timeout: 15))
         other.tap()
         XCTAssertTrue(app.alerts["Couldn't switch environment."].firstMatch.waitForExistence(timeout: 10))
