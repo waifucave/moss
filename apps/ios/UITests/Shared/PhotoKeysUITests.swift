@@ -276,8 +276,24 @@ final class PhotoKeysUITests: XCTestCase {
             }
             launch(["-controls", "photos"] + dark, language: "ja")
             XCTAssertTrue(card.waitForExistence(timeout: 40))
+            Thread.sleep(forTimeInterval: 0.5)
+            XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 60))
             try shot("japanese")
         }
+    }
+
+    func testWays() {
+        continueAfterFailure = true
+        executionTimeAllowance = 600
+        launch(); openPhotos(); answersTheNote(); press(0); holds("the note is answered and one picked") { self.carried == 1 }
+        for turn in 1...2 { for way in ["late", "late-size", "pick"] {
+            launch(["-photoWay", way])
+            openPhotos()
+            answersTheNote()
+            press(1)
+            Thread.sleep(forTimeInterval: 3)
+            picture("way-\(way)-\(turn)")
+        } }
     }
 
     /// The screen now, printed in the picture flow's format.

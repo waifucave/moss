@@ -293,9 +293,17 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                     try? await Task.sleep(for: pause / 3)
                 }
                 await three(p, known: (p?.view.bounds.width ?? 0) >= 388 && UserDefaults.standard.bool(forKey: Self.used))
+                if Self.way == "late" || Self.way == "late-size" {
+                    p?.view.tintColor = nil
+                    p?.view.tintColor = view.tint
+                    if Self.way == "late-size" { view.told.toggle() }
+                    try? await Task.sleep(for: pause)
+                }
                 view.ready = true
             }
         }
+        /// For one measurement only: when Apple's picker takes its colour.
+        static let way: String = { let a = ProcessInfo.processInfo.arguments; return a.firstIndex(of: "-photoWay").flatMap { $0 + 1 < a.count ? a[$0 + 1] : nil } ?? "" }()
         /// Lowered it keeps its three or goes back to as many as it likes, once it has its new height.
         func lowered(_ p: PHPickerViewController) {
             guard view.ready else { return }
@@ -325,6 +333,7 @@ private struct SystemPhotos: UIViewControllerRepresentable {
             let now = results.compactMap { r in r.assetIdentifier.map { view.photo($0, r.itemProvider) } }
             sent = now.map(\.id)
             if !now.isEmpty { UserDefaults.standard.set(true, forKey: Self.used) }
+            if Self.way == "pick", !now.isEmpty { picker.view.tintColor = nil; picker.view.tintColor = view.tint; view.told.toggle() }
             let taken = Set(view.pick(now).map(\.id)), refused = sent.filter { !taken.contains($0) }
             if !refused.isEmpty { sent.removeAll { refused.contains($0) }; picker.deselectAssets(withIdentifiers: refused) }
         }
