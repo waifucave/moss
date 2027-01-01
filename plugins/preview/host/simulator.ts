@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_EVENT, BAGUETTE, NO_ANSWER, PLUTIL, SIPS, TYPE_MAX, XCRUN, type AgentEvent, type Device, type Done, type ToolState } from "../shared/protocol";
 import { Input, type Answer } from "./input";
+import { repeats, type KeyRepeat } from "./key-repeat";
 import { at, called, fieldShows, line, lines, named, notOne, readTree, sameKey, seenSize, toPanel, type Element, type Glass, type Point, type Reading } from "./screen";
 import type { SpawnOutside } from "./stream-source";
 
@@ -32,6 +33,7 @@ export interface SimulatorHost {
   boot(a: unknown, agent?: string): Promise<Done>;
   shutdown(a: unknown): Promise<Done>;
   screenshotFile(udid: string, file: string): Promise<Done>;
+  readonly keyRepeat: KeyRepeat;
 }
 export interface SimulatorApi {
   outside: { run(program: string, args?: readonly string[], opts?: { timeoutMs?: number }): Promise<{ code: number | null; stdout: string; stderr: string }> } & SpawnOutside;
@@ -45,6 +47,8 @@ export interface Pace {
   patience: number;
   /** When a screen that never stops moving is given up on, after a few readings at least: a busy Mac takes seconds for one. */
   limit: number;
+  /** How long an effect that is known to come (the focus, the text, a turn) is waited for where one reading takes so long that `limit` holds only a few. */
+  late: number;
   /** How long a screen without any element is taken for one on its way (a turn, an app that opens). */
   empty: number;
   poll: number;
@@ -56,12 +60,16 @@ export interface Pace {
   idle: number;
   /** An answer of baguette's that takes longer is given up on. The first reading of a new simulator was seen to take 36 s. */
   answer: number;
+  /** A helper that hasn't read its first line for this long is given up on. Right after a simulator started, on a busy Mac, it was seen to take 71 s. */
+  begin: number;
   /** One step of a finger's way. */
   step: number;
 }
-export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, step: 16 };
+export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, late: 30_000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, begin: 5 * 60_000, step: 16 };
 
 const SHORT_MS = 30_000;
+/** As many readings as `limit` leaves room for on a Mac that isn't busy: there, a known effect gets no more time than `limit`. */
+const READINGS = 12;
 // In the hosted traces the incoming page normally appeared around 100 ms. On
 // two missed swipes it appeared at 776 and 780 ms. The latter still had contact
 // but only 45 of 330 points left to travel. Reserve most of the distance for
@@ -213,15 +221,30 @@ export class Simulators {
       this.#lanes.delete(d.udid);
       refuse(`The simulator's helper didn't start: ${oneLine(input.problem ?? "no reason given")}.`);
     }
-    lane.shadowed = await this.#shadowed(d.udid);
+    const [reads, shadowed] = await Promise.all([this.#reads(input), this.#shadowed(d.udid)]);
+    lane.shadowed = shadowed;
     lane.busy--;
+    if (!reads) {
+      const live = input.live;
+      if (this.#lanes.get(d.udid) === lane) await this.#drop(d.udid);
+      refuse(live ? `The simulator's helper didn't get ready within ${seconds(this.#pace.begin)}; this Mac may be busy. Nothing was done.` : "The simulator's helper ended while it started. Nothing was done.");
+    }
     if (this.#sweep === undefined) {
       this.#sweep = setInterval(() => {
-        for (const [udid, l] of this.#lanes) if (l.busy === 0 && Date.now() - l.used >= this.#pace.idle) void this.#drop(udid);
+        for (const [udid, l] of this.#lanes) if (l.busy === 0 && Date.now() - l.used >= this.#pace.idle) void this.#leave(udid);
       }, Math.min(30_000, this.#pace.idle));
       this.#sweep.unref?.();
     }
     return lane;
+  }
+
+  /** Whether the helper has come so far that it reads. Its start is not a question's time: a first question that waited for both was given up on, and the
+   *  next call began with a new helper from nothing. A line of no known kind is answered at once and does nothing to the simulator. */
+  async #reads(input: Input): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([input.ask({ type: "ready" })?.then(() => input.live) ?? false, new Promise<boolean>((r) => { timer = setTimeout(() => r(false), this.#pace.begin); })]);
+    } finally { clearTimeout(timer); }
   }
 
   /** A process no simulator has. */
@@ -233,7 +256,7 @@ export class Simulators {
   /** Ends the process that is longest unused; when agents are busy on every one, waits a moment. */
   async #makeRoom(until: number): Promise<void> {
     const idle = [...this.#lanes].filter(([, l]) => l.busy === 0).sort(([, x], [, y]) => x.used - y.used)[0];
-    if (idle !== undefined) await this.#drop(idle[0]);
+    if (idle !== undefined) await this.#leave(idle[0]);
     else if (Date.now() >= until) refuse(`Agents are using ${AGENT_SPAWNS.length} other simulators, the most at one time. Try again in a moment.`);
     else await sleep(this.#pace.poll);
   }
@@ -244,6 +267,20 @@ export class Simulators {
     this.#lanes.delete(udid);
     if (this.#lanes.size === 0) { clearInterval(this.#sweep); this.#sweep = undefined; }
     await lane.input.stop();
+  }
+
+  /** The agents are done with it. A process that is given up on isn't: a key of it may still be down. */
+  async #leave(udid: string): Promise<void> {
+    await this.#drop(udid);
+    await this.host.keyRepeat.back(udid);
+  }
+
+  /** What presses keys: one press is one press, however late the simulator sees its release. */
+  async #single(d: Device, keys: () => Promise<Act>): Promise<Act> {
+    try {
+      await this.host.keyRepeat.off(d.udid).catch((err: unknown) => refuse(`${nameOf(d)} didn't take the setting that keeps a key from repeating: ${oneLine(err instanceof Error ? err.message : String(err))}. No key was pressed. Try again in a moment.`));
+      return await keys();
+    } finally { this.host.keyRepeat.rest(d.udid); }
   }
 
   async #ask(d: Device, data: object, extraMs = 0): Promise<Answer> {
@@ -320,7 +357,8 @@ export class Simulators {
         const observed = ready ? ready(reading) : changed || now - from >= this.#pace.patience;
         if (observed && now - last.since >= this.#pace.quiet && !(opening && missingRoles(reading))) return { reading, changed, still: true };
       }
-      if (now - from >= this.#pace.limit && n >= 4) {
+      // A turn was seen on a stalled Mac 11 s after its order, and eight seconds hold three readings there: what is known to come is given as many looks as elsewhere.
+      if (now - from >= this.#pace.limit && n >= (ready === undefined || now - from >= this.#pace.late ? 4 : READINGS)) {
         const final = reading ?? await this.#read(d);
         return { reading: final, changed: sameKey(final) !== was, still: last !== undefined && now - last.since >= this.#pace.quiet };
       }
@@ -617,12 +655,15 @@ export class Simulators {
       case "tap": return this.#tap(d, a);
       case "swipe": return this.#swipe(d, a);
       case "path": return this.#path(d, a);
-      case "type": return this.#type(d, a);
+      // Emptying a field needs it not: all is chosen, and deleting again deletes nothing.
+      case "type": return repeats(value) || value.length > TYPE_MAX ? this.#single(d, () => this.#type(d, a)) : this.#type(d, a);
       case "key": {
         const key = keyOf(value) ?? refuse('do: "key" takes a key in value: "Enter", "Backspace", "Tab", "Escape", "Space", "Up", "Down", "Left", "Right", or a letter or digit with cmd, shift, alt or ctrl, such as "cmd+a".');
         const seen = await looked();
-        for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "key", code: key.code, ...(key.modifiers.length > 0 ? { modifiers: key.modifiers } : {}) });
-        return { say: `Pressed ${value}${(a.times ?? 1) > 1 ? ` ${a.times} times` : ""}`, ...seen };
+        return this.#single(d, async () => {
+          for (let i = 0; i < (a.times ?? 1); i++) await this.#send(d, { type: "key", code: key.code, ...(key.modifiers.length > 0 ? { modifiers: key.modifiers } : {}) });
+          return { say: `Pressed ${value}${(a.times ?? 1) > 1 ? ` ${a.times} times` : ""}`, ...seen };
+        });
       }
       case "button": {
         const button = BUTTONS[value.toLowerCase()] ?? refuse(`do: "button" takes one of these in value: ${Object.keys(BUTTONS).join(", ")}.`);
@@ -639,7 +680,8 @@ export class Simulators {
         const to = TURN_VALUES[value.toLowerCase()] ?? refuse(`do: "rotate" takes one of these in value: ${Object.keys(TURN_VALUES).join(", ")}.`);
         const seen = await this.#look(d);
         await this.#run(BAGUETTE, ["orientation", "--udid", d.udid, to]);
-        const after = await this.#rest(d, seen);
+        // The helper's program ends once the order is sent. Two equal readings are the screen before the turn on a Mac that is slow: look for the turn itself.
+        const after = await this.#rest(d, seen, (r) => r.glass.turn === to);
         const stayed = after.reading.glass.turn !== to;
         return { say: `Turned ${nameOf(d)} to ${value.toLowerCase()}${stayed ? `; the app shows itself ${after.reading.glass.turn}` : ""}`, before: seen, after };
       }
@@ -772,7 +814,7 @@ export class Simulators {
     for (const [udid, u] of [...this.#users]) {
       if (u.session !== session) continue;
       this.#users.delete(udid);
-      await this.#drop(udid);
+      await this.#leave(udid);
     }
   }
 

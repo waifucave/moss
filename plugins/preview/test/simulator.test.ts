@@ -1,7 +1,9 @@
 // The `Simulator` tool with fakes only: a baguette session that keeps a small screen of its own and answers `describe_ui`, taps and typing as the real one
 // does (its answers were read on a real simulator, scripts/acceptance/simulator-real.ts), and simctl's lists. No Simulator, no baguette.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { PreviewHost, type PreviewHostApi } from "../host/index";
 import { keyOf, type Pace } from "../host/simulator";
@@ -15,7 +17,7 @@ const node = (role: string, label: string | null, frame: [number, number, number
   role, subrole: null, label, value: null, identifier: null, title: null, help: null, enabled: true, focused: false, hidden: false,
   frame: { x: frame[0], y: frame[1], width: frame[2], height: frame[3] }, children: [], ...more,
 });
-const PACE: Partial<Pace> = { quiet: 12, patience: 30, limit: 400, empty: 60, poll: 3, find: 40, step: 2, answer: 300 };
+const PACE: Partial<Pace> = { quiet: 12, patience: 30, limit: 400, late: 800, empty: 60, poll: 3, find: 40, step: 2, answer: 300 };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 
 /** The head of a PNG of this size: all that is read of one here. */
@@ -26,7 +28,7 @@ afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
 
 /** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
 function form() {
-  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0, format: (text: string) => text };
+  const s = { board: 0, chosen: false, said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, png: PNG, extra: [] as Node[], blank: 0, stall: 0, slow: 0, repeats: undefined as string | undefined, held: 1, settings: [] as string[], format: (text: string) => text };
   const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
     screen: { width: 402, height: 874, orientation: s.turn },
     children: [
@@ -48,6 +50,8 @@ function form() {
   const pending: Node[] = [];
   const afterInput = new Map<string, () => Node[]>();
   const answer = (line: Record<string, any>): object | undefined => {
+    // A line of no known kind is answered at once, and nothing happens.
+    if (line.type === "ready") return { ok: false, error: "unknown kind: ready" };
     s.lines.push(line);
     if (s.mute) return undefined;
     if (line.type === "describe_ui") return s.unread-- > 0 ? { type: "describe_ui_result", ok: false, error: "no accessibility data" } : { type: "describe_ui_result", ok: true, tree: pending.shift() ?? (s.blank-- > 0 ? blank() : tree()) };
@@ -57,7 +61,10 @@ function form() {
       if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
     }
     if (line.type === "paste" && s.board-- > 0) return { ok: false, error: "xcrun simctl pasteboard command exited 60" };
-    if (line.type === "type" || line.type === "paste") { s.field = s.format((s.chosen ? "" : s.field) + line.text); s.chosen = false; }
+    // iOS: a shortcut whose key stays down is done again and again, unless the simulator's own setting is off.
+    const times = s.repeats === "0" ? 1 : s.held;
+    if (line.type === "paste") { s.field = s.format((s.chosen ? "" : s.field) + String(line.text ?? "").repeat(times)); s.chosen = false; }
+    if (line.type === "type") { s.field = s.format((s.chosen ? "" : s.field) + line.text); s.chosen = false; }
     if (line.type === "key" && line.code === "KeyA") s.chosen = true;
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
@@ -65,7 +72,7 @@ function form() {
   return { s, answer, afterInput, tree, pending };
 }
 
-function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pace?: Partial<Pace> } = {}) {
+function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pace?: Partial<Pace>; deaf?: number; rest?: number; folder?: string } = {}) {
   const app = form();
   const spawned: { name?: string; udid: string }[] = [];
   const stopped: string[] = [];
@@ -76,6 +83,14 @@ function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pa
     if (c.args[0] === "-extract" && c.args[1] === "CFBundleIdentifier") return { stdout: "com.example.App\n" };
     const own = o.answer?.(c);
     if (own !== undefined) return own;
+    if (c.args[1] === "spawn" && c.args[3] === "defaults") {
+      const [what, domain, key, , value] = c.args.slice(4);
+      expect([domain, key]).toEqual(["com.apple.Accessibility", "KeyRepeatEnabled"]);
+      if (what === "read") return app.s.repeats === undefined ? { code: 1, stderr: "The domain/default pair of (com.apple.Accessibility, KeyRepeatEnabled) does not exist" } : { stdout: `${app.s.repeats}\n` };
+      app.s.repeats = what === "delete" ? undefined : value === "true" ? "1" : "0";
+      app.s.settings.push(what === "delete" ? "as it was" : value!);
+      return {};
+    }
     if (o.list !== undefined && c.args[1] === "list" && c.args[2] === "devices") return { stdout: o.list };
     return simctlAnswer(c);
   });
@@ -87,10 +102,13 @@ function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pa
         spawned.push({ name: opts?.name, udid: args[2]! });
         let output!: ReadableStreamDefaultController<Uint8Array>;
         const stdout = new ReadableStream<Uint8Array>({ start(c) { output = c; } });
+        const begun = Bun.sleep(o.deaf ?? 0);
         const stdin = new WritableStream<Uint8Array>({ async write(b) {
+          if (o.deaf !== undefined) await begun;
           for (const l of new TextDecoder().decode(b).trim().split("\n")) {
             const a = app.answer(JSON.parse(l));
             // A Mac that stalls: one answer comes late.
+            if (l.includes('"describe_ui"') && app.s.slow > 0) await Bun.sleep(app.s.slow);
             if (l.includes('"touch1-move"') && app.s.stall > 0) { await Bun.sleep(app.s.stall); app.s.stall = 0; }
             if (a !== undefined) output.enqueue(new TextEncoder().encode(JSON.stringify(a) + "\n"));
           }
@@ -100,9 +118,10 @@ function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pa
     },
     ui: { send: (event, data) => { if (event === AGENT_EVENT) events.push(data as AgentEvent); } },
     streams: { open: async () => new WritableStream<Uint8Array>() },
+    ...(o.folder === undefined ? {} : { storage: { dataFolder: o.folder } }),
     downloads: { status: async () => ({ state: "ready", size: 1 }), fetch: async () => ({ base: "" }) },
   };
-  const host = new PreviewHost(api, { pace: { ...PACE, ...o.pace } });
+  const host = new PreviewHost(api, { pace: { ...PACE, ...o.pace }, ...(o.rest === undefined ? {} : { keyRestMs: o.rest }) });
   hosts.push(host);
   let session = "s1";
   const replies = new Map<number, (r: any) => void>();
@@ -369,6 +388,22 @@ describe("the screen as text", () => {
     expect(t.taps()).toEqual([[201, 222]]);
   });
 
+  test("a turn that the screen shows late is waited for, and the next tap goes to the turned place", async () => {
+    const t = make({ answer: (c) => { if (c.args[0] === "orientation") t.pending.push(...Array.from({ length: 25 }, () => upright)); return undefined; } });
+    const upright = t.tree();
+    const turned = await t.use({ do: "rotate", ...one, value: "landscape-left", then: "read" });
+    expect(turned.text).toStartWith(`Turned ${PHONE} to landscape-left.\n`);
+    expect(turned.text).toContain("874x402 landscape-left");
+    await t.use({ do: "tap", name: "Greet" });
+    expect(t.taps()).toEqual([[201, 222]]);
+  });
+
+  test("an app that stays upright is said so after a turn", async () => {
+    const t = make({ answer: (c) => { if (c.args[0] === "orientation") t.s.turn = "portrait"; return undefined; } });
+    expect((await t.use({ do: "rotate", ...one, value: "landscape-left" })).text).toBe(`Turned ${PHONE} to landscape-left; the app shows itself portrait.`);
+    expect(t.run.calls.filter((c) => c.args[0] === "orientation")).toHaveLength(1);
+  });
+
   test("a screen that gives no text for a moment is waited for; one that never does is said", async () => {
     const t = make();
     t.s.unread = 2;
@@ -404,7 +439,7 @@ describe("touching and typing", () => {
   });
 
   test("a group that never gains focus receives no text and keeps its reported role", async () => {
-    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0, late: 0 } });
     const groups = t.tree();
     for (const e of groups.children as Node[]) if (e.role !== "AXCheckBox") e.role = "AXGroup";
     t.pending.push({ ...t.tree(), label: "Home" }, ...Array(5).fill(groups));
@@ -447,7 +482,7 @@ describe("touching and typing", () => {
   });
 
   test("when the requested field never takes focus, no text is sent", async () => {
-    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0, late: 0 } });
     t.afterInput.set("tap", () => Array(4).fill(t.tree()));
     const result = await t.use({ do: "type", ...one, name: "name-field", value: "Luna" });
     expect(result.failed).toBe(true);
@@ -570,6 +605,84 @@ describe("touching and typing", () => {
     expect(fieldShows("luna", "Luna", true)).toBe(false);
   });
 
+  test("text is pasted once on a Mac that sees the key's release late, and the key repeat is then as it was", async () => {
+    const t = make({ rest: 40 });
+    t.s.held = 4;
+    const typed = await t.use({ do: "type", ...one, name: "name-field", value: "Zoë 日", clear: true, then: "read" });
+    expect(typed.text).toStartWith('Pasted 5 characters into field id "name-field".\n');
+    expect(t.s.field).toBe("Zoë 日");
+    await t.use({ do: "type", value: "é" });
+    expect(t.s.field).toBe("Zoë 日é");
+    // Plain letters go over the pasteboard too when they are many.
+    await t.use({ do: "type", value: "a".repeat(1025), clear: true });
+    expect(t.s.field).toBe("a".repeat(1025));
+    await t.use({ do: "key", value: "Enter" });
+    expect(t.s.settings).toEqual(["false"]);
+    await Bun.sleep(80);
+    expect(t.s.settings).toEqual(["false", "as it was"]);
+    await t.use({ do: "key", value: "Enter" });
+    await t.use({ do: "stop" });
+    expect(t.s.settings).toEqual(["false", "as it was", "false", "as it was"]);
+    expect(t.run.calls.findIndex((c) => c.args[1] === "shutdown")).toBe(t.run.calls.length - 1);
+  });
+
+  test("a key repeat the person set is theirs: on is on again, and off is left alone", async () => {
+    const t = make();
+    t.s.repeats = "1";
+    await t.use({ do: "key", ...one, value: "Tab" });
+    await t.host.endAgent("s1");
+    expect(t.s.settings).toEqual(["false", "true"]);
+    t.s.repeats = "0";
+    await t.use({ do: "key", ...one, value: "Tab" });
+    await t.host.endAgent("s1");
+    expect(t.s.settings).toEqual(["false", "true"]);
+  });
+
+  test("a key repeat that couldn't be put back, as when the simulator was stopped elsewhere or MOSS ended, is put back when it runs again", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "key-repeat-"));
+    try {
+      let gone = false;
+      const t = make({ folder, answer: (c) => (gone && c.args[4] === "delete" ? { code: 149, stderr: "Unable to lookup in current state: Shutdown" } : undefined) });
+      await t.use({ do: "key", ...one, value: "Tab" });
+      gone = true;
+      await t.host.endAgent("s1");
+      expect(t.s.settings).toEqual(["false"]);
+      // The next MOSS, with the same simulator.
+      const next = make({ folder });
+      next.s.repeats = "0";
+      await next.use({ do: "list" });
+      await Bun.sleep(20);
+      expect(next.s.settings).toEqual(["as it was"]);
+      expect(JSON.parse(readFileSync(join(folder, "key-repeat.json"), "utf8"))).toEqual({});
+      await next.use({ do: "list" });
+      expect(next.s.settings).toEqual(["as it was"]);
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  });
+
+  test("when the simulator doesn't take the setting no key is pressed, and the next call tries again; a tap and plain letters need none", async () => {
+    let busy = true;
+    const t = make({ answer: (c) => (busy && c.args[4] === "write" ? { code: null } : undefined) });
+    const typed = await t.use({ do: "type", ...one, value: "日" });
+    expect(typed).toMatchObject({ failed: true, text: `${PHONE} didn't take the setting that keeps a key from repeating: the simulator took too long. No key was pressed. Try again in a moment.` });
+    expect(t.s.lines.filter((l) => l.type === "paste")).toEqual([]);
+    busy = false;
+    expect((await t.use({ do: "type", value: "日" })).text).toBe("Pasted 1 character.");
+    const other = make();
+    await other.use({ do: "tap", ...one, name: "Greet", then: "read" });
+    await other.use({ do: "type", value: "Luna1" });
+    expect(other.run.calls.filter((c) => c.args[3] === "defaults")).toEqual([]);
+  });
+
+  test("where a reading takes long, a field that takes focus late is given as many looks as on a fast Mac", async () => {
+    const t = make({ pace: { limit: 30, late: 2000 } });
+    t.s.slow = 15;
+    t.afterInput.set("tap", () => Array(7).fill(t.tree()));
+    const tapped = await t.use({ do: "tap", ...one, name: "name-field", then: "read" });
+    expect(tapped.text).not.toContain("Nothing on the screen changed");
+    expect(tapped.text).toMatch(/field id "name-field" .* focused/);
+    expect(t.taps()).toHaveLength(1);
+  });
+
   test("a duplicate paste is reported with no second send", async () => {
     const t = make();
     t.s.format = text => text + text;
@@ -636,6 +749,20 @@ describe("touching and typing", () => {
     await t.use({ do: "tap", ...one, name: "Greet" });
     const touch = { points: [{ x: 201 / 402, y: 222 / 874 }] };
     expect(t.events).toEqual([{ udid: UDID, turn: "portrait" }, { udid: UDID, turn: "portrait", touch: { ...touch, up: false } }, { udid: UDID, turn: "portrait", touch: { ...touch, up: true } }]);
+  });
+
+  test("a helper that takes longer to start than an answer may take is waited for, and the app is opened", async () => {
+    const t = make({ pace: { answer: 40 }, deaf: 120 });
+    expect(await t.use({ do: "open", ...one, value: "com.example.App", then: "read" })).toMatchObject({ failed: false, text: expect.stringContaining('button "Greet"') });
+    expect(t.spawned).toHaveLength(1);
+    expect(t.stopped).toEqual([]);
+  });
+
+  test("a helper that never gets ready is ended, and the answer says that nothing was done", async () => {
+    const t = make({ pace: { begin: 20 }, deaf: 1e6 });
+    expect(await t.use({ do: "open", ...one, value: "com.example.App", then: "read" })).toMatchObject({ failed: true, text: "The simulator's helper didn't get ready within 0.0 s; this Mac may be busy. Nothing was done." });
+    expect(t.stopped).toEqual(["agent-1"]);
+    expect(t.run.calls.filter((c) => c.args[1] === "launch")).toEqual([]);
   });
 
   test("a helper that doesn't answer is ended, and the next call has a new one", async () => {
