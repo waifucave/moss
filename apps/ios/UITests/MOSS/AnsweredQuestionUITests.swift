@@ -43,22 +43,23 @@ final class AnsweredQuestionUITests: XCTestCase {
 
     /// A picked answer is the person's word: the bubble and the message that takes its place both stand 16 under the card, and the message (or the line over it that names
     /// the question) comes exactly where the bubble was.
-    func testAfterAPickedAnswerTheBubbleAndTheNextMessageStandInTheSamePlace() {
-        for more in [[], ["-stillMotion"], ["-stillMotion"] + Self.largest] {
-            // (Each look at the app takes seconds, more on a busy machine: the bot thinks longer than they need.)
-            open("luna", ["-thinks", "60"] + more)
-            _ = stands(asks)
-            app.buttons["Taxes"].firstMatch.tap()
-            let thinks = stands(bubble, "no thinking bubble"), card = foot()
-            print("IW answered \(more): the bubble \(thinks.minY - card)")
-            XCTAssertEqual(thinks.minY - card, 16, accuracy: 1, "\(more)")
-            // The words of the message stand 13 in from its bubble's foot; the line over it can be pressed 4 further than it goes.
-            let reply = stands(element("Luna: Got it"), "no reply"), line = stands(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.folder)).firstMatch, "no line over the reply"), after = foot()
-            print("IW answered \(more): the line \(line.minY + 4 - after), the message's foot \(reply.maxY + 13 - thinks.maxY) from where the bubble's was")
-            XCTAssertEqual(line.minY + 4 - after, 16, accuracy: 1, "\(more)")
-            XCTAssertEqual(reply.maxY + 13, thinks.maxY, accuracy: 1, "\(more)")
-            XCTAssertFalse(bubble.exists)
-        }
+    func testAfterAPickedAnswerTheBubbleAndTheNextMessageStandInTheSamePlace() { answeredByAPick([]) }
+    func testTheSameWithLessMotion() { answeredByAPick(["-stillMotion"]) }
+    func testTheSameAtTheLargestLetters() { answeredByAPick(["-stillMotion"] + Self.largest) }
+    private func answeredByAPick(_ more: [String]) {
+        // (Each look at the app takes seconds, more on a busy machine: the bot thinks longer than they need.)
+        open("luna", ["-thinks", "60"] + more)
+        _ = stands(asks)
+        app.buttons["Taxes"].firstMatch.tap()
+        let thinks = stands(bubble, "no thinking bubble"), card = foot()
+        print("IW answered \(more): the bubble \(thinks.minY - card)")
+        XCTAssertEqual(thinks.minY - card, 16, accuracy: 1, "\(more)")
+        // The words of the message stand 13 in from its bubble's foot; the line over it can be pressed 4 further than it goes.
+        let reply = stands(element("Luna: Got it"), "no reply"), line = stands(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.folder)).firstMatch, "no line over the reply"), after = foot()
+        print("IW answered \(more): the line \(line.minY + 4 - after), the message's foot \(reply.maxY + 13 - thinks.maxY) from where the bubble's was")
+        XCTAssertEqual(line.minY + 4 - after, 16, accuracy: 1, "\(more)")
+        XCTAssertEqual(reply.maxY + 13, thinks.maxY, accuracy: 1, "\(more)")
+        XCTAssertFalse(bubble.exists)
     }
 
     func testSeveralPicksAndDoneAndOwnWordsGoOnTheSameWay() {
