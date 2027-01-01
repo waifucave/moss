@@ -31,11 +31,13 @@ struct DaybreakConnecting: View {
     @State private var offline = false
     /// The environment answered that it isn't paired with this phone.
     @State private var saysNotPaired = false
+    /// This phone can't use its entry for the environment.
+    @State private var trouble: EntryTrouble?
     @State private var attempt = 0
     @State private var alternatives: [PairedHost] = []
     @State private var pairing: PairingModel?
     @State private var switching = false
-    @State private var switchFailed = false
+    @State private var switchFailed: String?
 
     private var name: String { destination?.host?.name ?? "your environment" }
     private var phase: DaybreakPhase { preview ?? .link(offline: offline, slow: slow, expired: expired || failed) }
@@ -43,7 +45,9 @@ struct DaybreakConnecting: View {
     private var line: String {
         switch phase {
         case .offline: return phoneText("No network connection")
-        case .unavailable: return notPaired ? phoneText("{0} isn’t paired with this phone", name) : phoneText("Can’t reach {0}", name)
+        case .unavailable:
+            if let trouble { return trouble.title(app: destination?.app ?? .moss, environment: name) }
+            return notPaired ? phoneText("{0} isn’t paired with this phone", name) : phoneText("Can’t reach {0}", name)
         case .waiting: return loading ?? phoneText("Reaching {0}", name)
         default: return loading ?? phoneText("Connecting")
         }
@@ -52,7 +56,9 @@ struct DaybreakConnecting: View {
     private var detail: String {
         switch phase {
         case .offline: return phoneText("Check Wi-Fi or mobile data.")
-        case .unavailable: return notPaired ? phoneText("Show its pairing code and pair it again.") : phoneText("Open MOSS on {0} and check that it’s online.", name)
+        case .unavailable:
+            if let trouble { return trouble.help(app: destination?.app ?? .moss) }
+            return notPaired ? phoneText("Show its pairing code and pair it again.") : phoneText("Open MOSS on {0} and check that it’s online.", name)
         default: return phoneText("Taking a little longer")
         }
     }
@@ -67,6 +73,9 @@ struct DaybreakConnecting: View {
                     StartMarkView(app: destination?.app ?? .moss, resting: phase == .unavailable || phase == .offline)
                     Text(line).font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                         .opacity(phase == .reaching ? 0 : 1)
+                    if trouble != nil, phase == .unavailable {
+                        Text(detail).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                    }
                     if phase != .waiting || stuck { recovery }
                 }.frame(maxWidth: .infinity).opacity(shows ? 1 : 0).accessibilityHidden(!shows)
             } else {
@@ -82,6 +91,7 @@ struct DaybreakConnecting: View {
             expired = false
             late = false
             saysNotPaired = false
+            trouble = nil
             do {
                 try await Task.sleep(for: .milliseconds(200))
                 visible = true
@@ -95,7 +105,8 @@ struct DaybreakConnecting: View {
                 while true {
                     let reach = await destination.client.linkReach()
                     saysNotPaired = reach == .notPaired
-                    expired = reach == .cantReach || reach == .notPaired
+                    if case .cantOpen(let why) = reach { trouble = why } else { trouble = nil }
+                    expired = reach == .cantReach || reach == .notPaired || trouble != nil
                     try await Task.sleep(for: .milliseconds(500))
                 }
             } catch {}
@@ -131,7 +142,7 @@ struct DaybreakConnecting: View {
     @ViewBuilder private var recovery: some View {
         if let destination, phase == .waiting || phase == .unavailable || phase == .offline {
             VStack(spacing: 8) {
-                if notPaired {
+                if notPaired || trouble == .gone {
                     Button("Pair again") { pairing = PairingModel(client: destination.client, app: destination.app) }
                         .buttonStyle(StartPill(primary: true))
                 }
@@ -151,8 +162,11 @@ struct DaybreakConnecting: View {
                             switching = true
                             Task {
                                 defer { switching = false }
+                                switchFailed = nil
                                 do { destination.change(try await destination.client.selectHost(id: host.id)) }
-                                catch { switchFailed = true }
+                                catch let e as EntryNotOpened {
+                                    switchFailed = e.trouble.title(app: destination.app, environment: host.name) + "\n" + e.trouble.help(app: destination.app)
+                                } catch { switchFailed = phoneText("Couldn’t switch environments.") }
                             }
                         }
                     }
@@ -162,12 +176,31 @@ struct DaybreakConnecting: View {
                     }
                 } label: { Text("Switch environment") }
                 .menuStyle(.button).buttonStyle(StartPill())
-                if switchFailed { Text("Couldn’t switch environments.").font(.footnote).foregroundStyle(Theme.subtle) }
+                if let switchFailed { Text(switchFailed).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center) }
             }
             .disabled(switching)
             .task(id: destination.host?.id) {
                 alternatives = await destination.client.hosts().filter { !$0.isActive }
             }
+        }
+    }
+}
+
+extension EntryTrouble {
+    /// What is wrong, told apart from an environment that doesn't answer.
+    func title(app: PhoneApp, environment: String) -> String {
+        switch self {
+        case .gone: return phoneText("{0} can’t use its pairing with {1}", app.displayName, environment)
+        case .locked: return phoneText("{0} can’t read its keys yet", app.displayName)
+        case .network: return phoneText("{0} has no network to connect with", app.displayName)
+        }
+    }
+    /// What helps.
+    func help(app: PhoneApp) -> String {
+        switch self {
+        case .gone: return phoneText("Open {0} on this phone for a moment, then try again. Or pair it again with its code.", (app == .moss ? PhoneApp.code : .moss).displayName)
+        case .locked: return phoneText("Unlock this phone, then try again.")
+        case .network: return phoneText("Close {0} and open it again.", app.displayName)
         }
     }
 }
@@ -184,6 +217,9 @@ struct DaybreakArrival: ViewModifier {
     @State private var entered: String?
     @State private var noProvider = false
     @State private var retry = 0
+    /// The app went by itself from an environment that doesn't answer to one that does.
+    @State private var moved: String?
+    @Environment(\.scenePhase) private var scenePhase
     private struct Attempt: Equatable { let host: String?; let number: Int }
 
     func body(content: Content) -> some View {
@@ -194,10 +230,9 @@ struct DaybreakArrival: ViewModifier {
                 DaybreakConnecting(retry: { retry += 1 })
             } else {
                 content.safeAreaInset(edge: .top, spacing: 0) {
-                    if noProvider, let host = destination.host {
-                        Text(phoneText("Add a model provider in MOSS on {0}.", host.name))
-                            .font(.footnote).foregroundStyle(Theme.subtle).padding(.horizontal).padding(.vertical, 6)
-                            .frame(maxWidth: .infinity).background(.bar)
+                    VStack(spacing: 0) {
+                        if let moved { line(moved).accessibilityIdentifier("moved-environment") }
+                        if noProvider, let host = destination.host { line(phoneText("Add a model provider in MOSS on {0}.", host.name)) }
                     }
                 }
             }
@@ -205,6 +240,12 @@ struct DaybreakArrival: ViewModifier {
         .modifier(StartCover(app: destination.app, connected: destination.host != nil && entered == destination.host?.id && (opening == nil || opened),
                              held: opening?.held))
         .environment(\.phoneDestination, destination)
+        .task(id: Looks(host: destination.host?.id, front: scenePhase == .active)) { await look() }
+        .task(id: moved) {
+            guard moved != nil else { return }
+            try? await Task.sleep(for: .seconds(12))
+            if !Task.isCancelled { moved = nil }
+        }
         .task {
             guard let opening else { return }
             try? await Task.sleep(for: .seconds(opening.held == nil ? 8 : 2))
@@ -217,6 +258,30 @@ struct DaybreakArrival: ViewModifier {
             if destination.simulated { entered = host.id; return }
             if retry > 0 { _ = await destination.client.pairedComputer }
             await waitForLink(host)
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+            .padding(.horizontal).padding(.vertical, 6).frame(maxWidth: .infinity).background(.bar)
+    }
+
+    private struct Looks: Equatable { let host: String?; let front: Bool }
+    /// From when an environment is chosen, or the app comes to the front, until its link is up: when it doesn't answer and another one does, the app goes
+    /// there. A link that drops in the middle of something moves nobody.
+    private func look() async {
+        guard scenePhase == .active, preview == nil, !destination.simulated, let host = destination.host else { return }
+        var steady = 0
+        while !Task.isCancelled {
+            // (A link from before the app was put away may still count as up for a moment.)
+            steady = await destination.client.connectionState() == .connected ? steady + 1 : 0
+            if steady > 5 { return }
+            if let next = await destination.client.goToOneThatAnswers(), !Task.isCancelled {
+                moved = phoneText("{0} didn’t answer. You’re on {1} now.", host.name, next.name)
+                destination.change(next)
+                return
+            }
+            try? await Task.sleep(for: .seconds(1))
         }
     }
 

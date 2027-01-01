@@ -596,6 +596,9 @@
 "Close the thread" = "Close the thread";
 "Close this terminal and end its shell?" = "Close this terminal and end its shell?";
 "Close thread" = "Close thread";
+"Close {0} and open it again." = "Close {0} and open it again.";
+"Close %@ and open it again." = "Close %1$@ and open it again.";
+"Close %lld and open it again." = "Close %1$lld and open it again.";
 "Closed" = "Closed";
 "Closing deletes the chat and its files. The same happens if the phone stays disconnected for a minute." = "Closing deletes the chat and its files. The same happens if the phone stays disconnected for a minute.";
 "Code" = "Code";
@@ -2173,6 +2176,9 @@
 "Open {0} in your environment, choose Show a code, then scan it here." = "Open {0} in your environment, choose Show a code, then scan it here.";
 "Open %@ in your environment, choose Show a code, then scan it here." = "Open %1$@ in your environment, choose Show a code, then scan it here.";
 "Open %lld in your environment, choose Show a code, then scan it here." = "Open %1$lld in your environment, choose Show a code, then scan it here.";
+"Open {0} on this phone for a moment, then try again. Or pair it again with its code." = "Open {0} on this phone for a moment, then try again. Or pair it again with its code.";
+"Open %@ on this phone for a moment, then try again. Or pair it again with its code." = "Open %1$@ on this phone for a moment, then try again. Or pair it again with its code.";
+"Open %lld on this phone for a moment, then try again. Or pair it again with its code." = "Open %1$lld on this phone for a moment, then try again. Or pair it again with its code.";
 "OpenSky" = "OpenSky";
 "Opened in MOSS's window: tick the boxes there." = "Opened in MOSS's window: tick the boxes there.";
 "Opening" = "Opening";
@@ -3445,6 +3451,7 @@
 "Unlink #%lld" = "Unlink #%1$lld";
 "Unlink pull request?" = "Unlink pull request?";
 "Unlock" = "Unlock";
+"Unlock this phone, then try again." = "Unlock this phone, then try again.";
 "Unmute" = "Unmute";
 "Unnamed bot" = "Unnamed bot";
 "Unpair" = "Unpair";
@@ -4045,6 +4052,14 @@
 "{0} can’t be reached now. You can answer once it is back." = "{0} can’t be reached now. You can answer once it is back.";
 "%@ can’t be reached now. You can answer once it is back." = "%1$@ can’t be reached now. You can answer once it is back.";
 "%lld can’t be reached now. You can answer once it is back." = "%1$lld can’t be reached now. You can answer once it is back.";
+"{0} can’t read its keys yet" = "{0} can’t read its keys yet";
+"%@ can’t read its keys yet" = "%1$@ can’t read its keys yet";
+"%lld can’t read its keys yet" = "%1$lld can’t read its keys yet";
+"{0} can’t use its pairing with {1}" = "{0} can’t use its pairing with {1}";
+"%@ can’t use its pairing with %@" = "%1$@ can’t use its pairing with %2$@";
+"%@ can’t use its pairing with %lld" = "%1$@ can’t use its pairing with %2$lld";
+"%lld can’t use its pairing with %@" = "%1$lld can’t use its pairing with %2$@";
+"%lld can’t use its pairing with %lld" = "%1$lld can’t use its pairing with %2$lld";
 "{0} commands" = "{0} commands";
 "%@ commands" = "%1$@ commands";
 "%lld commands" = "%1$lld commands";
@@ -4075,6 +4090,11 @@
 "{0} didn't get your message. Try it in MOSS." = "{0} didn't get your message. Try it in MOSS.";
 "%@ didn't get your message. Try it in MOSS." = "%1$@ didn't get your message. Try it in MOSS.";
 "%lld didn't get your message. Try it in MOSS." = "%1$lld didn't get your message. Try it in MOSS.";
+"{0} didn’t answer. You’re on {1} now." = "{0} didn’t answer. You’re on {1} now.";
+"%@ didn’t answer. You’re on %@ now." = "%1$@ didn’t answer. You’re on %2$@ now.";
+"%@ didn’t answer. You’re on %lld now." = "%1$@ didn’t answer. You’re on %2$lld now.";
+"%lld didn’t answer. You’re on %@ now." = "%1$lld didn’t answer. You’re on %2$@ now.";
+"%lld didn’t answer. You’re on %lld now." = "%1$lld didn’t answer. You’re on %2$lld now.";
 "{0} doesn't say which of its tools only read, so all of them start at Ask." = "{0} doesn't say which of its tools only read, so all of them start at Ask.";
 "%@ doesn't say which of its tools only read, so all of them start at Ask." = "%1$@ doesn't say which of its tools only read, so all of them start at Ask.";
 "%lld doesn't say which of its tools only read, so all of them start at Ask." = "%1$lld doesn't say which of its tools only read, so all of them start at Ask.";
@@ -4151,6 +4171,9 @@
 "%@ has ended. %lld answers from now on." = "%1$@ has ended. %2$lld answers from now on.";
 "%lld has ended. %@ answers from now on." = "%1$lld has ended. %2$@ answers from now on.";
 "%lld has ended. %lld answers from now on." = "%1$lld has ended. %2$lld answers from now on.";
+"{0} has no network to connect with" = "{0} has no network to connect with";
+"%@ has no network to connect with" = "%1$@ has no network to connect with";
+"%lld has no network to connect with" = "%1$lld has no network to connect with";
 "{0} hasn't done anything by itself yet." = "{0} hasn't done anything by itself yet.";
 "%@ hasn't done anything by itself yet." = "%1$@ hasn't done anything by itself yet.";
 "%lld hasn't done anything by itself yet." = "%1$lld hasn't done anything by itself yet.";
