@@ -396,11 +396,12 @@ class CoreEngineClient(
         troubleSaid = line
         Log.i(tag, "link: the entry in use can't be opened: $line")
     }
-    private fun cantOpen(e: Exception) = when {
-        e is CoreException.Storage && "not available now" in e.reason -> cantOpen(EntryTrouble.Locked, "the phone hasn't been unlocked since it was started")
-        e is CoreException.Offline -> cantOpen(EntryTrouble.Network, "the phone gave the app no network to dial on")
-        e is CoreException.Invalid -> cantOpen(EntryTrouble.Gone, "nothing of its pairing is here")
-        else -> cantOpen(EntryTrouble.Gone, "its keys can't be read")
+    private fun cantOpen(e: Exception) = when (Entries.troubleOf(e)) {
+        EntryTrouble.Locked -> cantOpen(EntryTrouble.Locked, "the phone hasn't been unlocked since it was started")
+        EntryTrouble.Network -> cantOpen(EntryTrouble.Network, "the phone gave the app no network to dial on")
+        EntryTrouble.Gone -> cantOpen(EntryTrouble.Gone, "its keys can't be read")
+        // Nothing is known of the entry by that: it only doesn't answer.
+        null -> { trouble = null; Log.i(tag, "link: the entry in use didn't open"); Unit }
     }
 
     private suspend fun openLocked(): Connection? {
@@ -427,12 +428,7 @@ class CoreEngineClient(
     private fun mending(reach: LinkReach): LinkReach {
         val slot = hostIndex?.activeSlot() ?: return reach
         val id = slot.environmentId ?: return reach
-        val useless = when {
-            reach == LinkReach.CantOpenGone || reach == LinkReach.NotPaired -> true
-            // MOSS's own entry is never made again for silence: the person's way in hangs on it.
-            reach == LinkReach.CantReach && app == PhoneApp.code -> false
-            else -> return reach
-        }
+        val useless = Entries.anew(app, reach) ?: return reach
         if (takingOver == id) return if (useless) LinkReach.Trying else reach
         if (!inView || !mayTakeOver(id, false)) return reach
         takenAt[id] = android.os.SystemClock.elapsedRealtime()
@@ -540,7 +536,9 @@ class CoreEngineClient(
                 val link = other.connect(mine.id, ConnectOptions(config.clientName, emptyList(), 15_000uL))
                 try { withTimeoutOrNull(8_000) { comesUp(link) } ?: false } finally { link.disconnect() }
             }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+        } catch (e: CancellationException) { throw e }
+            // (A locked phone, or one with no network to dial on: it doesn't answer, and its entry stays.)
+            catch (e: Exception) { if (Entries.troubleOf(e) == EntryTrouble.Gone) null else false }
         return up ?: (slot.environmentId?.let { mayTakeOver(it, false) } == true && takeOver(slot))
     }
 
@@ -993,12 +991,12 @@ class CoreEngineClient(
     /** One that can't be opened is taken over again, or said; the one in use stays meanwhile. */
     private suspend fun mustOpen(id: String) {
         val slot = lock.withLock { ensureIndexLocked().takeIf { it.activeId != id || conn == null }?.slots?.firstOrNull { it.id == id } } ?: return
-        val held = try { lock.withLock { withCoreOf(slot.prefix) { recordOf(slot, it) } } }
+        val why = try { if (lock.withLock { withCoreOf(slot.prefix) { recordOf(slot, it) } } == null) EntryTrouble.Gone else null }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { throw EntryNotOpened(if (e is CoreException.Storage && "not available now" in e.reason) EntryTrouble.Locked else EntryTrouble.Gone) }
-        if (held != null || slot.environmentId?.let { mayTakeOver(it, atOnce = true) } == true && takeOver(slot)) return
+            catch (e: Exception) { Entries.troubleOf(e) ?: throw e }
+        if (why == null || why == EntryTrouble.Gone && slot.environmentId?.let { mayTakeOver(it, atOnce = true) } == true && takeOver(slot)) return
         Log.i(tag, "link: the entry that was chosen can't be opened")
-        throw EntryNotOpened(EntryTrouble.Gone)
+        throw EntryNotOpened(why)
     }
 
     override suspend fun selectHost(id: String): PairedComputer = io {

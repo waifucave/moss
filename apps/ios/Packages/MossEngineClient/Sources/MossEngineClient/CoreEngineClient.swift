@@ -358,12 +358,24 @@ public actor CoreEngineClient: EngineClient {
         log.notice("link: the entry in use can't be opened: \(line, privacy: .public)")
     }
     private func cantOpen(_ error: Error) {
+        switch Self.trouble(of: error) {
+        case .locked: cantOpen(.locked, "the phone hasn't been unlocked since it was started")
+        case .gone: cantOpen(.gone, "its keys can't be read")
+        case .network: cantOpen(.network, "the phone gave the app no network to dial on")
+        // Nothing is known of the entry by that: it only doesn't answer.
+        case nil:
+            trouble = nil
+            log.notice("link: the entry in use didn't open")
+        }
+    }
+    /// What an error says of an entry. `.gone` alone is an entry that is no use any more, which may be paired anew; a locked phone, no network or anything
+    /// else says nothing against it.
+    private static func trouble(of error: Error) -> EntryTrouble? {
         switch error {
-        case LinkError.storageNotAvailable: cantOpen(.locked, "the phone hasn't been unlocked since it was started")
-        case LinkError.storage: cantOpen(.gone, "its keys can't be read")
-        case LinkError.invalid: cantOpen(.gone, "nothing of its pairing is here")
-        case LinkError.offline: cantOpen(.network, "the phone gave the app no network to dial on")
-        default: cantOpen(.gone, "its core didn't start")
+        case LinkError.storageNotAvailable: return .locked
+        case LinkError.storage, LinkError.invalid: return .gone
+        case LinkError.offline: return .network
+        default: return nil
         }
     }
 
@@ -581,13 +593,23 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    /// A link of its own to an entry that isn't in use; nil: nothing of its pairing is here.
+    private func linked(_ slot: HostIndex.Slot) async throws -> (any ConnectionLink, () async -> Void)? {
+        let (other, close) = try borrowed(slot.prefix)
+        do {
+            guard let c = try record(of: slot, in: other) else { await close(); return nil }
+            return (try await other.connect(computerId: c.id, clientName: clientName, areas: []), close)
+        } catch { await close(); throw error }
+    }
+
     /// Whether an environment that isn't in use answers now.
     private func answers(_ slot: HostIndex.Slot) async -> Bool {
-        guard let (other, close) = try? borrowed(slot.prefix) else { return false }
-        guard let c = try? record(of: slot, in: other), let link = try? await other.connect(computerId: c.id, clientName: clientName, areas: []) else {
-            await close()
-            return await takeOver(slot)
+        let held: (link: any ConnectionLink, close: () async -> Void)?
+        do { held = try await linked(slot) } catch {
+            // (A locked phone, or one with no network to dial on: it doesn't answer, and its entry stays.)
+            return Self.trouble(of: error) == .gone ? await takeOver(slot) : false
         }
+        guard let (link, close) = held else { return await takeOver(slot) }
         let up = await comesUp(link, within: factory.answerWait)
         link.disconnect()
         await close()
@@ -1160,20 +1182,19 @@ public actor CoreEngineClient: EngineClient {
             return PairedComputer(id: slot.id, name: slot.name, deviceName: activeCore.deviceName, lastSeen: lastUp, shown: shownName(slot))
         }
         // One that can't be opened is taken over again, or said; the one in use stays meanwhile.
+        var why: EntryTrouble?
         do {
             let (at, close) = try borrowed(slot.prefix)
-            let held: LinkComputer?
-            do { held = try record(of: slot, in: at) } catch { await close(); throw error }
+            do { if try record(of: slot, in: at) == nil { why = .gone } } catch { await close(); throw error }
             await close()
-            if held == nil {
-                guard await takeOver(slot, atOnce: true) else { throw LinkError.invalid("nothing of its pairing is here") }
-                return try await selectHost(id: id)
-            }
-        } catch LinkError.storageNotAvailable { throw EntryNotOpened(trouble: .locked) }
-        catch let e as LinkError {
+        } catch {
+            why = Self.trouble(of: error)
+            if why == nil { throw error }
+        }
+        if let why {
+            if why == .gone, await takeOver(slot, atOnce: true) { return try await selectHost(id: id) }
             log.notice("link: the entry that was chosen can't be opened")
-            if case .offline = e { throw EntryNotOpened(trouble: .network) }
-            throw EntryNotOpened(trouble: .gone)
+            throw EntryNotOpened(trouble: why)
         }
         await changed()
         beginChange()

@@ -469,6 +469,7 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     var opensIn: Duration = .zero
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         connects += 1
+        if let undialled { throw undialled }
         connectedTo.append(computerId)
         if opensIn > .zero { try? await Task.sleep(for: opensIn) }
         return conn
@@ -492,6 +493,7 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     func sharePhonePairingAgain(_ id: String, replaces: String) throws { leftFor.append("\(id) \(replaces)") }
     /// The store can't be read.
     var unreadable: LinkError?
+    var undialled: LinkError?
     /// How long it takes to close: some seconds where its environment doesn't answer.
     var closesIn: Duration = .zero
     func shutdown() async {
@@ -2112,6 +2114,52 @@ final class ClientTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertEqual(shelf.wiped.contains("host:shared-c_off:"), asked)
+            XCTAssertEqual(off.computers.map(\.id), ["c_off"])
+        }
+    }
+
+    /// Looking for one that answers, or choosing it: an entry that is sound stays, whatever keeps it from being opened now. One that is gone is paired anew.
+    func testAnEntryIsPairedAnewOnlyWhenItIsGone() async throws {
+        for fails in [LinkError.offline("no network"), .storageNotAvailable("locked"), .timeout("slow")] {
+            for dialled in [false, true] {
+                let (c, off, on, shelf) = twoPaired()
+                off.conn.linkState = .down; off.conn.reached = .cantReach
+                if dialled { on.undialled = fails } else { on.unreadable = fails }
+                shelf.invited = ["c_off", "c_on"]
+                _ = await c.pairedComputer
+                let next = await c.goToOneThatAnswers()
+                XCTAssertNil(next, "it doesn't answer")
+                if !dialled {
+                    do { _ = try await c.selectHost(id: "b"); XCTFail("it can't be opened") } catch {}
+                }
+                XCTAssertFalse(shelf.wiped.contains { $0.hasPrefix("host:shared-") || $0.hasPrefix("host:again-") }, "nothing was asked for anew")
+                XCTAssertFalse(shelf.wiped.contains("host:b:"))
+                XCTAssertEqual(on.computers.map(\.id), ["c_on"])
+            }
+        }
+        let (c, off, on, shelf) = twoPaired()
+        off.conn.linkState = .down; off.conn.reached = .cantReach
+        on.computers = []
+        shelf.invited = ["c_on"]
+        shelf.introduced = .success(LinkComputer(id: "c_on", name: "Delta", app: .moss, pairedAt: 9))
+        _ = await c.pairedComputer
+        let next = await c.goToOneThatAnswers()
+        XCTAssertEqual(next?.id, "b")
+        XCTAssertEqual(shelf.cores["host:shared-c_on:"]?.joins, 1)
+    }
+
+    /// An error that says nothing of the entry in use leaves it as it is too.
+    func testMossKeepsItsEntryWhenItOnlyDoesNotOpen() async throws {
+        for (fails, says) in [(LinkError.offline("no network"), LinkReach.cantOpen(.network)), (.storageNotAvailable("locked"), .cantOpen(.locked)), (.timeout("slow"), .cantReach)] {
+            let (c, off, _, shelf) = twoPaired()
+            off.undialled = fails
+            shelf.invited = ["c_off"]
+            for _ in 0..<3 {
+                let reach = await c.linkReach()
+                XCTAssertEqual(reach, says)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(shelf.wiped, [])
             XCTAssertEqual(off.computers.map(\.id), ["c_off"])
         }
     }
