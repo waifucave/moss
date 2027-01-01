@@ -57,7 +57,7 @@ final class PhotoKeys {
 }
 
 extension EnvironmentValues {
-    /// Where the bar over the conversation ends, on the screen.
+    /// How high the bar over the conversation is by itself. (Not where it ends: that the photos themselves can move.)
     @Entry var chatHead: CGFloat = 0
 }
 
@@ -111,7 +111,7 @@ struct PhotoPanel: View {
     private var motion: Animation? { still || Motion.stillForTests ? nil : .smooth(duration: 0.3) }
 
     /// Up to under the message box, which stands under the conversation's own bar.
-    private var free: CGFloat { (room > 0 ? room : 760) - (letters.isAccessibilitySize ? max(96, head - bounds.minY) : 96) - box }
+    private var free: CGFloat { (room > 0 ? room : 760) - (letters.isAccessibilitySize ? max(96, head) : 96) - box }
     /// Where there is little room (the smallest phone, the largest letters, pictures in the message) the strip of the chat that always stays over the box counts too: else the card's foot goes off the screen.
     private var fits: CGFloat { free < 236 ? max(120, free - 36) : free }
     /// As high as the keyboard. Where large letters leave less room the photos give way, never the message box.
