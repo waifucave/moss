@@ -209,6 +209,8 @@ extension EntryTrouble {
 /// reconnect bars keep the conversation, drafts and pending cards on screen.
 struct DaybreakArrival: ViewModifier {
     let destination: PhoneDestination
+    /// The page on the screen has the system's bar on top.
+    let bars: Bool
     var preview: DaybreakPhase?
     var previewGone = false
     /// Pictures only: the link comes up after a moment, and the leaving may be held still.
@@ -229,12 +231,10 @@ struct DaybreakArrival: ViewModifier {
             else if let host = destination.host, !destination.simulated && entered != host.id {
                 DaybreakConnecting(retry: { retry += 1 })
             } else {
-                content.safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if let moved { line(moved).accessibilityIdentifier("moved-environment") }
-                        if noProvider, let host = destination.host { line(phoneText("Add a model provider in MOSS on {0}.", host.shown)) }
-                    }
-                }
+                content.modifier(OverThePage(bars: bars) {
+                    if let moved { line(moved).accessibilityIdentifier("moved-environment") }
+                    if noProvider, let host = destination.host { line(phoneText("Add a model provider in MOSS on {0}.", host.shown)) }
+                })
             }
         }
         .modifier(StartCover(app: destination.app, connected: destination.host != nil && entered == destination.host?.id && (opening == nil || opened),

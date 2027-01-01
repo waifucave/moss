@@ -80,12 +80,13 @@ struct LooseCardLine: ViewModifier {
     let cards: CardsModel
     /// Its page is open already.
     let covered: Bool
+    let bars: Bool
     let open: (Card) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
         let loose = covered ? [] : cards.loose
-        content.safeAreaInset(edge: .top, spacing: 0) {
+        content.modifier(OverThePage(bars: bars) {
             if let card = loose.first {
                 Button { open(card) } label: {
                     HStack(spacing: 12) {
@@ -100,12 +101,25 @@ struct LooseCardLine: ViewModifier {
                     .padding(.horizontal, 14).padding(.vertical, 10).modifier(NotificationGround()).contentShape(.rect)
                 }
                 .buttonStyle(.plain).hoverEffect(.highlight)
-                .padding(.horizontal, 12).padding(.vertical, 6)
+                .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 10)
                 .transition(.opacity)
                 .accessibilityIdentifier("loose-card")
             }
-        }
+        })
         .animation(still || Motion.stillForTests ? nil : .smooth(duration: 0.3), value: loose.first?.id)
+    }
+}
+
+/// Something that stands over a whole page, which makes room for it. A page with the system's bar on top (`bars`) is moved down, its bar too, which a
+/// safe area from outside its navigation doesn't move; one that draws its own top keeps its ground up to the screen's edge.
+struct OverThePage<Line: View>: ViewModifier {
+    let bars: Bool
+    @ViewBuilder let line: Line
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            if bars { VStack(spacing: 0) { line }.frame(maxWidth: .infinity).background { Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top) } }
+            content.safeAreaInset(edge: .top, spacing: 0) { if !bars { VStack(spacing: 0) { line } } }
+        }
     }
 }
 

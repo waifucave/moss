@@ -225,6 +225,14 @@ final class CardGateUITests: XCTestCase {
         let app = launch(["-screen", "conversation", "-scenario", "looseCard", "-open", "alpha"])
         let line = app.buttons["loose-card"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 20), "the card shows itself over the chat")
+        // On a page with the system's bar the bar moves down with it: its button stays in sight.
+        let library = app.otherElements["phone-tabs"].buttons["Library"]
+        XCTAssertTrue(library.waitForExistence(timeout: 10))
+        library.tap()
+        let panel = app.buttons["sidebar-open"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        XCTAssertTrue(panel.isHittable)
+        XCTAssertGreaterThanOrEqual(panel.frame.minY, line.frame.maxY - 1)
         line.tap()
         let deny = app.buttons["Deny"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 10), "the press opens it")

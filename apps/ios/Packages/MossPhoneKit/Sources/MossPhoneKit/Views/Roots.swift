@@ -716,9 +716,10 @@ public struct MossRoot: View {
         #if DEBUG
         .modifier(AuditBox(page: real ? nil : launch.settingsTab))
         #endif
-        .modifier(LooseCardLine(cards: cards, covered: showCards || paired == nil) { looseCard = $0.id; showCards = true })
+        .modifier(LooseCardLine(cards: cards, covered: showCards || paired == nil, bars: botTab != .chat || bots.loaded && bots.rows.isEmpty) { looseCard = $0.id; showCards = true })
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
+                                  bars: botTab != .chat || bots.loaded && bots.rows.isEmpty,
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
         .reportsAnswers(.moss)
         .tint(Theme.accent)
@@ -1475,9 +1476,10 @@ public struct MossCodeRoot: View {
                 PairingScreen(model: pairing, appName: "MOSS Code", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
-        .modifier(LooseCardLine(cards: cards, covered: showCards || paired == nil) { looseCard = $0.id; showCards = true })
+        .modifier(LooseCardLine(cards: cards, covered: showCards || paired == nil, bars: true) { looseCard = $0.id; showCards = true })
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .code, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
+                                  bars: true,
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
         .reportsAnswers(.code)
         .tint(Theme.accent)
