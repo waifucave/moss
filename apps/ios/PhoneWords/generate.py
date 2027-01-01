@@ -257,7 +257,7 @@ def notice_catalogs(table, check):
     # headings and known questions with one name can be read without the card.
     cards, translated = [json.loads((apps.parent / f'packages/app-release/src/locales/{lang}.json').read_text(encoding='utf-8'))['strings'] for lang in ('en', 'ja')]
     headings = {text: translated[key] for key, text in cards.items() if key.startswith('moss.card.') and
-                (text.endswith('?') or text in ('Device removed', 'Main environment changed')) and len(text) <= 120 and '{' not in text}
+                (text.endswith('?') or text in ('Device removed', 'Main environment changed', 'Nothing was pressed', 'Press it at the Mac', 'Look at the Mac')) and len(text) <= 120 and '{' not in text}
     named = {text: translated[key] for key, text in cards.items() if key.startswith('moss.card.s.') and
              text.endswith('?') and text.count('{') == 1 and '{a}' in text and '{a}' in translated[key]}
     named['Allow {a}?'] = '{a}を許可しますか？'

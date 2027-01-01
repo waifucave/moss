@@ -68,6 +68,9 @@ function CardSession({ session }: { session: string }) {
 export const CONVERSATION_FLOOR = 120;
 /** What one card takes beside its frame: the "needs you" line (33 px) and the gap (8 px). */
 const ITEM_EXTRA = 41;
+/** What a card in the message box may take of a window that high: most of it, and in a low one (large letters) no more than the bar, the bot's name and the
+ *  box's own edges leave, so its answers stay in the window. */
+export const roomForCard = (high: number): number => Math.round(Math.min(high * 0.62, high - 214));
 /** The same with the line that opens a coding agent's session (its 25 px and the 8 px over it). */
 const extraOf = (card: { session?: string }): number => ITEM_EXTRA + (card.session !== undefined ? 33 : 0);
 /** The room when the column cannot be measured (no layout): the window's height less a bar, a one-line composer, the strip's own padding and the floor. */

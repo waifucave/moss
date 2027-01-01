@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { answerColours, ANSWER_FILLS } from "../src/main/card-colours";
 import { CardFrameHeights } from "../src/main/press";
 import { cardQuestion, ownCardPage } from "../src/main/sealed-pages";
+import { roomForCard } from "../src/window/cards/CardFrame";
 
 const text = (t: string) => ({ type: "text" as const, text: t });
 const options = [{ id: "deny", kind: "deny" as const, label: "Deny" }, { id: "allow", kind: "approve" as const, label: "Allow" }, { id: "always", kind: "approve" as const, label: "Always allow", remember: "always" as const }];
@@ -24,6 +25,16 @@ describe("the card's page in the message box", () => {
     expect(html).not.toContain("<details class=\"all\" open");
     expect(behind).toContain("<summary>Details</summary>");
     for (const word of ["The branch is ready.", "Good to know", "Bash", "Studio", "The sentence is Luna"]) { expect(behind).toContain(word); if (word !== "Studio") expect(first).not.toContain(word); }
+  });
+  test("a question of macOS: its words scroll too, and every answer stands outside them, none drawn as the one to press; in a low window the card takes what is left", () => {
+    const asks = { ...base, fields: { title: text("Answer macOS on Studio?"), detail: text("macOS: Open it?") }, options: [{ id: "b0", kind: "approve", label: "Cancel" }, { id: "b1", kind: "approve", label: "Open" }, { id: "always", kind: "approve", label: "Always allow" }, { id: "no", kind: "deny", label: "Not now" }],
+      access: { mark: "question", letter: "", title: "Answer macOS on Studio?", short: { line: "Luna wants the answer “Open”.", open: [], asks: "Open it?", behind: [] } } };
+    const html = main(ownCardPage({ ...asks, stands: "box" } as never)), foot = html.indexOf('<div class="own-foot"');
+    expect(html.indexOf('<div class="own-read">')).toBeGreaterThan(-1);
+    expect(html.indexOf("Open it?")).toBeLessThan(foot);
+    for (const option of ["b0", "b1", "always", "no"]) expect(html.indexOf(`data-option="${option}"`)).toBeGreaterThan(foot);
+    expect([...html.matchAll(/data-secondary="yes" data-option="(\w+)"/g)].map((m) => m[1])).toEqual(["b0", "b1", "always"]);
+    expect([900, 468].map(roomForCard)).toEqual([558, 254]);
   });
   test("its words stand in a part that scrolls and its answers outside it, with what it costs beside them; the card in a window of its own keeps its one page", () => {
     const costs = { ...fields, source: { type: "rows" as const, rows: [{ label: "Price", value: "About $0.134" }, { label: "MOSS Pictures says", value: "Lite" }] } };

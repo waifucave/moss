@@ -259,7 +259,7 @@ extension CardOption {
 extension Card {
     /// A button of macOS's own question (`QUESTION_BUTTON_ID` in the engine's protocol) keeps macOS's word for it, in any language.
     func phoneLabel(of option: CardOption) -> String {
-        accessRow == AccessAbout.questionRow && option.id.wholeMatch(of: /b[0-5]/) != nil ? option.label : option.phoneLabel
+        accessRow == AccessAbout.questionRow && ["b0", "b1", "b2", "b3", "b4", "b5"].contains(option.id) ? option.label : option.phoneLabel
     }
 }
 
