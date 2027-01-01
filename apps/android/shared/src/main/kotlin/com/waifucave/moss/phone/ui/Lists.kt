@@ -15,7 +15,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -48,6 +47,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
@@ -170,6 +170,10 @@ internal fun BottomSearch(query: String, prompt: String, /** The keys asked for 
 }
 
 private val PanelCorners = RoundedCornerShape(24.dp)
+/** The soft shadow and the thin border our floating lists have (a held message's menu). A closed panel lies just beside the screen: its shadow would show. */
+@Composable
+private fun Modifier.panelEdge(drawer: DrawerState) =
+    if (drawer.isClosed && !drawer.isAnimationRunning) this else shadow(10.dp, PanelCorners).bubbleRim(PanelCorners)
 @Composable
 private fun panelColor() = MossTheme.colors.background
 
@@ -386,10 +390,9 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
     val scope = rememberCoroutineScope()
     androidx.activity.compose.BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     DrawerFeedback(drawer)
-    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = enabled && drawer.isOpen,
-        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
+        modifier = Modifier.fillMaxSize(), drawerContent = {
+        ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).panelEdge(drawer).clip(PanelCorners), drawerShape = PanelCorners,
             drawerContainerColor = drawerColor(), windowInsets = WindowInsets(0,0,0,0)) {
             if (enabled) CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 BotRail(model, cards, current, botLook, botSettings, onSettings, {
@@ -771,17 +774,16 @@ fun SessionsScreen(
     }
     androidx.activity.compose.BackHandler(drawer.isOpen) { back() }
     DrawerFeedback(drawer)
-    val rim = if (drawer.isOpen) Modifier.border(1.5.dp, MossTheme.colors.text, PanelCorners) else Modifier
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
-        modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
-        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth().clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
+        modifier = Modifier.fillMaxSize(), drawerContent = {
+        ModalDrawerSheet(modifier = Modifier.padding(bottom = LocalTabSpace.current).fillMaxWidth().panelEdge(drawer).clip(PanelCorners), drawerShape = PanelCorners, drawerContainerColor = panelColor(), windowInsets = WindowInsets(0, 0, 0, 0)) {
 
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 Box(Modifier.fillMaxSize().background(panelColor()).systemBarsPadding().imePadding()) {
                     ListWithTop(bottom = {
                         if (showSearch) BottomSearch(query, phoneText("Search sessions"), asked = searchAsked) { query = it }
                         if (drawer.isOpen) shortcuts?.invoke { scope.launch { drawer.close() } }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().padding(start = SIDE, end = SIDE, bottom = 8.dp).testTag("list-account"), verticalAlignment = Alignment.CenterVertically) {
                             ProfileButton(onSettings)
                             AccountActions(model, drawer.isOpen, { workspace = CodePage.Usage }, onSettings)
                         }
