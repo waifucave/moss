@@ -137,6 +137,9 @@ final class CodePanelsAudits: XCTestCase {
             panels.pageAsAPhones()
             panels.app.buttons["page-device"].firstMatch.tap()
             let size = panels.app.buttons["Size"].firstMatch
+            // The menu opens upward from the foot, Size at its top: where it is taller than the room, that end is scrolled to by a pull downward.
+            XCTAssertTrue(panels.app.buttons["Rotate"].firstMatch.waitForExistence(timeout: 10))
+            for _ in 0..<2 where !size.waitForExistence(timeout: 3) { panels.app.buttons["Rotate"].firstMatch.swipeDown() }
             XCTAssertTrue(size.waitForExistence(timeout: 10)); size.tap()
             XCTAssertTrue(panels.app.textFields["Width"].firstMatch.waitForExistence(timeout: 10))
             // A pull on the page puts the keys away.

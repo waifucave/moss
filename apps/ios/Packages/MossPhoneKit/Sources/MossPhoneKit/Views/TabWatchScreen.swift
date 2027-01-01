@@ -7,7 +7,6 @@ extension TabWatchModel: Identifiable {
 
 /// A tab a bot or a coding session works in on the person's computer: its pictures, and live from "Take over" on.
 public struct TabWatchScreen: View {
-    static func iwGive(_ k: String) -> Bool { (ProcessInfo.processInfo.arguments.first { $0.hasPrefix("-iwGive=") } ?? "").dropFirst(8).contains(k) }
     @Bindable var model: TabWatchModel
     /// It is part of a page (the bot's Screen) and no sheet of its own: no title and no Done.
     var within = false
@@ -43,7 +42,7 @@ public struct TabWatchScreen: View {
                 ScrollView { parts }.scrollBounceBehavior(.basedOnSize)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if atFoot { buttons.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity).background(Self.iwGive("A") ? AnyShapeStyle(Color(uiColor: .systemBackground)) : AnyShapeStyle(.bar)) }
+                        if atFoot { buttons.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity).background(Color(uiColor: .systemBackground)) }
                     }
             }
         }
@@ -213,17 +212,9 @@ public struct TabWatchScreen: View {
     }
     @ViewBuilder private var hold: some View {
         if model.held {
-            if Self.iwGive("B") {
-                Button { Task { await model.giveBack() } } label: { Text("Give back").foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .buttonStyle(.borderedProminent).tint(.primary).frame(minHeight: 44).accessibilityIdentifier("tab-give-back")
-            } else if Self.iwGive("C") {
-                Button { Task { await model.giveBack() } } label: { Text("Give back").foregroundStyle(.primary).padding(.horizontal, 16).frame(minHeight: 44).background(Color(uiColor: .secondarySystemBackground), in: .capsule) }
-                    .buttonStyle(.plain).accessibilityIdentifier("tab-give-back")
-            } else {
-                Button { Task { await model.giveBack() } } label: { Text("Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
-                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
-                    .accessibilityIdentifier("tab-give-back")
-            }
+            Button { Task { await model.giveBack() } } label: { Text("Give back").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+                .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
+                .accessibilityIdentifier("tab-give-back")
         } else if model.canTakeOver, !barred {
             TakeOverButton { Task { await model.takeOver() } }.frame(maxWidth: 420).accessibilityIdentifier("tab-take-over")
         }
