@@ -71,7 +71,8 @@ data class MarkChange(val seq: Long, val mark: Delivery?)
 
 /**
  * The marks of one conversation's messages over the log's events, in the desktop's rules (`DeliveryLog`, `apps/moss/src/main/engine.ts`):
- * a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it replace earlier marks; `waiting` makes it Queued;
+ * a message that arrived `queued` is Queued; `taken` is the acknowledgement, and replaces earlier marks; a `turn_started` naming it is the same from an
+ * environment or a log that doesn't tell the two apart, else it only ends the waiting; `waiting` makes it Queued;
  * `not_delivered` drops it with the engine's why. Messages are named by the seq of the event they were first shown as. What each event
  * said is kept, by message (`said`), whether or not the message is shown: the latest event by its own seq wins, whichever page of the log
  * it was read with, and a message read again from an older page never gets back a mark a newer event settled.
@@ -94,8 +95,9 @@ class DeliveryTracker(private val cap: Int = 4000, recordTaken: Boolean = false)
 
     fun mark(seq: Long): Delivery? = said[seq]?.mark ?: if (said.containsKey(seq)) null else shown[seq]
 
-    /** A turn started (event [at]) with these messages: only MOSS keeps the acknowledgement. */
-    fun turnStarted(seqs: List<Long>, at: Long): List<MarkChange> = seqs.mapNotNull { apply(it, at, acknowledged) }
+    /** A turn started (event [at]) with these messages: only MOSS keeps the acknowledgement. [tellsSent]: they wait no longer, and a `taken` comes once
+     *  their request went out to the model; none for one that never did. */
+    fun turnStarted(seqs: List<Long>, at: Long, tellsSent: Boolean = false): List<MarkChange> = seqs.mapNotNull { apply(it, at, if (tellsSent) null else acknowledged) }
 
     fun delivery(seqs: List<Long>, change: DeliveryChange, why: String?, at: Long): List<MarkChange> = seqs.mapNotNull {
         apply(it, at, when (change) {

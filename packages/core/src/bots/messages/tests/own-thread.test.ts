@@ -584,9 +584,9 @@ describe("reactions, corrections and taking back", () => {
     t.model.ends();
     await t.turnOver(2);
     expect(t.page().find((e) => e["message"] === ask)!["reactions"]).toEqual({ person: like, pieces: { "0": like } });
-    // The turn it began shows no input of its own: the reaction was there already.
+    // The turn it began shows no input of its own: the reaction was there already. (Its request went out: `message_delivery`.)
     const at = t.page().findIndex((e) => e.type === "message_reaction");
-    expect(t.page().slice(at).map((e) => e.type)).toEqual(["message_reaction", "turn_started", "assistant_message", "turn_completed"]);
+    expect(t.page().slice(at).map((e) => e.type)).toEqual(["message_reaction", "turn_started", "message_delivery", "assistant_message", "turn_completed"]);
     await t.close();
   });
 
@@ -726,7 +726,7 @@ describe("reactions, corrections and taking back", () => {
     expect(stamp["edited"]).toBeNumber();
     expect(t.page().find((e) => e["message"] === theirs)!["reactions"]).toEqual({ bot: like });
     // The apps there are take a message out by its place, as one the person takes back.
-    expect(t.page().find((e) => e.type === "message_delivery")).toMatchObject({ state: "not_delivered", takenBack: true, message: two, messages: [t.side.host.message(LUNA, two)!.seq] });
+    expect(t.page().find((e) => e.type === "message_delivery" && e["state"] !== "taken")).toMatchObject({ state: "not_delivered", takenBack: true, message: two, messages: [t.side.host.message(LUNA, two)!.seq] });
     // Where it stood, a page says that there was one, and nothing of it.
     expect(t.page().filter((e) => e["message"] === two).map((e) => [e.type, e["by"], e["text"]])).toEqual([["message_gone", "bot", undefined], ["message_delivery", undefined, undefined]]);
     expect(JSON.stringify(t.page())).not.toContain("platform 3");

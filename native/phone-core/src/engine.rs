@@ -704,7 +704,9 @@ pub enum ItemKind {
     /// question they answered, which the apps draw as their message (the message's own words are written for the bot).
     QuestionResolved { call_id: String, by: Option<String>, skipped: bool, to_bot: bool, cause: Option<String>, end: QuestionEnd, answers: Vec<QuestionAnswer> },
     /// A turn started (`turn_started`): the seqs of the messages it starts with (empty on a log written before the field).
-    TurnStarted { messages: Vec<u64> },
+    /// `tells_sent`: they only stopped waiting; a `MessageDelivery` `Taken` says when the model has them. Without it (an
+    /// older environment or log) the start says both.
+    TurnStarted { messages: Vec<u64>, tells_sent: bool },
     /// Messages already shown changed how they stand (`message_delivery`), named by the seq each was first shown as.
     MessageDelivery { messages: Vec<u64>, state: DeliveryState, why: Option<String> },
     /// A coding agent a bot started is up (`agent_opened`): its session id, its backend, the environment it runs on and what it was started for.
@@ -1632,7 +1634,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             end: question_end(raw_str(v, "by"), boolean(v, "skipped").unwrap_or(false), raw_str(v, "cause")),
             answers: answers_of(v),
         },
-        "turn_started" => ItemKind::TurnStarted { messages: seqs_of(v, "messages") },
+        "turn_started" => ItemKind::TurnStarted { messages: seqs_of(v, "messages"), tells_sent: boolean(v, "tellsSent") == Some(true) },
         "message_delivery" => {
             let state = match raw_str(v, "state") {
                 Some("taken") => DeliveryState::Taken,
@@ -3735,7 +3737,7 @@ impl SessionItem {
             ItemKind::QuestionAsked { question } => question.size(),
             ItemKind::QuestionResolved { call_id, by, cause, end, answers, .. } =>
                 answers.iter().map(|a| a.question.len() + a.answer.len() + opt(&a.note)).sum::<usize>() + call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
-            ItemKind::TurnStarted { messages } => messages.len() * 8,
+            ItemKind::TurnStarted { messages, .. } => messages.len() * 8,
             ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
             ItemKind::AgentOpened { agent, backend, computer, title } => agent.len() + opt(backend) + opt(computer) + opt(title),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),

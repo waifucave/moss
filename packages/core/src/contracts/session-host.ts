@@ -264,6 +264,10 @@ export interface TurnControl {
    *  ends (or when a restart finds it cut off) are put back in line once. The host always supplies it; it is optional here
    *  only so a test's or a remote's own control needn't. */
   inputsTaken?(count: number): void;
+  /** For a driver with `tellsSent`: a request that holds these of the turn's inputs has gone out to the model's provider, or to the model on this
+   *  computer. By their place in the turn, as `inputsTaken` counts them: the start is 1, then each fold. What the person sees as "Seen", and nothing
+   *  more: what goes back in line is `inputsTaken`'s alone. The host records each input once. */
+  inputsSent?(which: readonly number[]): void;
   /** The tokens this turn's model has written so far: the session's view shows them while the turn runs; never recorded. */
   written?(tokens: number): void;
 }
@@ -283,6 +287,9 @@ export interface SessionDriver {
    *  back none of the person's own messages, and another session's wait for the next turn instead of starting one. Without
    *  it, only the folds no listener was handed go back (with the same rule for a turn the person stopped). */
   readonly acksInputs?: true;
+  /** Set when the driver says which of a turn's inputs have gone out to the model (`TurnControl.inputsSent`). Without it a turn's start counts
+   *  as that, as clients always read it. */
+  readonly tellsSent?: true;
   /** Set for a session an outside ACP client drives (its name): MOSS's own surfaces don't message it; a sender is told to
    *  message it there. */
   readonly drivenFrom?: string;

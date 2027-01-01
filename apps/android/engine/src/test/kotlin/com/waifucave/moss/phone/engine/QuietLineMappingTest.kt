@@ -27,7 +27,7 @@ class QuietLineMappingTest {
 
     @Test fun eachRecordIsItsLine() {
         val all = listOf(
-            ItemKind.TurnStarted(emptyList()) to QuietLine.Began,
+            ItemKind.TurnStarted(emptyList(), false) to QuietLine.Began,
             ItemKind.ConnectionProblem to QuietLine.Connection,
             ItemKind.Compacted(317_842uL) to QuietLine.Compacted(317_842),
             ItemKind.Compacted(null) to QuietLine.Compacted(null),

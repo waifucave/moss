@@ -2102,6 +2102,33 @@ describe("DurableSessionHost: how a message stands, through the real host (lead 
     await flush();
   });
 
+  test("a turn says whether its driver tells what went out to the model, and each message that did is named once, by its first seq", async () => {
+    const { host } = durable();
+    const d = new FakeSessionDriver({ acks: true, tells: true }), quiet = new FakeSessionDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    host.open({ id: "b_beta", kind: "bot", bot: "beta", computer: "Studio" }, quiet);
+    const turns = (id: string) => wire(host, id, "bot").filter((e) => e.type === "turn_started");
+    await host.deliver("b_alpha", plugin("a"));
+    await host.deliver("b_beta", plugin("a"));
+    await flush();
+    await host.deliver("b_alpha", plugin("b"));
+    const [a, b] = ["a", "b"].map((t) => firstSeq(host, "b_alpha", t));
+    expect(turns("b_alpha")).toMatchObject([{ messages: [a], tellsSent: true }]);
+    // A driver that doesn't say it: its turn's start means what it always has, and its word is no record.
+    quiet.sent(1);
+    expect(turns("b_beta")[0]).not.toHaveProperty("tellsSent");
+    expect(deliveries(host, "b_beta", "bot")).toEqual([]);
+    d.sent(1);
+    d.sent(1, 2);
+    // No such input, and one that was said already.
+    d.sent(0, 3, 2);
+    expect(deliveries(host, "b_alpha", "bot")).toEqual([{ messages: [a], state: "taken" }, { messages: [b], state: "taken" }]);
+    // What goes back in line is still only what the model didn't take.
+    d.took(1);
+    await host.release("b_alpha");
+    expect(deliveries(host, "b_alpha", "bot").at(-1)).toEqual({ messages: [b], state: "waiting" });
+  });
+
   test("a restart re-queues the fold a cut-off turn's model didn't take: it waits again, and the next turn names its first seq", async () => {
     const { home, clock, host } = durable();
     const d1 = new AckingDriver();
