@@ -168,8 +168,11 @@ final class CodeHuntUITests: XCTestCase {
         let field = app.descendants(matching: .any)["project-message"].firstMatch
         for _ in 0..<4 where !field.isHittable { app.swipeUp() }
         type("Review the draft", in: field)
-        for _ in 0..<4 where !app.buttons["Send to all sessions"].firstMatch.isHittable { app.swipeUp() }
-        press("Send to all sessions")
+        let send = app.descendants(matching: .any)["project-send"].firstMatch
+        for _ in 0..<4 where !send.isHittable { app.swipeUp() }
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 20))
+        XCTAssertTrue(send.isEnabled)
+        send.tap()
         XCTAssertTrue(app.staticTexts["The project is finished."].waitForExistence(timeout: 10))
         XCTAssertEqual(field.stringValue, "Review the draft")
     }

@@ -157,6 +157,7 @@ struct ProjectHome: View {
                 Button("Send to all sessions") {
                     perform { await message.send { try await client.tellMembers(id, words: $0, message: $1) } }
                 }.disabled(busy || !message.canSend || page.project.offline == true)
+                .accessibilityIdentifier("project-send")
                 if let why = message.refusal { Text(verbatim: Sealed.visible(why)) }
                 if message.unconfirmed { Text("The environment didn’t confirm the request. Check the project before trying again.") }
                 if let report = message.report {
