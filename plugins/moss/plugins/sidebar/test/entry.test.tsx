@@ -99,6 +99,24 @@ test("a downloaded update shows a row over the account, which a press installs; 
   expect(core.calls.filter((c) => c.method === "app.installUpdate")).toHaveLength(2);
 });
 
+test("an update, a session found elsewhere and a project kept elsewhere that can't be taken say the engine's reason", async () => {
+  const { routes } = await mount(undefined, { outside: true, list: async () => SESSIONS, calls: {
+    "app.update": () => ({ state: "ready" }), "app.installUpdate": () => { throw new Error("There is no update to install."); },
+    "agent.adoptOutside": () => { throw new Error("That folder is gone."); },
+    "projects.list": () => ({ projects: [{ id: "garden", name: "Garden", pinned: true, computer: "Laptop" }] }), "projects.openSession": () => ({ refused: { about: "environment", why: "Laptop didn't answer." } }),
+  } });
+  await act(() => settle());
+  const press = (e: HTMLElement) => act(async () => { fireEvent.click(e); await settle(); });
+  await press(screen.getByRole("button", { name: "Relaunch to update" }));
+  expect(screen.getByText("There is no update to install.")).toBeTruthy();
+  await press(screen.getByRole("button", { name: "Find other sessions" }));
+  await press(screen.getByRole("menuitem", { name: /Budget/ }));
+  expect(screen.getByText("That folder is gone.")).toBeTruthy();
+  await press(screen.getByText("Garden"));
+  expect(screen.getByText("Laptop didn't answer.")).toBeTruthy();
+  expect(routes.at(-1)).toEqual({ route: "projects", params: {} });
+});
+
 test("a window that loads anew shows the update again at once, with no event", async () => {
   await mount(undefined, { calls: { "app.update": () => ({ state: "ready" }) } });
   expect(document.querySelector(".cl-sidebar__update")?.textContent).toBe("Relaunch to update");

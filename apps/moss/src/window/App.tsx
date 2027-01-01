@@ -425,7 +425,7 @@ export function App() {
         </aside>
       ) : null}
       <Catalogue.Provider value={catalogue}><OpenEditor.Provider value={openEditor}>
-      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} pluginsRev={view.settingsRev ?? 0} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} onBot={toBot} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       </OpenEditor.Provider></Catalogue.Provider>
@@ -434,7 +434,7 @@ export function App() {
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (
         <SettingsPage
-          bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} settingsRev={view.settingsRev ?? 0} aside={dialogAside} waits={waitsLine} asks={dialogCards}
+          bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} settingsRev={view.settingsRev ?? 0} botsRev={view.botsRev ?? 0} aside={dialogAside} waits={waitsLine} asks={dialogCards}
           {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
           onClose={() => setSettings(undefined)}
           onSetupGuide={() => {
@@ -452,7 +452,7 @@ export function App() {
       ) : null}
       {botPanel !== undefined && settings === undefined && view.bots.some((b) => b.id === botPanel) ? (
         <BotPanel
-          key={botOpens} bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} waits={waitsLine} asks={dialogCards} rev={view.settingsRev ?? 0} {...(botTab !== undefined ? { tab: botTab } : {})}
+          key={botOpens} bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} waits={waitsLine} asks={dialogCards} rev={(view.settingsRev ?? 0) + (view.botsRev ?? 0)} {...(botTab !== undefined ? { tab: botTab } : {})}
           onClose={() => { const id = botPanel; setBotPanel(undefined); setBotTab(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }}
         />
       ) : null}

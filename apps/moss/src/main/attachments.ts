@@ -1,11 +1,11 @@
-// What the person picked or dropped for the composer, kept by main until it is sent, removed or its composer goes away (the window
+// What the person picked or dropped for a bot's message, kept by main until it is sent, removed or the window goes away (the window
 // holds only names and ids, never a path or bytes). Pure file reads: no Electron here, so it is tested on its own.
 //
 //  - A PNG, JPEG or WebP (by its first bytes, never its ending) the engine's request can carry goes as a picture; any other file, and a larger picture, goes as a file for
 //    the engine to carry (`user.send`'s `files`). A picture that falls to a file for its size comes back with a plain `note`.
 //  - All of a message's pictures travel in one request (`fitPictures`): while together they don't fit, the largest goes as its file,
 //    and one that was pasted, which has none, is made smaller.
-//  - An id leaves when the window says so (`release`: a chip's x, or its composer going away), when a send takes it, or, as a floor
+//  - An id leaves when the window says so (`release`: a chip's x, its composer going away, or more kept for other bots' messages than fit), when a send takes it, or, as a floor
 //    that never refuses, when the store is over its bound: the OLDEST goes (the window's own bounds, 8 pictures and 10 files in a
 //    message, are lower than the store's, so a floor eviction only ever drops what the window already forgot).
 import { randomUUID } from "node:crypto";
@@ -16,6 +16,10 @@ import { jpegTurn, rasterType, USER_SEND_PICTURES_MAX, type RasterType } from "@
 import { UNREADABLE, type Dropped } from "./dropped";
 import { windowText } from "../shared/window-words";
 
+/** What is held in all: a message's files and the next batch, with ten more kept for other bots' messages (the window's own bound); pictures likewise,
+ *  with two messages' of them. */
+export const HELD_FILES_MAX = 40;
+export const HELD_IMAGES_MAX = 3 * USER_SEND_PICTURES_MAX + 20;
 /** The most one picture may weigh: what the engine's door takes in one request. */
 export const PICTURE_MAX_BYTES = STAGE_IMAGE_MAX_BYTES;
 
@@ -81,14 +85,14 @@ export class PickedAttachments {
     }
     const id = randomUUID();
     this.files.set(id, { name, path });
-    while (this.files.size > STORE_FILES_MAX) this.files.delete(this.files.keys().next().value!);
+    while (this.files.size > HELD_FILES_MAX) this.files.delete(this.files.keys().next().value!);
     return { id, name, kind: "file", ...(note === undefined ? {} : { note }) };
   }
 
   private keepImage(image: PickedImage): Taken {
     const id = randomUUID();
     this.images.set(id, image);
-    while (this.images.size > STORE_IMAGES_MAX) this.images.delete(this.images.keys().next().value!);
+    while (this.images.size > HELD_IMAGES_MAX) this.images.delete(this.images.keys().next().value!);
     return { id, name: image.name, kind: "image" };
   }
 

@@ -118,3 +118,24 @@ test("a routine paused from a chat shows paused in the open side panel", async (
   expect(r.container.querySelector("[data-routine=r_morning]")!.outerHTML).not.toBe(before);
   r.unmount();
 });
+
+test("the menu bar's shortcut is kept with Save, however long its list stood open; one that isn't kept says so", async () => {
+  const sent: unknown[] = [];
+  let now = { enabled: true, shortcut: "Command+Option+Shift+M", tip: true }, takes = true;
+  bridge({ ...SETTINGS, menuPreferences: async (change?: { enabled: boolean; shortcut: string }) => { if (change) { sent.push(change); if (takes) now = { ...now, ...change }; } return now; } });
+  const r = render(h(SettingsPage, { bots: [], section: "menu-bar", settingsRev: 1 }));
+  await settle();
+  const list = r.container.querySelector<HTMLSelectElement>("select[aria-label=Shortcut]")!;
+  const save = () => [...r.container.querySelectorAll("button")].find((b) => b.textContent === "Save");
+  fireEvent.change(list, { target: { value: "Command+Option+Shift+K" } });
+  expect(sent).toEqual([]);
+  fireEvent.click(save()!);
+  await settle();
+  expect(sent).toEqual([{ enabled: true, shortcut: "Command+Option+Shift+K" }]);
+  expect([list.value, save(), r.container.querySelector("[role=alert]")]).toEqual(["Command+Option+Shift+K", undefined, null]);
+  takes = false;
+  fireEvent.click(r.container.querySelector('[role=switch][aria-label="Show bot in menu bar"]')!);
+  await settle();
+  expect(r.container.querySelector("[role=alert]")?.textContent).toBe("The setting wasn't saved.");
+  r.unmount();
+});

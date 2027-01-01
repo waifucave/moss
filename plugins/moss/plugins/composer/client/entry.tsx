@@ -34,7 +34,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
 import { FULL, percent } from "./ContextCard";
-import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
+import { argsFor, inScope, reasonOr, refusalText, resultText, type SlashCommand } from "./slash";
 import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { chatLevels, levelsOf, PLAN_LEVEL } from "./levels";
@@ -876,7 +876,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             // A level goes with the model only when that model takes it; one that doesn't gets its own default.
             const to = models.find((m) => m.id === next);
             const nextEffort = to?.efforts !== undefined && asked !== undefined && !to.efforts.includes(asked) ? to.defaultEffort : asked;
-            host.setModel(next, nextEffort).then(() => setRev((n) => n + 1), () => setNotice(S.modelRefused));
+            host.setModel(next, nextEffort).then(() => setRev((n) => n + 1), (err: unknown) => setNotice(reasonOr(err, S.modelRefused)));
           },
         }
       : undefined;
@@ -1156,7 +1156,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               // The person's pick, through the engine; the agent may refuse it, which is said as a refused model is.
               onChange: (value: string) => {
                 setNotice(undefined);
-                host.setOption(o.id, value).then(() => setRev((n) => n + 1), () => setNotice(S.optionRefused));
+                host.setOption(o.id, value).then(() => setRev((n) => n + 1), (err: unknown) => setNotice(reasonOr(err, S.optionRefused)));
               },
             })),
           }
@@ -1171,7 +1171,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               ...(kind === "coding" && host !== undefined ? {
                 follows: computer.level,
                 // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.
-                onRequest: (level: string | null) => { setNotice(undefined); (level === PLAN_LEVEL.id ? host.setLevel("read-only", true) : host.setLevel(level)).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(S.levelRefused); }); },
+                onRequest: (level: string | null) => { setNotice(undefined); (level === PLAN_LEVEL.id ? host.setLevel("read-only", true) : host.setLevel(level)).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(reasonOr(err, S.levelRefused)); }); },
               } : {}),
             },
           }

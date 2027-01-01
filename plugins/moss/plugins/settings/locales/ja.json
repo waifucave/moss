@@ -281,6 +281,7 @@
     "moss.settings.pairCancel": "キャンセル",
     "moss.settings.pairExpired": "コードの期限が切れました。新しいコードを表示してください。",
     "moss.settings.choiceFailed": "{what}を変更できませんでした。もう一度お試しください。",
+    "moss.settings.notRead": "{what}を読み込めませんでした。もう一度お試しください。",
     "moss.settings.pairFailedYes": "ペアリングできませんでした：{reason}",
     "moss.settings.pairFailedNo": "ペアリングできませんでした。",
     "moss.settings.pairNewKey": "この環境はデバイスから削除されました。新しい鍵を作るため、ここでMOSSが一度再起動します。そのあと、もう一度ペアリングしてください。",

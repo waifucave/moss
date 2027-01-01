@@ -975,6 +975,26 @@ describe("the one settings list (G1) on the door", () => {
     expect(asked).toEqual([]);
   });
 
+  test("every pin of one turn goes by one press", async () => {
+    const sent: unknown[] = [];
+    let presses = 1;
+    const { r } = route({ tree: { windowId: 1, pluginId: "moss/conversation" }, method: "session.pin", params: { id: "s1", seqs: [4, 9], on: false }, gesture: true, request: async (m: string, p: unknown) => { sent.push([m, p]); return { ok: true }; } });
+    r.takeGesture = () => presses-- > 0;
+    expect(await routeCall(r)).toEqual({ ok: true });
+    expect(sent).toEqual([["session.pin", { id: "s1", seq: 4, on: false }], ["session.pin", { id: "s1", seq: 9, on: false }]]);
+  });
+
+  test("the local model fetched anew with no room for both takes the answer given in its row, and asks nothing about levels", async () => {
+    for (const confirmed of [true, undefined]) {
+      const p = { computer: "Studio", id: "model.localFiles", value: "again", ...(confirmed === undefined ? {} : { confirmed }) };
+      const sent: unknown[] = [], asked: unknown[] = [];
+      const { r } = route({ tree: { windowId: 1, pluginId: SETTINGS_PART }, method: "settings.set", params: p, gesture: true, request: async (m: string, x: unknown) => { sent.push([m, x]); return { applied: true }; } });
+      r.confirmFullyAutomatic = async (_w, q) => { asked.push(q); return false; };
+      await routeCall(r);
+      expect([sent, asked]).toEqual([[["settings.set", p]], []]);
+    }
+  });
+
   test("a raise to Fully automatic from the settings part asks once in the main process, and yes sets it, no leaves it", async () => {
     const yes = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic" }, answer: true });
     await routeCall(yes.r);
@@ -1282,6 +1302,20 @@ describe("the account's sign-in and sign-out", () => {
       expect(c.sent).toEqual([["account.signIn", { provider }]]);
       expect(c.opened).toEqual(["https://accounts.example.test/start"]);
     }
+  });
+
+  test("a provider reached with the account is turned on and the account's page opens, by one press", async () => {
+    let presses = 1;
+    const c = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, takeGesture: () => presses-- > 0 });
+    expect(await c.run).toEqual({ opened: true });
+    expect(c.sent).toEqual([["plugin.auth.signIn", { id: "moss/model-moss-cloud", index: 0 }], ["account.signIn", { provider: "google" }]]);
+    expect(c.opened).toHaveLength(1);
+    const refused = go("account.signIn", { params: { provider: "google", use: { id: "moss/model-moss-cloud", index: 0 } }, request: async () => { throw new Error("MOSS Cloud isn't open to this account yet."); } });
+    expect(await refused.run).toBe("MOSS Cloud isn't open to this account yet.");
+    expect(refused.opened).toEqual([]);
+    const other = go("account.signIn", { tree: { windowId: 1, pluginId: THIRD }, caps: ["data.delete"], params: { provider: "google", use: { id: "notes", index: 0 } } });
+    expect(await other.run).toContain("plugins.manage");
+    expect(other.sent).toEqual([]);
   });
 
   test("Settings signs out on the person's press", async () => {

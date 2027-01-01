@@ -1587,8 +1587,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
           onSession={(id, seq) => { setFound(seq === undefined ? undefined : { session: id, seq, ask: ++foundAsk.current }); navigate({ route: "agent", params: { session: id } }); }}
           {...(props.onWindow !== undefined && pinned === undefined ? { onWindow: (id: string) => props.onWindow?.({ op: "open", session: id }) } : {})}
-          {...(core ? { onOrganize: (id: string, edit: { pinned: boolean } | { archived: boolean }) => void core.call("session.organize", { id, edit }).catch(() => undefined) } : {})}
-          {...(core && hasLibrary ? { onFileOpen: (id: string, action: "open" | "reveal") => void (core.call as (m: string, p: unknown) => Promise<unknown>)("library.open", { id, action }).catch(() => undefined) } : {})}
+          {...(core ? { onOrganize: (id: string, edit: { pinned: boolean } | { archived: boolean }) => core.call("session.organize", { id, edit }) } : {})}
+          {...(core && hasLibrary ? { onFileOpen: (id: string, action: "open" | "reveal") => (core.call as (m: string, p: unknown) => Promise<unknown>)("library.open", { id, action }) } : {})}
           {...(hasNew ? { compose: (words: string, onWords: (words: string) => void) => (
             <Spot name="main" spotKey="new" props={{ route: "new", params: newRoute(onSide).params, ...(personName !== undefined ? { personName } : {}), compose: { words, onWords }, navigate: (to: ShellRoute) => { closeSearch(); navigate(to); } }} />
           ) } : {})}

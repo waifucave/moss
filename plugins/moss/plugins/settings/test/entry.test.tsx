@@ -711,6 +711,55 @@ describe("settings on the runtime", () => {
     expect(screen.getByRole("button", { name: "Show a code" })).toBeTruthy();
   });
 
+  test("Devices: two presses on the way to one code ask for one pairing", async () => {
+    const { core } = await mount({ section: "devices" });
+    const show = document.querySelector<HTMLElement>("[data-pair-begin]") ?? screen.getByRole("button", { name: /show a code|code/i });
+    await act(async () => { fireEvent.click(show); fireEvent.click(show); await settle(); });
+    expect(core.calls.filter((c) => c.method === "device.pair.begin")).toHaveLength(1);
+  });
+
+  test("a level left as it is at the app's own question isn't called a failure, and a refusal is said and goes with the page", async () => {
+    const { core } = await mount({ section: "levels" });
+    let why = "Fully automatic wasn't confirmed: nothing changed";
+    const call = core.call.bind(core);
+    core.call = (async (m: string, p: unknown) => { if (m === "settings.set") throw new Error(why); return call(m as never, p as never); }) as never;
+    const raise = async () => {
+      if (screen.queryByRole("radiogroup", { name: "Studio's level" }) === null) fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
+      await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    };
+    await raise();
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    why = "settings.set: This environment can't be reached now.";
+    await raise();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe("This environment can't be reached now.");
+    await act(async () => { fireEvent.click([...document.querySelectorAll("button.cl-settings__section")].find((b) => b.textContent === "Appearance")!); await settle(); });
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  test("a raise whose question is open keeps the old level; its yes shows the new one, and leaving the page meanwhile neither loses nor repeats it", async () => {
+    const { core } = await mount({ section: "levels" });
+    const answer = Promise.withResolvers<unknown>(), sent: unknown[] = [];
+    let level = "ask-risky";
+    const call = core.call.bind(core);
+    core.call = (async (m: string, p: unknown) => {
+      if (m === "settings.set") { sent.push(p); return answer.promise; }
+      const got = await call(m as never, p as never) as { computers?: { entries: { id: string; value: unknown }[] }[] };
+      if (m === "settings.list") for (const c of got.computers ?? []) for (const e of c.entries) if (e.id === "computer.level") e.value = level;
+      return got;
+    }) as never;
+    const shown = () => screen.getByRole("button", { name: /^Studio's level/ }).textContent;
+    const go = (title: string) => act(async () => { fireEvent.click([...document.querySelectorAll("button.cl-settings__section")].find((b) => b.textContent === title)!); await settle(); });
+    const was = shown();
+    fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Fully automatic" })); await settle(); });
+    await go("Appearance");
+    await go("Approval level");
+    expect(shown()).toBe(was);
+    await act(async () => { level = "automatic"; answer.resolve({ applied: true }); core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" }); await settle(); });
+    expect(shown()).toContain("Fully automatic");
+    expect([sent, document.querySelector("[role=alert]")]).toEqual([[{ computer: "Studio", id: "computer.level", value: "automatic" }], null]);
+  });
+
   test("Devices: a pairing with an environment that was removed says what happens next, whether the engine refuses it or it ends", async () => {
     // (That they are the engine's own sentences: apps/moss/test/ma2-pages.test.tsx.)
     const { core } = await mount({ section: "devices" });

@@ -7,6 +7,7 @@
 // session's first message, Escape goes one step back and closes.
 //
 // A press or Return runs what a row does at once, inside that press (what it asks of the engine needs it).
+import { errorWords, saidWords } from "@waifucave/moss-plugin-sdk/ui";
 import { ChoiceMenu, type MenuItem, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { chatOf, oneOfEach, sharesPlace } from "@waifucave/moss-plugin-sdk/chat-versions";
@@ -38,11 +39,11 @@ export interface SearchProps {
   onFile?: (id: string) => void;
   /** The page of what runs on a schedule; without one there is nothing scheduled here. */
   onRoutines?: () => void;
-  /** A file in the person's own app, or in its folder. Inside the press. */
-  onFileOpen?: (id: string, how: "open" | "reveal") => void;
+  /** A file in the person's own app, or in its folder. Inside the press; why it couldn't stands in the window. */
+  onFileOpen?: (id: string, how: "open" | "reveal") => Promise<unknown>;
   /** A session to a window of its own; pinned, put away, taken back. */
   onWindow?: (id: string) => void;
-  onOrganize?: (id: string, edit: { pinned: boolean } | { archived: boolean }) => void;
+  onOrganize?: (id: string, edit: { pinned: boolean } | { archived: boolean }) => Promise<unknown>;
   /** The box a new session is started from, with these words in it: Tab turns the window into it. */
   compose?: (words: string, onWords: (words: string) => void) => ReactNode;
   onClose(): void;
@@ -127,6 +128,13 @@ export function SearchWindow(p: SearchProps) {
   latest.current = p;
   const actions = useMemo(() => p.actions, [p.actions.map((a) => `${a.id}\t${a.title}\t${a.value ?? ""}`).join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
   const done = useCallback((act: () => void) => () => { latest.current.onClose(); act(); }, []);
+  /** Why what was last picked beside a row didn't happen. */
+  const [notDone, setNotDone] = useState<string | undefined>(undefined);
+  const act = useCallback((work: () => Promise<unknown>, then: () => void = () => undefined) => () => {
+    setNotDone(undefined);
+    // (A file that couldn't be opened is answered with its reason.)
+    void work().then((r) => { const { why, exists } = (r ?? {}) as { why?: unknown; exists?: unknown }; if (typeof why === "string") setNotDone(saidWords(why)); else if (exists === false) setNotDone(S.fileGone); else then(); }, (err: unknown) => setNotDone(errorWords(err)));
+  }, []);
   const canWindow = p.onWindow !== undefined, canOrganize = p.onOrganize !== undefined, canOpen = p.onFileOpen !== undefined;
   const sessions = useMemo((): Item[] => {
     const views = new Map(p.sessions.map((s) => [s.id, s] as const));
@@ -141,8 +149,8 @@ export function SearchWindow(p: SearchProps) {
         tags: [...(t.tags ?? []), ...(waiting ? ["waits"] : works ? ["works"] : [])],
         more: [
           ...(canWindow && v.archived !== true ? [{ id: "window", label: S.openInWindow, action: true, onPick: done(() => latest.current.onWindow!(t.id)) }] : []),
-          ...(canOrganize && v.archived !== true ? [{ id: "pin", label: v.pinned === true ? S.unpin : S.pin, action: true, onPick: () => latest.current.onOrganize!(t.id, { pinned: v.pinned !== true }) }] : []),
-          ...(canOrganize ? [{ id: "archive", label: v.archived === true ? S.putBack : S.archive, action: true, onPick: () => latest.current.onOrganize!(t.id, { archived: v.archived !== true }) }] : []),
+          ...(canOrganize && v.archived !== true ? [{ id: "pin", label: v.pinned === true ? S.unpin : S.pin, action: true, onPick: act(() => latest.current.onOrganize!(t.id, { pinned: v.pinned !== true })) }] : []),
+          ...(canOrganize ? [{ id: "archive", label: v.archived === true ? S.putBack : S.archive, action: true, onPick: act(() => latest.current.onOrganize!(t.id, { archived: v.archived !== true })) }] : []),
         ],
       };
     });
@@ -158,7 +166,7 @@ export function SearchWindow(p: SearchProps) {
         icon: documentIcon(f.name), side: when(f.at, now), ...(f.bot === undefined ? {} : { words: f.bot.name }), ...(f.off === true ? { off: true as const } : {}), tags: [`on:${f.computer}`, ...(f.project !== undefined ? [`in:${f.project.name}`] : [])],
         run: () => (f.off === true && session !== undefined ? onSession(session) : onFile?.(f.id)),
         more: [
-          ...(canOpen && f.off !== true ? (["open", "reveal"] as const).map((how) => ({ id: how, label: how === "open" ? S.openInApp : S.showInFolder, action: true, onPick: done(() => latest.current.onFileOpen!(f.id, how)) })) : []),
+          ...(canOpen && f.off !== true ? (["open", "reveal"] as const).map((how) => ({ id: how, label: how === "open" ? S.openInApp : S.showInFolder, action: true, onPick: act(() => latest.current.onFileOpen!(f.id, how), () => latest.current.onClose()) })) : []),
           ...(session !== undefined ? [{ id: "session", label: f.chat === true ? S.goToChat : S.goToSession, action: true, onPick: done(() => latest.current.onSession(session)) }] : []),
         ],
       };
@@ -369,6 +377,7 @@ export function SearchWindow(p: SearchProps) {
           )}
           {said !== undefined && said.away.length > 0 && filtering === undefined && (only === undefined || only === "session") && <p className="cl-search__away" role="status">{S.notSearched(said.away)}</p>}
         </div>
+        {notDone !== undefined && <p className="cl-search__away" role="alert">{notDone}</p>}
         <div className="cl-search__keys">
           {key(S.keyClose, ["Esc"], p.onClose)}
           {key(S.keyKind, ["←", "→"], () => turn(1))}

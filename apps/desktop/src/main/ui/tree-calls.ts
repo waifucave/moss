@@ -393,7 +393,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The one settings list (G1, protocol/src/settings-list.ts; role app and userOnly): the settings part reads every environment's
   // entries and a long choice list, and changes one entry on the person's own press. The engine holds each entry to its owner's
   // rule. Served to the bundled settings part alone (`SETTINGS_PART`, routeCall), never to another holder of `app.settings`;
-  // a page's `confirmed` is never taken: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
+  // a page's `confirmed` is never taken for a level: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
+  // Only the local model's fresh download takes the answer given in its row (`settingsSet`).
   "settings.list": read(APP_SETTINGS),
   "settings.choices": read(APP_SETTINGS),
   "settings.icon": read(APP_SETTINGS),
@@ -893,6 +894,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     r.log(`tree: ${part}: ${loggedMethod(r.method)} refused (no key press or click of the user's just before)`);
     throw r.refuse(`${r.method} goes only right after the user's own key press or click`);
   }
+  // Every pin of one turn, taken off by its one press.
+  if (r.method === "session.pin" && Array.isArray(obj(r.params).seqs)) {
+    const { id, seqs, on } = obj(r.params) as { id?: unknown; seqs: unknown[]; on?: unknown };
+    for (const seq of seqs.slice(0, 100)) await r.request("session.pin", { id, seq, on });
+    return { ok: true };
+  }
   if (r.method === "ui.set") {
     const shape = uiSetShape(r.params);
     if (shape === "lists") {
@@ -974,7 +981,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     if (r.appUpdate === undefined) throw r.refuse("there is no update to install");
     return r.appUpdate.press();
   }
-  if (r.method === "account.signIn") return accountSignIn(r, part);
+  if (r.method === "account.signIn") return accountSignIn(r, part, c.capabilities);
   if (r.method === "settings.set") return settingsSet(r, part, c);
   if (r.method === "conversation.messageAction") return messageAction(r, part);
   if (r.method === "ui.secret") return secret(r, part, has(PLUGINS_MANAGE));
@@ -1019,7 +1026,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   return got;
 }
 
-/** `settings.set` from the settings part: its environment, entry and value only (a page's `confirmed` is dropped). A raise to
+/** `settings.set` from the settings part: its environment, entry and value only (a page's `confirmed` is dropped, but for the local model's fresh download). A raise to
  *  Fully automatic (the entry's choice marked `confirm`, not its value now, as the engine lists it) goes only after main's own
  *  question and the person's yes, which alone sends `confirmed: true`; a no sends nothing. */
 async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<unknown> {
@@ -1029,6 +1036,8 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
     throw r.refuse("settings.set takes an environment, a setting and a value");
   }
   const params = { computer: p.computer, id: p.id, value };
+  // Whether the local model that is here may go before the new one comes is asked in its own row; the press on that answer made this call.
+  if (p.id === "model.localFiles") return r.request("settings.set", p.confirmed === true ? { ...params, confirmed: true } : params);
   const listed = obj(await r.request("settings.list", { computer: p.computer }));
   const env = (Array.isArray(listed.computers) ? listed.computers : []).map(obj)[0];
   const entry = (env !== undefined && Array.isArray(env.entries) ? env.entries : []).map(obj).find((e) => e.id === p.id);
@@ -1046,11 +1055,19 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
 }
 
 /** `account.signIn`: Discord or Google only (the email door is not offered here). The engine answers the page to open; main opens
- *  it in the person's browser when it is an https address, and the part is told only that it opened. */
-async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true }> {
-  const provider = obj(r.params).provider;
+ *  it in the person's browser when it is an https address, and the part is told only that it opened. `use`: a provider's sign-in reached with
+ *  the account (Settings' key rows), turned on first by the same press. */
+async function accountSignIn(r: TreeRoute, part: string, capabilities: ReadonlySet<string>): Promise<{ opened: true }> {
+  const { provider, use } = obj(r.params);
   if (provider !== "discord" && provider !== "google") throw r.refuse("sign in with Discord or Google");
   if (r.openLink === undefined) throw r.refuse("this app can't open a sign-in page in your browser");
+  if (use !== undefined) {
+    const may = treeVerdict(capabilities, "plugin.auth.signIn");
+    const on = obj(use);
+    if (!may.ok) throw r.refuse(may.why);
+    if (typeof on.id !== "string" || typeof on.index !== "number") throw r.refuse("which sign-in?");
+    await r.request("plugin.auth.signIn", { id: on.id, index: on.index });
+  }
   const got = obj(await r.request("account.signIn", { provider }));
   let page: string | undefined;
   try {

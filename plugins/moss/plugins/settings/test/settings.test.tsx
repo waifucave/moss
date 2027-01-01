@@ -95,6 +95,19 @@ describe("the settings window", () => {
     expect(row().querySelector(".cl-settings__text")!.textContent).toBe("MOSS CloudSam");
   });
 
+  test("signing in from that provider's row is one call that names the row; what the account's sign-in says stands on the row", () => {
+    const cloud = { id: "moss/cloud#0", name: "MOSS Cloud", method: "core" as const, connected: false, status: "", byAccount: { signedIn: false, waiting: false } };
+    const onSignIn = mock(() => {}), onKeySignIn = mock(async () => undefined);
+    const account = { signedIn: false, waiting: false, busy: false, onSignIn, onSignOut: () => {} };
+    const h = setup({ section: "keys", keysListed: true, keys: [cloud], account, onKeySignIn });
+    fireEvent.click(document.querySelector("[data-keys-add-open]")!);
+    fireEvent.click(document.querySelector("[data-key-use=google]")!);
+    expect(onSignIn.mock.calls as unknown[]).toEqual([["google", "moss/cloud#0"]]);
+    expect(onKeySignIn).toHaveBeenCalledTimes(0);
+    h.rerender(<SettingsModal {...h.props} account={{ ...account, note: "MOSS Cloud isn't open to this account yet." }} />);
+    expect(document.querySelector("[data-key-row] [role=status]")?.textContent).toBe("MOSS Cloud isn't open to this account yet.");
+  });
+
   test("a press beside the window closes it, one inside does not; with something typed and not kept it stays, and the field has the focus", () => {
     const onClose = mock(() => {});
     render(<div className="cl-window__dialog" data-testid="beside"><SettingsModal section="keys" onSection={() => {}} onClose={onClose} values={VALUES} onChange={() => {}} keysListed

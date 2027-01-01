@@ -56,7 +56,7 @@ describe("key origin text", () => {
   test("a provider reached with the account: signed in to it, one press turns it on; else that press signs in too; a refusal is said in the engine's words", async () => {
     const asked: unknown[] = [];
     let answer: unknown = { state: "signed-in" };
-    (window as unknown as { moss: unknown }).moss = { signIn: async (...a: unknown[]) => { asked.push(["on", ...a]); return answer; }, accountSignIn: async (by: string) => { asked.push(["account", by]); return { ok: true }; } };
+    (window as unknown as { moss: unknown }).moss = { signIn: async (...a: unknown[]) => { asked.push(["on", ...a]); return answer; } };
     const row = { ...base, pluginId: "moss/model-moss-cloud", name: "MOSS Cloud", method: "core" as const, state: "signed-out", account: "ada@example.test" };
     const r = render(h(SignInRow, { row, onChanged: () => {} }));
     const use = r.container.querySelector<HTMLButtonElement>("[data-account-use]")!;
@@ -72,7 +72,8 @@ describe("key origin text", () => {
     const { account: _signedOut, ...out } = row;
     const s = render(h(SignInRow, { row: out, onChanged: () => {} }));
     await act(async () => { s.container.querySelector<HTMLButtonElement>('[data-account-use="discord"]')!.click(); });
-    expect(asked).toEqual([["on", "moss/model-moss-cloud", 0], ["account", "discord"]]);
+    // One call for the one press: main turns it on and opens the account's sign-in.
+    expect(asked).toEqual([["on", "moss/model-moss-cloud", 0, undefined, { account: "discord" }]]);
     expect(s.container.querySelector('[role="status"]')?.textContent).toBe("Finish signing in in your browser.");
     cleanup();
     // In the setup guide the provider's name stands right above: off it is the buttons alone, on it is the account and the way off.

@@ -722,7 +722,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">
             <span>{S.cloning(cloning.repo, cloning.step, cloning.percent)}</span>
-            <button type="button" className="cv-start__act" onClick={() => { void source.cloneStop(cloning.environment, cloning.id).catch(() => undefined); setCloning(undefined); }}>{S.stopCloning}</button>
+            <button type="button" className="cv-start__act" onClick={() => { void source.cloneStop(cloning.environment, cloning.id).catch(refuse); setCloning(undefined); }}>{S.stopCloning}</button>
           </p>
         )}
         {slow !== undefined && <p className="cv-start__line" role="status">{slow === "worktree" ? S.makingWorktree : S.startingSession}</p>}
