@@ -485,6 +485,9 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     @State private var scrub = PhoneTabScrub()
 
     func body(content: Content) -> some View {
+        if SessionsSidebar.iw("Q") { content } else { row(content) }
+    }
+    private func row(_ content: Content) -> some View {
         GeometryReader { page in
             let bottom = page.frame(in: .global).maxY
             let clearance = bounds.isEmpty ? 0 : min(PhoneTabMetrics.under, max(0, bottom - bounds.maxY))

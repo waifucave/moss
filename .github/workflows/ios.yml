@@ -420,8 +420,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - *xcode
-      - name: Temporary, on an iPad
-        run: echo "SIM=$(Scripts/pick-sim.sh 'iPad Pro 13-inch (M5)')" >> "$GITHUB_ENV"
       - *fetch
       - *unpack
       - *boot

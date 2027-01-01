@@ -22,17 +22,11 @@ final class IWRest: XCTestCase {
         }
         app.terminate()
     }
-    func testIWBaseA() { run("-", watch: true) }
-    func testIWBaseB() { run("-") }
-    func testIWBaseC() { run("-") }
-    func testIWP() { run("P") }
-    func testIWC() { run("C") }
-    func testIWV() { run("V") }
-    func testIWK() { run("K") }
-    func testIWN() { run("N") }
-    func testIWE() { run("E") }
-    func testIWR() { run("R") }
-    func testIWF() { run("F") }
-    func testIWT() { run("T") }
-    func testIWAll() { run("PCVKNERFT") }
+    func testIWM() { run("M") }
+    func testIWZ() { run("Z") }
+    func testIWQ() { run("Q") }
+    func testIWMQ() { run("MQ") }
+    func testIWZQ() { run("ZQ") }
+    func testIWMZQ() { run("MZQ") }
+    func testIWMZQPCNEFT() { run("MZQPCNEFT") }
 }

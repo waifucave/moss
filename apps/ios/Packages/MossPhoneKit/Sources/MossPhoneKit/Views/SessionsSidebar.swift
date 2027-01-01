@@ -139,7 +139,7 @@ struct SessionsSidebar: View {
                         }.padding(.leading, 8).padding(.trailing, 20)
                         list
                     }
-                } else { list }
+                } else if Self.iw("Z") { Color.clear } else { list }
             }
                 .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
                 .modifier(ConfirmSessionDeletion(model: model, target: $deleteTarget))
@@ -161,6 +161,7 @@ struct SessionsSidebar: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         // The system's menu is lower than the screen: with three environments ten rows are all it shows without scrolling, nine in the menus within it.
                         Menu {
+                          if Self.iw("M") { Button("One") {} } else {
                             // No section of their own: the system drops the identifiers of a menu's rows within one.
                             // Beside each other in one row with Search, or Settings would be out of sight.
                             if back != nil || forward != nil {
@@ -195,6 +196,7 @@ struct SessionsSidebar: View {
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
+                          }
                         } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
