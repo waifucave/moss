@@ -77,6 +77,8 @@ final class RestUITests: XCTestCase {
         try XCTSkipUnless(code, "the list of sessions: MOSS Code has it")
         rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more")
     }
+    /// A connector's page, with the menu of one of its tools.
+    func testAConnectorsPage() { rests("connector", ["-screen", "settings", "-scenario", "quiet", "-settingsTab", "plugins|mcp-notes", "-stillMotion"], menu: "Search") }
     func testAnOpenOne() throws {
         try XCTSkipUnless(code, "an open session: MOSS Code has it")
         rests("session", ["-screen", "session", "-open", "c2", "-scenario", "quiet"], menu: "session-more")

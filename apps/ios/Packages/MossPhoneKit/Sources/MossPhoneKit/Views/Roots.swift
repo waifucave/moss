@@ -42,12 +42,16 @@ public struct AppLaunch {
     public init(screen: Screen = .home, scenario: FakeEngineClient.Scenario = .idle) { self.screen = screen; self.scenario = scenario }
     var sharedPhone = false
     var unpaired: Bool { scenario == .unpaired }
+    var answersNotifications: Bool { pressed != nil }
     /// Pictures: the side chat to show over its session.
     var sideChat: String?
+    /// A notification was pressed: the environment and the bot or the session it is of (`-pressedNotification workstation|cedar`).
+    var pressed: [String]?
     #else
     // A Release build has no fake and no scenario: it runs on the engine it was given.
     public init(screen: Screen = .home) { self.screen = screen }
     var unpaired: Bool { false }
+    var answersNotifications: Bool { false }
     #endif
 
     public static func fromProcess(_ args: [String] = ProcessInfo.processInfo.arguments) -> AppLaunch {
@@ -165,6 +169,7 @@ public struct AppLaunch {
             default: break
             }
         }
+        if let i = args.firstIndex(of: "-pressedNotification"), i + 1 < args.count { l.pressed = args[i + 1].split(separator: "|").map(String.init) }
         l.startNew = args.contains("-startNew")
         l.confirmUnpair = args.contains("-confirmUnpair")
         l.scrollTop = args.contains("-scrollTop")
@@ -791,7 +796,7 @@ public struct MossRoot: View {
         }
         .task(id: checked ? AlertDestination.shared.look(bots.connection) : nil) {
             let alerts = AlertDestination.shared
-            guard keeps, checked, let route = alerts.route, let host = await alerts.host(of: route, client, app: .moss), !Task.isCancelled else { return }
+            guard keeps || launch.answersNotifications, checked, let route = alerts.route, let host = await alerts.host(of: route, client, app: .moss), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false
             showCards = false
@@ -809,6 +814,7 @@ public struct MossRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if let pressed = launch.pressed { AlertDestination.shared.open(host: pressed[0], bot: pressed[1], session: nil) }
             if launch.handedFile {
                 let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
                 try? Data("Milk, eggs, bread".utf8).write(to: file)
@@ -1555,7 +1561,7 @@ public struct MossCodeRoot: View {
         }
         .task(id: checked && leads ? AlertDestination.shared.look(sessions.connection) : nil) {
             let alerts = AlertDestination.shared
-            guard keeps, checked, leads, let route = alerts.route, let host = await alerts.host(of: route, client, app: .code), !Task.isCancelled else { return }
+            guard keeps || launch.answersNotifications, checked, leads, let route = alerts.route, let host = await alerts.host(of: route, client, app: .code), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false
             showCards = false
@@ -1574,6 +1580,7 @@ public struct MossCodeRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if let pressed = launch.pressed { AlertDestination.shared.open(host: pressed[0], bot: nil, session: pressed[1]) }
             if ProcessInfo.processInfo.arguments.contains("-newSessionDoor") { PhoneDoors.shared.open(.newSession(words: "")) }
             if launch.handedFile {
                 let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")

@@ -1836,7 +1836,9 @@ public actor CoreEngineClient: EngineClient {
     public func noticesDismiss(id: String?) async throws { try await editing { try await link().noticesDismiss(id: id) } }
 
     public func secretPending() async throws -> [PrivatePrompt] {
-        guard app == .moss, let c = conn, c.state() == .up else { return [] }
+        guard app == .moss else { return [] }
+        // (Nobody to ask isn't the same as nothing waiting.)
+        guard let c = conn, c.state() == .up else { throw PrivateEntryUnavailable() }
         promptRevision += 1
         let ticket = promptRevision
         let rows = try await c.secretPending()
@@ -1988,7 +1990,7 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         switch action {
         case .seen(let path, let mark, let seen):
-            _ = try await boxCall("session.markSeen", ["id": id, "path": path, "mark": mark, "seen": seen], c)
+            _ = try await saidWhy("session.markSeen", ["id": id, "path": path, "mark": mark, "seen": seen], c)
         case .branch(let name, let create):
             _ = try await saidWhy("session.switchBranch", ["id": id, "branch": name, "create": create], c)
         case .createPR(let title, let body, let base, let draft):
@@ -2112,7 +2114,7 @@ public actor CoreEngineClient: EngineClient {
             }
             let tab: Tab
         }
-        let t = try JSONDecoder().decode(Page.self, from: try await boxCall("session.openPage", ["id": id, "url": url], link())).tab
+        let t = try JSONDecoder().decode(Page.self, from: try await saidWhy("session.openPage", ["id": id, "url": url], link())).tab
         guard t.owner.kind == "session", t.owner.session == id else { throw SessionPanelUnavailable() }
         return ViewableTab(id: t.id, computer: t.computer, owner: .session(id), title: Sealed.visible(t.title), url: Sealed.visible(t.url),
                            width: t.viewport.width, height: t.viewport.height, heldByUser: t.heldByUser)
@@ -2483,7 +2485,7 @@ public actor CoreEngineClient: EngineClient {
             switch act {
             case .takeBack where words.contains("isn't waiting any more"), .sendNow where words.contains("isn't waiting any more"): throw MessageNotWaiting()
             case .folder where !words.isEmpty, .branch where !words.isEmpty, .sideChat where !words.isEmpty: throw EnvironmentRefused(words: words)
-            case .takeBack where !words.isEmpty && code != -32603, .sendNow where !words.isEmpty && code != -32603: throw EnvironmentRefused(words: words)
+            case .takeBack where !words.isEmpty && code != -32603, .sendNow where !words.isEmpty && code != -32603, .compact where !words.isEmpty && code != -32603: throw EnvironmentRefused(words: words)
             default: break
             }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
@@ -2499,7 +2501,7 @@ public actor CoreEngineClient: EngineClient {
         return answer.text ?? answer.id
     }
 
-    public func stop(session: String) async throws { try await link().stop(session: session) }
+    public func stop(session: String) async throws { try await editing { try await link().stop(session: session) } }
 
     // MARK: Moving a session to another environment
 

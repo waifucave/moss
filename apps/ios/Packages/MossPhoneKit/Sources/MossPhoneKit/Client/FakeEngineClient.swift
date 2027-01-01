@@ -9,6 +9,10 @@ import UIKit
     for await _ in NotificationCenter.default.notifications(named: UITextView.textDidChangeNotification) { return }
 }
 
+@MainActor private func waitForEntry() async {
+    for await _ in NotificationCenter.default.notifications(named: UITextField.textDidChangeNotification) { return }
+}
+
 /// Exercise the live controls without opening the microphone, speaker or a network connection.
 @MainActor
 final class SilentTalkDevice: TalkDevice {
@@ -301,6 +305,15 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var failNext: Failure?
     private var editRefusal: EnvironmentRefused?
     func refuseNextEdit(_ words: String) { editRefusal = EnvironmentRefused(words: words) }
+    /// `-refusesOnce`: what is pressed is refused the first time, in these words, and done the second.
+    static let refusesOnce = ProcessInfo.processInfo.arguments.contains("-refusesOnce")
+    private var refusedOnce: Set<String> = []
+    private func once(_ words: String) throws {
+        if Self.refusesOnce, refusedOnce.insert(words).inserted { throw EnvironmentRefused(words: words) }
+    }
+    private static let hostRefusals = ["main.set": "Laptop runs an older MOSS.", "device.revoke": "Its bots are still moving.", "device.leave": "Nobody could be asked.",
+        "bot.remove": "Luna is in the middle of a turn.", "account.signOut": "A backup is running.", "account.signIn": "No browser opens there.",
+        "secret.remove": "The keychain is locked.", "plugin.pin": "An update of it is running.", "session.connectorSignIn": "No browser opens there."]
     public func setFail(_ f: Failure?) { failNext = f }
 
     public func voiceReady() async throws -> Bool {
@@ -1638,6 +1651,7 @@ public actor FakeEngineClient: EngineClient {
     private var readers: [String: AsyncStream<TerminalText>.Continuation] = [:]
     public func openTerminal(_ id: String, on environment: String, cols: Int, rows: Int) async throws -> String {
         guard scenario == .work, id == "c3", environment == "Studio" else { throw SessionPanelUnavailable() }
+        try once("This session may not open a terminal.")
         let tab = UUID().uuidString
         terminals[tab] = FakeTerminal()
         return tab
@@ -1656,6 +1670,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func terminalAction(_ id: String, tab: String, _ action: TerminalAction) async throws {
         guard id == "c3", terminals[tab] != nil else { throw SessionPanelUnavailable() }
+        if case .close = action { try once("A program there is still writing.") }
         switch action {
         case .write(let data, _):
             if let part = terminals[tab]?.write(data) { readers[tab]?.yield(TerminalText(part)) }
@@ -1734,6 +1749,7 @@ public actor FakeEngineClient: EngineClient {
                                    inputTokens: 14000, outputTokens: 1200, model: nil, costUsd: nil)], next: nil)
     }
     public func beginPrivate(computer: String, model: String?, effort: String?) async throws -> String {
+        try once("It has as many private chats as it can keep.")
         let id = "private-" + UUID().uuidString
         privateChats.append(id)
         conversations[id] = []
@@ -1741,6 +1757,7 @@ public actor FakeEngineClient: EngineClient {
     }
     public func endPrivate(_ id: String) async throws {
         guard privateChats.contains(id) else { throw SessionPanelUnavailable() }
+        try once("Its last answer is still being written.")
         conversations[id] = nil
         privateChats.removeAll { $0 == id }
     }
@@ -1753,6 +1770,12 @@ public actor FakeEngineClient: EngineClient {
         style: .init(now: "default", list: [.init(name: "Brief")]), compactAt: .init(size: nil, auto: .init(limit: 128000, room: 8000),
         sizes: [.init(limit: 128000, room: 8000), .init(limit: 64000, room: 4000)]), changesFolder: true, plans: true)
     public func changeWork(_ id: String, _ change: WorkChange) async throws {
+        switch change {
+        case .many: break
+        case .style: try once("That style is gone.")
+        case .compactAt: try once("The model has less room than that.")
+        case .folder: try once("That folder belongs to another session.")
+        }
         switch change {
         case .many(let on): workControls.manyAgents?.on = on
         case .style(let name): workControls.style?.now = name
@@ -1798,6 +1821,7 @@ public actor FakeEngineClient: EngineClient {
         WorkLabels(labels: of.filter { ["call:watch", "task:tests"].contains($0) }.map { .init(of: $0, label: "Watch folder picker tests") }, making: [])
     }
     public func stopTask(_ id: String, task: String?) async throws -> Int {
+        try once("It is saving its work.")
         var count = 0
         for i in jobs.indices where jobs[i].canStop && (task == nil || task == jobs[i].id) {
             jobs[i].state = "done"; jobs[i].canStop = false; jobs[i].endedAt = clock(); count += 1
@@ -1826,6 +1850,7 @@ public actor FakeEngineClient: EngineClient {
         return AnswerPins(pins: pinnedAnswers)
     }
     public func pin(_ id: String, seq: Int64, on: Bool) async throws {
+        try once("Twenty answers are pinned already.")
         pinnedAnswers.removeAll { $0.seq == seq }
         if on { pinnedAnswers.append(.init(seq: seq, text: conversations[id]?.first(where: { $0.id == "\(id)#\(seq)" })?.text ?? "")) }
     }
@@ -1836,7 +1861,7 @@ public actor FakeEngineClient: EngineClient {
     public func repositoryChanges(_ id: String) async throws -> RepositoryChanges? {
         guard scenario == .work else { return nil }
         let pulls: [RepositoryChanges.Pull] = pullMade ? [.init(number: 7, title: "Check keyboard navigation", url: "https://example.com/pull/7",
-            state: "open", repo: "sample/shop", checks: "running", counts: .init(total: 4, done: 2, failed: 0), added: 1, removed: 1, linked: nil)] : []
+            state: "open", repo: "sample/shop", checks: "running", counts: .init(total: 4, done: 2, failed: 0), added: 1, removed: 1, linked: Self.refusesOnce ? true : nil)] : []
         return RepositoryChanges(label: currentBranch, base: "main", repository: "sample/shop", added: 1, removed: 1, files: 1, uncommitted: 0, prs: pulls, canCreatePr: !pullMade)
     }
     public func branches(_ id: String) async throws -> BranchList {
@@ -1851,6 +1876,13 @@ public actor FakeEngineClient: EngineClient {
         RestorePreview(now: "current", total: 1, after: 0, largeTotal: 0, files: [.init(path: "Sources/Retry.swift", what: "changes", after: nil)], large: [])
     }
     public func repositoryAction(_ id: String, _ action: RepositoryAction) async throws {
+        switch action {
+        case .seen: try once("The file changed meanwhile.")
+        case .branch: break
+        case .createPR: try once("The branch has nothing new.")
+        case .unlinkPR: try once("It was linked by its author.")
+        case .restore: try once("The files changed since you looked.")
+        }
         switch action {
         case .seen(_, let mark, let seen):
             guard mark == "revision" else { throw SessionPanelUnavailable() }
@@ -1939,7 +1971,7 @@ public actor FakeEngineClient: EngineClient {
     public func options(session: String) async throws -> SessionOptions {
         if optionsBySession[session] != nil, ProcessInfo.processInfo.arguments.contains("-optionsAway") { throw Failure("offline") }
         try await maybeFail()
-        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true),
+        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true, needsSignIn: Self.refusesOnce, canSignIn: Self.refusesOnce),
             .init(id: "walks", name: "Walks", on: true, pages: [.init(id: "walks_overview", name: "Weekly distance")])])
     }
     public func setOption(session: String, _ change: SessionOption) async throws {
@@ -2602,6 +2634,7 @@ public actor FakeEngineClient: EngineClient {
 
     public func stop(session: String) async throws {
         try await maybeFail()
+        try once("The turn is being handed to another environment.")
         stopped.append(session)
         statusLines[session] = nil
         let m = ChatMessage.interrupted(id: "stop-\(stopped.count)", at: clock())
@@ -2707,16 +2740,19 @@ public actor FakeEngineClient: EngineClient {
     }
     private var clones: [String: String] = [:]
     public func clone(on computer: String, repo: String) async throws -> String {
+        try once("GitHub knows no such repository.")
         let id = UUID().uuidString
         clones[id] = repo
         return id
     }
     public func cloneStatus(on computer: String, id: String) async throws -> RepositoryClone {
         guard let repo = clones[id] else { return RepositoryClone(state: "stopped") }
+        // (Then it is at it until it is stopped.)
+        if Self.refusesOnce { return RepositoryClone(state: "running", step: "downloading", percent: 45) }
         let name = String(repo.split(separator: "/").last ?? "")
         return RepositoryClone(state: "done", folder: .init(root: "home/\(computer)/MOSS/\(name)", name: name, repository: true))
     }
-    public func stopClone(on computer: String, id: String) async throws { clones[id] = nil }
+    public func stopClone(on computer: String, id: String) async throws { try once("It is writing its last files."); clones[id] = nil }
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
         if let refusal { throw EnvironmentRefused(words: refusal) }
@@ -2888,7 +2924,22 @@ public actor FakeEngineClient: EngineClient {
         if more { openLists.insert(list) } else { openLists.remove(list) }
     }
     public func setNextSettingsRefusal(_ words: String?) { nextSettingsRefusal = words }
-    public func secretPending() async throws -> [PrivatePrompt] { privatePrompts }
+    /// `-linkAway`: the link goes once the card is there, and is back a moment after something was typed.
+    private var linkGoes = ProcessInfo.processInfo.arguments.contains("-linkAway")
+    public func secretPending() async throws -> [PrivatePrompt] {
+        guard connection == .connected else { throw PrivateEntryUnavailable() }
+        if linkGoes {
+            linkGoes = false
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                setConnection(.unreachable(since: clock()))
+                await waitForEntry()
+                try? await Task.sleep(for: .seconds(3))
+                setConnection(.connected)
+            }
+        }
+        return privatePrompts
+    }
     public func setPrivatePrompts(_ prompts: [PrivatePrompt]) {
         privatePrompts = prompts
         emit(.secretPromptsChanged)
@@ -2961,6 +3012,9 @@ public actor FakeEngineClient: EngineClient {
         if request.method == "settings.saveFile", ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()
+        if let words = Self.hostRefusals[request.method] {
+            do { try once(words) } catch let e as EnvironmentRefused { throw SettingsRefused(words: e.words) }
+        }
         if request.method == "command.list" {
             let list = #"{"commands":[{"name":"tests.run"},{"name":"review.diff","args":{"type":"object","properties":{"range":{"type":"string"}},"required":["range"]}}]}"#
             return try request.answer(list, visible: { $0 })

@@ -71,7 +71,7 @@ struct SessionTerminal: View {
                 Spacer()
                 Button(phoneText("New terminal"), moss: .plus, action: open).labelStyle(.iconOnly).frame(width: 44, height: 44)
                 if board.selectedTab != nil {
-                    Button(phoneText("Close terminal"), moss: .close, role: .destructive) { confirmClose = true }
+                    Button(phoneText("Close terminal"), moss: .close, role: .destructive) { confirmClose = true }.accessibilityIdentifier("terminal-close")
                         .labelStyle(.iconOnly).frame(width: 44, height: 44)
                 }
             }.disabled(busy)
@@ -273,7 +273,7 @@ struct SessionTerminal: View {
         let client = board.client, session = row.id
         terminal.connect(write: { text, paste in
             try await client.terminalAction(session, tab: tab.id, .write(text, paste: paste))
-        }, failed: { board.fails(nil) })
+        }, failed: { board.fails($0) })
     }
 
     private func receive(_ part: TerminalText) {

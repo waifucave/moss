@@ -23,7 +23,7 @@ final class TerminalModel {
     @ObservationIgnored private var drawing: Task<Void, Never>?
 
     /// The terminal in front, or none: what was typed for the one before doesn't go to it. The keys may come before it answers (`begin`).
-    func connect(write: ((String, Bool) async throws -> Void)? = nil, failed: @escaping () -> Void = {}) {
+    func connect(write: ((String, Bool) async throws -> Void)? = nil, failed: @escaping (any Error) -> Void = { _ in }) {
         line?.stop()
         line = write.map { TerminalTyping(write: $0, failed: failed) }
         held = []
@@ -40,7 +40,7 @@ final class TerminalModel {
     }
 
     /// A terminal that answers at once (a test's).
-    func start(_ size: Size, write: ((String, Bool) async throws -> Void)? = nil, failed: @escaping () -> Void = {}) {
+    func start(_ size: Size, write: ((String, Bool) async throws -> Void)? = nil, failed: @escaping (any Error) -> Void = { _ in }) {
         connect(write: write, failed: failed); clear(size); begin()
     }
 

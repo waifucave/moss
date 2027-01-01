@@ -283,7 +283,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         if let p = pages?[beforeSeq], p.session == session { return p }
         return LinkPage(session: session, items: [], hasMore: false)
     }
-    func stop(session: String) async throws {}
+    func stop(session: String) async throws { if let hostRefusal { throw hostRefusal } }
     func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
     /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
@@ -1122,6 +1122,15 @@ final class ClientTests: XCTestCase {
         await refused("the proposal") { _ = try await c.answerProposal("c1", proposal: "p", start: true) }
         await refused("the terminal") { _ = try await c.openTerminal("c1", on: "Studio", cols: 80, rows: 24) }
         await refused("the clone") { _ = try await c.clone(on: "Studio", repo: "waifucave/moss") }
+        await refused("the clone's end") { try await c.stopClone(on: "Studio", id: "clone") }
+        await refused("the turn's end") { try await c.stop(session: "c1") }
+        await refused("the summary") { _ = try await c.act(session: "c1", .compact) }
+        await refused("the page") { _ = try await c.openPage("c1", url: "http://localhost:3000") }
+        await refused("a change seen") { try await c.repositoryAction("c1", .seen(path: "a.swift", mark: "m", seen: true)) }
+        await refused("the link to a pull request") { try await c.repositoryAction("c1", .unlinkPR("https://github.com/waifucave/moss/pull/1")) }
+        await refused("the terminal's end") { try await c.terminalAction("c1", tab: "t", .close) }
+        await refused("a private chat") { _ = try await c.beginPrivate(computer: "Studio", model: nil, effort: nil) }
+        await refused("the private chat's end") { try await c.endPrivate("private-1") }
     }
 
     /// The engine's notices: the list is read through the link, a `notice_changed` arrives as an event, and seen and dismiss go through.
@@ -1700,6 +1709,8 @@ final class ClientTests: XCTestCase {
         let conn = FakeConnection()
         let (c, _) = client(conn)
         let prompt = PrivatePrompt(request: UUID().uuidString, bot: "alpha", name: "Forecast", purpose: "Weather", replacing: false)
+        // Before there is a link nobody says that nothing waits.
+        do { _ = try await c.secretPending(); XCTFail("nobody answered") } catch is PrivateEntryUnavailable {}
         _ = await c.pairedComputer
         conn.privateRequests = [prompt]
         do { _ = try await c.secretRefuse(prompt); XCTFail("unseen request") } catch is PrivateEntryUnavailable {}
