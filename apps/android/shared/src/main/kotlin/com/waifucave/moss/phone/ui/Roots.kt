@@ -257,7 +257,6 @@ fun MossApp(
             AlertDestination.host(alert, client, PhoneApp.moss)?.let { applyHostChange(it, null, false) }
         }
     }
-    AlertNote()
     LaunchedEffect(client) {
         if (restoreOnLaunch) {
             val current = runCatching { pairing.restore() }.getOrNull()
@@ -297,6 +296,7 @@ fun MossApp(
     DaybreakHost(dark, Destination(PhoneApp.moss, client, activeHost, sample) {
         applyHostChange(it, null, keepSettings = false)
     }) {
+        AlertNote()
         if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
                 Connecting(loading = phoneText("Connecting to your environments"), retry = {
@@ -666,7 +666,6 @@ fun MossCodeApp(
             AlertDestination.host(alert, client, PhoneApp.code)?.let { applyHostChange(it, null, false) }
         }
     }
-    AlertNote()
     LaunchedEffect(client) {
         if (restoreOnLaunch) {
             val current = runCatching { pairing.restore() }.getOrNull()
@@ -705,6 +704,7 @@ fun MossCodeApp(
     DaybreakHost(dark, Destination(PhoneApp.code, client, activeHost, sample) {
         applyHostChange(it, null, keepSettings = false)
     }) {
+        AlertNote()
         if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
                 Connecting(loading = phoneText("Connecting to your environments"), retry = {
