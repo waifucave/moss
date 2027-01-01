@@ -98,6 +98,8 @@ struct PhotoPanel: View {
     /// Apple's picker keeps what it found when it is told to look for nothing: after a search another one takes its place.
     @State private var searches = 0
     @State private var ready = false
+    /// It is a point higher, for a moment.
+    @State private var moved = false
     /// How high the page is without the keys: a search brings them up, and the page's own measure may shrink for them.
     @State private var room: CGFloat = 0
     /// The phone's own corner, less the gap to it, so both run side by side. A screen with square corners has none to run beside: as at the top.
@@ -121,13 +123,13 @@ struct PhotoPanel: View {
     private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
-        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0, narrow: letters.isAccessibilitySize && bounds.width < 388)
+        SystemPhotos(picked: picked, ready: $ready, moved: $moved, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0)
             .id(searches)
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
             .animation(motion, value: ready)
             // What is found stands over the keys.
-            .padding(.bottom, max(0, underKeys - Self.gap))
+            .padding(.bottom, max(0, underKeys - Self.gap) + (moved ? 0 : 1))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.cardGround)
             .overlay(alignment: .top) { handle }
@@ -138,7 +140,7 @@ struct PhotoPanel: View {
             .padding(.horizontal, Self.gap).padding(.bottom, Self.gap)
             .frame(height: height)
             .onChange(of: bounds.size, initial: true) { was, now in if was.width != now.width || now.height > room { room = now.height } }
-            .onChange(of: words) { was, now in if was != nil, now == nil { ready = false; searches += 1 } }
+            .onChange(of: words) { was, now in if was != nil, now == nil { ready = false; moved = false; searches += 1 } }
             // The chat's end goes along with the card's top.
             .onChange(of: writing, initial: true) { looks = writing }
             .onChange(of: tall) { NotificationCenter.default.post(name: PhotoKeys.resized, object: nil) }
@@ -209,6 +211,7 @@ private struct SystemPhotos: UIViewControllerRepresentable {
     let picked: [PickedPhoto]
     /// It has come up and can be shown.
     @Binding var ready: Bool
+    @Binding var moved: Bool
     let most: Int
     let pick: ([PickedPhoto]) -> [PickedPhoto]
     let photo: (String, NSItemProvider) -> PickedPhoto
@@ -222,9 +225,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
     let again: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-    /// A narrow phone with the largest letters. Told its colour there, Apple's picker goes back from three in a row to five at the next change of height (seen on the smallest iPhone; why isn't
-    /// known). So it isn't told: its numbers have the app's colour until the card gets another height, which brings the right one along.
-    let narrow: Bool
     func makeUIViewController(context: Context) -> PHPickerViewController {
         // With the library named a photo has an id, and can be taken out from here.
         var c = PHPickerConfiguration(photoLibrary: .shared())
@@ -285,6 +285,13 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 let slow = (ContinuousClock.now - began) / 6
                 pause = min(.milliseconds(1500), max(pause, slow))
                 try? await Task.sleep(for: min(pause, max(.milliseconds(view.again ? 450 : 250), slow)))
+                // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first. And with it another
+                // height, by a point: at the first one it gets, it goes back to as many in a row as it likes (five on the smallest iPhone with the largest letters), so that is over before the steps.
+                for last in [false, true] {
+                    if let p { tell(p, last ? view.tint : view.tint.withAlphaComponent(0.99)) }
+                    view.moved = !last
+                    try? await Task.sleep(for: pause / 3)
+                }
                 await three(p, known: (p?.view.bounds.width ?? 0) >= 388 && UserDefaults.standard.bool(forKey: Self.used))
                 view.ready = true
             }
@@ -292,7 +299,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         /// The colour of its checks. The picker runs outside the app, and a view's colour goes over to there only along with a change of its traits: so one of our own that says nothing changes too.
         func tell(_ p: PHPickerViewController, _ tint: UIColor) {
             p.view.tintColor = tint
-            if view.narrow { return }
             times += 1
             p.traitOverrides[Told.self] = times
             p.updateTraitsIfNeeded()
@@ -317,10 +323,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 if let p { go(p) }
                 try? await Task.sleep(for: pause)
             }
-            // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first.
-            if let p { tell(p, view.tint.withAlphaComponent(0.99)) }
-            try? await Task.sleep(for: .milliseconds(60))
-            if let p { tell(p, view.tint) }
             if known { await step { $0.zoomIn() }; return }
             for _ in 0..<2 { await step { $0.zoomIn() } }
             await step { $0.zoomOut() }
