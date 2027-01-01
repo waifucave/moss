@@ -682,7 +682,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     tools: (sessionId) => {
       const defs = botToolDefs({ host, bots, ...(o.environments === undefined ? {} : { environments: o.environments }), ...(hooks === undefined ? {} : { agents: hooks.agents }), ...(o.notices === undefined ? {} : { notices: o.notices }), ...(o.contacts === undefined ? {} : { contacts: o.contacts }) }, sessionId);
       const bot = host.callerOf(sessionId).bot;
-      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => host.unasked(sessionId) }));
+      if (routineTool !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(...routineToolDefs(routineTool, { bot, level: () => bots.runLevel(sessionId), unasked: () => host.spendsNothing(sessionId) }));
       // A copy of the conversation has it too, as it has all of its tools; a run that knows nothing of the conversation has no use for one.
       if (bot !== undefined && (host.get(sessionId)?.kind === "bot" || bots.isCopy(sessionId))) defs.push(forkToolDef(bots, sessionId));
       // The plugin workshop's tools: a bot's own sessions (its conversation and side threads), never an agent's.

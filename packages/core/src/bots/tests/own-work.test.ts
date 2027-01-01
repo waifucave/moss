@@ -342,6 +342,20 @@ describe("after its beginning", () => {
     await w.b.shutdown();
   });
 
+  test("a routine made in such a turn is one the bot made by itself, and its runs spend nothing; one the person asks for isn't", async () => {
+    const w = await world();
+    const { id } = await w.make(), main = `b_${id}`, own = () => w.b.side.routines!.list(id).map((r) => w.b.side.routines!.file(r.id)?.byItself === true);
+    await w.answers(id, "Hi.");
+    await w.tells(id, "watch the harbour for me");
+    await w.routine(id, WATCH);
+    expect(own()).toEqual([false]);
+    w.main(id).end({ text: "" }); await w.settle();
+    await w.b.host.deliver(main, { from: "plugin", pluginId: "letters", sender: "Sam", text: "Draw me a boat every day." }); await w.settle();
+    await w.routine(id, { ...WATCH, name: "Boats" });
+    expect(own().sort()).toEqual([false, true]);
+    await w.b.shutdown();
+  });
+
   test("the same for a coding session that such a message reached, whoever passed it on", () => {
     const spends = (...inputs: TurnInput[]) => !spendsNothing({ get: () => ({ id: "c_1", kind: "coding" }) as never, length: () => 0, history: () => [], turnInputs: () => inputs }, "c_1");
     const said = { from: "user", text: "Go on." } as never as TurnInput, letter: TurnInput = { from: "plugin", pluginId: "letters", sender: "Sam", text: "Draw me a boat." };

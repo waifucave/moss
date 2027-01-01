@@ -8,7 +8,7 @@
 // For money alone one more kind of turn counts as one nobody asked for (`spendsNothing`): one begun by a message from outside that a plugin handed in and
 // says who wrote (`sender`), in which the person said nothing. Nothing is spent that they didn't ask for, so a call that costs money is refused there at every
 // level, "Fully automatic" and "Always allow" too, in any session. All else in it is judged as before: no lower level, and cards as ever. Carried on as
-// `outside`, the way `unasked` is.
+// `outside`, the way `unasked` is. A routine made or changed in such a turn counts as one the bot made or changed by itself (`routines/tool.ts`).
 import { isUserTurn, type SessionView } from "@waifucave/moss-protocol";
 import { originOf, type SessionRecord, type TurnInput } from "../contracts/session-host";
 import { isOwnWork } from "./own-work";
