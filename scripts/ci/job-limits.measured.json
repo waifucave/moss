@@ -19,6 +19,8 @@
     "ci.yml:gate": 1,
     "ci.yml:installers": 31,
     "ci.yml:installers-windows": 31,
+    "ci.yml:installers-windows-build": 23,
+    "ci.yml:installers-windows-one-copy": 31,
     "ci.yml:lane-gate": 1,
     "ci.yml:libkrun-queue": 1,
     "ci.yml:link": 14,

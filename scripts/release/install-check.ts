@@ -4,7 +4,10 @@
 // apps are installed together, and removing one must leave the other working (spec §3.1). Nothing here is signed, opened as an app
 // or registered: a disposable runner is its only target, and a Mac or a Windows PC of a person is never one.
 //
-//   bun scripts/release/install-check.ts mac|win [--dir <the build's folder>]
+//   bun scripts/release/install-check.ts mac|win [--dir <the build's folder>] [--part <a part of win's rows>]
+//
+// Without --part every row runs, one after another (release.yml, and by hand). ci.yml runs the Windows rows side by side, a
+// runner to a part (WIN_PARTS): a part of its own installs what it starts from, and those installs print no "ok" row.
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
@@ -222,26 +225,51 @@ function stepEnds(before: number): void {
 /** Fewer second names than this is not "kept once": the shared files of 16 KiB and more are over a thousand. */
 const ONE_COPY_MOST = 1000;
 
+/** Windows' rows in the order a whole run takes them: both apps installed and looked at, the one copy's three sets, both removed. */
+export const WIN_SECTIONS = ["installed", "one-copy-over", "one-copy-step", "one-copy-alone", "removed"] as const;
+export type WinSection = (typeof WIN_SECTIONS)[number];
+type OneCopySection = Extract<WinSection, `one-copy-${string}`>;
+
+/** What one runner takes (`--part`). Every section is in exactly one part. */
+export const WIN_PARTS = {
+  rest: ["installed", "removed"],
+  /** A setup run over an installed app, with the other's engine running or other bytes in a shared file. */
+  "one-copy-over": ["one-copy-over"],
+  /** The setup's step while it still runs: another setup, a removal, its end halfway, a held name, a started app. */
+  "one-copy-step": ["one-copy-step"],
+  /** One app alone, another drive, and the engine an app puts under the home. */
+  "one-copy-alone": ["one-copy-alone"],
+} as const satisfies Record<string, readonly WinSection[]>;
+export type WinPart = keyof typeof WIN_PARTS;
+
+export const winSections = (part?: WinPart): readonly WinSection[] => (part === undefined ? WIN_SECTIONS : WIN_PARTS[part]);
+
+/** As `must`, for what a part sets up for itself: it fails as loudly and is no row of the check. */
+function need(what: string, cond: boolean, detail = ""): void {
+  if (!cond) throw new Error(`set up: ${what}${detail === "" ? "" : `: ${detail}`}`);
+}
+
 /**
- * What both apps carry is kept once (`engine one-copy`, which a setup starts and does not wait for). Called with both
- * installed, MOSS after MOSS Code, and leaves them so. A setup run over an installed app is what a repair and an update both do.
+ * What both apps carry is kept once (`engine one-copy`, which a setup starts and does not wait for). The sections don't build
+ * on each other: each starts with both installed, MOSS after MOSS Code, and MOSS's step ended, and leaves both installed.
+ * A setup run over an installed app is what a repair and an update both do.
  */
-async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string>): Promise<void> {
+async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, string>, sections: readonly OneCopySection[], stepsReady: boolean): Promise<void> {
   const setup = (key: AppKey) => join(dist, installersOf(version, "win", key)[0]!);
   const engine = (key: AppKey) => join(dirs[key], "resources", "daemon", engineFile("win"));
   /** The setup alone, to its end: its step may still run. The seconds it took. */
-  const setUp = (key: AppKey, to?: string): number => {
+  const setUp = (key: AppKey, to?: string, say: typeof must = must): number => {
     const from = performance.now();
     const r = run([setup(key), "/S", ...(to === undefined ? [] : [`/D=${to}`])]);
-    must(`${APPS[key].product}'s installer runs silently`, r.status === 0, r.out);
+    say(`${APPS[key].product}'s installer runs silently`, r.status === 0, r.out);
     const exe = join(to ?? dirs[key], `${APPS[key].product}.exe`);
     for (let i = 0; i < 60 && !existsSync(exe); i++) Bun.sleepSync(1000);
-    must(`${APPS[key].product} is installed in ${to ?? dirs[key]}`, existsSync(exe));
+    say(`${APPS[key].product} is installed in ${to ?? dirs[key]}`, existsSync(exe));
     return (performance.now() - from) / 1000;
   };
-  const install = (key: AppKey, to?: string) => {
+  const install = (key: AppKey, to?: string, say: typeof must = must) => {
     const before = stepLines().length;
-    setUp(key, to);
+    setUp(key, to, say);
     if (existsSync(engine(key === "code" ? "moss" : "code"))) stepEnds(before);
   };
   const remove = (key: AppKey, at = dirs[key]) => {
@@ -276,24 +304,26 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     }
   };
 
-  once("MOSS installed after MOSS Code", "moss");
-  const code = holds(dirs.code).digest;
-  await beside("code", () => install("moss"));
-  once("MOSS installed again over itself", "moss");
-  must("MOSS Code's files are as they were", holds(dirs.code).digest === code);
-  const moss = holds(dirs.moss).digest;
-  await beside("moss", () => install("code"));
-  once("MOSS Code installed again over itself", "code");
-  must("MOSS's files are as they were", holds(dirs.moss).digest === moss);
-  // A setup run over the same version writes the same bytes, so a write INTO a second name would not show above. Other bytes
-  // are put into shared files first (every name of such a file holds them), and the setup over one app must leave them in the
-  // other: one Electron file and one plugin program the archive brings, one of the background host's (MOSS Code's own file of
-  // that name), and one the setup extracts on its own where the build has any.
   const sha = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
-  const own = (key: AppKey) => {
-    const plain = (readdirSync(dirs[key], { recursive: true }) as string[]).find((rel) => /\.(avi|mov|m4v|mp4|m4p|qt|mkv|webm|vmdk)$/i.test(rel) && lstatSync(join(dirs[key], rel)).nlink > 1);
-    console.log(`install-check: one copy: ${APPS[key].product}'s file the setup extracts on its own: ${plain ?? "none in this build"}`);
-    return ["icudtl.dat", "resources/plugins/moss/bin/deno/deno.exe", key === "moss" ? "resources/host/resources.pak" : "resources.pak", ...(plain === undefined ? [] : [plain])];
+
+  const over = async () => {
+    once("MOSS installed after MOSS Code", "moss");
+    const code = holds(dirs.code).digest;
+    await beside("code", () => install("moss"));
+    once("MOSS installed again over itself", "moss");
+    must("MOSS Code's files are as they were", holds(dirs.code).digest === code);
+    const moss = holds(dirs.moss).digest;
+    await beside("moss", () => install("code"));
+    once("MOSS Code installed again over itself", "code");
+    must("MOSS's files are as they were", holds(dirs.moss).digest === moss);
+    // A setup run over the same version writes the same bytes, so a write INTO a second name would not show above. Other bytes
+    // are put into shared files first (every name of such a file holds them), and the setup over one app must leave them in the
+    // other: one Electron file and one plugin program the archive brings, one of the background host's (MOSS Code's own file of
+    // that name), and one the setup extracts on its own where the build has any.
+    const own = (key: AppKey) => {
+      const plain = (readdirSync(dirs[key], { recursive: true }) as string[]).find((rel) => /\.(avi|mov|m4v|mp4|m4p|qt|mkv|webm|vmdk)$/i.test(rel) && lstatSync(join(dirs[key], rel)).nlink > 1);
+      console.log(`install-check: one copy: ${APPS[key].product}'s file the setup extracts on its own: ${plain ?? "none in this build"}`);
+      return ["icudtl.dat", "resources/plugins/moss/bin/deno/deno.exe", key === "moss" ? "resources/host/resources.pak" : "resources.pak", ...(plain === undefined ? [] : [plain])];
   };
   for (const [key, other] of [["moss", "code"], ["code", "moss"]] as const) {
     const files = own(key).map((rel) => ({ rel, path: join(dirs[key], rel), was: sha(join(dirs[key], rel)) }));
@@ -312,17 +342,24 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   }
   install("moss");
   once("MOSS set up again after that", "moss");
-  // The setup does not wait for the step, so the step runs beside whatever the person does next.
-  const whole = { moss: holds(dirs.moss).digest, code: holds(dirs.code).digest };
-  const full = secondNames(dirs.moss);
-  /** A setup of MOSS whose step still runs when it has ended. */
-  const startStep = () => {
-    const before = stepLines().length, seconds = setUp("moss"), running = stepsRunning();
-    must("the setup has ended and its step still runs, one of them", running.length === 1, JSON.stringify(running));
-    return { before, seconds, ...running[0]! };
   };
+
   const gone = (pid: number) => !stepsRunning().some((s) => s.pid === pid);
+  /** What MOSS's setup takes beside an installed MOSS Code, its step not waited for: `step`'s first, which `alone` compares with. */
+  let setUpBeside: number | undefined;
+
+  const step = async () => {
+    // The setup does not wait for the step, so the step runs beside whatever the person does next.
+    const whole = { moss: holds(dirs.moss).digest, code: holds(dirs.code).digest };
+    const full = secondNames(dirs.moss);
+    /** A setup of MOSS whose step still runs when it has ended. */
+    const startStep = () => {
+      const before = stepLines().length, seconds = setUp("moss"), running = stepsRunning();
+      must("the setup has ended and its step still runs, one of them", running.length === 1, JSON.stringify(running));
+      return { before, seconds, ...running[0]! };
+  };
   const first = startStep();
+  setUpBeside = first.seconds;
   must("the step is below normal priority and shows no window", first.priority === "BelowNormal" && first.window === "0", `${first.priority}, window ${first.window}`);
   setUp("moss");
   must("a setup of the same app, run while the step runs, ends it and ends whole", gone(first.pid));
@@ -416,46 +453,55 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
   }
   install("moss");
   for (const line of stepLines()) console.log(`install-check: one copy, a setup's step: ${line.slice(line.indexOf("{"))}`);
-  const kept = holds(dirs.code).digest;
-  remove("moss");
-  must("MOSS removed: MOSS Code's files are as they were", holds(dirs.code).digest === kept);
-  remove("code");
-  install("moss");
-  must("MOSS alone has no file with a second name", holds(dirs.moss).second === 0, `${holds(dirs.moss).second}`);
-  const lone = setUp("moss");
-  console.log(`install-check: one copy: MOSS's setup over itself took ${first.seconds.toFixed(0)} s with MOSS Code installed, ${lone.toFixed(0)} s alone`);
-  must("the setup does not wait for the step", first.seconds < lone + 25, `${first.seconds.toFixed(0)} s against ${lone.toFixed(0)} s`);
-  const alone = holds(dirs.moss).digest;
-  install("code");
-  once("MOSS Code installed after MOSS", "code");
-  must("MOSS's files are as they were", holds(dirs.moss).digest === alone);
-  remove("code");
-  must("MOSS Code removed: MOSS's files are as they were", holds(dirs.moss).digest === alone);
-  remove("moss");
-  install("code");
-  must("MOSS Code alone has no file with a second name", holds(dirs.code).second === 0, `${holds(dirs.code).second}`);
-  // Another drive: links can't be made there, so MOSS stays whole, and its install says nothing of it.
-  if (existsSync("D:\\")) {
-    const elsewhere = "D:\\moss-one-copy";
-    const before = holds(dirs.code).digest;
-    install("moss", elsewhere);
-    const there = holds(elsewhere).second;
-    must("on another drive MOSS installs with every file its own", there === 0 && holds(dirs.code).second === 0, `${there} with a second name`);
-    must("and MOSS Code is as it was", holds(dirs.code).digest === before);
-    engineSays(join(elsewhere, "resources", "daemon", engineFile("win")), version);
-    remove("moss", elsewhere);
-  } else console.log("install-check: one copy: this computer has no drive D:, so the other-drive row did not run");
-  install("moss");
-  once("MOSS installed after MOSS Code once more", "moss");
+  };
 
-  // The engine an app puts under the home. On the app's disk its files are second names of the app's: they take no room, the
-  // app is updated or removed while that engine runs, and the home's copy stays whole.
-  const place = (home: string) => {
-    const r = run([engine("moss"), "engine", "install", "--app", dirs.moss], { ...USAGE_INERT_ENV, MOSS_HOME: home });
-    must("the app puts its engine under the home", r.status === 0 && r.out.includes('"installed":true'), r.out);
-    const { second, bytes, whole } = holds(join(home, "bin"));
-    console.log(`install-check: one copy, the home's engine: ${second} files have a second name (${(bytes / 1e6).toFixed(0)} MB of ${(whole / 1e6).toFixed(0)} MB)`);
-    return second;
+  const apart = async () => {
+    // A run of this section alone times that setup itself.
+    if (setUpBeside === undefined) {
+      const before = stepLines().length;
+      setUpBeside = setUp("moss", undefined, need);
+      stepEnds(before);
+    }
+    const kept = holds(dirs.code).digest;
+    remove("moss");
+    must("MOSS removed: MOSS Code's files are as they were", holds(dirs.code).digest === kept);
+    remove("code");
+    install("moss");
+    must("MOSS alone has no file with a second name", holds(dirs.moss).second === 0, `${holds(dirs.moss).second}`);
+    const lone = setUp("moss");
+    console.log(`install-check: one copy: MOSS's setup over itself took ${setUpBeside.toFixed(0)} s with MOSS Code installed, ${lone.toFixed(0)} s alone`);
+    must("the setup does not wait for the step", setUpBeside < lone + 25, `${setUpBeside.toFixed(0)} s against ${lone.toFixed(0)} s`);
+    const alone = holds(dirs.moss).digest;
+    install("code");
+    once("MOSS Code installed after MOSS", "code");
+    must("MOSS's files are as they were", holds(dirs.moss).digest === alone);
+    remove("code");
+    must("MOSS Code removed: MOSS's files are as they were", holds(dirs.moss).digest === alone);
+    remove("moss");
+    install("code");
+    must("MOSS Code alone has no file with a second name", holds(dirs.code).second === 0, `${holds(dirs.code).second}`);
+    // Another drive: links can't be made there, so MOSS stays whole, and its install says nothing of it.
+    if (existsSync("D:\\")) {
+      const elsewhere = "D:\\moss-one-copy";
+      const before = holds(dirs.code).digest;
+      install("moss", elsewhere);
+      const there = holds(elsewhere).second;
+      must("on another drive MOSS installs with every file its own", there === 0 && holds(dirs.code).second === 0, `${there} with a second name`);
+      must("and MOSS Code is as it was", holds(dirs.code).digest === before);
+      engineSays(join(elsewhere, "resources", "daemon", engineFile("win")), version);
+      remove("moss", elsewhere);
+    } else console.log("install-check: one copy: this computer has no drive D:, so the other-drive row did not run");
+    install("moss");
+    once("MOSS installed after MOSS Code once more", "moss");
+
+    // The engine an app puts under the home. On the app's disk its files are second names of the app's: they take no room, the
+    // app is updated or removed while that engine runs, and the home's copy stays whole.
+    const place = (home: string) => {
+      const r = run([engine("moss"), "engine", "install", "--app", dirs.moss], { ...USAGE_INERT_ENV, MOSS_HOME: home });
+      must("the app puts its engine under the home", r.status === 0 && r.out.includes('"installed":true'), r.out);
+      const { second, bytes, whole } = holds(join(home, "bin"));
+      console.log(`install-check: one copy, the home's engine: ${second} files have a second name (${(bytes / 1e6).toFixed(0)} MB of ${(whole / 1e6).toFixed(0)} MB)`);
+      return second;
   };
   const tempHome = mkdtempSync(join(tmpdir(), "moss-home-"));
   must("on the app's disk the home's engine is kept as second names of the app's files", place(tempHome) > ONE_COPY_MOST);
@@ -498,9 +544,16 @@ async function checkOneCopy(dist: string, version: string, dirs: Record<AppKey, 
     engineSays(join(elsewhere, "bin", "daemon", engineFile("win")), version);
     rmSync(elsewhere, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   } else console.log("install-check: one copy: this computer has no drive D:, so the home-on-another-drive row did not run");
+  };
+
+  const runs = { "one-copy-over": over, "one-copy-step": step, "one-copy-alone": apart } satisfies Record<OneCopySection, () => Promise<void>>;
+  // A run that did not install both itself does it here.
+  if (!stepsReady) for (const key of ["code", "moss"] as const) install(key, undefined, need);
+  for (const section of sections) await runs[section]();
 }
 
-export async function checkWin(dist: string, version: string): Promise<void> {
+export async function checkWin(dist: string, version: string, part?: WinPart): Promise<void> {
+  const sections = winSections(part);
   // Engines and apps are started here as a person's own, on the machine's own home and credential store.
   const refusal = hostedRunnerRefusal(process.env);
   if (refusal !== undefined) throw new Error(refusal);
@@ -509,6 +562,14 @@ export async function checkWin(dist: string, version: string): Promise<void> {
   const dirs = { code: windowsInstallDir(local, "code"), moss: windowsInstallDir(local, "moss") };
   // The installers and their one-copy steps write what they did into the home's hook log, where the home is: made here.
   mkdirSync(join(homedir(), ".moss"), { recursive: true });
+  const oneCopy = sections.filter((s): s is OneCopySection => s.startsWith("one-copy-"));
+  if (sections.includes("installed")) await checkInstalled(dist, version, local, dirs);
+  if (oneCopy.length > 0) await checkOneCopy(dist, version, dirs, oneCopy, sections.includes("installed"));
+  if (sections.includes("removed")) checkRemoved(version, dirs);
+}
+
+/** Both apps installed, MOSS after MOSS Code, and what is installed looked at; they stay installed. */
+async function checkInstalled(dist: string, version: string, local: string, dirs: Record<AppKey, string>): Promise<void> {
   const stepsBefore = stepLines().length;
   for (const [key, app] of Object.entries(APPS) as Array<[AppKey, (typeof APPS)[AppKey]]>) {
     const exe = join(dist, installersOf(version, "win", key)[0]!);
@@ -553,7 +614,9 @@ export async function checkWin(dist: string, version: string): Promise<void> {
   const hostRun = run([process.execPath, join(import.meta.dir, "host-identity-check.ts"), "win-host", join(dirs.code, `${APPS.code.product}.exe`), host]);
   console.log(hostRun.out.trim());
   must("the installed hosts' processes have the installed files' identity", hostRun.status === 0, hostRun.out);
-  await checkOneCopy(dist, version, dirs);
+}
+
+function checkRemoved(version: string, dirs: Record<AppKey, string>): void {
   // Removing one app leaves the other working: MOSS first (MOSS Code stays), then MOSS Code. `_?=<dir>` makes the uninstaller
   // synchronous (it otherwise copies itself aside and returns at once); it leaves its own exe and folder behind.
   for (const key of ["moss", "code"] as const) {
@@ -572,12 +635,14 @@ if (import.meta.main) {
   const argv = process.argv.slice(2);
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const di = argv.indexOf("--dir");
+  const pi = argv.indexOf("--part");
+  const part = pi >= 0 ? (argv[pi + 1] ?? "") : undefined;
   const dist = di >= 0 ? argv[di + 1]! : join(root, "apps", "desktop", "out", "dist");
   const version = (JSON.parse(readFileSync(join(root, "apps", "desktop", "package.json"), "utf8")) as { version: string }).version;
   try {
-    if (argv[0] === "mac") checkMac(dist, version);
-    else if (argv[0] === "win") await checkWin(dist, version);
-    else { console.error("usage: bun scripts/release/install-check.ts mac|win [--dir <folder>]"); process.exit(2); }
+    if (argv[0] === "mac" && part === undefined) checkMac(dist, version);
+    else if (argv[0] === "win" && (part === undefined || Object.hasOwn(WIN_PARTS, part))) await checkWin(dist, version, part as WinPart | undefined);
+    else { console.log(`usage: bun scripts/release/install-check.ts mac|win [--dir <folder>] [--part ${Object.keys(WIN_PARTS).join("|")}, win only]`); process.exitCode = 2; }
   } catch (err) {
     // stdout, and an exit code set rather than process.exit: Bun on Windows can drop stderr at an immediate exit.
     console.log(`install-check: FAILED: ${(err as Error).message}`);

@@ -197,7 +197,7 @@ describe("own: a lane's own checks", () => {
   const texts = (t: Record<string, string> = {}): ReadFile => (p) => t[p] ?? "export const x = 1;\n";
   const own = (files: string[], t: Record<string, string> = {}, more: { force?: string[]; units?: string[] } = {}) => planForOwn(files, { read: texts(t), ...more });
   const jobIds = (p: { jobs: Array<{ id: string }> }) => p.jobs.map((j) => j.id);
-  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "packages-installed", "stock-ubuntu-26", "installers", "installers-windows", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
+  const BUILDS = ["machine", "machine-windows", "sealed-core", "sealed-core-windows", "packages", "packages-installed", "stock-ubuntu-26", "installers", "installers-windows-build", "installers-windows", "installers-windows-one-copy", "parity", "windows-fence", "windows-fence-guard", "acceptance", "acceptance-linux", "acceptance-packaged", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
 
   test("own: a core test file alone runs its own job and nothing that builds", () => {
     // The links' tests run in the core's Linux shards (every core file but the macOS ones) and in the link job (scripts/ci/link-tests.ts, over the sidecar).

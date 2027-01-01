@@ -56,7 +56,7 @@ describe("the packages one job builds and another installs", () => {
   });
 
   // The archives of our packages, and the jobs that fetch them.
-  const KEPT = /^\{?(?:debs|rpms-appimages|mount-deb|mount-rpm)\b/;
+  const KEPT = /^\{?(?:debs|rpms-appimages|mount-deb|mount-rpm|installers-win)\b/;
   const ARTIFACT = (w: Record<string, unknown> | undefined): string => String(w?.name ?? w?.pattern ?? "");
   type Step = { uses?: string; run?: string; if?: string; with?: Record<string, unknown> };
   const jobs = ["ci.yml", "deb-mount.yml", "fedora-mount.yml"].flatMap((f) => {
@@ -69,7 +69,7 @@ describe("the packages one job builds and another installs", () => {
       const i = steps.findIndex((s) => s.uses?.startsWith("actions/download-artifact@") && KEPT.test(ARTIFACT(s.with)));
       return i < 0 ? [] : [{ name, steps: steps.slice(i, i + 4) }];
     });
-    expect(fetching.map((j) => j.name).sort()).toEqual(["ci.yml packages-installed", "ci.yml stock-ubuntu-26", "deb-mount.yml runner", "deb-mount.yml vm", "fedora-mount.yml fedora-atomic", "fedora-mount.yml fedora-vm"]);
+    expect(fetching.map((j) => j.name).sort()).toEqual(["ci.yml installers-windows", "ci.yml installers-windows-one-copy", "ci.yml packages-installed", "ci.yml stock-ubuntu-26", "deb-mount.yml runner", "deb-mount.yml vm", "fedora-mount.yml fedora-atomic", "fedora-mount.yml fedora-vm"]);
     for (const { name, steps: [first, check, again, whole] } of fetching) {
       expect([name, check?.run?.includes("kept-files.sh check"), check?.if]).toEqual([name, true, undefined]);
       expect([name, again?.uses, again?.with?.path, again?.if]).toEqual([name, first?.uses, first?.with?.path, "steps.arrived.outputs.again != ''"]);
@@ -80,7 +80,7 @@ describe("the packages one job builds and another installs", () => {
   test("each of those archives is kept with its list", () => {
     const kept = jobs.flatMap(({ steps }) => steps.filter((s) => s.uses?.startsWith("actions/upload-artifact@") && KEPT.test(ARTIFACT(s.with)))
       .map((s) => ({ name: ARTIFACT(s.with), path: String(s.with?.path), listed: steps.some((x) => x.run?.includes(`kept-files.sh list ${ARTIFACT(s.with)} `)) })));
-    expect(kept.map((k) => k.name).sort()).toEqual(["debs-${{ matrix.arch }}", "mount-deb", "mount-rpm", "rpms-appimages-${{ matrix.arch }}"]);
+    expect(kept.map((k) => k.name).sort()).toEqual(["debs-${{ matrix.arch }}", "installers-win", "installers-win", "mount-deb", "mount-rpm", "rpms-appimages-${{ matrix.arch }}"]);
     for (const k of kept) expect([k.name, k.path.includes(`/${k.name}.sha256`), k.listed]).toEqual([k.name, true, true]);
   });
 });
