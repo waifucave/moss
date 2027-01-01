@@ -180,12 +180,13 @@ describe("a talk's host half", () => {
     w.talks([]);
   });
 
-  test("the list names each with its price, why one can't and what it waits for, and the one used now; the agent's own words first", async () => {
+  test("the list names each with its price, why one can't and what it waits for, and the one used now; the agent's own words first, then by family", async () => {
     const w = world({ notReady: { "moss/model-openai": "add your OpenAI key in Settings first" } });
     expect(await w.host.holders()).toEqual([
-      { id: "moss/fish-audio#fish-audio#live-3", name: "Fish Audio Live 3", ready: true, price: "$1 an hour", used: true },
+      { id: "moss/fish-audio#fish-audio#live-3", name: "Fish Audio Live 3", ready: true, price: "$1 an hour", used: true, of: { family: { id: "fish-live", name: "Live" }, maker: "Fish Audio", model: "live-3", providerName: "Fish Audio" } },
+      { id: "moss/model-openai#openai#gpt-live-1.2", name: "OpenAI GPT Live 1.2", ready: false, needs: "key", why: "add your OpenAI key in Settings first", price: "$3 an hour", of: { family: { id: "gpt-live", name: "GPT Live" }, maker: "OpenAI", model: "gpt-live-1.2", providerName: "OpenAI" } },
+      // One the catalog doesn't have: after the others, with no family said.
       { id: "moss/fish-audio#fish-audio#mini", name: "Fish Audio Mini", ready: true, price: "$1.20 an hour" },
-      { id: "moss/model-openai#openai#gpt-live-1.2", name: "OpenAI GPT Live 1.2", ready: false, needs: "key", why: "add your OpenAI key in Settings first", price: "$3 an hour" },
     ]);
   });
 

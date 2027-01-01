@@ -1358,13 +1358,14 @@ importers:
         version: 5.9.3
 
   plugins/moss/plugins/pictures:
+    dependencies:
+      '@waifucave/moss-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../../../packages/plugin-sdk
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
         version: 1.4.4
-      '@waifucave/moss-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../../../packages/plugin-sdk
       typescript:
         specifier: 5.9.3
         version: 5.9.3

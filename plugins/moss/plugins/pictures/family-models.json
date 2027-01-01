@@ -1,0 +1,216 @@
+{
+  "image": [
+    {
+      "id": "gpt-image",
+      "name": "GPT Image",
+      "maker": "OpenAI",
+      "models": [
+        {
+          "id": "gpt-image-2.6-sunburst",
+          "at": [
+            "openai/gpt-image-2.6-sunburst",
+            "openrouter/openai/gpt-image-2.6-sunburst"
+          ]
+        },
+        {
+          "id": "gpt-image-2.6-flare",
+          "at": [
+            "openai/gpt-image-2.6-flare",
+            "openrouter/openai/gpt-image-2.6-flare"
+          ]
+        },
+        {
+          "id": "gpt-image-2.5-sunburst",
+          "at": [
+            "openai/gpt-image-2.5-sunburst"
+          ]
+        },
+        {
+          "id": "gpt-image-2.5-flare",
+          "at": [
+            "openai/gpt-image-2.5-flare"
+          ]
+        },
+        {
+          "id": "gpt-image-2",
+          "at": [
+            "openai/gpt-image-2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nano-banana",
+      "name": "Nano Banana",
+      "maker": "Google",
+      "models": [
+        {
+          "id": "gemini-nano-banana-3",
+          "at": [
+            "google/gemini-nano-banana-3"
+          ]
+        },
+        {
+          "id": "gemini-nano-banana-2.1",
+          "at": [
+            "google/gemini-nano-banana-2.1"
+          ]
+        },
+        {
+          "id": "gemini-3.1-flash-lite-image",
+          "at": [
+            "google/gemini-3.1-flash-lite-image"
+          ]
+        },
+        {
+          "id": "gemini-3.1-flash-image",
+          "at": [
+            "google/gemini-3.1-flash-image"
+          ]
+        },
+        {
+          "id": "gemini-3-pro-image",
+          "at": [
+            "google/gemini-3-pro-image"
+          ]
+        },
+        {
+          "id": "gemini-2.5-flash-image",
+          "at": [
+            "google/gemini-2.5-flash-image"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "grok-imagine",
+      "name": "Grok Imagine",
+      "maker": "xAI",
+      "models": [
+        {
+          "id": "grok-imagine-image-2.0",
+          "at": [
+            "xai/grok-imagine-image-2.0"
+          ]
+        },
+        {
+          "id": "grok-imagine-image",
+          "at": [
+            "xai/grok-imagine-image"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flux",
+      "name": "FLUX",
+      "maker": "Black Forest Labs",
+      "models": [
+        {
+          "id": "flux-3.1-image",
+          "at": [
+            "black-forest-labs/flux-3.1-image"
+          ]
+        },
+        {
+          "id": "flux-3-image",
+          "at": [
+            "black-forest-labs/flux-3-image"
+          ]
+        },
+        {
+          "id": "flux-3-image-klein",
+          "at": [
+            "black-forest-labs/flux-3-image-klein"
+          ]
+        },
+        {
+          "id": "flux-2-max",
+          "at": [
+            "black-forest-labs/flux-2-max"
+          ]
+        },
+        {
+          "id": "flux-2-pro",
+          "at": [
+            "black-forest-labs/flux-2-pro"
+          ]
+        },
+        {
+          "id": "flux-2-flex",
+          "at": [
+            "black-forest-labs/flux-2-flex"
+          ]
+        },
+        {
+          "id": "flux-2-klein-9b",
+          "at": [
+            "black-forest-labs/flux-2-klein-9b"
+          ]
+        },
+        {
+          "id": "flux-2-klein-4b",
+          "at": [
+            "black-forest-labs/flux-2-klein-4b"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "recraft",
+      "name": "Recraft",
+      "maker": "Recraft",
+      "models": [
+        {
+          "id": "recraftv4_1",
+          "at": [
+            "recraft/recraftv4_1"
+          ]
+        },
+        {
+          "id": "recraftv4_1_pro",
+          "at": [
+            "recraft/recraftv4_1_pro"
+          ]
+        },
+        {
+          "id": "recraftv4_1_vector",
+          "at": [
+            "recraft/recraftv4_1_vector"
+          ]
+        },
+        {
+          "id": "recraftv4_1_pro_vector",
+          "at": [
+            "recraft/recraftv4_1_pro_vector"
+          ]
+        },
+        {
+          "id": "recraftv4_1_flash_v2",
+          "at": [
+            "recraft/recraftv4_1_flash_v2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ideogram",
+      "name": "Ideogram",
+      "maker": "Ideogram",
+      "models": [
+        {
+          "id": "ideogram-4-6",
+          "at": [
+            "ideogram/ideogram-4-6"
+          ]
+        },
+        {
+          "id": "ideogram-4-5",
+          "at": [
+            "ideogram/ideogram-4-5"
+          ]
+        }
+      ]
+    }
+  ]
+}

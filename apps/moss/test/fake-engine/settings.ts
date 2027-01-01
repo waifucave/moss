@@ -131,7 +131,7 @@ export class FakeSettings {
  *  at an address of the person's own, and xAI has no key until `keys` holds it. */
 export function listenerChoices(picked: unknown, keys: ReadonlySet<string> = new Set()): { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }[] {
   const off: Record<string, string> = { openai: "set to an address of your own, which MOSS doesn't use for speech", xai: "add your xAI key in Settings first" };
-  return ["system-voice", "fish-audio", "model-google", "model-openai", "model-openrouter", "model-xai"].map((folder) => {
+  return ["system-voice", "model-openai", "model-openrouter", "model-google", "model-xai", "fish-audio"].map((folder) => {
     const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins", folder, "moss.json"), "utf8")) as { contributes: { "moss.voice.providers": { id: string; name: string; price: string; about: string }[] } };
     const e = m.contributes["moss.voice.providers"][0]!;
     const value = `moss/${folder}#${e.id}`;

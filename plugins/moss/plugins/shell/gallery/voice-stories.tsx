@@ -9,6 +9,7 @@ import openrouter from "../../model-openrouter/moss.json" with { type: "json" };
 import xai from "../../model-xai/moss.json" with { type: "json" };
 import mac from "../../system-voice/moss.json" with { type: "json" };
 import { VoiceSection } from "../../voice/client/section";
+import { TALKERS } from "../../voice/src/families";
 import { SettingsModal } from "../../settings/client/SettingsModal";
 import { VALUES } from "../../settings/gallery/fixtures";
 import type { Story } from "./story";
@@ -16,19 +17,19 @@ import type { Story } from "./story";
 const noop = () => undefined;
 
 interface State { ready?: true; used?: true; why?: string; needs?: "key" }
-const entries = [mac, fish, google, openai, openrouter, xai].map((m) => m.contributes["moss.voice.providers"][0]!);
+const entries = [mac, openai, openrouter, google, xai, fish].map((m) => m.contributes["moss.voice.providers"][0]!);
 const noKey = (id: string): State => ({ needs: "key", why: `add your ${entries.find((e) => e.id === id)!.name} key in Settings first` });
 
 const LANGUAGES = [{ value: "", title: "This environment's", now: true }, ...Object.entries({ de: "Deutsch", en: "English", es: "Español", fr: "Français", it: "Italiano", ja: "日本語" }).map(([value, title]) => ({ value, title }))];
 
 /** Talking with a session aloud: off, on with nobody's key given (`none`), or with one used. */
 type Talk = "off" | "none" | "used";
-const talkers = (talk: Talk) => [fish, google, openai, xai].flatMap((m) => {
+const talkers = (talk: Talk) => TALKERS.order([fish, google, openai, xai].flatMap((m) => {
   const e = m.contributes["moss.voice.conversations"][0]!;
-  return e.models.map((x) => {
+  return e.models.map((x) => ({ e, x }));
+}), ({ e, x }) => `${e.id}/${x.id}`).map(({ e, x }) => {
     const id = `${e.id}#${e.id}#${x.id}`, ready = talk === "used" && e.id !== "xai";
     return { words: x.words, row: { id, name: `${e.name} ${x.title}`, about: x.help, price: x.detail, ready, ...(ready ? {} : { needs: "key", why: `add your ${e.name} key in Settings first` }), ...(ready && x.id === "live-3" ? { used: true } : {}) } };
-  });
 }).sort((a, b) => Number(b.words === "agent") - Number(a.words === "agent")).map((t) => t.row);
 
 interface VoiceProps { states: Record<string, State>; about?: string; press?: string; talk?: Talk }

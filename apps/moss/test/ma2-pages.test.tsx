@@ -598,15 +598,15 @@ describe("Settings", () => {
     const listens = () => [...r.container.querySelectorAll<HTMLButtonElement>("[role=radiogroup][aria-label='Writes down what you say'] .cl-voice-choice__pick")];
     await until(() => listens().length === 6);
     expect(listens().map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
-      ["This Mac", "false"], ["Fish Audio", "true"], ["Google", "false"], ["OpenAI", null], ["OpenRouter", "false"], ["xAIadd your key", null],
+      ["This Mac", "false"], ["OpenAI", null], ["OpenRouter", "false"], ["Google", "false"], ["xAIadd your key", null], ["Fish Audio", "true"],
     ]);
     expect(r.container.textContent).toContain("For your bots and your coding sessions. What you say goes to the one you pick.");
-    await click(listens()[3]!);
+    await click(listens()[1]!);
     expect(find("[role=note]")!.textContent).toBe("OpenAI is set to an address of your own, which MOSS doesn't use for speech.");
-    await click(listens()[3]!);
+    await click(listens()[1]!);
     expect(find("[role=note]")).toBeNull();
-    await click(listens()[2]!);
-    await until(() => listens()[2]?.getAttribute("aria-checked") === "true");
+    await click(listens()[3]!);
+    await until(() => listens()[3]?.getAttribute("aria-checked") === "true");
     expect(callsOf(e, "settings.set")).toEqual([
       { computer: "Studio", id: "model.default", value: "anthropic/claude-haiku" },
       { computer: "Studio", id: "plugin:moss/voice.speakReplies", value: false },

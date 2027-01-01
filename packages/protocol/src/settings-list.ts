@@ -85,6 +85,12 @@ export const SettingChoice = z.object({
   needsKey: AnyPluginId.optional(),
   /** What holds while nothing is chosen. */
   now: z.literal(true).optional(),
+  /** A choice that is a model: its family, its maker, its own id (the same at every provider that serves it) and the provider's name. The list comes in the order it
+   *  is shown in, by family and newest first; an older app shows it so without these. */
+  family: z.object({ id: utf16(64, 1), name: utf16(100, 1) }).optional(),
+  maker: utf16(100, 1).optional(),
+  model: utf16(200, 1).optional(),
+  providerName: utf16(128, 1).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
 

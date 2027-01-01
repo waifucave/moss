@@ -4,8 +4,10 @@
 //
 // Who holds it is the person's choice (`conversation`), else the first that speaks the agent's own words and is set up. One that talks by itself is only used once
 // they pick it.
+import type { ModelFamily } from "@waifucave/moss-plugin-sdk/model-families";
 import type { HostPluginApi, OpenTalk, PointEntry } from "@waifucave/moss-plugin-sdk";
 import { charge } from "./reports";
+import { TALKERS } from "../src/families";
 import { SOUND } from "../src/frames";
 import { spokenAnswer } from "../src/spoken";
 import { Talking, type TalkState } from "../src/talking";
@@ -46,7 +48,7 @@ export interface TalkHostDeps {
 }
 
 /** One that could hold a talk, as Settings, Voice lists it. */
-export interface TalkHolder { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; about?: string; price?: string; used?: true }
+export interface TalkHolder { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; about?: string; price?: string; used?: true; /** Which model it is, where the catalog has it. */ of?: ModelFamily & { providerName: string } }
 /** Why one can't: `unasked` where it couldn't say. */
 interface NotReady { why: string; needs?: "key" | "new-key"; unasked?: true }
 /** Nobody to hold a talk, for the person to set up. */
@@ -112,19 +114,21 @@ export class TalkHost {
     this.#over(live.talk, why);
   }
 
-  /** Each that could hold it, for Settings: with what an hour costs, whether it can now, and the one used marked. Those that speak the agent's own words come first. */
+  /** Each that could hold it, for Settings: with what an hour costs, whether it can now, and the one used marked. Those that speak the agent's own words come first,
+   *  and in each half the models by family. Only the list's order: whom a talk goes to without a pick is `#holder`'s. */
   async holders(): Promise<TalkHolder[]> {
     await this.#wanted.settle();
+    const idOf = (h: Holder): string => `${h.entry.entryId}/${h.model.id}`;
     const all = await this.#holders(), chosen = await this.#chosen(), used = await this.#holder(all, chosen).catch(() => undefined);
     const asked = new Map<string, Promise<NotReady | undefined>>();
     const notReady = (h: Holder): Promise<NotReady | undefined> => { const key = `${h.entry.pluginId}#${h.entry.entryId}`; const r = asked.get(key) ?? this.#notReady(h); asked.set(key, r); return r; };
-    const rows = await Promise.all(all.map(async (h) => {
-      const not = await notReady(h);
+    const rows = await Promise.all(TALKERS.order(all, idOf).map(async (h) => {
+      const not = await notReady(h), of = TALKERS.of(idOf(h));
       return {
         words: h.model.words, row: {
           id: h.id, name: `${h.name} ${h.model.title}`, ready: not === undefined, ...(not !== undefined ? { why: not.why } : {}), ...(not?.needs !== undefined ? { needs: not.needs } : {}),
           ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), price: h.model.detail ?? "No price is known.",
-          ...(used?.id === h.id ? { used: true as const } : {}),
+          ...(used?.id === h.id ? { used: true as const } : {}), ...(of !== undefined ? { of: { ...of, providerName: h.name } } : {}),
         },
       };
     }));
