@@ -128,7 +128,6 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
             try begin { d, _ in SCContentFilter(display: d, excludingWindows: []) }
             return
         }
-        if ProcessInfo.processInfo.environment["SOUND_ONLY_ALL"] != nil { return }
         let here = AppsHere.now()
         let id: String?
         if case .app(let a) = wish.from { id = a } else { id = AppsHere.front().flatMap { here.app(of: $0)?.id } }
@@ -144,7 +143,7 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
         // the processes of an app the filter had already; once more a second later, for a process that had only just come.
         again = same && isNew ? Date().addingTimeInterval(1) : nil
         var known = false
-        try begin(anew: same && ProcessInfo.processInfo.environment["SOUND_IN_PLACE"] == nil) { d, content in
+        try begin(anew: same) { d, content in
             let apps = content.applications.filter { wanted.contains($0.processID) }
             known = !apps.isEmpty
             return apps.isEmpty ? nil : SCContentFilter(display: d, including: apps, exceptingWindows: [])

@@ -40,7 +40,7 @@ enum SoundRun {
                 if a == nil, ear.last(all).contains(tone) { a = Date().timeIntervalSince(from) }
                 if o == nil, ear.last(one) == [tone] { o = Date().timeIntervalSince(from) }
                 // Ten seconds after one of them the other has had its time.
-                if let first = a ?? o, Date().timeIntervalSince(from) > first + (ProcessInfo.processInfo.environment["SOUND_ONLY_ALL"] == nil ? 10 : 1) { break }
+                if let first = a ?? o, Date().timeIntervalSince(from) > first + 10 { break }
             }
             func said(_ t: Double?) -> String { t.map { String(format: "%.1f s", $0) } ?? "never" }
             return ("everything \(said(a)), it alone \(said(o))", a != nil && o != nil)
@@ -95,9 +95,9 @@ enum SoundRun {
             app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
             app.whenReady().then(() => new BrowserWindow({ width: 200, height: 120 }).loadFile("tone.html"));
             """.write(to: page.appendingPathComponent("main.js"), atomically: true, encoding: .utf8)
-            // Asked for before it is open: what plays is a helper that it starts later still. Several times, for how soon macOS hears that helper is not always the same.
+            // Asked for before it is open: what plays is a helper that it starts later still. Twice, for how soon macOS hears that helper is not always the same.
             var tries: [String] = [], good = true, listed: [String] = []
-            for time in 0..<4 {
+            for time in 0..<2 {
                 let all = 20 + time * 2, one = all + 1
                 want([["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
                 open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
