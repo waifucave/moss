@@ -46,6 +46,14 @@ final class PressesUITests: XCTestCase {
         XCTAssertTrue(it.element("settings-secret-home-hub").waitForNonExistence(timeout: 10))
     }
 
+    /// "Try again" under the saved secrets that weren't read.
+    func testTheSavedSecretsAreReadByTryAgain() {
+        let it = open(["-screen", "settings", "-scenario", "quiet", "-settingsTab", "keys", "-readsRefused"])
+        it.press("Try again", within: 40)
+        it.goes("That list is busy.")
+        XCTAssertTrue(it.element("settings-secret-home-hub").waitForExistence(timeout: 15))
+    }
+
     func testABotIsArchived() {
         let it = open(["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-settingsTab", "bot", "-refusesOnce"])
         XCTAssertTrue(it.app.segmentedControls.buttons["Conversation"].firstMatch.waitForExistence(timeout: 40))

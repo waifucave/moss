@@ -311,6 +311,9 @@ public actor FakeEngineClient: EngineClient {
     private func once(_ words: String) throws {
         if Self.refusesOnce, refusedOnce.insert(words).inserted { throw EnvironmentRefused(words: words) }
     }
+    /// `-readsRefused`: these lists, and a search of each words, aren't read the first time.
+    private var readsRefused: Set<String> = []
+    private func readsOnce(_ what: String) -> Bool { ProcessInfo.processInfo.arguments.contains("-readsRefused") && readsRefused.insert(what).inserted }
     private static let hostRefusals = ["main.set": "Laptop runs an older MOSS.", "device.revoke": "Its bots are still moving.", "device.leave": "Nobody could be asked.",
         "bot.remove": "Alpha is in the middle of a turn.", "account.signOut": "A backup is running.", "account.signIn": "No browser opens there.",
         "secret.remove": "The keychain is locked.", "plugin.pin": "An update of it is running.", "session.connectorSignIn": "No browser opens there."]
@@ -1690,6 +1693,7 @@ public actor FakeEngineClient: EngineClient {
         return tab
     }
     public func findSessions(_ query: String) async throws -> SessionMatches {
+        if readsOnce("find " + query) { throw Failure("unreachable") }
         let hits: [SessionMatches.Hit] = sessionList.compactMap { row in
             guard let m = conversations[row.id]?.last(where: { !$0.text.isEmpty && $0.text.localizedCaseInsensitiveContains(query) }) else { return nil }
             return SessionMatches.Hit(session: row.id, text: m.text, by: m.role == .user ? "person" : "agent", seq: EarlierShown.seq(ofMessage: m.id))
@@ -3009,6 +3013,7 @@ public actor FakeEngineClient: EngineClient {
             refusedRead = true
             throw SettingsRefused(words: "That list is busy.")
         }
+        if ["account.status", "secret.saved", "notify.mutes", "plugin.grant.list"].contains(request.method), readsOnce(request.method) { throw SettingsRefused(words: "That list is busy.") }
         if request.method == "settings.saveFile", ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()

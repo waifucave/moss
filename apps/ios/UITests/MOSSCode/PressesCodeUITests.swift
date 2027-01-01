@@ -33,6 +33,30 @@ final class PressesCodeUITests: XCTestCase {
         it.says("This device was removed.")
     }
 
+    /// "Try again" under each list that wasn't read: it is asked for once more, and the words go.
+    func testWhatWasNotReadIsReadByTryAgain() {
+        var it = open(["-screen", "settings", "-scenario", "work", "-settingsTab", "account", "-readsRefused"])
+        XCTAssertTrue(it.text("That list is busy.").waitForExistence(timeout: 40))
+        it.press("Try again")
+        it.says("Sam"); it.goes("That list is busy.")
+        it = open(["-screen", "settings", "-scenario", "work", "-settingsTab", "plugins|weather", "-readsRefused"])
+        XCTAssertTrue(it.text("That list is busy.").waitForExistence(timeout: 40))
+        it.press("Try again")
+        it.goes("That list is busy.")
+        it.press("plugin-access")
+        it.press("plugin-read-again")
+        XCTAssertTrue(it.element("plugin-read-again").waitForNonExistence(timeout: 15))
+        XCTAssertTrue(it.element("plugin-version").exists)
+        it = open(["-screen", "sessions", "-scenario", "work", "-searchOpen", "-readsRefused"])
+        let field = it.app.searchFields.firstMatch
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 40))
+        if !it.app.keyboards.firstMatch.waitForExistence(timeout: 5) { field.tap() }
+        field.typeText("tests passed")
+        it.press("search-conversations-again")
+        XCTAssertTrue(it.element("search-conversations-again").waitForNonExistence(timeout: 15))
+        XCTAssertTrue(it.app.buttons.matching(NSPredicate(format: "label CONTAINS 'tests passed'")).firstMatch.waitForExistence(timeout: 15))
+    }
+
     func testAPluginsVersionIsKept() {
         let it = open(["-screen", "settings", "-scenario", "work", "-settingsTab", "plugins|weather", "-refusesOnce"])
         it.press("plugin-access", within: 40)

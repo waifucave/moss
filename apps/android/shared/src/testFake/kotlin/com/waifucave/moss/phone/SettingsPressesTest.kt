@@ -38,8 +38,8 @@ class SettingsPressesTest {
     /** The cards' own clock: one that comes takes no press in its first moment. */
     private var clock = 0L
 
-    private fun show(scenario: Scenario, app: PhoneApp = PhoneApp.moss, bot: Bot? = null, prepare: (FakeEngineClient) -> Unit = {}, left: () -> Unit = {}): Refusing {
-        val client = Refusing(FakeEngineClient(scenario).also(prepare))
+    private fun show(scenario: Scenario, app: PhoneApp = PhoneApp.moss, bot: Bot? = null, no: Map<String, String> = emptyMap(), prepare: (FakeEngineClient) -> Unit = {}, left: () -> Unit = {}): Refusing {
+        val client = Refusing(FakeEngineClient(scenario).also(prepare)).also { it.no += no }
         val model = SettingsModel(client, "1.0 (1)", app, editingBot = bot)
         val cards = CardsModel(client, app, now = { SampleData.now }, tick = SteadyClock { clock })
         compose.setContent {
@@ -194,6 +194,43 @@ class SettingsPressesTest {
         press("settings-read-again")
         saysNot("The list of notifications is busy.")
         compose.onNodeWithTag("settings-plugin-notifications").performScrollTo().assertIsOn()
+    }
+
+    @Test fun theSavedSecretsAreReadAgain() {
+        val client = show(Scenario.quiet, no = mapOf("secret.saved" to "The keychain is locked."))
+        press("settings-tab-keys")
+        says("The keychain is locked.")
+        compose.onNodeWithTag("settings-secret-home-hub").assertDoesNotExist()
+        client.no.clear()
+        press("settings-read-again")
+        saysNot("The keychain is locked.")
+        compose.onNodeWithTag("settings-secret-home-hub").performScrollTo().assertIsDisplayed()
+    }
+
+    /** The files a plugin may open: what stands there isn't all while they weren't read. */
+    @Test fun aPluginsFilesAreReadAgain() {
+        val client = show(Scenario.work, PhoneApp.code, no = mapOf("plugin.grant.list" to "The files are busy."))
+        press("settings-tab-plugins", "settings-plugin-weather", "settings-plugin-access")
+        says("Couldn’t load from this environment")
+        compose.onNodeWithTag("picked-back").assertDoesNotExist()
+        client.no.clear()
+        press("plugin-read-again")
+        compose.onNodeWithTag("plugin-read-again").assertDoesNotExist()
+        compose.onAllNodesWithTag("picked-back").onFirst().performScrollTo().assertIsDisplayed()
+    }
+
+    /** The environment's pages, read again with a new link: the providers without a key come once they are. */
+    @Test fun thePagesOfTheEnvironmentAreReadAgain() {
+        val client = show(Scenario.quiet)
+        client.no["plugin.list"] = "The plugins are busy."
+        compose.runOnIdle { client.engine.setConnection(ConnectionState.Unreachable(null)); client.engine.setConnection(ConnectionState.Connected) }
+        compose.waitForIdle()
+        press("settings-tab-keys", "settings-add-provider")
+        says("The plugins are busy.")
+        client.no.clear()
+        press("settings-read-again")
+        saysNot("The plugins are busy.")
+        compose.onNodeWithTag("settings-provider-moss/model-mistral#0").performScrollTo().assertIsDisplayed()
     }
 
     /** A connector's sign-in is made on the environment: what the phone has of it is how it stands, and that it can be looked at again. */
