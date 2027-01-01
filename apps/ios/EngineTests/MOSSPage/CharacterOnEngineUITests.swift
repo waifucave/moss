@@ -123,7 +123,7 @@ final class CharacterOnEngineUITests: XCTestCase {
         let bot = try await harness.run("longChat", ["name": "Fern", "messages": 240]) as? [String: Any], id = try XCTUnwrap(bot?["id"] as? String)
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
-        let top = element("bot-top-name"), page = app.scrollViews["conversation-transcript"], earlier = app.buttons["Show earlier messages"], report = app.staticTexts["read-back"]
+        let top = element("bot-top-name"), page = app.scrollViews["conversation-transcript"], earlier = app.buttons["Show earlier messages"]
         func stands(_ says: String?, _ when: String) {
             guard let says else { return }
             XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", says), object: top)], timeout: 120), .completed, "\(when): she isn't there: \(String(describing: top.value))")
@@ -140,40 +140,67 @@ final class CharacterOnEngineUITests: XCTestCase {
         element("rail-bot-" + id).tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 240.'")).firstMatch.waitForExistence(timeout: 60), app.debugDescription)
 
+        /// One look at the screen: where the bot's name ends, where the way to earlier messages is, and the messages there, from the first. (In one go: asked one
+        /// by one, each question reads the whole screen again.)
+        struct Look { var name: CGFloat = 0, earlier: CGRect?, messages: [String] = []; var clear: Bool { earlier.map { $0.midY > name + 24 } ?? false } }
+        func look() throws -> Look {
+            var out = Look()
+            func read(_ e: any XCUIElementSnapshot) {
+                if e.identifier == "bot-top-name" { out.name = max(out.name, e.frame.maxY) }
+                if e.elementType == .button, e.label == "Show earlier messages" { out.earlier = e.frame }
+                if let r = e.label.range(of: "Message "), e.children.isEmpty { out.messages.append(String(e.label[r.lowerBound...].prefix(30))) }
+                e.children.forEach(read)
+            }
+            read(try app.snapshot())
+            return out
+        }
+        /// As a quick finger does it: some thousand points to a swipe.
+        func swipe() { page.swipeDown(velocity: XCUIGestureVelocity(rawValue: 5_000)) }
         /// All of it is read: the way to earlier messages is pressed, once it stands clear of the bot's name and the chat has come to rest, until there is none.
         func readsAll(_ name: String) async throws {
-            func clear() -> Bool { earlier.exists && earlier.frame.midY > top.frame.maxY + 24 }
-            var pages = 0
+            let began = Date()
+            var pages = 0, swipes = 0, now = try look()
             while pages < 8 {
-                for _ in 0..<40 where earlier.exists && !clear() { page.swipeDown(velocity: .fast) }
+                for _ in 0..<40 {
+                    if now.earlier == nil || now.clear { break }
+                    swipe(); swipes += 1
+                    now = try look()
+                }
                 try await Task.sleep(for: .seconds(1.5))
-                guard earlier.exists else { break }
-                XCTAssertTrue(clear(), "\(name), page \(pages + 1): the way to earlier messages: \(earlier.frame) under \(top.frame)")
+                now = try look()
+                guard let button = now.earlier else { break }
+                XCTAssertTrue(now.clear, "\(name), page \(pages + 1): the way to earlier messages: \(button) under \(now.name)")
                 earlier.tap()
                 pages += 1
-                try await Task.sleep(for: .seconds(2))
+                // The page is in once the button has gone up out of sight, or away.
+                let asked = Date()
+                repeat { try await Task.sleep(for: .milliseconds(500)); now = try look() } while now.clear && Date().timeIntervalSince(asked) < 20
+                XCTAssertFalse(now.clear, "\(name), page \(pages): the earlier messages didn't come")
             }
-            let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message 1. '")).firstMatch
-            for _ in 0..<30 where !first.exists { page.swipeDown(velocity: .fast) }
-            let there = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Message '")).allElementsBoundByIndex.prefix(4).map { String($0.label.prefix(30)) }
-            print("IW long chat, \(name): \(pages) pages were asked for; the first there: \(there)")
-            XCTAssertTrue(first.exists, "\(name): the chat's first message isn't there after \(pages) pages; there is \(there)")
+            func first() -> Bool { now.messages.contains { $0.hasPrefix("Message 1. ") } }
+            for _ in 0..<30 where !first() { swipe(); swipes += 1; now = try look() }
+            print("IW long chat, \(name): \(pages) pages were asked for, with \(swipes) swipes in \(Int(Date().timeIntervalSince(began))) s; the first there: \(now.messages.prefix(4))")
+            XCTAssertTrue(first(), "\(name): the chat's first message isn't there after \(pages) pages; there is \(now.messages.prefix(4))")
         }
 
         func readsBack(_ figure: String?, says: String?, _ name: String, still: Bool = false) async throws -> Int {
             _ = try await harness.run("giveCharacter", figure.map { ["bot": id, "figure": $0] } ?? ["bot": id])
             app.terminate()
-            app.launchArguments = plain + (still ? ["-stillMotion"] : []) + ["-readBack", "1000", "-readBackAfter", "15"]
+            // The app begins by itself once she stands, and writes down how it went and who stood at the chat's top: nobody looks at it meanwhile, for a look
+            // at the screen stops its frames.
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("read-back-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            app.launchArguments = plain + (still ? ["-stillMotion"] : []) + ["-readBack", "1000", "-readBackAfter", "12", "-readBackFile", file.path] + (says.map { ["-readBackUnder", $0] } ?? [])
             app.launch()
-            XCTAssertTrue(top.waitForExistence(timeout: 90), app.debugDescription)
-            stands(says, "\(name), before")
-            let went = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'went '"), object: report)
-            XCTAssertEqual(XCTWaiter().wait(for: [went], timeout: 120), .completed, "\(name): it says how it scrolled")
-            print("IW long chat, \(name): \(report.label)")
-            stands(says, "\(name), read back")
-            func number(_ after: String) -> Int { report.label.range(of: after).flatMap { Int(report.label[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
+            var said = ""
+            let end = Date().addingTimeInterval(240)
+            while said.isEmpty, Date() < end { try await Task.sleep(for: .milliseconds(500)); said = (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
+            print("IW long chat, \(name): \(said)")
+            let who = says ?? "nobody"
+            XCTAssertTrue(said.contains("at the chat's top first \(who), then \(who)."), "\(name): who stood at the chat's top as it was read back: \(said.isEmpty ? app.debugDescription : said)")
+            func number(_ after: String) -> Int { said.range(of: after).flatMap { Int(said[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
             XCTAssertGreaterThan(number("went "), 500, "\(name): it scrolled")
-            XCTAssertGreaterThan(number("middle "), 0, "\(name): no frame was measured: \(report.label)")
+            XCTAssertGreaterThan(number("middle "), 0, "\(name): no frame was measured: \(said)")
             return number("middle ")
         }
         // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.

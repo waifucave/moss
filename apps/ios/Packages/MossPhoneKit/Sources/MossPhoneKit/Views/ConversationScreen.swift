@@ -400,7 +400,7 @@ public struct ConversationScreen: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             }
           }
-            .modifier(ScrollByHook(by: scrollBy, sight: sight))
+            .modifier(ScrollByHook(by: scrollBy, sight: sight, figure: figure))
             // A tap anywhere on the conversation closes the open composer.
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
@@ -1522,11 +1522,12 @@ extension EnvironmentValues {
 private struct ScrollByHook: ViewModifier {
     let by: CGFloat?
     let sight: BlockSight
+    let figure: BotFigureModel?
     @State private var position = ScrollPosition()
     @State private var offsetY: CGFloat = 0
     func body(content: Content) -> some View {
         #if DEBUG
-        moved(content).modifier(ReadsBack(sight: sight))
+        moved(content).modifier(ReadsBack(sight: sight, figure: figure))
         #else
         moved(content)
         #endif

@@ -94,29 +94,39 @@ final class FrameTimes: NSObject {
 }
 
 /// Reads back through the open conversation by itself, `-readBack` with the points a second, for four seconds after it has settled: how
-/// long the frames took, and whether a far block's empty space was ever in sight.
+/// long the frames took, and whether a far block's empty space was ever in sight. What it says goes into `-readBackFile` too, for who doesn't look at the
+/// screen meanwhile: that costs frames.
 struct ReadsBack: ViewModifier {
     let sight: BlockSight
+    let figure: BotFigureModel?
     @State private var position = ScrollPosition()
     @State private var said = ""
     @State private var place = Place()
     private struct Shape: Equatable { var y: CGFloat, content: CGFloat, height: CGFloat }
-    @MainActor private final class Place { var shape = Shape(y: 0, content: 0, height: 0) }
+    @MainActor private final class Place { var shape = Shape(y: 0, content: 0, height: 0); var stands: String? }
     private static let speed = UserDefaults.standard.double(forKey: "readBack")
     /// Seconds before it begins (`-readBackAfter`): longer where something is to stand first.
     private static let after = UserDefaults.standard.double(forKey: "readBackAfter")
+    /// Who is to stand at the chat's top before it begins (`-readBackUnder`), two minutes at most; it begins once she has stood for four seconds.
+    private static let under = ProcessInfo.processInfo.arguments.drop { $0 != "-readBackUnder" }.dropFirst().first
     func body(content: Content) -> some View {
         if Self.speed > 0 {
             content
                 .scrollPosition($position)
                 .onScrollGeometryChange(for: Shape.self) { .init(y: $0.contentOffset.y, content: $0.contentSize.height, height: $0.containerSize.height) } action: { _, now in place.shape = now }
+                .onChange(of: figure?.standing, initial: true) { place.stands = $1 }
                 .overlay(alignment: .top) { Text("Read back: " + said).font(.caption2.monospaced()).background(.background).allowsHitTesting(false).accessibilityIdentifier("read-back") }
                 .task { await read() }
         } else { content }
     }
     private func read() async {
-        try? await Task.sleep(for: .seconds(max(8, Self.after)))
-        let from = place.shape.y, start = ProcessInfo.processInfo.systemUptime
+        let opened = ProcessInfo.processInfo.systemUptime
+        if let under = Self.under {
+            while place.stands != under, ProcessInfo.processInfo.systemUptime - opened < 120 { try? await Task.sleep(for: .milliseconds(200)) }
+            try? await Task.sleep(for: .seconds(4))
+        }
+        try? await Task.sleep(for: .seconds(max(0, max(8, Self.after) - (ProcessInfo.processInfo.systemUptime - opened))))
+        let from = place.shape.y, start = ProcessInfo.processInfo.systemUptime, stood = place.stands
         var before = start, took: [Double] = [], empties = 0, most: CGFloat = 0
         let frames = FrameCount()
         frames.start()
@@ -132,7 +142,8 @@ struct ReadsBack: ViewModifier {
         frames.stop()
         let sorted = took.sorted()
         func ms(_ s: Double) -> Int { Int(s * 1000) }
-        said = "went \(Int(from - place.shape.y)) of \(Int(from)) in \(took.count) steps; ms middle \(ms(sorted.isEmpty ? 0 : sorted[sorted.count / 2])) most \(ms(sorted.last ?? 0)) over 50: \(took.filter { $0 > 0.05 }.count); empty in sight \(empties) times, most \(Int(most)) points; \(frames.said)"
+        said = "went \(Int(from - place.shape.y)) of \(Int(from)) in \(took.count) steps; ms middle \(ms(sorted.isEmpty ? 0 : sorted[sorted.count / 2])) most \(ms(sorted.last ?? 0)) over 50: \(took.filter { $0 > 0.05 }.count); empty in sight \(empties) times, most \(Int(most)) points; \(frames.said); at the chat's top first \(stood ?? "nobody"), then \(place.stands ?? "nobody")."
+        if let file = UserDefaults.standard.string(forKey: "readBackFile") { try? said.write(to: URL(fileURLWithPath: file), atomically: true, encoding: .utf8) }
         chatLog.notice("read back: \(said, privacy: .public)")
         print("IW read back at \(Int(Self.speed)): \(said)")
     }
