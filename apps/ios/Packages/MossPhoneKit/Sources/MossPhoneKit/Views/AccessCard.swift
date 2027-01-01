@@ -100,6 +100,8 @@ struct AppMark: View {
                         case .question: MossGlyph(.question, size: size * 0.56)
                         }
                     }
+                    // The tile keeps its size, so what is on it does too.
+                    .dynamicTypeSize(.large)
             }
         }
         .frame(width: size, height: size)

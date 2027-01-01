@@ -237,7 +237,7 @@ internal class FakeHostSettings(private val name: String, now: Long) {
                 }
                 answer("routine" to r.wire(p.getString("bot")), "instructions" to r.text + "\n", "webhook" to r.address?.let { JSONObject().put("url", it.ifEmpty { null }) }, "trigger" to r.form?.let { t -> JSONObject().put("type", t.type).put("title", t.title).put("fields", JSONObject(t.fields)).put("names", if (t.names.isEmpty()) null else JSONObject(t.names)).put("note", t.note).put("form", wire(t.form)) })
             }
-            "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else if (id.startsWith("opensky:connect") || id.startsWith("opensky:unlock")) SampleData.openSkyLogo ?: JSONObject.NULL else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
+            "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else if (id.startsWith("opensky:connect") || id.startsWith("opensky:unlock") || id.startsWith("opensky:question")) SampleData.openSkyLogo ?: JSONObject.NULL else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
             "plugin.setEnabled" -> {
                 if (plugin == null) throw SettingsRefused("$id isn't installed")
                 if (p.getBoolean("enabled")) plugin.missing?.let { throw SettingsRefused("Fill in $it first: the steps on ${plugin.name}'s page say where it comes from.") }
