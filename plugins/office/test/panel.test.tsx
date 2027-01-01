@@ -372,7 +372,7 @@ describe("saves from the panel", () => {
   });
 
   test("Save pressed outside the editor of a file of the person's own: saved where the page says, and told; not saved without a place; under another name it goes on there", async () => {
-    const w = world(), editor = new FakeEditor(sheets), told: { dirty: boolean; saved?: number }[] = [], names: string[] = [];
+    const w = world(), editor = new FakeEditor(sheets), told: { dirty: boolean; saved?: number; kept?: boolean | "older" }[] = [], names: string[] = [];
     const manifest = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ editor: sheets.id, version: sheets.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" })) as unknown as typeof fetch);
     let at: string | undefined, press!: () => void;
     function Page() {
@@ -398,7 +398,7 @@ describe("saves from the panel", () => {
     const field = document.querySelector<HTMLInputElement>("input")!;
     await act(async () => { fireEvent.change(field, { target: { value: "Costs" } }); fireEvent.keyDown(field, { key: "Enter" }); await settle(); });
     for (let i = 0; i < 20 && names.length === 0; i++) await act(() => settle());
-    expect([names, told.at(-1), editor.dirty]).toEqual([["home/S/MOSS/Library/Costs.xlsx"], { dirty: true }, true]);
+    expect([names, told.at(-1), editor.dirty]).toEqual([["home/S/MOSS/Library/Costs.xlsx"], { dirty: true, kept: "older" }, true]);
     await act(async () => press());
     for (let i = 0; i < 20 && !told.some((x) => x.saved === 3); i++) await act(() => settle());
     expect([told.find((x) => x.saved === 3), w.writes.at(-1)!.to]).toEqual([{ dirty: false, saved: 3 }, { kind: "grant", token: "home/S/MOSS/Library/Costs.xlsx" }]);

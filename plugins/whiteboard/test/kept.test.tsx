@@ -48,6 +48,8 @@ test("the page stops: its tab has the work back by itself, the hold says that a 
   const w = world({ "art/Plan.whiteboard": bytesOf({ ...board({ version: 1, items: [], arrows: [] }), items: [make("rect", { x: 0, y: 0 })] }) });
   const first = await w.show(panel());
   note("Order paper");
+  // Before its first copy the hold says that there will be one: the page is told when it is closed with its changes.
+  expect(bridgeCalls("holdAwake").at(-1)!.args).toEqual([true, { kept: "older" }]);
   await kept();
   expect(bridgeCalls("holdAwake").at(-1)!.args).toEqual([true, { kept: true }]);
   first.unmount();

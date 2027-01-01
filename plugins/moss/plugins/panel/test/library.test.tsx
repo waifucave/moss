@@ -39,7 +39,7 @@ function Editor({ props: p }: { props: { id: string; path?: string; save?: numbe
   const [written, setWritten] = useState("");
   // One whose changes have a copy: told that they are left, it lets the copy go first and then holds nothing. "stuck" never says so.
   useEffect(() => { if (p.closing === true && written === "copied") { gone.push(at ?? "new"); setTimeout(() => p.onState(p.id, { dirty: false }), 20); } }, [p.closing]);
-  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => { setWritten("copied"); p.onState(p.id, { dirty: true, kept: true }); }}>Write with a copy</button><button onClick={() => { setWritten("stuck"); p.onState(p.id, { dirty: true, kept: true }); }}>Write and get stuck</button><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button><button onClick={() => p.onPlace(p.id, 7, "xlsx")}>Save it as a new one</button></div>;
+  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => { setWritten("copied"); p.onState(p.id, { dirty: true, kept: true }); }}>Write with a copy</button><button onClick={() => { setWritten("stuck"); p.onState(p.id, { dirty: true, kept: true }); }}>Write and get stuck</button><button onClick={() => p.onState(p.id, { dirty: true, saved: 0 })}>Fail to save</button><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button><button onClick={() => p.onPlace(p.id, 7, "xlsx")}>Save it as a new one</button></div>;
 }
 
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
@@ -393,6 +393,8 @@ describe("the library", () => {
     const beside = () => document.querySelector(".cl-library__beside-name")!.textContent;
     gone.length = 0;
     await press("Write with a copy");
+    // A save that didn't go through says nothing of the copy: it is still there.
+    await press("Fail to save");
     await press(/^plan\.md/);
     await press("Leave without saving");
     await act(() => Bun.sleep(60));

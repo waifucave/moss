@@ -56,7 +56,7 @@ export function CreativePanel({ tab, privateChat, closing, aside, save, app, doc
   useTabTitle(view.name ?? (view.editor === "ready" ? `Untitled ${app.untitled.toLowerCase()}` : undefined));
   const [away, setAway] = useState(false);
   useEffect(() => { if (closing === true) void ctl.forget().then(() => setAway(true)); }, [closing]);
-  const holds = view.dirty && !away, kept = view.copied === undefined ? false : view.copied === "older" ? view.copied : true;
+  const holds = view.dirty && !away, kept = view.copied === undefined || view.copied === "older" ? "older" : true;
   useEffect(() => aside?.onDirty(holds, kept), [holds, kept]);
   const target = view.target?.path ?? (view.target?.kind === "grant" ? view.target.token : undefined);
   useEffect(() => { if (target) aside?.place.file(target, ctl.savedVersion); }, [target, ctl.savedVersion]);
