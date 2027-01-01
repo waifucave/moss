@@ -48,6 +48,33 @@ final class CodeOrganizationUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 10), .completed)
     }
 
+    func testARefusedChoiceIsExplained() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "sessions", "-scenario", "threeHosts", "-choiceRefused", "-stillMotion"]
+        app.launch()
+        let more = app.buttons["sessions-more"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 40))
+        more.tap()
+        let other = app.buttons["rail-host-workstation"].firstMatch
+        XCTAssertTrue(other.waitForExistence(timeout: 15))
+        other.tap()
+        XCTAssertTrue(app.alerts["Couldn't switch environment."].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    func testConfirmedFoldersStayWhenTheListCantBeReadAgain() {
+        let app = menu("chat1b", "chatVersions", extra: ["-folderListAway"])
+        let folders = app.buttons["Folders"].firstMatch
+        XCTAssertTrue(folders.waitForExistence(timeout: 10))
+        folders.tap()
+        let add = app.buttons["Add website"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        add.tap()
+        let remove = app.buttons["Remove website"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        remove.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+    }
+
     func testChatOptionsAndExport() {
         let app = menu("chat1", "chats")
         let options = app.buttons["Options"].firstMatch

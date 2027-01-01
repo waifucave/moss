@@ -134,6 +134,38 @@ class SessionChangeUiTest {
         assertEquals(listOf(SessionOption.Awake(true), SessionOption.Connector("notes", false)), sent)
     }
 
+    @Test fun addingAFolderKeepsTheNextPathAndTheConfirmedList() {
+        val engine = FakeEngineClient(FakeEngineClient.Scenario.chatVersions)
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var changed = false
+        val client = object : EngineClient by engine {
+            override suspend fun messageBox(session: String): MessageBox {
+                if (changed) error("offline")
+                return engine.messageBox(session)
+            }
+            override suspend fun act(session: String, act: BoxAct): String? {
+                answer.await()
+                changed = true
+                return engine.act(session, act)
+            }
+        }
+        val row = kotlinx.coroutines.runBlocking { engine.sessions().first { it.id == "chat1" } }
+        val model = com.waifucave.moss.phone.vm.FoldersModel(row, client)
+        compose.setContent { MossTheme { com.waifucave.moss.phone.ui.FoldersSheet({ model }) {} } }
+        val path = compose.onNodeWithTag("folder-path")
+        path.performScrollTo().performTextReplacement("Draft")
+        compose.onNodeWithText("Add").performClick()
+        compose.waitForIdle()
+        path.performTextReplacement("Draft two")
+        answer.complete(Unit)
+        compose.waitForIdle()
+        path.assertTextContains("Draft two")
+        compose.onNodeWithText("Remove").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(BoxAct.Folder("home/Studio/Draft", true), BoxAct.Folder("home/Studio/Draft", false)), engine.acts)
+        assertEquals(emptyList<String>(), model.given)
+    }
+
     @Test fun aRefusedRenameShowsTheEnvironmentsWords() {
         val engine = FakeEngineClient()
         val client = object : EngineClient by engine {

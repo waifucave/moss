@@ -2057,6 +2057,7 @@ public actor FakeEngineClient: EngineClient {
     private var addedFolders: [String: [String]] = [:]
 
     public func messageBox(session: String) async throws -> MessageBox {
+        if addedFolders[session] != nil, ProcessInfo.processInfo.arguments.contains("-folderListAway") { throw Failure("offline") }
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
         box.sideChats = box.sideChats && row.sideOf == nil && (scenario != .branches || SampleData.backends.first { $0.id == row.backend }?.sideChats == true)
         box.waiting = waiting[session] ?? []
@@ -3167,6 +3168,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func selectHost(id: String) async throws -> PairedComputer {
+        if ProcessInfo.processInfo.arguments.contains("-choiceRefused") { throw Failure("unreachable") }
         guard hostRecords[id] != nil else { throw PairingError.unreachable }
         if activeHostID == id, let paired { return paired }
         saveActiveToRecord()

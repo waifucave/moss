@@ -32,7 +32,12 @@ final class HostsRailModel {
         guard !host.isActive, !switching else { return nil }
         switching = true
         defer { switching = false }
-        let next = try? await client.selectHost(id: host.id)
+        let next: PairedComputer?
+        do { next = try await client.selectHost(id: host.id) }
+        catch {
+            next = nil
+            if !Task.isCancelled { PhoneDoors.shared.note = (error as? EnvironmentRefused)?.words ?? phoneText("Couldn't switch environment.") }
+        }
         await load()
         return next
     }
