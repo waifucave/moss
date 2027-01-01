@@ -4,6 +4,8 @@ import en from "../locales/en.json" with { type: "json" };
 const t = windowWords(en.strings);
 
 export const S = {
+  get closeFailed() { return t("moss.shell.closeFailed"); },
+  get widthFailed() { return t("moss.shell.widthFailed"); },
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   get untitled() { return t("moss.shell.untitled"); },
   // A project's line over its sessions.

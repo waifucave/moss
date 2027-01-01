@@ -29,6 +29,16 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const [open, setOpen] = useState<"new" | "find" | undefined>(undefined);
   const askedFor = props.asked;
   useEffect(() => { if (askedFor !== undefined) setOpen((o) => (o === askedFor.what ? undefined : askedFor.what)); }, [askedFor]);
+  const [failure, setFailure] = useState<string>();
+  const newest = useRef(0);
+  const order = async (send: () => void | Promise<string | undefined>) => {
+    const mine = ++newest.current;
+    setFailure(undefined);
+    try {
+      const why = await send();
+      if (mine === newest.current && why) setFailure(why);
+    } catch { if (mine === newest.current) setFailure(windowText("moss.bots.engine.orderFailed")); }
+  };
   const plus = useRef<HTMLButtonElement>(null), glass = useRef<HTMLButtonElement>(null);
   const [tip, setTip] = useState<{ bot: string; y: number; by: "pointer" | "keyboard" } | undefined>(undefined);
   const tipId = useId(), rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -61,7 +71,8 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         </button>
         {open === "new" ? <NewBot opener={() => plus.current} defaultModel={view.setup?.default?.model} onMade={go} onClose={() => setOpen(undefined)} /> : null}
       </div>
-      <Rows
+      {failure && <div role="alert" className="bot-tip" style={{ bottom: 12 }}>{failure}</div>}
+      <Rows onPlace={(id, to) => void order(() => bridge().placeBot(id, to))}
         bots={bots} selected={selected} waiting={waiting} more={bots.length > 0 && view.botsLoading === true} {...(shownTip !== undefined ? { tip: { id: tipId, bot: shownTip.id } } : {})}
         onOpen={go} onMenu={(bot, x, y) => { hush(); setMenu({ bot, x, y }); }} onLook={look} onLeave={leave}
       />
@@ -83,7 +94,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
           onCustomize={() => { const id = menu.bot; setMenu(undefined); props.onCustomize?.(id); }}
           onSettings={() => { const id = menu.bot; setMenu(undefined); props.onBotSettings?.(id); }}
           onOpen={() => { const id = menu.bot; setMenu(undefined); go(id); }}
-          onPin={(pinned) => { const id = menu.bot; setMenu(undefined); bridge().pinBot(id, pinned); }}
+          onPin={(pinned) => { const id = menu.bot; setMenu(undefined); void order(() => bridge().pinBot(id, pinned)); }}
         />
       ) : null}
     </nav>

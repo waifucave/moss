@@ -2287,7 +2287,8 @@ test("the menu panel says who uses the computer, with a Stop for each, and has n
   ] }, page);
   const actions: unknown[] = [];
   api.menuPreferences = async () => ({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true, selected: "juniper" });
-  api.menuAction = (a) => { actions.push(a); };
+  let refuseStop = true;
+  api.menuAction = (a) => { actions.push(a); if ("stopWork" in a) return Promise.resolve(refuseStop ? "Studio is away." : undefined); };
   window.moss = api;
   const r = render(h(MenuPanel, {}));
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
@@ -2296,6 +2297,10 @@ test("the menu panel says who uses the computer, with a Stop for each, and has n
     expect(r.container.querySelectorAll(".menu-work button")).toHaveLength(1);
     await act(async () => { fireEvent.click(r.container.querySelector(".menu-work button")!); });
     expect(actions).toContainEqual({ stopWork: "s_a" });
+    expect(r.container.textContent).toContain("Studio is away.");
+    refuseStop = false;
+    await act(async () => { fireEvent.click(r.container.querySelector(".menu-work button")!); });
+    expect(r.container.textContent).not.toContain("Studio is away.");
   } finally { r.unmount(); }
   window.moss = Object.assign(stub(view(), page), { menuPreferences: api.menuPreferences });
   const quiet = render(h(MenuPanel, {}));

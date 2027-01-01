@@ -4,6 +4,7 @@ import en from "../locales/en.json" with { type: "json" };
 const t = windowWords(en.strings);
 
 export const S = {
+  get newsFailed() { return t("moss.canvas.newsFailed"); },
   get now() { return t("moss.canvas.now"); },
   minutes: (n: number) => t("moss.canvas.minutes", { n }),
   hours: (n: number) => t("moss.canvas.hours", { n }),

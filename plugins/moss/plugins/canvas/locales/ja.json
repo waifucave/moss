@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.canvas.newsFailed": "更新内容を開けませんでした。",
     "moss.canvas.canvas": "セッションキャンバス",
     "moss.canvas.blocks": "セッション",
     "moss.canvas.newSession": "新しいセッション",

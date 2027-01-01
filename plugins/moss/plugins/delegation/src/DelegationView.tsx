@@ -3,7 +3,7 @@
 // Plain neutral on the app's tokens (`--moss-color-*`, each with a light fallback), so it follows light and dark.
 
 import { notCopied, HelpMark } from "@waifucave/moss-plugin-sdk/ui";
-import { useState, type CSSProperties, type ReactElement } from "react";
+import { useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { appConfigs, PLAIN_COMMAND, taskExample, TOOLS } from "./configs";
 import { t } from "./strings";
 
@@ -32,15 +32,27 @@ const words: CSSProperties = { display: "flex", flex: "1 1 auto", flexDirection:
 const btn: CSSProperties = { flex: "none", height: 28, padding: "0 12px", font: `400 ${size} ${sans}`, color: color.text, background: color.button, border: 0, borderRadius: "var(--cl-button-radius, 6px)", cursor: "pointer" };
 
 function CopyRow({ label, detail, help, text, last = false, copy }: { label: string; detail?: string | undefined; help?: string | undefined; text: string; last?: boolean; copy: (t: string) => void | Promise<void> }): ReactElement {
+  const latest = useRef(0);
   const [done, setDone] = useState(false);
   const [failed, setFailed] = useState(false);
+  const take = async () => {
+    const mine = ++latest.current;
+    setDone(false);
+    setFailed(false);
+    try {
+      await copy(text);
+      if (mine !== latest.current) return;
+      setDone(true);
+      setTimeout(() => { if (mine === latest.current) setDone(false); }, 1500);
+    } catch { if (mine === latest.current) setFailed(true); }
+  };
   return (
     <div data-block={label} style={line(last)}>
       <div style={words}>
         <span style={{ display: "inline-flex", alignItems: "center" }}>{label}{help !== undefined ? <HelpMark text={help} /> : null}</span>
         {detail !== undefined ? <span style={{ color: color.muted, overflowWrap: "anywhere" }}>{detail}</span> : null}
       </div>
-      <button type="button" style={btn} aria-label={t("moss.delegation.copyLabel", { name: label })} onClick={() => { setFailed(false); void Promise.resolve(copy(text)).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => setFailed(true)); }}>{done ? t("moss.delegation.copied") : t("moss.delegation.copy")}</button>
+      <button type="button" style={btn} aria-label={t("moss.delegation.copyLabel", { name: label })} onClick={take}>{done ? t("moss.delegation.copied") : t("moss.delegation.copy")}</button>
       {failed ? <span role="alert" style={{ color: color.muted, marginInlineStart: 8 }}>{notCopied()}</span> : null}
     </div>
   );

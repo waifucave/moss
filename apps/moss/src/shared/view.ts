@@ -643,7 +643,7 @@ export interface OpenedReplyFile { ok: boolean; exists?: boolean; size?: number;
 export interface MossBridge {
   menuDraft?(bot: string): Promise<string>;
   menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
-  menuAction?(action: MenuAction): void;
+  menuAction?(action: MenuAction): void | Promise<string | undefined>;
   view(): Promise<MossView>;
   onView(fn: (view: MossView) => void): () => void;
   /** What the window shows now: a bot's conversation, or a page with none (presence's `showing`). */
@@ -669,7 +669,7 @@ export interface MossBridge {
   replyThread?(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined>;
   /** Opens a connector's page a message of `bot`'s names (`Message.page`): the address its frame loads, and the most height it gets. Undefined: it
    *  can't be shown any more. */
-  pageOpen?(bot: string, callId: string): Promise<{ src: string; maxHeight: number } | undefined>;
+  pageOpen?(bot: string, callId: string): Promise<{ src: string; maxHeight: number } | "waiting" | undefined>;
   pageClose?(src: string): void;
   /** One JSON-RPC message from the page at `src`. Whether the person pressed in it is main's to say. */
   pageRequest?(bot: string, callId: string, message: unknown, src: string): Promise<{ messages: Record<string, unknown>[]; size?: { width: number; height: number }; openLink?: string } | undefined>;
@@ -706,8 +706,8 @@ export interface MossBridge {
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   /** Puts a bot at `index` of the pinned or of the others, counted without it (`bot.setOrder`). */
-  placeBot(bot: string, to: { pinned: boolean; index: number }): void;
-  pinBot(bot: string, pinned: boolean): void;
+  placeBot(bot: string, to: { pinned: boolean; index: number }): void | Promise<string | undefined>;
+  pinBot(bot: string, pinned: boolean): void | Promise<string | undefined>;
   /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
   routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
   /** What can start one of the bot's routines beside a time, where the bot runs; undefined when it can't be read, as from an environment whose MOSS is older. */

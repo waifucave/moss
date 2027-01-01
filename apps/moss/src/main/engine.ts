@@ -949,6 +949,7 @@ export class MossEngine {
   async attach(client: EngineClient): Promise<void> {
     this.pluginBatch = undefined;
     this.client = client;
+    this.orderSends = 0;
     // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
     const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
     const opening = ++this.opening;
@@ -1574,10 +1575,16 @@ export class MossEngine {
 
   /** Opens a connector's page (MCP Apps) a message of `bot`'s names, by the call it was drawn for (`page.callId`): the page's document, with
    *  its content policy, for the sandboxed frame `conversation/McpPage.tsx` draws; undefined where it can't be shown any more. */
-  async openPage(bot: string, callId: string): Promise<{ csp: string; html: string; maxHeight: number } | undefined> {
-    const session = this.records.get(bot)?.mainSession;
-    if (this.client === undefined || session === undefined) return undefined;
-    return this.client.request<{ csp: string; html: string; maxHeight: number }>("mcpApp.open", { session, callId }, 20_000).catch(() => undefined);
+  async openPage(bot: string, callId: string): Promise<{ csp: string; html: string; maxHeight: number } | "waiting" | undefined> {
+    const client = this.client, session = this.records.get(bot)?.mainSession;
+    if (!client || (!session && !this.listed.bots)) return "waiting";
+    if (!session) return;
+    try {
+      const page = await client.request<{ csp: string; html: string; maxHeight: number }>("mcpApp.open", { session, callId }, 20_000);
+      return client === this.client ? page : "waiting";
+    } catch (err) {
+      return client !== this.client || (err instanceof RpcCallError && err.code === CLIENT_ERR.CLOSED) ? "waiting" : undefined;
+    }
   }
 
   /** One JSON-RPC message from that page's frame; `pressed`: main saw the person's own press land inside its rectangle just before
@@ -1663,32 +1670,40 @@ export class MossEngine {
     return [...this.records.values()].map((r) => { const at = this.summaries.get(r.id)?.last?.at; return { id: r.id, name: textOf(r.name), ...(at === undefined ? {} : { lastAt: at }) }; });
   }
 
-  placeBot(bot: string, to: { pinned: boolean; index: number }): void {
-    if (this.records.has(bot)) this.setOrder(placeBot(this.ordered(), this.order, bot, to));
+  placeBot(bot: string, to: { pinned: boolean; index: number }): Promise<string | undefined> {
+    return this.setOrder(bot, placeBot(this.ordered(), this.order, bot, to));
   }
 
-  pinBot(bot: string, pinned: boolean): void {
-    if (this.records.has(bot)) this.setOrder(pinBot(this.ordered(), this.order, bot, pinned));
+  pinBot(bot: string, pinned: boolean): Promise<string | undefined> {
+    return this.setOrder(bot, pinBot(this.ordered(), this.order, bot, pinned));
   }
 
-  private setOrder(order: OrderOfBots): void {
+  private async setOrder(bot: string, order: OrderOfBots): Promise<string | undefined> {
+    const client = this.client;
+    if (!client || !this.records.has(bot)) return windowText("moss.bots.engine.disconnected");
+    const previous = this.order;
     this.order = order;
     this.changed();
-    const client = this.client;
-    if (client === undefined) return;
     this.orderSends++;
-    void client.request("bot.setOrder", { order }, 5_000).then(() => { this.orderSends--; }, async () => {
-      this.orderSends--;
-      // Not kept: the list goes back to what the engine has.
-      this.heardOrder = false;
-      await this.loadOrder();
-      this.changed();
-    });
+    try {
+      await client.request("bot.setOrder", { order }, 5_000);
+      if (client === this.client) return;
+      return windowText("moss.bots.engine.disconnected");
+    } catch (err) {
+      if (client === this.client && this.order === order) {
+        this.order = previous;
+        this.changed();
+        this.heardOrder = false;
+        void this.loadOrder().then(() => this.changed());
+      }
+      return this.changeReason(err, windowText("moss.bots.engine.orderFailed"));
+    } finally { if (client === this.client) this.orderSends--; }
   }
 
   private async loadOrder(): Promise<void> {
+    const before = this.order, client = this.client;
     const r = await this.ask<{ order: OrderOfBots }>("bot.order");
-    if (Array.isArray(r?.order?.pinned) && !this.heardOrder) this.order = r.order;
+    if (Array.isArray(r?.order?.pinned) && !this.heardOrder && !this.orderSends && before === this.order && client === this.client) this.order = r.order;
   }
 
   markRead(bot: string, at: number): void {
@@ -2467,9 +2482,21 @@ export class MossEngine {
   }
 
   /** Stops the turn of one that uses this computer, wherever it runs. When it can't be reached, the engine's list says so. */
-  async stopWork(session: string): Promise<void> {
-    if (!this.atWork.some((w) => w.session === session)) return;
-    await this.client?.request("session.interrupt", { id: session }, 15_000).catch((err: unknown) => this.log(`engine: session.interrupt failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
+  async stopWork(session: string): Promise<string | undefined> {
+    const client = this.client;
+    if (!client) return windowText("moss.bots.engine.disconnected");
+    if (!this.atWork.some((w) => w.session === session)) return windowText("moss.bots.engine.stopFailed");
+    try {
+      await client.request("session.interrupt", { id: session }, 15_000);
+      return client === this.client ? undefined : windowText("moss.bots.engine.disconnected");
+    } catch (err) {
+      return this.changeReason(err, windowText("moss.bots.engine.stopFailed"));
+    }
+  }
+
+  private changeReason(err: unknown, fallback: string): string {
+    const said = err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? err.message.trim().slice(0, 300) : "";
+    return /^\p{Lu}.*\.$/u.test(said) ? saidWords(said) : fallback;
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */

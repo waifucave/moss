@@ -291,3 +291,24 @@ describe("the pill's shape holds between a press and its release", () => {
     expect(stage.getAttribute("data-presentation")).toBe("compact");
   }, 10_000);
 });
+
+test("the surface keeps Send inside the expanded window through a refusal", async () => {
+  const { host, windows } = fakeHost();
+  const reply = Promise.withResolvers<void>();
+  let sends = 0;
+  const { container } = render(<PillSurface environment={WINDOWS} host={host} target={{ id: "bot:alpha", name: "Alpha" }} reducedMotion onSend={() => { sends++; return reply.promise; }} />);
+  const field = container.querySelector("textarea")!;
+  await act(async () => { fireEvent.change(field, { target: { value: "A message" } }); });
+  const wide = windows.at(-1)!.bounds.width;
+  expect(wide).toBeGreaterThanOrEqual(PILL.expandedWidth);
+  const start = windows.length;
+  const send = () => fireEvent.click(container.querySelector(".clp-circle")!);
+  await act(async () => { send(); });
+  expect(sends).toBe(1);
+  expect(field.value).toBe("");
+  expect(windows.at(-1)!.bounds.width).toBe(wide);
+  await act(async () => { reply.reject(new Error("The engine is away.")); });
+  expect(windows.slice(start).every(w => w.bounds.width === wide)).toBe(true);
+  expect(container.querySelector("[role=alert]")?.textContent).toBe("The engine is away.");
+  expect(field.value).toBe("A message");
+});

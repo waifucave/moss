@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.character.notKept": "The figure setting couldn’t be saved.",
     "moss.character.noFigure": "No figure to show yet. Add an avatar pack in Plugins.",
     "moss.character.tookTooLong": "It took too long to load.",
     "moss.character.noRenderer": "Nothing here draws {format} figures. Add a plugin that does, or turn it on.",

@@ -2870,3 +2870,11 @@ button.cl-tab--start[data-selected] {
   border-radius: 2.5px;
   background: currentColor;
 }
+
+.cl-window-failure {
+  flex: none;
+  overflow-wrap: anywhere;
+  color: var(--moss-color-text-secondary);
+  padding: var(--moss-space-xs) var(--moss-space-s);
+  font-size: var(--moss-font-size-control);
+}

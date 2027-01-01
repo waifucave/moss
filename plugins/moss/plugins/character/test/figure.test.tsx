@@ -278,3 +278,10 @@ describe("its Settings section", () => {
     expect([box.getAttribute("aria-checked"), document.querySelector(".cl-figure-settings__said")?.textContent]).toEqual([was, "MOSS isn't running."]);
   });
 });
+
+test("the panel says why the figure could not go on screen", async () => {
+  const m = await mount({ packs: [], formats: [] });
+  m.api.settings.set = async () => { throw new Error("The engine is away."); };
+  await act(async () => { document.querySelector<HTMLButtonElement>(".cl-figure-panel__screen")!.click(); await settle(2); });
+  expect(document.querySelector(".cl-figure-failure")?.textContent).toBe("The engine is away.");
+});

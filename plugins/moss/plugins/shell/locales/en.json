@@ -2,6 +2,8 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.shell.closeFailed": "The tab couldn’t be closed.",
+    "moss.shell.widthFailed": "The width couldn’t be saved.",
     "moss.shell.untitled": "Untitled session",
     "moss.shell.editProject": "Edit project",
     "moss.shell.moveProject": "Move to",

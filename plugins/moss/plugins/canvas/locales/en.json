@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.canvas.newsFailed": "What’s new couldn’t open.",
     "moss.canvas.canvas": "Sessions canvas",
     "moss.canvas.blocks": "Sessions",
     "moss.canvas.newSession": "New session",

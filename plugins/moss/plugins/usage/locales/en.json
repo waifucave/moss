@@ -2,6 +2,7 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.usage.stale": "Usage couldn’t refresh. Showing the last reading.",
     "moss.usage.title": "Usage",
     "moss.usage.plans": "Plans",
     "moss.usage.none": "No usage yet",

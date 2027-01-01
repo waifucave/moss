@@ -104,6 +104,14 @@ describe("the session column", () => {
   const CODE = SESSIONS[0]!;
   const column = () => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />;
 
+  test("a pull request that could not open says so beside the changes", async () => {
+    mount(column);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: /^F-M2,/ }));
+    await act(() => settle());
+    expect(screen.getByRole("alert").textContent).toBe("The pull request couldn’t open.");
+  });
+
   test("a pull request says its number, what it changes and how its checks stand; the button makes one, the arrow a draft; a refused one says why under it", async () => {
     const pr = (number: number, o: object) => ({ number, repo: "acme/moss", title: `F-${number}`, url: `https://github.com/acme/moss/pull/${number}`, state: "open", ...o });
     const prs = [

@@ -127,7 +127,9 @@ const ORDER_KEY = "sections";
 export const KEEP_AFTER = { ms: 300 };
 
 /** The sections' order, the same in every session, and what keeps a new one. Until the engine has it nothing older is read over it. */
-function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
+function useOrder(api: PluginApi): [string[], (order: string[]) => void, string | undefined] {
+  const [why, setWhy] = useState<string>();
+  const change = useRef(0);
   const [kept, setKept] = useState<unknown>(undefined);
   const turn = useRef(0), writing = useRef(0);
   const waits = useRef<{ timer: ReturnType<typeof setTimeout>; write: () => void } | undefined>(undefined);
@@ -148,6 +150,8 @@ function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
     };
   }, [api, read]);
   const keep = useCallback((order: string[]) => {
+    const mine = ++change.current;
+    setWhy(undefined);
     const value = keptOf(order);
     setKept(value);
     clearTimeout(waits.current?.timer);
@@ -155,11 +159,11 @@ function useOrder(api: PluginApi): [string[], (order: string[]) => void] {
       waits.current = undefined;
       writing.current++;
       // Kept or refused: what the engine has then is what shows.
-      void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(() => undefined).then(() => { if (--writing.current === 0) read(); });
+      void Promise.resolve().then(() => api.settings.set(ORDER_KEY, value ?? null)).catch(e => { if (mine === change.current) setWhy(errorWords(e) || S.orderFailed); }).then(() => { if (--writing.current === 0) read(); });
     };
     waits.current = { write, timer: setTimeout(write, KEEP_AFTER.ms) };
   }, [api, read]);
-  return [useMemo(() => orderOf(kept), [kept]), keep];
+  return [useMemo(() => orderOf(kept), [kept]), keep, why];
 }
 
 /** A coding session's or an agent's column: `panel` keyed `session`. */
@@ -170,7 +174,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
   const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
-  const [order, setOrder] = useOrder(api);
+  const [order, setOrder, orderFailure] = useOrder(api);
   const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
@@ -233,6 +237,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const panel = kind === "coding" && props.onOpenPanel !== undefined;
   const changes = data.changes;
   return (
+    <>
+    {orderFailure && <p className="cl-session__note" role="status">{orderFailure}</p>}
     <SessionView
       kind={kind}
       order={order} onOrder={setOrder}
@@ -264,12 +270,16 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
               ...(core && (changes.canCreatePr || creating) ? { onCreatePr: createPr } : {}),
               prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}), ...(p.linked ? { linkedBy: s.backend === undefined || s.backend === MOSS_CODE ? S.ownAgent : nameOf(s.backend) } : {}) })),
               ...(core ? { onUnlinkPr: (url: string) => void core.call("session.unlinkPr", { id: s.id, url }).then(() => again(), (err: unknown) => setProblem(errorWords(err))) } : {}),
-              onOpenPr: (url: string) => void openLink(url).catch(() => false),
+              onOpenPr: (url: string) => {
+                setProblem(undefined);
+                void openLink(url).then(ok => { if (!ok) setProblem(S.linkFailed); }, e => setProblem(errorWords(e) || S.linkFailed));
+              },
               onCopyPr: (url: string) => void copyText(url).then((ok) => setProblem(ok ? undefined : notCopied())),
             },
           }
         : {})}
     />
+    </>
   );
 }
 

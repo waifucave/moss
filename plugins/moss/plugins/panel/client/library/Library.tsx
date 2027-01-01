@@ -248,6 +248,7 @@ export function Library(props: LibraryProps) {
             ...(props.onPlugins === undefined ? [] : [{ items: [{ id: "plugins", label: L.plugins, icon: <Icon name="plugin" />, action: true, onPick: props.onPlugins }] }]),
           ]} />}
         </PageRow>
+        {!selected && props.problem && <p className="cl-library__say" role="alert">{props.problem}</p>}
         {news.length > 0 && !props.made && selected === undefined && props.query.trim() === "" && props.filter === "all" && props.from !== "sessions" && (
           <MakeTiles title={L.makeNew} makes={news} onMake={(id) => props.onNew?.(id)} {...(props.onPlugins === undefined ? {} : { end: { label: L.plugins, icon: <Icon name="plus" />, onPick: props.onPlugins } })} />
         )}

@@ -112,7 +112,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   const bridge: MossBridge = {
     menuDraft: bot => ipcRenderer.invoke("moss:menu-draft", { bot }),
     menuPreferences: change => ipcRenderer.invoke("moss:menu-preferences", change),
-    menuAction: action => ipcRenderer.send("moss:menu-action", action),
+    menuAction: action => "stopWork" in action ? ipcRenderer.invoke("moss:menu-action", action) : ipcRenderer.send("moss:menu-action", action),
     guideStep: (step) => ipcRenderer.invoke("moss:guide-step", { step }),
     view: () => ipcRenderer.invoke("moss:view"),
     onView: (fn) => listen<[MossView]>("moss:view", fn),
@@ -148,8 +148,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
       return Array.isArray(items) ? ipcRenderer.invoke("moss:drop-attachments", { items }) : items;
     },
     createBot: (name, model, face, effort, instructions) => ipcRenderer.invoke("moss:create-bot", { name, ...(instructions ? { instructions } : {}), ...(effort ? { effort } : {}), ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }),
-    placeBot: (bot, to) => ipcRenderer.send("moss:place-bot", { bot, pinned: to.pinned, index: to.index }),
-    pinBot: (bot, pinned) => ipcRenderer.send("moss:pin-bot", { bot, pinned }),
+    placeBot: (bot, to) => ipcRenderer.invoke("moss:place-bot", { bot, pinned: to.pinned, index: to.index }),
+    pinBot: (bot, pinned) => ipcRenderer.invoke("moss:pin-bot", { bot, pinned }),
     markRead: (bot) => ipcRenderer.send("moss:mark-read", { bot }),
     routines: (bot) => ipcRenderer.invoke("moss:routines", { bot }),
     routineStarts: (bot) => ipcRenderer.invoke("moss:routine-starts", { bot }),

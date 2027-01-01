@@ -45,10 +45,21 @@ export function McpPage({ bot, callId, from, message }: { bot: string; callId: s
 
   useEffect(() => {
     let here = true, src: string | undefined;
-    const opened = bridge().pageOpen?.(bot, callId) ?? Promise.resolve(undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     ready.current = false;
-    void opened.then((r) => { src = r?.src; if (here) setDoc(r ?? "gone"); else if (src !== undefined) bridge().pageClose?.(src); }, () => { if (here) setDoc("gone"); });
-    return () => { here = false; if (src !== undefined) bridge().pageClose?.(src); };
+    setDoc(undefined);
+    const open = async () => {
+      const r = await bridge().pageOpen?.(bot, callId).catch(() => undefined);
+      if (r === "waiting") {
+        if (here) timer = setTimeout(open, 1500);
+        return;
+      }
+      src = r?.src;
+      if (here) setDoc(r ?? "gone");
+      else if (src) bridge().pageClose?.(src);
+    };
+    void open();
+    return () => { here = false; clearTimeout(timer); if (src !== undefined) bridge().pageClose?.(src); };
   }, [bot, callId]);
 
   useEffect(() => {

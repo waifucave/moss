@@ -172,6 +172,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
   return (
     <div className="cl-usage">
       {filters}
+      {state.error && <p role="status" className="cl-usage__muted">{t("moss.usage.stale")}</p>}
 
       {groups.length === 0 ? null : <div className="cl-usage__totals">
         <span className="cl-usage__hero">{hero}</span>

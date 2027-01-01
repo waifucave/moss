@@ -857,3 +857,14 @@
 .clp-more:hover {
   color: var(--moss-pill-text, #FFFFFF);
 }
+
+.clp-send-failure {
+  position: absolute;
+  top: 6px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--moss-pill-text, #FFFFFF);
+}
+.clp-send-failure + .clp-input { max-height: calc(100% - 38px); }

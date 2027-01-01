@@ -801,6 +801,7 @@
     "moss.bots.engine.answered": "回答済みかスキップ済みの質問です。",
     "moss.bots.engine.skipFailed": "スキップできませんでした。もう一度お試しください。",
     "moss.bots.engine.answerFailed": "回答を受け付けませんでした。もう一度お試しください。",
+    "moss.bots.engine.orderFailed": "ボットの並び順を保存できませんでした。",
     "moss.bots.engine.stopFailed": "ターンを停止できませんでした。",
     "moss.bots.engine.noStop": "このエンジンではまだ停止できません。",
     "moss.bots.engine.noDefault": "このエンジンではまだ既定のモデルを選べません。",
