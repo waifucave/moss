@@ -282,6 +282,22 @@ private struct SystemPhotos: UIViewControllerRepresentable {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }
                 let began = ContinuousClock.now
+                if !PhotoPanel.way.isEmpty {
+                    // What the picker's view holds, each time that changes, with the time.
+                    view.ready = true
+                    func signs(_ v: UIView, _ n: Int = 0) -> String { "\(n)\(type(of: v))\(v.isHidden ? "-" : "")\(v.alpha < 1 ? "~" : "")\(Int(v.frame.width))x\(Int(v.frame.height)).\(v.layer.sublayers?.count ?? 0) " + v.subviews.map { signs($0, n + 1) }.joined() }
+                    var said = "", last = ""
+                    let way = PhotoPanel.way
+                    var stepped = false
+                    for _ in 0..<600 {
+                        guard let p else { return }
+                        let now = signs(p.view) + "children \(p.children.map { String(describing: type(of: $0)) })", at = ContinuousClock.now - began
+                        if now != last { last = now; said += "[\(at.formatted(.units(allowed: [.milliseconds])))] \(now)"; p.view.accessibilityIdentifier = "up after " + said }
+                        if way == "one", !stepped, at > .seconds(12) { stepped = true; p.zoomIn() }
+                        try? await Task.sleep(for: .milliseconds(40))
+                    }
+                    return
+                }
                 for _ in 0..<125 {
                     try? await Task.sleep(for: .milliseconds(40))
                     guard let p else { return }

@@ -254,23 +254,26 @@ final class PhotoKeysUITests: XCTestCase {
         }
     }
 
-    func testWaysFirst() { ways(["none", "one", "slow"]) }
-    func testWaysSecond() { ways(["tall", "mid", ""]) }
+    func testWaysFirst() { ways(["none", "none", "tall", "mid"]) }
+    func testWaysSecond() { ways(["none", "one", "tall", ""]) }
     private func ways(_ all: [String]) {
         continueAfterFailure = true
-        for turn in 1...2 { for way in all {
+        executionTimeAllowance = 600
+        for (turn, way) in all.enumerated() {
             launch(way.isEmpty ? [] : ["-photoWay", way])
             openPhotos()
-            let ok = app.buttons["OK"].firstMatch
-            let note = ok.waitForExistence(timeout: 8)
-            if note { picture("note-\(way)-\(turn)"); ok.tap(); print("IW WAY \(way) \(turn) note gone \(ok.waitForNonExistence(timeout: 4))") }
-            Thread.sleep(forTimeInterval: 6)
+            let opened = Date(), ok = app.buttons["OK"].firstMatch
+            var note = false
+            while Date().timeIntervalSince(opened) < (turn == 0 ? 40 : 20), !note { note = ok.exists; Thread.sleep(forTimeInterval: 0.5) }
+            if note {
+                print("IW WAY \(way) \(turn) note after \(Date().timeIntervalSince(opened))")
+                picture("note-\(way)-\(turn)"); ok.tap(); print("IW WAY \(way) \(turn) note gone \(ok.waitForNonExistence(timeout: 4))")
+                Thread.sleep(forTimeInterval: 3)
+            }
             let up = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'up after'")).firstMatch
-            print("IW WAY \(way) \(turn) note \(note) \(up.exists ? up.identifier : "-") card \(card.frame)")
-            press(0)
-            Thread.sleep(forTimeInterval: 2)
+            for part in (up.exists ? up.identifier : "-").split(separator: "[") { print("IW WAY \(way) \(turn) \(part.prefix(360))") }
             picture("way-\(way)-\(turn)")
-        } }
+        }
     }
 
     /// The screen now, printed in the picture flow's format.
