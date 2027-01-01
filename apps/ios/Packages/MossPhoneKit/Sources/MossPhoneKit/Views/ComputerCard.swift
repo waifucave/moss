@@ -77,6 +77,8 @@ struct ReadsAsTurn: ViewModifier {
             .accessibilityHint(Text(verbatim: screen == nil ? "" : phoneText("Opens its screen, where you can take over")))
             .accessibilityAddTraits(screen == nil ? .updatesFrequently : [.updatesFrequently, .isButton])
             .accessibilityAction { screen?.open() }
+            // Its middle, not its words': they stand under the page's top where the picture is high and the keyboard is up.
+            .accessibilityActivationPoint(.center)
             .accessibilityIdentifier(screen == nil ? id : "computer-card")
     }
     private var words: String {

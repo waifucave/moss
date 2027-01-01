@@ -23,8 +23,8 @@ final class SeenLaterUITests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1.5))
         print("IW seen later: over it \(before) then \(over.frame)")
         let went = before.minY - over.frame.minY
-        XCTAssertGreaterThan(went, 8, "the bubbles over the mark went up by its height")
-        XCTAssertLessThan(went, 30)
+        // The thinking bubble stands 16 under the message and, as a reply does, 24 under one that was seen, the mark between them: what is over it goes up by the difference.
+        XCTAssertEqual(went, 8, accuracy: 1, "the bubbles over the mark make room for it")
         XCTAssertEqual(thinking.frame.maxY, under.maxY, accuracy: 1, "what stands under the mark stays")
         XCTAssertFalse(app.buttons["jump-to-end"].exists)
     }
