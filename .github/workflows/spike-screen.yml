@@ -162,7 +162,7 @@ jobs:
       - name: the sound of everything, of the app in front and of one app
         if: ${{ !cancelled() }}
         timeout-minutes: 7
-        # Into a file that is printed as it grows: a program the run started and that outlives it can't keep the step open.
+        # Into a file that is printed at the end: a program the run started and that outlives it can't keep the step open.
         run: |
           native/screen/macos/.build/release/screen-harness sound > "$RUNNER_TEMP/sound.txt" 2>&1 < /dev/null &
           run=$!
