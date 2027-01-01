@@ -309,21 +309,21 @@ const IN_BUBBLE = (computer: ComputerScene): string => `(async () => {
   await wait(900);
   const line = document.querySelector("[data-status-line]"), card = line && line.querySelector("[data-computer-card]");
   if (!card) throw new Error("no computer in the thinking bubble");
-  const box = (e) => e.getBoundingClientRect(), words = line.querySelector(".bubble"), rim = getComputedStyle(line, "::after").borderTopWidth;
+  const box = (e) => e.getBoundingClientRect(), words = line.querySelector(".bubble"), rim = getComputedStyle(line, "::after"), rimmed = rim.content !== "none" && parseFloat(rim.borderTopWidth) > 0;
   if (!words || !words.textContent.trim()) throw new Error("no words on the line");
-  if ((rim === "1px") !== picture) throw new Error("the rim is " + rim + (picture ? " with a picture" : " without one"));
+  if (rimmed !== picture) throw new Error("the rim is " + rim.borderTopWidth + (picture ? " with a picture" : " without one"));
   if (/Studio/.test(words.textContent) !== ${computer === "held" || computer === "other"}) throw new Error("the line says " + words.textContent);
   const all = box(line), on = box(card);
   if (Math.abs(all.width - on.width) > 1 || Math.abs(all.height - on.height) > 1) throw new Error("not all of it can be pressed");
-  if (line.nextElementSibling) throw new Error("it isn't the last thing in the chat");
+  for (let n = line.nextElementSibling; n; n = n.nextElementSibling) if (box(n).height > 0) throw new Error("it isn't the last thing in the chat");
   if (!picture) return;
   const view = box(line.querySelector(".cl-use-bubble__view")), logo = box(line.querySelector(".cl-use-bubble__logo")), said = box(words);
   if (Math.abs(said.top - all.top) > 1 || Math.abs(view.top - said.bottom) > 1 || Math.abs(view.bottom - all.bottom) > 1 || Math.abs(view.width - all.width) > 1) throw new Error("the line and the screen aren't one: " + JSON.stringify({ all, said, view }));
   if (logo.right > all.right || logo.left < all.right - 48 || logo.bottom > view.top) throw new Error("the logo isn't at the line's right");
 })()`;
 
-/** How far apart two things in the chat stand: the foot of the one to the top of the other's bubble or card. */
-const APART = `((a, b) => { const on = b.matches("[data-status-line]") ? b.querySelector(".bubble") ?? b : b.matches(".bubble-row") ? b.querySelector("[data-bubble]") ?? b : b; return Math.round((on.getBoundingClientRect().top - a.getBoundingClientRect().bottom) * 10) / 10; })`;
+/** How far apart two things in the chat stand: the foot of the one to the top of the other (the line over a reply that says what it answers belongs to it). */
+const APART = `((a, b) => { const on = b.matches("[data-status-line]") ? b.querySelector(".bubble") ?? b : b; return Math.round((on.getBoundingClientRect().top - a.getBoundingClientRect().bottom) * 10) / 10; })`;
 
 /** Under the person's last message: the thinking bubble, or the question, 16 below it, in one block and at the edge of two. */
 const UNDER = (talk: TalkScene): string => `(async () => {
@@ -348,18 +348,20 @@ const ANSWER_READY = (talk: TalkScene, calm: boolean): string => `(async () => {
     t.dispatchEvent(new Event("input", { bubbles: true }));
   }
   await wait(600);
-  const was = new Map(), jumps = [];
+  const was = new Map(), jumps = [], way = [], began = performance.now();
   let at = performance.now(), fastest = 0;
-  window.__moves = { jumps, get fastest() { return fastest; } };
+  window.__moves = { jumps, way, get fastest() { return fastest; } };
   const look = (now) => {
     const ms = Math.max(1, now - at);
     at = now;
-    for (const e of document.querySelectorAll(".messages .bubble-row, .messages .question, .messages [data-status-line]")) {
+    // (What a bot says moves bubble by bubble, the rest row by row.)
+    for (const e of document.querySelectorAll(".messages .bubble-row--user, .messages .bubble-row--bot > *, .messages .question, .messages [data-status-line]")) {
       const top = e.getBoundingClientRect().top, before = was.get(e);
       was.set(e, top);
       if (before === undefined) continue;
       const by = Math.abs(top - before);
       if (by > 1) fastest = Math.max(fastest, by / ms);
+      if (by > 1) way.push(Math.round(now - began) + " " + (e.textContent || e.className).slice(0, 14) + " " + Math.round(top));
       // (With less motion everything is in its place at once, and is not asked how it got there.)
       if (${!calm} && by > 12 && by / ms > 2.5) jumps.push((e.dataset.key ?? e.className) + ": " + Math.round(before) + " to " + Math.round(top) + " in " + Math.round(ms) + " ms");
     }
@@ -379,10 +381,10 @@ const ANSWERED = (talk: TalkScene): string => `(async () => {
   await wait(1200);
   cancelAnimationFrame(window.__look);
   const said = reply() && apart(word(), reply());
-  const { jumps, fastest } = window.__moves;
+  const { jumps, way, fastest } = window.__moves;
   if (${talk === "own"} && !word().textContent.includes("balcony")) throw new Error("the person's own words aren't a message");
   if (!(Math.abs(bubble - 16) <= 0.6) || !(Math.abs(said - 16) <= 0.6)) throw new Error("the bubble stands " + bubble + " under it and the message " + said + ", not 16");
-  if (jumps.length) throw new Error("it jumped: " + jumps.slice(0, 6).join("; "));
+  if (jumps.length) throw new Error("it jumped: " + jumps.slice(0, 6).join("; ") + " | " + way.slice(0, 80).join("; "));
   return { bubble, said, fastest };
 })()`;
 
@@ -1754,14 +1756,14 @@ const WORDS = `(() => {
 })()`;
 
 /** The file a scene's picture goes to. */
-/** What moved, side by side: twelve frames from the first that came after the press, a good while apart, each the chat's lower half. */
+/** What moved, side by side: sixteen frames from the press on, each the chat's lower part. */
 async function filmOf(film: readonly { at: number; image: NativeImage }[], width: number): Promise<NativeImage | undefined> {
   const first = film[0];
   if (first === undefined) return undefined;
-  const shots = [0, 60, 120, 180, 260, 360, 500, 700, 2_700, 2_800, 2_950, 3_300].map((ms) => film.findLast((f) => f.at - first.at <= ms)!.image);
-  const scale = first.image.getSize().width / width, wide = Math.min(720, width), cut = shots.map((image) => {
-    const { width: w, height: h } = image.getSize(), x = Math.max(0, Math.round(w - wide * scale));
-    return image.crop({ x, y: Math.round(h * 0.25), width: w - x, height: h - Math.round(h * 0.25) }).resize({ width: 480 });
+  const shots = [250, 330, 370, 410, 460, 520, 600, 720, 900, 1_300, 2_750, 2_830, 2_880, 2_940, 3_050, 3_600].map((ms) => film.findLast((f) => f.at - first.at <= ms)!.image);
+  const scale = first.image.getSize().width / width, wide = Math.min(800, width - 76), cut = shots.map((image) => {
+    const { width: w, height: h } = image.getSize(), x = Math.round(((width + 76 - wide) / 2) * scale), y = Math.round(h * 0.3);
+    return image.crop({ x, y, width: Math.min(w - x, Math.round(wide * scale)), height: h - y }).resize({ width: 480 });
   });
   const { width: w, height: h } = cut[0]!.getSize(), across = 4, down = Math.ceil(cut.length / across), all = Buffer.alloc(w * across * h * down * 4, 255);
   cut.forEach((image, i) => {

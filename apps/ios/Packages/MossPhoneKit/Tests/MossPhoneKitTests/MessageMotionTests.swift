@@ -402,7 +402,7 @@ final class MessageMotionTests: XCTestCase {
     @MainActor func testACardSaysWhenItsHeightChanges() {
         func said(_ several: Bool) -> Int {
             var times = 0
-            let run = QuestionRun(AskQuestion(callId: "ask_\(several)", header: "", text: "Which?", options: [.init(label: "A"), .init(label: "B")], multiSelect: several))
+            let run = QuestionRun(AskQuestion(callId: "ask_\(several)", header: "", text: "Which?", options: [.init(label: "A"), .init(label: "B")], multiSelect: several), onSubmit: { _, _ in true }, onSkip: nil)
             run.onResize = { times += 1 }
             run.press(0, in: 0)
             if several { run.end(0) }
