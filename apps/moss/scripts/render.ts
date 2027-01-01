@@ -187,8 +187,9 @@ const cardSetWatch = setInterval(() => {
     juniperIs("thinking");
     setTimeout(() => {
       if (asked?.callId !== callId) return;
-      juniperIs("idle");
+      // (As the engine does: her answer, and then that she is done.)
       engine.say("juniper", { type: "assistant_message", text: "Good, I'll book it that way." });
+      juniperIs("idle");
     }, 2_500);
   }
   // Who runs the bots moved: the window hears it from the engine, as it does for a person.
