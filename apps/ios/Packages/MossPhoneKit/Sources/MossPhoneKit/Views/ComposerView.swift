@@ -98,6 +98,12 @@ struct ComposerView: View {
     @State private var sliderOpen = false
     /// The open card and its model and effort label, in window points: where the slider is drawn and what its title grows from.
     @State private var cardFrame: CGRect = .zero
+    /// How high everything stands that is over the photos: the message box and what it carries.
+    @State private var overPhotos: CGFloat = 0
+    /// The photos' search has the keys.
+    @State private var looksForPhotos = false
+    /// With the largest letters the search's keys, its field and the whole box don't fit one over the other: for as long as a word is looked for, the box is its words and its buttons.
+    private var makesRoom: Bool { largest && photosUp && looksForPhotos }
     @State private var labelFrame: CGRect = .zero
     /// The field had the keyboard when a sheet opened: it takes it back when the sheet closes.
     @State private var refocusAfterSheet = false
@@ -213,7 +219,7 @@ struct ComposerView: View {
             if asking != nil {
                 KeptDraftLine(model: model).fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)
             } else if !model.handed.isEmpty { HandedLine(model: model) }
-            if twoRow, hasAttachments { stagedStrip }
+            if twoRow, hasAttachments, !makesRoom { stagedStrip }
             if let board, let row = session?.row, row.status == .idle, row.waiting == nil, !model.isRunning,
                scenePhase == .active, !model.reconnecting, model.draft.isEmpty, asking == nil, model.question == nil,
                !hasAttachments, !hasOpenPanel, !listens, model.handed.isEmpty, !board.features.isEmpty {
@@ -228,9 +234,13 @@ struct ComposerView: View {
             }
             VStack(spacing: 0) {
                 composerBody
+                if photosUp { Color.clear.frame(height: 0).onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("composer")).minY } action: { overPhotos = $0 } }
                 if photosUp { photoPanel.transition(.move(edge: .bottom)) }
             }
         }
+        // The photos go by the box's own height: squeezed it would say less, and they would take still more.
+        .fixedSize(horizontal: false, vertical: photosUp)
+        .coordinateSpace(.named("composer"))
         .modifier(LeavesPhotos(model: model, asking: asking?.id, focused: focused, takes: offers.pictures, close: closePhotos))
         .sheet(item: $model.commandPrompt) { form in
             CodeCommandEntry(model: model, form: form)
@@ -454,7 +464,7 @@ struct ComposerView: View {
 
     private var fieldBody: some View {
         VStack(alignment: .leading, spacing: tall ? 14 : 0) {
-            if !twoRow, hasAttachments { attachments }
+            if !twoRow, hasAttachments, !makesRoom { attachments }
             HStack(alignment: grows ? .bottom : .center, spacing: 8) {
                 // While the box can grow its buttons stay on the last line, level with it.
                 if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot).padding(.bottom, grows ? 5 : 0) }
@@ -467,7 +477,7 @@ struct ComposerView: View {
             .padding(.leading, tall ? 16 : (hasRows ? (twoRow ? 1 : 6) : 18))
             .padding(.trailing, tall ? 16 : (twoRow ? 1 : 2))
 
-            if tall, largest, let name = modelName { modelLabel(name, own: true).padding(.horizontal, 14) }
+            if tall, largest, !makesRoom, let name = modelName { modelLabel(name, own: true).padding(.horizontal, 14) }
             if tall {
                 // A coding session's second row: the plus, the model and effort as one label; then the approval level, the
                 // microphone and, once there is something to send, the send button (Stop while a turn runs).
@@ -869,7 +879,7 @@ struct ComposerView: View {
         PhotoPanel(picked: model.pickedPhotos, most: model.photosMost,
                    pick: { [model, attachmentMotion] now in withAnimation(attachmentMotion) { model.pick(now) }; return model.pickedPhotos },
                    photo: { [model] in model.photo($0, from: $1) },
-                   tint: accent.flatMap { $0 == CardPalette.neutral ? nil : CardPalette.bubble($0) } ?? .blue, box: cardFrame.height,
+                   tint: accent.flatMap { $0 == CardPalette.neutral ? nil : CardPalette.bubble($0) } ?? .blue, box: max(cardFrame.height, overPhotos - ComposerMetrics.lift), looks: $looksForPhotos,
                    camera: cameraAvailable ? { openCamera() } : nil) { closePhotos() }
     }
 

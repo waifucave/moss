@@ -73,8 +73,10 @@ struct PhotoPanel: View {
     let photo: (String, NSItemProvider) -> PickedPhoto
     /// The checks of the picked ones and the picker's own button: the bot's colour.
     let tint: Color
-    /// How high the message box over it stands: pulled up, the photos leave it its room.
+    /// How high the message box over it stands, with what it carries: pulled up, the photos leave it its room.
     let box: CGFloat
+    /// A word is looked for: the keys are up under the photos.
+    @Binding var looks: Bool
     let camera: (() -> Void)?
     let close: () -> Void
 
@@ -137,6 +139,7 @@ struct PhotoPanel: View {
             .onChange(of: bounds.size, initial: true) { was, now in if was.width != now.width || now.height > room { room = now.height } }
             .onChange(of: words) { was, now in if was != nil, now == nil { ready = false; searches += 1 } }
             // The chat's end goes along with the card's top.
+            .onChange(of: writing, initial: true) { looks = writing }
             .onChange(of: tall) { NotificationCenter.default.post(name: PhotoKeys.resized, object: nil) }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
                 if writing { lower = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.height }
@@ -170,7 +173,7 @@ struct PhotoPanel: View {
         if search != nil {
             HStack(spacing: 8) {
                 HStack(spacing: 10) {
-                    MossGlyph(.search, size: 20).foregroundStyle(.secondary).accessibilityHidden(true)
+                    MossGlyph(.search, size: 20).dynamicTypeSize(...ComposerMetrics.iconCap).foregroundStyle(.secondary).accessibilityHidden(true)
                     TextField("Search photos", text: Binding(get: { search ?? "" }, set: { if search != nil { search = $0 } })).font(.body).focused($writing).submitLabel(.search)
                         // The largest letters would not fit the field.
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -242,7 +245,8 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         if !gone.isEmpty { c.sent.removeAll { gone.contains($0) }; p.deselectAssets(withIdentifiers: gone) }
         if c.tall != tall {
             c.tall = tall
-            if !tall { Task { [weak p] in try? await Task.sleep(for: .milliseconds(420)); p?.zoomIn() } }
+            // (Pulled up again meanwhile it still has its three: closer it would be a single one.)
+            if !tall { Task { [weak p, weak c] in try? await Task.sleep(for: .milliseconds(420)); if c?.tall == false { p?.zoomIn() } } }
         }
         if c.search != search || c.most != most {
             c.search = search; c.most = most

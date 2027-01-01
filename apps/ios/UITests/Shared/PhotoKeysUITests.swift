@@ -38,7 +38,8 @@ final class PhotoKeysUITests: XCTestCase {
     private func launch(_ more: [String] = [], language: String = "en") {
         app.launchArguments = (code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-stillMotion", "-moss.phone.language", language] + more
         app.launch()
-        XCTAssertTrue(field.waitForExistence(timeout: 40))
+        // (Its name is another one in Japanese.)
+        if language == "en" { XCTAssertTrue(field.waitForExistence(timeout: 40)) }
     }
     /// A press in the plus menu, as a person does it.
     private func openPhotos() {
@@ -240,7 +241,9 @@ final class PhotoKeysUITests: XCTestCase {
                 try shot(what + "-picked")
                 app.buttons["Show more photos"].tap()
                 try shot(what + "-up")
+                XCTAssertLessThanOrEqual(field.frame.maxY, card.frame.minY + 1, "the message box keeps its room over them")
                 app.buttons["Show fewer photos"].tap()
+                Thread.sleep(forTimeInterval: 1)
                 app.buttons["Search photos"].tap()
                 XCTAssertTrue(keys.waitForExistence(timeout: 10))
                 try shot(what + "-search")

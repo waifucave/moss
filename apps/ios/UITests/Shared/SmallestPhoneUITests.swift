@@ -276,12 +276,25 @@ final class SmallestPhoneUITests: XCTestCase {
         XCTAssertTrue(keys.waitForExistence(timeout: 10))
         stands(keys, "keys")
         app.terminate()
-        open((code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-draft", "A short note", "-controls", "photos"])
+        open((code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-draft", "A short note", "-attachPhotos", "-controls", "photos"])
         let photos = item("photo-panel")
         XCTAssertTrue(photos.waitForExistence(timeout: 40))
         stands(photos, "photos")
         XCTAssertGreaterThan(photos.frame.height, 180)
         XCTAssertTrue(app.buttons["Close photos"].isHittable && app.buttons["Search photos"].isHittable)
+        // Pulled up as well, and while a photo is looked for.
+        press(app.buttons["Show more photos"].firstMatch)
+        XCTAssertTrue(app.buttons["Show fewer photos"].waitForExistence(timeout: 10))
+        stands(photos, "photos-up")
+        press(app.buttons["Search photos"].firstMatch)
+        XCTAssertTrue(keys.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.5)
+        AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-box-search", header: nil)
+        let words = photos.textFields["Search photos"].firstMatch
+        print("IW BOX search the field \(field.frame) words \(words.frame) photos \(photos.frame) keys \(keys.frame)")
+        XCTAssertLessThanOrEqual(words.frame.maxY, keys.frame.minY + 1, "what is looked for stands over the keys")
+        XCTAssertLessThanOrEqual(field.frame.maxY, photos.frame.minY + 1, "the message box stands over the photos")
+        XCTAssertTrue(app.buttons["End search"].isHittable)
     }
 
     func testTheLibrarysFilter() throws {
