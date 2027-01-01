@@ -670,6 +670,7 @@
     "moss.kit.said.thisEnvironmentRefused": "この環境で{a}が拒否されました",
     "moss.kit.said.isStillBeingReadByMoss": "この環境のMOSSが{a}を読み取り中のため、まだ置き換えられません。しばらくしてからもう一度お試しください",
     "moss.kit.said.isOpenInAnotherProgramIn": "この環境の別のプログラム（{b}）が{a}を開いているため、置き換えられません。閉じてからもう一度お試しください",
+    "moss.kit.said.isOpenInAnotherProgram": "この環境の別のプログラムが{a}を開いているため、置き換えられません。閉じてからもう一度お試しください",
     "moss.kit.said.isntALink": "{a}はリンクではありません",
     "moss.kit.said.thisEnvironmentDoesntRun": "この環境では{a}を実行していません",
     "moss.kit.said.leadsOutOfItsFolder": "{a}がフォルダの外を指しています",
@@ -1267,6 +1268,9 @@
     "moss.kit.said.noPriceKnown": "料金はわかりません。",
     "moss.kit.said.conversationNotSaved": "この会話は保存できなくなりました：{why}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。",
     "moss.kit.said.readOnlyFile": "{environment}の「{name}」は読み取り専用のため、上書きしませんでした。別の名前で保存してください。",
-    "moss.kit.said.unwritableFile": "{environment}では「{name}」に書き込めません。システムで許可されていません。別の名前か別のフォルダーに保存してください。"
+    "moss.kit.said.unwritableFile": "{environment}では「{name}」に書き込めません。システムで許可されていません。別の名前か別のフォルダーに保存してください。",
+    "moss.kit.said.inUse": "{environment}の別のプログラムが「{name}」を開いているため、保存できませんでした。閉じてからもう一度保存してください。",
+    "moss.kit.said.inUseBy": "{environment}の別のプログラム（{program}）が「{name}」を開いているため、保存できませんでした。閉じてからもう一度保存してください。",
+    "moss.kit.said.inUseHere": "{environment}のMOSSが「{name}」を読み取り中のため、保存できませんでした。しばらくしてからもう一度保存してください。"
   }
 }

@@ -19,7 +19,7 @@
 //   is removed. Records live in `<moss home>/plugins-state/grants.json`, inside the MOSS home's default-deny: no
 //   bot, plugin or session writes it; the core is its only writer.
 import { closeSync, constants as FS, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, writeSync, type Stats } from "node:fs";
-import { lstat, open, rename, unlink } from "node:fs/promises";
+import { lstat, open, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { isAnyPluginId, PLUGINS_METHODS, type FileStat, type Os } from "@waifucave/moss-protocol";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
@@ -30,6 +30,7 @@ import { foldPath, pathWithin } from "./fold";
 import { opaqueWindowsPath } from "../agents/memory";
 import { replaceUnchanged, revision, writing } from "../files-pieced/revision";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
+import { heldIo, inUseSaid, whileHeld, type HeldIo } from "../files-pieced/held";
 import { FolderSaves, saveIO, verifyMember } from "./folder-saves";
 
 /** A token as main mints it: `grant:` and a UUID. */
@@ -282,22 +283,23 @@ function openChecked(real: string, flags: number, mode?: number): number {
 const BARRED: ReadonlySet<string> = new Set(["EACCES", "EPERM", "EROFS"]);
 
 /** `files.*` for a `grant:` path, for one plugin's host half: the picked file's own, nothing else. */
-export function grantFiles(grants: PluginGrants) {
+export function grantFiles(grants: PluginGrants, held: Partial<HeldIo> = {}) {
   /** A file marked read-only is the person's to unmark: it is never written over, by a rename either. */
   const keepMarked = (path: string, st: Stats | undefined): void => {
     if (!st?.isFile() || (st.mode & 0o222) !== 0) return;
     const computer = grants.environment();
     throw new ContractError("refused", `${basename(path)} is read-only on ${computer}, so it wasn't written over. Save it under another name.`, { reason: "read-only", computer });
   };
-  /** `err` of writing `path`, in words a person can act on when the system bars it. */
-  const barred = (path: string, err: unknown): unknown => {
+  /** `err` of writing `path`, in words a person can act on when the system bars it, or when another program keeps it open. */
+  const barred = (path: string, e: unknown): unknown => {
+    const err = inUseSaid(e, basename(path), grants.environment());
     if (!BARRED.has((err as NodeJS.ErrnoException)?.code ?? "")) return err;
     const computer = grants.environment();
     return new ContractError("refused", `${basename(path)} can't be written on ${computer}: the system doesn't allow it there. Save it under another name or in another folder.`, { reason: "unwritable", computer });
   };
   const seen = (path: string): Stats | undefined => { try { return lstatSync(path); } catch { return undefined; } };
   return {
-    saves: new FolderSaves(grants),
+    saves: new FolderSaves(grants, held),
     stat(pluginId: string, ref: string): FileStat | null {
       const { path } = grants.resolve(pluginId, ref, "read");
       try { return statOf(ref, lstatSync(path)); } catch { return null; }
@@ -320,13 +322,17 @@ export function grantFiles(grants: PluginGrants) {
         return buf.subarray(0, got);
       } finally { closeSync(fd); }
     },
-    write(pluginId: string, ref: string, data: Buffer, o: { createDirs?: boolean } = {}): void {
+    async write(pluginId: string, ref: string, data: Buffer, o: { createDirs?: boolean } = {}): Promise<void> {
       const { path, grant } = grants.resolve(pluginId, ref, "write");
       keepMarked(path, seen(path));
       const end = writing(path);
       try {
         if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
-        const fd = openChecked(path, FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC, 0o644);
+        // Emptied only as it opens: one that is open elsewhere keeps what it holds.
+        const fd = await whileHeld(path, async () => openChecked(path, FS.O_WRONLY | FS.O_CREAT | FS.O_TRUNC, 0o644), {
+          doing: "picked file: writing", io: held,
+          again: () => { if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written"); keepMarked(path, seen(path)); },
+        });
         try {
           let done = 0;
           while (done < data.length) done += writeSync(fd, data, done, data.length - done);
@@ -394,14 +400,18 @@ export function grantFiles(grants: PluginGrants) {
             if (process.platform !== "win32") await t.chmod(mode);
           } finally { await t.close(); }
           if (o.expectedHash !== undefined) await verifyMember(path, o.expectedHash);
-          await replaceUnchanged(path, was, async () => {
-            if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written");
-            await rename(temp, path).catch((e: unknown) => { throw barred(path, e); });
-            if (o.expectedHash !== undefined) await saveIO.flushMember(grant.path, path);
+          await replaceUnchanged(path, was, async (still) => {
+            const given = () => { if (grants.resolve(pluginId, ref, "write").path !== path) throw new ContractError("refused", "the picked file moved while it was written"); };
+            given();
+            await whileHeld(path, () => (held.rename ?? heldIo.rename)(temp, path), {
+              doing: "picked file: replacing", from: temp, io: held,
+              again: async () => { given(); keepMarked(path, seen(path)); await still(); },
+            }).catch((e: unknown) => { throw barred(path, e); });
+            if (o.expectedHash !== undefined) await saveIO.flushMember(grant.path, path).catch((e: unknown) => { throw barred(path, e); });
           });
         },
         async abort() {
-          try { await unlink(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+          try { await whileHeld(temp, () => unlink(temp), { doing: "picked file: removing the new file", io: held }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
         },
       };
     },
