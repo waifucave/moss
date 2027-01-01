@@ -179,6 +179,36 @@ class MossEndToEndTest {
         Log.i(TAG, "a made-up key was kept on Laptop and removed, by way of Studio")
     }
 
+    /** MOSS Code comes in by MOSS's word, and again when it is set up anew: the phone stays one. */
+    private suspend fun otherAppComesIn(ctx: android.content.Context, client: CoreEngineClient) {
+        // The two clients use private Keystore aliases and only the enrollment store in common.
+        val invitations = LocalInvitations(ctx)
+        fun sibling(alias: String) = CoreEngineClient(
+            ctx, PhoneApp.code, CoreEngineClient.Config("Phone", RelayChoice.Disabled, alias, "MOSS Code test"), invitations,
+        )
+        val beforeJoin = Runner.text("/phones")
+        val other = sibling("code-companion-test")
+        other.unpair()
+        val joined = PairingModel(other, PhoneApp.code).restore()
+        assertTrue("the sibling joined without another code or approval", joined != null)
+        eventually("both apps connected") { other.connectionState() == ConnectionState.Connected && runCatching { other.sessions() }.isSuccess }
+        assertEquals(beforeJoin, Runner.text("/phones"))
+        // MOSS Code set up anew on this phone, with nothing left of its pairing: it comes in again by MOSS's word, in the earlier one's place, and the phone
+        // stays one.
+        eventually("MOSS left a new introduction") { invitations.environments().isNotEmpty() }
+        // (One store stands for both apps' here, so the earlier copy takes along, as it goes, what only MOSS may take back: it is put there again.)
+        val left = invitations.environments().associateWith { requireNotNull(invitations.storage(it).load("phone-app-grant-v1")) }
+        other.unpair()
+        left.forEach { (id, grant) -> invitations.storage(id).save("phone-app-grant-v1", grant) }
+        val anew = sibling("code-anew-test")
+        anew.unpair()
+        eventually("the other app in again without another code or approval") { PairingModel(anew, PhoneApp.code).restore() != null }
+        eventually("it is connected") { anew.connectionState() == ConnectionState.Connected && runCatching { anew.sessions() }.isSuccess }
+        assertEquals(beforeJoin, Runner.text("/phones"))
+        assertTrue("MOSS's own pairing stays as it was", client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess)
+        anew.unpair()
+    }
+
     /** The MOSS folder of this very app: empty after a start, shown to the phone's Files app as one place; the engine puts a file in it and reads
      *  one the person put there. */
     private fun mossFolder(ctx: android.content.Context) {
@@ -248,32 +278,7 @@ class MossEndToEndTest {
 
             mossFolder(ctx)
 
-            // The two clients use private Keystore aliases and only the enrollment store in common.
-            val invitations = LocalInvitations(ctx)
-            fun sibling(alias: String) = CoreEngineClient(
-                ctx, PhoneApp.code, CoreEngineClient.Config("Phone", RelayChoice.Disabled, alias, "MOSS Code test"), invitations,
-            )
-            val beforeJoin = Runner.text("/phones")
-            val other = sibling("code-companion-test")
-            other.unpair()
-            val joined = PairingModel(other, PhoneApp.code).restore()
-            assertTrue("the sibling joined without another code or approval", joined != null)
-            eventually("both apps connected") { other.connectionState() == ConnectionState.Connected && runCatching { other.sessions() }.isSuccess }
-            assertEquals(beforeJoin, Runner.text("/phones"))
-            // MOSS Code set up anew on this phone, with nothing left of its pairing: it comes in again by MOSS's word, in the earlier one's place, and the phone
-            // stays one.
-            eventually("MOSS left a new introduction") { invitations.environments().isNotEmpty() }
-            // (One store stands for both apps' here, so the earlier copy takes along, as it goes, what only MOSS may take back: it is put there again.)
-            val left = invitations.environments().associateWith { requireNotNull(invitations.storage(it).load("phone-app-grant-v1")) }
-            other.unpair()
-            left.forEach { (id, grant) -> invitations.storage(id).save("phone-app-grant-v1", grant) }
-            val anew = sibling("code-anew-test")
-            anew.unpair()
-            eventually("the other app in again without another code or approval") { PairingModel(anew, PhoneApp.code).restore() != null }
-            eventually("it is connected") { anew.connectionState() == ConnectionState.Connected && runCatching { anew.sessions() }.isSuccess }
-            assertEquals(beforeJoin, Runner.text("/phones"))
-            assertTrue("MOSS's own pairing stays as it was", client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess)
-            anew.unpair()
+            otherAppComesIn(ctx, client)
 
             // The app says when it was built and from which commit.
             assertNotNull(com.waifucave.moss.phone.ui.appBuilt(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext))
