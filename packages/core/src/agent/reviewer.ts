@@ -205,7 +205,7 @@ const ASKED =
  *  (`approvals/harmless-command.ts`), so its measure is the harm and never the reach. */
 export const OPEN_REVIEW_INSTRUCTION =
   "You review a shell command of the user's own AI assistant before it runs. " + OPEN_WHERE + OPEN_RISKS +
-  "Safe: building, testing, installing into a project, running the project's own scripts, reading and searching, writing and moving ordinary files, cloning, committing, pushing the project's own branch to its own repository without force, stopping a program it started, looking things up on the network. " +
+  "Safe: building, testing, installing into a project, running the project's own scripts, reading and searching, writing and moving ordinary files, cloning, committing, pushing the project's own branch to its own repository without force, stopping a program it started, looking things up on the network, and reading, searching and printing its own conversations, earlier commands, notes, logs and results in its own home (`~/.moss`, `~/.moss-dev`, hidden or not), its key files aside: that it looks through old commands is no sign of a key. " +
   "You get the COMMAND, who asks (JUSTIFICATION), the WORKING DIRECTORY it starts in, and maybe the USER'S RULES: what they keep the assistant from reading: a command that would read one of those is unsafe. " + ASKED + OPEN_ANSWER;
 
 /** The same for one of its file tools, where the place keeps keys, runs by itself later or is unusual. */
