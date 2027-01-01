@@ -1,4 +1,5 @@
 import QuickLook
+import os
 import SwiftUI
 
 /// A conversation: messages, the turn's one status line, the cards that wait in it, and the composer. It serves a bot's
@@ -393,7 +394,8 @@ public struct ConversationScreen: View {
             // A tap anywhere on the conversation closes the open composer.
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.sight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.sight = $0; Logger(subsystem: "moss.geo", category: "geo").notice("IW GEO sight \($0, privacy: .public)") }
+            .onChange(of: "atEnd \(atEnd) endVisible \(endVisible)", initial: true) { _, now in Logger(subsystem: "moss.geo", category: "geo").notice("IW GEO \(now, privacy: .public)") }
             .onScrollGeometryChange(for: BlockSight.Shown.self) {
                 .init(above: $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height, height: $0.containerSize.height, width: $0.containerSize.width)
             } action: { _, now in sight.shows(now) }

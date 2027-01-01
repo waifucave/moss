@@ -1,3 +1,4 @@
+import os
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -137,6 +138,7 @@ struct PhotoPanel: View {
             .onGeometryChange(for: CGFloat.self) { $0.concentricCornerRadii?.bottomLeading ?? 0 } action: { if $0 > 0 { cornerAtFoot = $0 } }
             .padding(.horizontal, Self.gap).padding(.bottom, Self.gap)
             .frame(height: height)
+            .onChange(of: "card \(height) box \(box) head \(head) page \(bounds) room \(room)", initial: true) { _, now in Logger(subsystem: "moss.geo", category: "geo").notice("IW GEO \(now, privacy: .public)") }
             .onChange(of: bounds.size, initial: true) { was, now in if was.width != now.width || now.height > room { room = now.height } }
             .onChange(of: words) { was, now in if was != nil, now == nil { ready = false; searches += 1 } }
             // The chat's end goes along with the card's top.
