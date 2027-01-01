@@ -136,6 +136,27 @@ for (const ok of [true, false]) test("switching bots while sending keeps the oth
   expect(c.box().value).toBe(ok ? "" : "Check Friday");
 });
 
+test("what is attached to one bot's message is there again after a look at another bot, and why a message didn't go is said on coming back", async () => {
+  const c = await chat(), pending = Promise.withResolvers<Awaited<ReturnType<MossBridge["send"]>>>();
+  const sent: (readonly string[] | undefined)[] = [];
+  c.api.pickAttachments = async () => [{ id: "p", name: "Plan.txt", kind: "file" }];
+  c.api.send = async (_, __, ___, files) => { sent.push(files); return sent.length === 1 ? pending.promise : { ok: true }; };
+  const names = () => [...c.r.container.querySelectorAll(".staged__item")].map((x) => x.getAttribute("title"));
+  await act(async () => { fireEvent.click(c.r.container.querySelector('[aria-label="Attach files"]')!); });
+  await c.change(fern);
+  expect(names()).toEqual([]);
+  await c.change(kite);
+  expect(names()).toEqual(["Plan.txt"]);
+  c.type("Check Friday"); c.enter();
+  await c.change(fern);
+  await act(async () => pending.resolve({ ok: false, why: "Kite is offline." }));
+  expect(c.r.container.querySelector(".composer__why")).toBeNull();
+  await c.change(kite);
+  expect([c.box().value, names(), c.r.container.querySelector(".composer__why")?.textContent]).toEqual(["Check Friday", ["Plan.txt"], "Kite is offline."]);
+  await act(async () => { c.enter(); });
+  expect([sent, names()]).toEqual([[["p"], ["p"]], []]);
+});
+
 test("the first message on each same-named file carries the file in front", async () => {
   const c = await chat(), attached: (number | undefined)[] = [];
   c.api.handFile = async () => {};
