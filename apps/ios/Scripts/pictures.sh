@@ -1387,6 +1387,9 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *answer-film* ]]; then
         for i in $(seq 1 240); do [ -f "$flag" ] && kill -0 "$test_pid" 2>/dev/null || break; sleep 0.25; done
         kill -INT "$video_pid" 2>/dev/null || true
         wait "$video_pid" || true
+        # A third of its size: a film goes into the log whole.
+        small="$DD/answer-film-$name.mp4"
+        avconvert --preset Preset960x540 --source "$OUT/moss-answer-film-$name.mp4" --output "$small" --replace >/dev/null 2>&1 && [ -s "$small" ] && mv "$small" "$OUT/moss-answer-film-$name.mp4"
         [ -s "$OUT/moss-answer-film-$name.mp4" ] || { picture_failure=1; echo "@@FAIL the film $name"; }
       fi
       sleep 0.3
