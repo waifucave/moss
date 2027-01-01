@@ -490,6 +490,8 @@ private extension Card {
 /// A card's words over its answers: the answers take what they need and stay, the words scroll in what is left of `room`. The words are a surface of their own
 /// for what is opened in them: in the message box the only one, on a page that scrolls in front only while they stand wholly in sight there. With the answers beside them, an approval waits until
 /// their last line has been in sight: the model is told how the card stands now, whenever that changes, and asks by itself (`CardsModel.stands`).
+/// In the largest letters the answers can take most of that room. Where they would leave long words less than five lines, the card scrolls as one, in the
+/// message box or on its page, and the last line counts where it is in sight there.
 private struct WordsOverAnswers<Words: View, Answers: View>: View {
     let model: CardsModel
     let card: Card
@@ -512,6 +514,9 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     @Environment(\.cardViewport) private var around
     /// The page that scrolls around them, if one does.
     @Environment(\.cardSurface) private var page
+    @Environment(\.dynamicTypeSize) private var letters
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 20
+    private var asOne: Bool { letters.isAccessibilitySize && below > 0 && whole > room - below - 12 && room - below - 12 < 5 * line }
 
     /// How far a pill's press area reaches past the words.
     private static var reach: CGFloat { 8 }
@@ -519,10 +524,43 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     private var long: Bool { whole > free + 1 }
     private var most: CGFloat { long && price != nil ? max(96, free - priced - 12) : free }
     private func standing(here: Bool) -> CardsModel.Standing {
-        .init(card, height: whole, room: most, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight), unfolded: unfolded)
+        // (`inSight`: the last line is, in what scrolls around the card. What is opened in it counts line by line, as the page shows it.)
+        if asOne {
+            return .init(card, height: whole, room: around.height, scrolls: true, endInSight: whole > 0 && (page.isEmpty || inSight), inFront: here && !covered && (page.isEmpty || around.height > 1),
+                         unfolded: unfolded)
+        }
+        return .init(card, height: whole, room: most, scrolls: long, endInSight: whole > 0 && below > 0 && (!long || atEnd), inFront: here && !covered && (page.isEmpty || inSight), unfolded: unfolded)
+    }
+
+    /// Whether this stands wholly in what scrolls around the card.
+    private var looksAround: some View {
+        GeometryReader { g in
+            let frame = g.frame(in: .named(cardContentSpace))
+            Color.clear.onChange(of: around.height > 1 && around.insetBy(dx: -1, dy: -1).contains(frame), initial: true) { _, now in inSight = now }
+        }
     }
 
     var body: some View {
+        Group {
+            if asOne {
+                VStack(alignment: .leading, spacing: 12) {
+                    words.frame(maxWidth: .infinity, alignment: .leading)
+                        .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in if new.width > 160 { whole = new.height + Self.reach } }
+                        .overlay(alignment: .bottom) {
+                            Color.clear.frame(height: Self.reach)
+                                .background { CardEyeMark(eye: eye) }.background { looksAround }
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    answers.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { below = $0 }
+                }
+            } else { apart }
+        }
+        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now, eye: eye) }
+        .onAppear { here = true; model.stands(place, standing(here: true), eye: eye) }
+        .onDisappear { here = false; model.leaves(place) }
+    }
+
+    private var apart: some View {
         VStack(alignment: .leading, spacing: 12) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -544,12 +582,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicatorsFlash(onAppear: true)
             .frame(height: whole == 0 ? most : min(whole, most))
-            .background {
-                GeometryReader { g in
-                    let frame = g.frame(in: .named(cardContentSpace))
-                    Color.clear.onChange(of: around.height > 1 && around.insetBy(dx: -1, dy: -1).contains(frame), initial: true) { _, now in inSight = now }
-                }
-            }
+            .background { looksAround }
             .padding(.horizontal, -Self.reach)
             .accessibilityIdentifier("card-words")
             VStack(alignment: .leading, spacing: 12) {
@@ -561,9 +594,6 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                 answers.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { below = $0 }
             }
         }
-        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now, eye: eye) }
-        .onAppear { here = true; model.stands(place, standing(here: true), eye: eye) }
-        .onDisappear { here = false; model.leaves(place) }
     }
 }
 

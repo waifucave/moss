@@ -401,6 +401,19 @@ final class CardGateUITests: XCTestCase {
         }
     }
 
+    /// In the largest letters the answers would leave the words a slit: the card scrolls as one there, and a yes still waits for the last line.
+    func testInTheLargestLettersACardScrollsAsOne() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        let allow = app.buttons["Allow"].firstMatch, title = app.staticTexts["Run this command?"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        sleep(4)
+        XCTAssertTrue(title.isHittable, "it stands from its heading")
+        XCTAssertFalse(app.scrollViews["card-words"].exists, "nothing scrolls inside the card")
+        XCTAssertFalse(allow.isEnabled, "its words go on below")
+        scroll(app, up: true, until: { allow.isEnabled && allow.isHittable })
+        XCTAssertTrue(allow.isEnabled && allow.isHittable, "read to its end, with the answers under it")
+    }
+
     /// The same with a card higher than the room it has: it stands from its heading, its answers under it, and a yes is taken once its words were read to their end.
     func testATallCardStandsFromItsTopWhenTheConversationOpensToWriteIn() throws {
         let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-focus", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
