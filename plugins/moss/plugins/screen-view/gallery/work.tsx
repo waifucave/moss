@@ -48,15 +48,15 @@ function story(Chat: Chat, id: string, title: string, work: Partial<Work>, o: { 
       const card = await need("[data-computer-card]");
       const box = document.querySelector<HTMLElement>(".cl-conv-end")!, line = box.querySelector<HTMLElement>(now.taken === undefined ? ".cl-conv-working" : ".cl-use-end__line")!;
       if (line.getClientRects().length === 0 || (now.taken !== undefined) !== (box.querySelector<HTMLElement>(".cl-conv-working")!.getClientRects().length === 0)) throw new Error("not one line");
-      const rim = getComputedStyle(box, "::after").borderTopWidth === "1px";
+      const rim = (): boolean => { const ring = getComputedStyle(box, "::after"); return ring.content !== "none" && parseFloat(ring.borderTopWidth) > 0; };
       if (now.picture !== undefined) {
         const img = await need(".cl-use-bubble__view img") as HTMLImageElement;
         await img.decode();
         const round = box.getBoundingClientRect(), top = line.getBoundingClientRect(), view = box.querySelector(".cl-use-bubble__view")!.getBoundingClientRect(), over = card.getBoundingClientRect();
         // The line on top, the picture under it to the foot, one rim round both, and all of it is the button.
         if (Math.abs(top.top - round.top) > 1 || Math.abs(view.top - top.bottom) > 1 || Math.abs(view.bottom - round.bottom) > 1 || view.width !== round.width) throw new Error(`the line and the screen aren't one: ${JSON.stringify({ round, top, view })}`);
-        if (!rim || Math.abs(over.width - round.width) > 1 || Math.abs(over.height - round.height) > 1) throw new Error(`no rim round both, or not all of it can be pressed: ${JSON.stringify({ rim, round, over })}`);
-      } else if (rim) throw new Error("a rim without a picture");
+        if (!rim() || Math.abs(over.width - round.width) > 1 || Math.abs(over.height - round.height) > 1) throw new Error(`no rim round both, or not all of it can be pressed: ${JSON.stringify({ rim: rim(), round, over })}`);
+      } else if (rim()) throw new Error("a rim without a picture");
       if (!o.open) return;
       card.click();
       const page = await need("[data-computer-page]"), title = page.querySelector("h2")!.getBoundingClientRect();
