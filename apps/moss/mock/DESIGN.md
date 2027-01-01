@@ -505,10 +505,12 @@ To build: `secretRefuse` in the phones' real client and native core (`secret.sub
 - Own words written as the answer come out of the message box like any message (phones and Mac; they only appeared).
 - "Done" goes away when several were picked: the card and everything over it go down on the spring (they jumped by the button's height).
 - iPhone and iPad: a question's card moves with the bubbles round it (`QuestionSeat`); it stood outside the spring and jumped while they swung.
-- iPhone and iPad: a picked answer is a message without a bubble. It counted as one, so everything hopped for room nobody took, and the thinking bubble stood too far below the card.
+- iPhone and iPad: a picked answer is a message without a bubble. It counted as one, so everything hopped for room nobody took, and the thinking bubble hung on that hidden message.
 - iPhone and iPad: the line over the bot's reply that names the question counts too; the chat jumped by its height when the reply came.
 
-To build: the same on Android (`MessageMotion.kt`), not looked at.
+After an answer picked by a tap, the thinking bubble and the bot's next message both stand 16 under the card, as after the person's own turn (told to the owner by the controlling session, 2027-01-01), so nothing moves when the reply takes the bubble's place.
+
+To build: the same on Android (`MessageMotion.kt`; the controlling session has it on `lane/computer-in-bubble`).
 
 ## The thinking line changes in a blur (all devices, 2026-12-29)
 

@@ -244,6 +244,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     }
     /// Whose room it takes: an error or a warning stands where the bot's answer would.
     var stands: MessageRole { error || warning != nil ? .bot : role }
+    /// Who had the last word with it, for what the bot says next: a question that was answered in its card, the person.
+    var left: MessageRole { question?.state == .answered ? .user : stands }
     /// Only the newest error stays, and only while nothing was said after it.
     static func settled(_ messages: [ChatMessage]) -> [ChatMessage] {
         let all = messages.contains { $0.warning != nil } ? messages.enumerated().filter { i, m in

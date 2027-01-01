@@ -889,7 +889,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .attachment { padding: 11px 16px 11px 12px; box-shadow: none; }
 .conversation[data-floating] .attachment__icon { border-radius: 12px; }
 .conversation[data-floating] .reply-files__img { border-color: var(--card-rim); }
-.conversation[data-floating] :is(.bubble-row--user + :is(.bubble-row--bot, .question), :is(.bubble-row--bot, .question) + .bubble-row--user, .bubble-row--user + .status-line) { margin-top: 12px; }
+.conversation[data-floating] :is(.bubble-row--user + :is(.bubble-row--bot, .question), :is(.bubble-row--bot, .question) + .bubble-row--user, .messages__block:has(> .bubble-row--user:last-child) + .status-line, .question[data-question-state="answered"] + .bubble-row--bot, .messages__block:has(> .question[data-question-state="answered"]:last-child) + .status-line) { margin-top: 12px; }
 .conversation[data-floating] .status-line { --bubble-y: 10px; --bubble-x: 16px; margin-block: 0; }
 .messages__time { align-self: center; margin: 20px 0 12px; color: var(--muted); font-size: 12px; }
 /* The way back to the end, over the message box while the person reads further up: an arrow, dots while the bot thinks, "Answer" once one came. */

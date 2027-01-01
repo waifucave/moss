@@ -126,7 +126,7 @@ public struct ConversationScreen: View {
             if i == shown.count - 1 { sight = room.sight + below + 80 }
             out[m.rowID] = (end, place)
             if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
-            else if i > 0 { below += ChatRhythm.extra(after: shown[i - 1].stands, before: m.stands) }
+            else if i > 0 { below += ChatRhythm.extra(after: m.stands == .bot ? shown[i - 1].left : shown[i - 1].stands, before: m.stands) }
         }
         return out
     }
@@ -146,8 +146,8 @@ public struct ConversationScreen: View {
     private var chatQuestion: AskQuestion? { model.kind == .bot && !model.gone ? model.question : nil }
     /// An open question whose message isn't among the loaded ones.
     private var openAtEnd: AskQuestion? { chatQuestion.flatMap { q in model.messages.contains { $0.question?.callId == q.callId } ? nil : q } }
-    /// Who the last thing drawn is from.
-    private var lastStands: MessageRole? { rows.of(model.messages, whole: topBot == nil, replies: model.replies, parted: givenSecret?.after).last?.rows.last?.stands }
+    /// Who the last thing drawn is from, for the bot's next.
+    private var lastStands: MessageRole? { rows.of(model.messages, whole: topBot == nil, replies: model.replies, parted: givenSecret?.after).last?.rows.last?.left }
     private func answering(_ q: AskQuestion) -> some View {
         BotQuestionView(question: q, asker: speaker, onResize: { model.makesRoom() }, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                              onSkip: { drawn in await model.skipQuestion(drawn) })
