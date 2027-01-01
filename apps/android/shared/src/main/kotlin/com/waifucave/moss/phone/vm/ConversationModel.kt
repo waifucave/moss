@@ -1457,8 +1457,13 @@ class ConversationModel(
      */
     suspend fun answerQuestion(callId: String, answers: Map<String, String>): Boolean {
         val q = drawn(callId) ?: return false
+        picks(QuestionAnswer.shown(q.questions.map { it.text }, answers.map { QuestionAnswer(it.key, it.value) }, false), callId)
         return try { client.answerQuestion(sessionID, q, answers); asks(null); errorText = null; true }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { picks(null, callId); failedOn(q); false }
+    }
+    /** What was picked in a bot's question stands on its card from the press on: the answer comes back as a message, a moment after the question is over. */
+    private fun picks(given: List<QuestionAnswer>?, callId: String) {
+        if (source is Source.OfBot) kept = kept.map { m -> m.question?.takeIf { it.callId == callId }?.let { m.copy(question = it.copy(given = given)) } ?: m }
     }
 
     /** How far a bot's open question is answered in the conversation. A new question begins anew: nothing picked for one is ever shown, or sent, for another. */

@@ -2507,9 +2507,10 @@ public actor FakeEngineClient: EngineClient {
             try? await Task.sleep(for: .seconds(thinks > 0 ? thinks : 2.5))
             let reply = ChatMessage(id: question.callId + "-reply", role: .bot, text: "Got it, I'll take care of it now.", at: clock())
             conversations[session, default: []].append(reply)
+            // (As the engine does: the answer, and then that the turn is over.)
             statusLines[session] = nil
-            emit(.statusLine(subject: session, line: nil))
             emit(.message(subject: session, reply))
+            emit(.statusLine(subject: session, line: nil))
         }
     }
     /// The second question takes the first one's place, and the stream says so.

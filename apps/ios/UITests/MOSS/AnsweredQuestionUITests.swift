@@ -88,7 +88,8 @@ final class AnsweredQuestionUITests: XCTestCase {
         guard ProcessInfo.processInfo.environment["MOSS_ANSWER_FILMS"] == "1" else { return }
         continueAfterFailure = true
         let device = ProcessInfo.processInfo.environment["MOSS_ANSWER_DEVICE"] ?? "iphone", folder = FileManager.default.temporaryDirectory, flag = folder.appendingPathComponent("answer-film")
-        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+        // (Upright on the iPad too: over the keyboard there is room for all of a card.)
+        XCUIDevice.shared.orientation = .portrait
         for look in ["light", "dark"] {
             for (what, bot, act) in [("picked", "luna", { self.app.buttons["Taxes"].firstMatch.tap() }), ("several", "juniper", answerSeveral), ("own", "luna", answerInOwnWords)] as [(String, String, () -> Void)] {
                 open(bot, look == "dark" ? ["-dark"] : [])

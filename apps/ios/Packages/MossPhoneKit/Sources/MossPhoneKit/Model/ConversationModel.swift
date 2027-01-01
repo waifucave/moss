@@ -594,7 +594,7 @@ public final class ConversationModel {
         case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
             if kind == .bot { makesRoom() }
             change { rows in
-                if let i = rows.firstIndex(where: { $0.question?.callId == callId }) { rows[i].question?.state = state; rows[i].question?.given = given }
+                if let i = rows.firstIndex(where: { $0.question?.callId == callId }) { rows[i].question?.state = state; if given != nil { rows[i].question?.given = given } }
             }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
@@ -1468,8 +1468,14 @@ public final class ConversationModel {
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
+        picks(QuestionAnswer.shown(asked: q.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false), in: q)
         do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { asks(nil) }; return true }
-        catch { await failedOn(q); return false }
+        catch { picks(nil, in: q); await failedOn(q); return false }
+    }
+    /// What was picked in a bot's question stands on its card from the press on: the answer comes back as a message, a moment after the question is over.
+    private func picks(_ given: [QuestionAnswer]?, in q: AskQuestion) {
+        guard kind == .bot else { return }
+        change { rows in if let i = rows.firstIndex(where: { $0.question?.callId == q.callId }) { rows[i].question?.given = given } }
     }
     /// Whether the open question can be skipped: a bot's always (it holds nobody), an agent's where its environment takes a skip.
     var canSkipQuestion: Bool { kind == .bot || question?.canSkip == true }

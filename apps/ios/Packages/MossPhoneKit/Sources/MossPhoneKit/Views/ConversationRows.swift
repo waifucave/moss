@@ -85,6 +85,7 @@ final class RowBlocks {
         if asked.isEmpty { return (all, [:], links, ups) }
         let cards = Dictionary(all.compactMap { m in m.question.map { ($0.callId, m.id) } }, uniquingKeysWith: { _, b in b })
         var out: [ChatMessage] = [], given: [String: [QuestionAnswer]] = [:], pick: String?
+        for (id, q) in asked where q.given != nil { given[id] = q.given }
         for m in all {
             if m.role == .user, let id = m.answersQuestion, let q = asked[id] {
                 let answers = m.answers ?? [.init(question: q.text, answer: m.text)]

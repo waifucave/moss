@@ -87,4 +87,10 @@ class AnswerSpacingTest(private val largest: Boolean) {
         compose.runOnIdle { c.finishTurn(s, "It is booked.") }
         assertEquals("the reply, with the line over it", 16f, top(hasContentDescription("Reply to: Which day?")) - foot(question, 16f), 1f)
     }
+
+    /** What was picked stands on the card from the press on: the answer comes back as a message a moment after the question is over. */
+    @Test fun thePickStandsBeforeTheAnswerIsAMessage() {
+        val asked = AskedQuestion("ask_day", text = "Which day?", options = listOf("Friday", "Saturday"), given = listOf(QuestionAnswer("Which day?", "Saturday")))
+        assertEquals("Saturday", readQuestions(listOf(ChatMessage("q", MessageRole.question, "Which day?", 1, question = asked))).given["ask_day"]!!.single().answer)
+    }
 }

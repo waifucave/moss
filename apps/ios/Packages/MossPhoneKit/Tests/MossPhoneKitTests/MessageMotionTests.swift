@@ -390,6 +390,8 @@ final class MessageMotionTests: XCTestCase {
         model.draft = "With last month's"
         let went = await model.send()
         XCTAssertTrue(went)
+        // The card has the answer before it comes back as a message: nothing that was picked goes out for a moment.
+        XCTAssertEqual(RowBlocks.read(model.messages.filter { $0.answersQuestion == nil }).given[asked.callId]?.first?.answer, "With last month's")
         model.apply(.message(subject: s, ChatMessage(id: "own", role: .user, text: "With last month's", at: 5, answersQuestion: asked.callId)))
         XCTAssertEqual(model.messages.first { $0.id == "own" }?.sent, true)
         let before = model.movedAt
