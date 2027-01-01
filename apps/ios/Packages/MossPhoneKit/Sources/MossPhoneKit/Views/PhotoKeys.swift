@@ -121,7 +121,7 @@ struct PhotoPanel: View {
     private var height: CGFloat { min(highest, max(low * 0.5, (tall ? highest : low) + pull)) }
 
     var body: some View {
-        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0, narrow: letters.isAccessibilitySize && bounds.width < 388)
+        SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: mark, tall: tall, search: words, again: searches > 0)
             .id(searches)
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
@@ -222,9 +222,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
     let again: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-    /// A narrow phone with the largest letters. With such letters of its own Apple's picker goes back from three in a row to five there at the next change of height, once it was told its colour.
-    /// So it gets large ones, which only its own words have. The first time it says who sees the photos: that stands in the person's letters, and its checks in the app's colour.
-    let narrow: Bool
     func makeUIViewController(context: Context) -> PHPickerViewController {
         // With the library named a photo has an id, and can be taken out from here.
         var c = PHPickerConfiguration(photoLibrary: .shared())
@@ -238,7 +235,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         let p = PHPickerViewController(configuration: c)
         p.delegate = context.coordinator
         p.view.tintColor = tint
-        if narrow, UserDefaults.standard.bool(forKey: Coordinator.used) { p.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge } else { context.coordinator.plain = narrow }
         context.coordinator.opens(p)
         return p
     }
@@ -293,13 +289,10 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         /// The colour of its checks. The picker runs outside the app, and a view's colour goes over to there only along with a change of its traits: so one of our own that says nothing changes too.
         func tell(_ p: PHPickerViewController, _ tint: UIColor) {
             p.view.tintColor = tint
-            if plain { return }
             times += 1
             p.traitOverrides[Told.self] = times
             p.updateTraitsIfNeeded()
         }
-        /// It isn't told its colour.
-        var plain = false
         private var times = 0
         private struct Told: UITraitDefinition { static let defaultValue = 0 }
         /// Lowered it keeps its three or goes back to as many as it likes, once it has its new height.
@@ -320,7 +313,8 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 if let p { go(p) }
                 try? await Task.sleep(for: pause)
             }
-            // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first.
+            // It listens now. The colour it was told as it came up met no window of its own and is lost, and the same one told again is no news to it: so another comes first. And both before
+            // the steps: told after them, it goes back to as many as it likes the next time it gets another height.
             if let p { tell(p, view.tint.withAlphaComponent(0.99)) }
             try? await Task.sleep(for: .milliseconds(60))
             if let p { tell(p, view.tint) }
