@@ -106,6 +106,8 @@ struct ComposerView: View {
     @State private var showConfirmMock = false
     @State private var photoItem: PhotosPickerItem?
     @State private var pastes = PicturePaste()
+    /// The photos stand in the keyboard's place under this box.
+    private var photosUp: Bool { PhotoKeys.shared.has(model) }
     @FocusState private var focused: Bool
     /// The attached keyboard's own field has the cursor.
     @State private var typing = false
@@ -132,7 +134,7 @@ struct ComposerView: View {
     private var hasOpenPanel: Bool {
         isPickerPresented || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock
     }
-    private var wide: Bool { focused || typing || keyboardUp || (twoRow && hasOpenPanel) }
+    private var wide: Bool { focused || typing || keyboardUp || photosUp || (twoRow && hasOpenPanel) }
     /// Only a coding session's composer grows taller when open (its second row). A bot keeps its row and width.
     private var tall: Bool { wide && twoRow }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
@@ -142,7 +144,7 @@ struct ComposerView: View {
         return group?.base.shortName ?? group?.title
     }
     /// On an iPhone the keys on the screen widen a bot's box a little.
-    private var wider: Bool { keyboardUp && !twoRow && UIDevice.current.userInterfaceIdiom == .phone }
+    private var wider: Bool { (keyboardUp || photosUp) && !twoRow && UIDevice.current.userInterfaceIdiom == .phone }
     /// A bot's box grows with its lines, as on the desktop, up to a limit; then it scrolls.
     private var grows: Bool { !twoRow }
     private var lines: Int { UIDevice.current.userInterfaceIdiom == .phone ? 6 : 8 }
@@ -176,14 +178,15 @@ struct ComposerView: View {
     }
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
-    private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
+    private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty || model.waitsForPhotos }
     /// The field's hint: in a coding session, where its work happens (a side chat only reads).
     private var hint: String { twoRow && !model.isSideChat && !model.isChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     /// What can be done just now takes that place once the environment says it (`BoxHint`).
     private var shownHint: String { DictationButton.hint(dictation, else: model.hint.map { phoneText($0.words) } ?? hint) }
     /// The agent works and what is typed can go to it.
     private var sendsWhileWorking: Bool { twoRow && isStreaming && model.box != nil && hasContent }
-    private var canSend: Bool { model.canSend }
+    /// Photos on their way don't hold a press back: the message goes once they are here.
+    private var canSend: Bool { model.canSend || model.waitsForPhotos && !model.sendsWhenHere }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -219,8 +222,12 @@ struct ComposerView: View {
                     if focused { FieldCursor.move(to: line.utf16.count, in: line) }
                 }
             }
-            composerBody
+            VStack(spacing: 0) {
+                composerBody
+                if photosUp { photoPanel.transition(.move(edge: .bottom)) }
+            }
         }
+        .modifier(LeavesPhotos(model: model, asking: asking?.id, focused: focused, takes: offers.pictures, close: closePhotos))
         .sheet(item: $model.commandPrompt) { form in
             CodeCommandEntry(model: model, form: form)
         }
@@ -253,6 +260,7 @@ struct ComposerView: View {
                 switch c {
                 case "reply": model.reply = MessageQuote("Can you ship the docs fix tonight?")
                 case "slider": sliderOpen = true
+                case "photos": openPhotos()
                 case "model": letGoOfKeyboard(); showModelSheet = true
                 case "permission": letGoOfKeyboard(); showPermissionSheet = true
                 case "confirm": showConfirmMock = true
@@ -316,7 +324,7 @@ struct ComposerView: View {
         }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap,
+        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp || photosUp ? ComposerMetrics.lift : ComposerMetrics.tabGap,
                                  radius: ComposerMetrics.radius(tall: tall, card: asking != nil, spoken: spoken, grows: grows)))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
@@ -342,6 +350,7 @@ struct ComposerView: View {
         .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
             let delta = drag.translation
             guard wide, delta.height > 36, delta.height > abs(delta.width) * 1.5 else { return }
+            if photosUp { closePhotos() }
             isPickerPresented = false
             sliderOpen = false
             refocusAfterSheet = false
@@ -350,6 +359,7 @@ struct ComposerView: View {
         })
         // A tap on the conversation closes the open composer, as the downward swipe does.
         .onReceive(NotificationCenter.default.publisher(for: ComposerView.closeRequest)) { _ in
+            if photosUp { closePhotos() }
             guard !ready, wide || focused || keyboardUp else { return }
             if !twoRow {
                 // The tap may be into a question's own field: the keys stay up for that one.
@@ -597,7 +607,7 @@ struct ComposerView: View {
                                                width: CodeAttachmentCard.width, radius: CodeAttachmentCard.radius) {
                     CodeAttachmentCard(offers: offers, cameraAvailable: cameraAvailable,
                                        showsPlugins: Binding(get: { page == .plugins }, set: { page = $0 ? .plugins : .rows }),
-                                       camera: { close(); showCamera = true }, photos: { close(); showPhotos = true }, files: { close(); showFiles = true },
+                                       camera: { close(); openCamera() }, photos: { close(); openPhotos() }, files: { close(); showFiles = true },
                                        command: { item in Task { await model.run(item) }; close() },
                                        choose: { mode in close(); Task { await model.setMode(mode) } },
                                        commands: canListCommands ? listCommands : nil,
@@ -606,7 +616,7 @@ struct ComposerView: View {
             }
         } else if twoRow {
             CodeAttachmentMenu(offers: offers, cameraAvailable: cameraAvailable,
-                               camera: { showCamera = true }, photos: { showPhotos = true }, files: { showFiles = true },
+                               camera: { openCamera() }, photos: { openPhotos() }, files: { showFiles = true },
                                command: { item in Task { await model.run(item) } },
                                choose: { mode in Task { await model.setMode(mode) } }, opened: { dictation?.end() },
                                commands: canListCommands ? listCommands : nil,
@@ -646,8 +656,8 @@ struct ComposerView: View {
         VStack(spacing: 0) {
             switch page {
             case .rows:
-                if offers.pictures, cameraAvailable { action(phoneText("Camera"), .camera) { close(); showCamera = true } }
-                if offers.pictures { action(phoneText("Photos"), .image) { close(); showPhotos = true } }
+                if offers.pictures, cameraAvailable { action(phoneText("Camera"), .camera) { close(); openCamera() } }
+                if offers.pictures { action(phoneText("Photos"), .image) { close(); openPhotos() } }
                 if offers.files { action(phoneText("Files"), .paperclip, value: offers.fileKeptDays.map { phoneText("Kept {0} days", $0) }) { close(); showFiles = true } }
                 if !offers.commands.isEmpty { action(phoneText("Plugins"), .plugin, chevron: true) { go(.plugins) } }
                 ForEach(offers.modes, id: \.self) { mode in
@@ -811,10 +821,37 @@ struct ComposerView: View {
         // What is in the box goes, as it stands: no late word lands in the emptied one.
         dictation?.letGo()
         dictation?.end()
-        Task { await model.send(queue: queue) }
+        if photosUp { closePhotos() }
+        Task { await model.sendWithPhotos(queue: queue) }
     }
 
     // MARK: Pictures
+
+    private func openCamera() { if model.takesPicture() { showCamera = true } }
+    /// On an iPhone the photos take the keyboard's place, as high as it: the message box stays where it is. Else the system's own sheet.
+    private func openPhotos() {
+        guard PhotoKeys.fits else { showPhotos = true; return }
+        // Not within the press: the menu is a window of its own, and the page's tab row missed a change made in the middle of its update.
+        Task { takeKeysPlace() }
+    }
+    private func takeKeysPlace() {
+        guard asking == nil, model.anew == nil else { return }
+        if keyboardUp {
+            // No movement: the keys slide off the photos.
+            PhotoKeys.shared.show(for: model)
+            focused = false
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        } else { withAnimation(photoMotion) { PhotoKeys.shared.show(for: model) } }
+    }
+    private func closePhotos() { withAnimation(photoMotion) { PhotoKeys.shared.close() } }
+    private var photoMotion: Animation? { reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.3) }
+    private var photoPanel: some View {
+        PhotoPanel(picked: model.pickedPhotos, most: model.photosMost,
+                   pick: { [model, attachmentMotion] now in withAnimation(attachmentMotion) { model.pick(now) }; return model.pickedPhotos },
+                   photo: { [model] in model.photo($0, from: $1) },
+                   tint: accent.flatMap { $0 == CardPalette.neutral ? nil : CardPalette.bubble($0) } ?? .blue, box: cardFrame.height,
+                   camera: cameraAvailable ? { openCamera() } : nil) { closePhotos() }
+    }
 
     #if DEBUG
     /// A page to look at, for pictures.
@@ -980,6 +1017,32 @@ struct ComposerView: View {
         }
     }
     private func add(_ data: Data) async { await model.pickPicture { data } }
+}
+
+/// What closes the photos that stand under a message box: the keys that come back over them, and whatever takes the box's place or its message.
+private struct LeavesPhotos: ViewModifier {
+    let model: ConversationModel
+    /// The permission card that is the box now.
+    let asking: Card.ID?
+    /// The cursor is in the box.
+    let focused: Bool
+    /// The conversation takes pictures.
+    let takes: Bool
+    let close: () -> Void
+    private var up: Bool { PhotoKeys.shared.has(model) }
+
+    func body(content: Content) -> some View {
+        content
+            // The keys are there again: they stand where the photos were.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in if up, focused { PhotoKeys.shared.close() } }
+            // From the photos' search into the box: the keys are up already.
+            .onChange(of: focused) { _, on in if on, up, PhotoKeys.shared.keysUp { PhotoKeys.shared.close() } }
+            .onChange(of: asking) { _, card in if card != nil, up { close() } }
+            .onChange(of: model.anew?.token) { _, anew in if anew != nil, up, !PhotoKeys.shared.keysUp { close() } }
+            .onChange(of: takes) { _, on in if !on, up { close() } }
+            .onAppear { PhotoKeys.shared.close(unless: model) }
+            .onDisappear { if up { PhotoKeys.shared.close() } }
+    }
 }
 
 /// The camera where the phone has one, the photo library otherwise (a simulator, a phone whose camera is restricted):

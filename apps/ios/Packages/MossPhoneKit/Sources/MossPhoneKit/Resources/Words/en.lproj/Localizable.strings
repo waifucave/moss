@@ -90,6 +90,12 @@
 "A copy of it" = "A copy of it";
 "A folder and a branch of its own, from the last commit." = "A folder and a branch of its own, from the last commit.";
 "A message" = "A message";
+"A message can carry {0} files." = "A message can carry {0} files.";
+"A message can carry %@ files." = "A message can carry %1$@ files.";
+"A message can carry %lld files." = "A message can carry %1$lld files.";
+"A message can carry {0} pictures." = "A message can carry {0} pictures.";
+"A message can carry %@ pictures." = "A message can carry %1$@ pictures.";
+"A message can carry %lld pictures." = "A message can carry %1$lld pictures.";
 "A message that was taken back" = "A message that was taken back";
 "A name has letters, numbers, dots and dashes only." = "A name has letters, numbers, dots and dashes only.";
 "A new session" = "A new session";
@@ -608,6 +614,7 @@
 "Close and delete" = "Close and delete";
 "Close and delete this private chat?" = "Close and delete this private chat?";
 "Close chat" = "Close chat";
+"Close photos" = "Close photos";
 "Close private chat" = "Close private chat";
 "Close search" = "Close search";
 "Close tab" = "Close tab";
@@ -1034,6 +1041,7 @@
 "Empty whiteboard" = "Empty whiteboard";
 "Enabled" = "Enabled";
 "End" = "End";
+"End search" = "End search";
 "End voice conversation" = "End voice conversation";
 "Ended" = "Ended";
 "Ended: your environment stopped" = "Ended: your environment stopped";
@@ -2763,6 +2771,7 @@
 "Search links" = "Search links";
 "Search messages" = "Search messages";
 "Search more sessions" = "Search more sessions";
+"Search photos" = "Search photos";
 "Search routines" = "Search routines";
 "Search sessions" = "Search sessions";
 "Search the archive" = "Search the archive";
@@ -2888,11 +2897,13 @@
 "Show everything this approves" = "Show everything this approves";
 "Show everything to read the full command." = "Show everything to read the full command.";
 "Show fewer" = "Show fewer";
+"Show fewer photos" = "Show fewer photos";
 "Show its pairing code and pair it again." = "Show its pairing code and pair it again.";
 "Show its sessions" = "Show its sessions";
 "Show less" = "Show less";
 "Show more" = "Show more";
 "Show more files" = "Show more files";
+"Show more photos" = "Show more photos";
 "Show more results" = "Show more results";
 "Show password" = "Show password";
 "Show picture" = "Show picture";

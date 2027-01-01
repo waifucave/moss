@@ -497,6 +497,11 @@ public struct ConversationScreen: View {
                     }
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: PhotoKeys.resized)) { _ in
+                guard followsEnd, !userScrolling else { return }
+                withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
+                Task { try? await Task.sleep(for: .milliseconds(360)); if followsEnd, !userScrolling { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } } }
+            }
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
             }
@@ -605,7 +610,9 @@ public struct ConversationScreen: View {
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
           // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.
-          .ignoresSafeArea(.container, edges: .vertical)
+          // The photos stand in the keyboard's place: what of it is still there, or coming, lies over them. In one go: on its own, each
+          // kind left the other's room at the foot while the keys came.
+          .ignoresSafeArea(PhotoKeys.shared.has(model) ? .all : .container, edges: .vertical)
           .animation(movement, value: atEnd)
         }
         // The scroll edge may recreate its content as the keyboard or reading position changes.

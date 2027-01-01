@@ -90,6 +90,12 @@
 "A copy of it" = "ボットのコピー";
 "A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作ります。";
 "A message" = "メッセージ";
+"A message can carry {0} files." = "1通に添付できるファイルは{0}個までです。";
+"A message can carry %@ files." = "1通に添付できるファイルは%1$@個までです。";
+"A message can carry %lld files." = "1通に添付できるファイルは%1$lld個までです。";
+"A message can carry {0} pictures." = "1通に添付できる画像は{0}枚までです。";
+"A message can carry %@ pictures." = "1通に添付できる画像は%1$@枚までです。";
+"A message can carry %lld pictures." = "1通に添付できる画像は%1$lld枚までです。";
 "A message that was taken back" = "取り消されたメッセージ";
 "A name has letters, numbers, dots and dashes only." = "名前には英数字、ピリオド、ハイフンのみ使えます。";
 "A new session" = "新しいセッション";
@@ -608,6 +614,7 @@
 "Close and delete" = "閉じて削除";
 "Close and delete this private chat?" = "このプライベートチャットを閉じて削除しますか？";
 "Close chat" = "チャットを閉じる";
+"Close photos" = "写真を閉じる";
 "Close private chat" = "プライベートチャットを閉じる";
 "Close search" = "検索を閉じる";
 "Close tab" = "タブを閉じる";
@@ -1034,6 +1041,7 @@
 "Empty whiteboard" = "空のホワイトボード";
 "Enabled" = "有効";
 "End" = "終了";
+"End search" = "検索を終了";
 "End voice conversation" = "通話を終了";
 "Ended" = "終了";
 "Ended: your environment stopped" = "環境の停止により終了";
@@ -2763,6 +2771,7 @@
 "Search links" = "リンクを検索";
 "Search messages" = "メッセージを検索";
 "Search more sessions" = "さらにセッションを検索";
+"Search photos" = "写真を検索";
 "Search routines" = "ルーチンを検索";
 "Search sessions" = "セッションを検索";
 "Search the archive" = "アーカイブを検索";
@@ -2888,11 +2897,13 @@
 "Show everything this approves" = "承認する内容をすべて表示";
 "Show everything to read the full command." = "コマンド全文を読むにはすべて表示してください。";
 "Show fewer" = "表示を減らす";
+"Show fewer photos" = "写真の表示を減らす";
 "Show its pairing code and pair it again." = "ペアリングコードを表示してもう一度ペアリングしてください。";
 "Show its sessions" = "セッションを表示";
 "Show less" = "表示を減らす";
 "Show more" = "もっと見る";
 "Show more files" = "さらにファイルを表示";
+"Show more photos" = "写真をもっと表示";
 "Show more results" = "結果をさらに表示";
 "Show password" = "パスワードを表示";
 "Show picture" = "画像を表示";

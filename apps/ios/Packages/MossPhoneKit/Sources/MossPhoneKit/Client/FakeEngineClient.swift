@@ -251,6 +251,8 @@ public actor FakeEngineClient: EngineClient {
 
     /// Everything the client was asked to do, in order: tests read it.
     public private(set) var sent: [(session: String, text: String, clientMessageId: String)] = []
+    /// The pictures each of them took along.
+    public private(set) var sentPictures: [[String]] = []
     public private(set) var stopped: [String] = []
     public private(set) var answered: [(card: String, option: String)] = []
     public private(set) var markedRead: [String] = []
@@ -1971,7 +1973,7 @@ public actor FakeEngineClient: EngineClient {
         if scenario == .sendFails { throw Failure("send failed") }
         // A resend with the same client id is not a second message.
         if sent.contains(where: { $0.clientMessageId == clientMessageId }) { return }
-        sent.append((session, text, clientMessageId))
+        sent.append((session, text, clientMessageId)); sentPictures.append(images)
         filesThisMessage[session] = nil
         var m = ChatMessage(id: clientMessageId, role: .user, text: text, at: clock())
         if let to = replyTo, let i = at(to, in: session), let all = conversations[session] {

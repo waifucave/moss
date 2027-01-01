@@ -148,6 +148,8 @@ public final class ConversationModel {
     public private(set) var question: AskQuestion?
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
+    /// Those of `staged` that were picked in the keyboard's place (`PhotoPicks`).
+    let photos = PhotoPicks()
     /// The environment keeps reactions to this message and what answers it. Without that neither is offered: a reply is a message with the words it answers.
     func keepsReplies(to id: String) -> Bool { client.keepsReplies && held.last { $0.id == id }?.message != nil }
     /// The thread that is open, by its first message, and what of it isn't loaded here (the message that is being answered: `answering`; none: the thread's last).
@@ -304,7 +306,10 @@ public final class ConversationModel {
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
     /// Words, or a picture or a file without any; nothing goes while a file from another app is on its way into the box. A message written anew has none of those, and a quote alone is no answer.
-    public var canSend: Bool { !submitting && uploading.isEmpty && coming.isEmpty && (hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty))) }
+    public var canSend: Bool { !submitting && uploading.isEmpty && coming.isEmpty && hasSomething }
+    private var hasSomething: Bool { hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty)) }
+    /// Nothing but photos on their way holds the message back: a press on Send counts, and it goes once they are in the box (`PhotoPicks`).
+    var waitsForPhotos: Bool { !submitting && !uploading.isEmpty && coming.isEmpty && anew == nil && (hasSomething || reply == nil) && uploading.allSatisfy(photos.brings) }
     // The box stays editable while the environment answers. The echo counted by 'sending' can come before or after that answer.
     private var submitting = false
     private var hasWords: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -1156,7 +1161,7 @@ public final class ConversationModel {
     /// A part of a page the person pointed at: its picture and the page's words about it, both or neither. False: the message has no room for them.
     func stagePointed(_ part: PointedPart) async throws -> Bool {
         if let offers, !offers.pictures || !offers.files { throw PointedNotTaken() }
-        guard stagedFiles.count < offers?.maxFiles ?? StagingLimits.maxFilesPerMessage else { return false }
+        guard picturesLeft > 0, stagedFiles.count < offers?.maxFiles ?? StagingLimits.maxFilesPerMessage else { return false }
         let said = errorText, pictures = staged
         await stagePicture(part.picture)
         guard let picture = staged.first(where: { new in !pictures.contains { $0.path == new.path } }) else { errorText = said; throw SessionPanelUnavailable() }
@@ -1305,10 +1310,14 @@ public final class ConversationModel {
     }
     /// The picker can close while Photos is still fetching the chosen picture from iCloud.
     func pickPicture(_ load: () async -> Data?) async {
-        await onItsWay(phoneText("Picture")) {
-            guard let data = await load() else { errorText = "That picture couldn't be added."; return nil }
-            return await stagePicture(data)
-        }
+        guard takesPicture() else { return }
+        await onItsWay(Self.pictureOnItsWay) { await stagePicture(ofLibrary: await load()) }
+    }
+    /// Nil: the library couldn't give it, such as one that is only in iCloud while the phone is offline.
+    func stagePicture(ofLibrary data: Data?) async -> String? {
+        if let data { return await stagePicture(data) }
+        errorText = "That picture couldn't be added."
+        return nil
     }
     /// A file picked on this phone.
     func pickFile(at url: URL) async {
@@ -1317,14 +1326,41 @@ public final class ConversationModel {
     /// Those picked here that are still on their way to the environment: each stands in the box as a file from another app does, with a cross.
     private(set) var uploading: [IncomingFile] = []
     /// What `add` puts into the box, unless its cross was pressed while it went.
-    private func onItsWay(_ name: String, _ add: () async -> String?) async {
+    private func onItsWay(_ name: String, _ add: @MainActor () async -> String?) async {
         let file = IncomingFile(named: name)
         uploading.append(file)
+        await arrives(file, add)
+    }
+    @discardableResult
+    private func arrives(_ file: IncomingFile, _ add: @MainActor () async -> String?) async -> String? {
         let path = await add()
         let wanted = uploading.contains(file)
         uploading.removeAll { $0 == file }
-        guard !wanted, let path else { return }
+        guard !wanted, let path else { return path }
         dropCopy(path); stagedFiles.removeAll { $0.path == path }; staged.removeAll { $0.path == path }
+        return nil
+    }
+    private static var pictureOnItsWay: String { phoneText("Picture") }
+    /// A photo picked in the keyboard's place: on its way from the press on. `came` hears where it stands in the box; nil: it didn't come, or isn't wanted any more.
+    func bringPhoto(_ add: @escaping @MainActor (IncomingFile) async -> String?, came: @escaping @MainActor (IncomingFile, String?) -> Void) -> IncomingFile {
+        let file = IncomingFile(named: Self.pictureOnItsWay)
+        uploading.append(file)
+        Task { came(file, await arrives(file) { await add(file) }) }
+        return file
+    }
+    /// Puts these pictures in this order, in the places they have among the others.
+    func arrange(_ paths: [String]) {
+        let places = staged.indices.filter { paths.contains(staged[$0].path) }, sorted = paths.compactMap { path in staged.first { $0.path == path } }
+        guard places.count == sorted.count, places.map({ staged[$0] }) != sorted else { return }
+        for (place, image) in zip(places, sorted) { staged[place] = image }
+    }
+    /// How many more pictures the message can carry, with those on their way into it.
+    var picturesLeft: Int { max(0, StagingLimits.maxPicturesPerMessage - staged.count - uploading.count { $0.name == Self.pictureOnItsWay }) }
+    /// Whether one more goes in; said in words where none does.
+    func takesPicture() -> Bool {
+        if picturesLeft > 0 { return true }
+        errorText = phoneText("A message can carry {0} pictures.", StagingLimits.maxPicturesPerMessage)
+        return false
     }
 
     /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.
@@ -1358,7 +1394,7 @@ public final class ConversationModel {
             return nil
         }
         let most = offers?.maxFiles ?? StagingLimits.maxFilesPerMessage
-        if stagedFiles.count >= most { errorText = "A message can carry \(most) files."; return nil }
+        if stagedFiles.count >= most { errorText = phoneText("A message can carry {0} files.", most); return nil }
         guard let d = data() else { errorText = "That file couldn't be read."; return nil }
         if d.isEmpty { errorText = "That file is empty."; return nil }
         if let limit = offers?.fileLimit, Int64(d.count) > limit {
@@ -1372,7 +1408,7 @@ public final class ConversationModel {
             return file.path
         }
         catch let e as FileTooLarge { errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: e.limit, countStyle: .file))." }
-        catch let e as TooManyFiles { errorText = "A message can carry \(e.limit) files." }
+        catch let e as TooManyFiles { errorText = phoneText("A message can carry {0} files.", e.limit) }
         catch { errorText = "That file couldn't be added." }
         return nil
     }
@@ -1442,7 +1478,7 @@ public final class ConversationModel {
             let before = Set(stagedFiles.map(\.path) + staged.map(\.path))
             if file.isPicture, offers?.pictures == true, let data = Self.read(file.url, upTo: StagingLimits.maxFileBytes),
                Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? await PicturePrep.ready(data) {
-                await stage(ready.data, thumbnail: ready.thumbnail)
+                if takesPicture() { await stage(ready.data, thumbnail: ready.thumbnail) }
             } else {
                 await stageFile(at: file.url)
             }
@@ -1457,6 +1493,7 @@ public final class ConversationModel {
     func stopComing(_ file: IncomingFile, doors: PhoneDoors = .shared) {
         coming.removeAll { $0 == file }
         uploading.removeAll { $0 == file }
+        photos.stop(file)
         doors.stop(file)
     }
     /// They go to another box.
