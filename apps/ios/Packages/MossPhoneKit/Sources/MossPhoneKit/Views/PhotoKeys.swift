@@ -98,7 +98,7 @@ struct PhotoPanel: View {
     /// Apple's picker keeps what it found when it is told to look for nothing: after a search another one takes its place.
     @State private var searches = 0
     @State private var ready = false
-    /// It has come up, and was told its colour.
+    /// It is told its colour, and is a point higher for it.
     @State private var told = false
     /// How high the page is without the keys: a search brings them up, and the page's own measure may shrink for them.
     @State private var room: CGFloat = 0
@@ -128,7 +128,7 @@ struct PhotoPanel: View {
             .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
             .animation(motion, value: ready)
-            // What is found stands over the keys. (Apple's picker hears of its colour only together with a new size: come up, it gets one point more.)
+            // What is found stands over the keys. (Apple's picker hears of its colour only together with a new size: for that it gets one point more for a moment.)
             .padding(.bottom, max(0, underKeys - Self.gap) + (told ? 0 : 1))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.cardGround)
@@ -285,11 +285,13 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 let slow = (ContinuousClock.now - began) / 6
                 pause = min(.milliseconds(1500), max(pause, slow))
                 try? await Task.sleep(for: min(pause, max(.milliseconds(view.again ? 450 : 250), slow)))
-                // Told before it listens it misses its colour, and shows its checks in the app's own.
-                p?.view.tintColor = nil
-                p?.view.tintColor = view.tint
-                view.told = true
-                try? await Task.sleep(for: pause / 3)
+                // Told before it listens it misses its colour, and shows its checks in the app's own: so it is told twice.
+                for more in [true, false] {
+                    p?.view.tintColor = nil
+                    p?.view.tintColor = view.tint
+                    view.told = more
+                    try? await Task.sleep(for: pause / 3)
+                }
                 await three(p, known: (p?.view.bounds.width ?? 0) >= 388 && UserDefaults.standard.bool(forKey: Self.used))
                 view.ready = true
             }
