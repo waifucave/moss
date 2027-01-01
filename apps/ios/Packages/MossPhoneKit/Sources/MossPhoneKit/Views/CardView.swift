@@ -160,7 +160,7 @@ public struct CardView: View {
 
     @ViewBuilder private var parts: some View {
         if let model {
-            WordsOverAnswers(model: model, card: card, room: max(leastOfCard, (page.isEmpty ? 700 : page.height) * 0.62 - 32), price: note == nil ? card.price : nil, unfolded: "\(detailsShown) \(everything) \(opened.sorted().joined(separator: ","))", says: sayWhy && waitReason != nil) { words } answers: { foot }
+            WordsOverAnswers(model: model, card: card, room: max(leastOfCard, (page.isEmpty ? 700 : page.height) * 0.62 - 32), price: note == nil ? card.price : nil, unfolded: "\(detailsShown) \(everything) \(opened.sorted().joined(separator: ","))") { words } answers: { foot }
         } else {
             VStack(alignment: .leading, spacing: 12) { words; foot }
         }
@@ -498,8 +498,6 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     let room: CGFloat
     let price: String?
     let unfolded: String
-    /// The answers say what they wait for: that line comes after a moment and goes once the words are read, so it is no part of how the card stands.
-    let says: Bool
     @ViewBuilder let words: Words
     @ViewBuilder let answers: Answers
     @State private var whole: CGFloat = 0
@@ -508,7 +506,9 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     @State private var priced: CGFloat = 18
     /// The last line stands in what the words show.
     @State private var atEnd = false
+    /// The screen's own word on the last line, one for each way of standing: the mark that leaves would take the other's place in a shared one, and be gone.
     @State private var eye = CardEye()
+    @State private var oneEye = CardEye()
     @State private var inSight = false
     @State private var here = false
     @State private var place = UUID().uuidString
@@ -518,13 +518,11 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
     @Environment(\.cardSurface) private var page
     @Environment(\.dynamicTypeSize) private var letters
     @ScaledMetric(relativeTo: .body) private var line: CGFloat = 20
-    /// Where it came to stand as one it stays so, in that room and those letters: another way of standing would ask for its words to be read again.
+    /// Where it came to stand as one it stays so, in that room and those letters: what the answers wait for is said among them and goes once the words are
+    /// read, and another way of standing would ask for the words to be read again.
     @State private var one: String?
     private var spot: String { "\(letters) \(Int(room))" }
-    private var cramped: Bool {
-        let left = room - below - 12 - (says ? 0 : 3 * line)
-        return letters.isAccessibilitySize && below > 0 && whole > room - below - 12 && left < 5 * line
-    }
+    private var cramped: Bool { letters.isAccessibilitySize && below > 0 && whole > room - below - 12 && room - below - 12 < 5 * line }
     private var asOne: Bool { cramped || one == spot }
 
     /// How far a pill's press area reaches past the words.
@@ -558,7 +556,7 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
                         .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in if new.width > 160 { whole = new.height + Self.reach } }
                         .overlay(alignment: .bottom) {
                             Color.clear.frame(height: Self.reach)
-                                .background { CardEyeMark(eye: eye) }.background { looksAround }
+                                .background { CardEyeMark(eye: oneEye) }.background { looksAround }
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }
                     answers.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { below = $0 }
@@ -566,8 +564,8 @@ private struct WordsOverAnswers<Words: View, Answers: View>: View {
             } else { apart }
         }
         .onChange(of: cramped ? spot : nil, initial: true) { _, now in if let now { one = now } }
-        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now, eye: eye) }
-        .onAppear { here = true; model.stands(place, standing(here: true), eye: eye) }
+        .onChange(of: standing(here: here), initial: true) { _, now in model.stands(place, now, eye: asOne ? oneEye : eye) }
+        .onAppear { here = true; model.stands(place, standing(here: true), eye: asOne ? oneEye : eye) }
         .onDisappear { here = false; model.leaves(place) }
     }
 
