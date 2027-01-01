@@ -29,9 +29,6 @@ private struct EmptyMenuPage: View {
         return asked.firstIndex(of: "-menuPart").flatMap { asked.indices.contains($0 + 1) ? asked[$0 + 1] : nil } ?? ""
     }()
     var body: some View {
-        if Self.part.hasPrefix("picker") { NavigationStack { TrialPicker(way: Self.part) } } else { empty }
-    }
-    private var empty: some View {
         NavigationStack {
             Text(verbatim: "Empty")
                 .toolbar {
@@ -65,44 +62,6 @@ private struct EmptyMenuPage: View {
             Button("One") {}
             Button("Two") {}
         }
-    }
-}
-
-/// A row of Settings with its menu, as it is and in other ways: which of them rests while its menu is open.
-private struct TrialPicker: View {
-    let way: String
-    @State private var chosen = "One"
-    private var options: [MenuOption] { ["One", "Two", "Three"].map { .init(id: $0, title: $0, selected: $0 == chosen) } }
-    var body: some View {
-        List {
-            HStack {
-                Text(verbatim: "Row")
-                Spacer()
-                switch way {
-                case "picker": FadingMenuPicker(accessibilityLabel: "Pick", currentTitle: chosen, options: options) { chosen = $0 }
-                case "picker-menu":
-                    Menu { ForEach(options) { o in Button(o.title) { chosen = o.id } } } label: {
-                        HStack(spacing: 4) { Text(chosen).fadesWhenLong(wrapLines: 2); MossGlyph(.chevronsVertical, size: 14) }.frame(minWidth: 44, minHeight: 44)
-                    }.accessibilityLabel(Text(verbatim: "Pick"))
-                default: Text(chosen).frame(minWidth: 44, minHeight: 44).accessibilityHidden(true).overlay { TrialButton(way: way, options: options) { chosen = $0 } }
-                }
-            }
-        }
-    }
-}
-private struct TrialButton: UIViewRepresentable {
-    let way: String
-    let options: [MenuOption]
-    let choose: (String) -> Void
-    func makeUIView(context: Context) -> UIButton {
-        let button = way == "picker-config" ? UIButton(configuration: .plain()) : UIButton(type: .custom)
-        if way == "picker-titled" { button.setTitle("One", for: .normal); button.setTitleColor(.clear, for: .normal) }
-        button.showsMenuAsPrimaryAction = true
-        button.accessibilityLabel = "Pick"
-        return button
-    }
-    func updateUIView(_ button: UIButton, context: Context) {
-        button.menu = UIMenu(children: options.map { o in UIAction(title: o.title, state: o.selected ? .on : .off) { _ in choose(o.id) } })
     }
 }
 

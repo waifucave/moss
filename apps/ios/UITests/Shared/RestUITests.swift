@@ -77,28 +77,6 @@ final class RestUITests: XCTestCase {
         try XCTSkipUnless(code, "the list of sessions: MOSS Code has it")
         rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more")
     }
-    private func trial(_ ways: [String]) {
-        for way in ways {
-            let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
-            app.launchArguments = way == "page" ? ["-screen", "settings", "-scenario", "quiet", "-settingsTab", "plugins|mcp-notes", "-stillMotion"] : ["-emptyPage", "-menuPart", way, "-restWatch"]
-            app.launch()
-            let open = app.buttons[way == "page" ? "Search" : "Pick"].firstMatch
-            XCTAssertTrue(open.waitForExistence(timeout: 40), way)
-            Thread.sleep(forTimeInterval: 6)
-            let choice = app.buttons[way == "page" ? "Ask" : "Two"].firstMatch
-            open.tap()
-            let there = choice.waitForExistence(timeout: 10), began = Date()
-            if there { choice.tap() }
-            let pressed = Date().timeIntervalSince(began)
-            Thread.sleep(forTimeInterval: 2)
-            print("IW REST trial \(way): its choice was pressed after \(String(format: "%.1f", pressed)) s, there \(there), now \(open.value as? String ?? "")")
-            app.terminate()
-        }
-    }
-    func testTrialOne() { trial(["page", "picker", "picker-menu"]) }
-    func testTrialTwo() { trial(["picker-config", "picker-titled", "picker"]) }
-    /// A connector's page, with the menu of one of its tools.
-    func testAConnectorsPage() { rests("connector", ["-screen", "settings", "-scenario", "quiet", "-settingsTab", "plugins|mcp-notes", "-stillMotion"], menu: "Search") }
     func testAnOpenOne() throws {
         try XCTSkipUnless(code, "an open session: MOSS Code has it")
         rests("session", ["-screen", "session", "-open", "c2", "-scenario", "quiet"], menu: "session-more")

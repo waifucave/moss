@@ -167,8 +167,9 @@ final class PressesCodeUITests: XCTestCase {
         it.press("Stop clone")
         it.says("It is writing its last files.")
         it.press("Stop clone")
-        XCTAssertTrue(it.app.buttons["Stop clone"].waitForNonExistence(timeout: 15))
-        XCTAssertTrue(shop.waitForExistence(timeout: 15), it.app.debugDescription)
+        let over = it.app.buttons["Stop clone"].waitForNonExistence(timeout: 15)
+        XCTAssertTrue(over, "on screen: " + (it.app.staticTexts.allElementsBoundByIndex.suffix(12) + it.app.buttons.allElementsBoundByIndex.suffix(8)).map(\.label).joined(separator: " | "))
+        XCTAssertTrue(shop.waitForExistence(timeout: 15))
     }
 
     func testAPrivateChatIsOpenedAndClosed() {
