@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { cpus, tmpdir } from "node:os";
+import { cpus, homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadPinned } from "../release/plugin-staging";
 import { PreviewHost, type PreviewHostApi } from "../../plugins/preview/host/index";
@@ -69,10 +69,11 @@ const events: AgentEvent[] = [];
 let frames: Uint8Array[] = [];
 /** What the log says when a row is red: each program's time, and what went to the simulator with its time. */
 const ran: string[] = [];
+const programs: { at: number; line: string }[] = [];
 const sent: { at: number; line: string }[] = [];
 const api: PreviewHostApi = {
   outside: {
-    run: async (p, args = [], o) => { const from = Date.now(); const r = await sh([real(p), ...args], o?.timeoutMs); ran.push(`${args.slice(0, 2).join(" ")} ${Date.now() - from} ms`); return { code: r.code, stdout: r.out, stderr: r.err }; },
+    run: async (p, args = [], o) => { const from = Date.now(); const r = await sh([real(p), ...args], o?.timeoutMs); ran.push(`${args.slice(0, 2).join(" ")} ${Date.now() - from} ms`); programs.push({ at: from, line: `${args.slice(0, 6).join(" ").slice(0, 160)} ${Date.now() - from} ms` }); return { code: r.code, stdout: r.out, stderr: r.err }; },
     stop: async (name: string) => { const c = running.get(name); running.delete(name); c?.kill(); await c?.exited; },
     spawn: (async (p: string, args: readonly string[], o: { name: string }) => {
       const child = Bun.spawn([real(p), ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
@@ -126,13 +127,16 @@ async function panelPictures(device: Device, touch: AgentEvent): Promise<void> {
   check("the panel shows its picture and the mark of the tap, light and dark", shot.code === 0, shot.err);
 }
 
-const host = new PreviewHost(api);
+// The setting that keeps a key from repeating stays until the stop: the long press below has a program of its own, which can take long to start here.
+const host = new PreviewHost(api, { keyRestMs: 10 * 60_000 });
 const caller = { currentCaller: async () => ({ sessionId: "simulator-real", sessionKind: "coding" as const }) };
 
 let bad = 0;
+/** The simulator whose red rows are told in full, the start of the last call, and whether a row after it was red. */
+let told: string | undefined, called = 0, red = false;
 const check = (what: string, good: boolean, seen = "") => {
   row(`${good ? "PASS" : "FAIL"} ${what}${good ? "" : ` | ${seen.slice(0, 1500)}`}`);
-  if (!good) bad++;
+  if (!good) { bad++; red = true; }
 };
 // Machine-wide CPU time over the full call. Wall time alone cannot tell a busy runner
 // from an app that has yet to publish its accessibility tree.
@@ -140,6 +144,9 @@ const cpu = () => cpus().reduce((sum, { times: t }) => ({
   idle: sum.idle + t.idle, total: sum.total + t.idle + t.user + t.nice + t.sys + t.irq,
 }), { idle: 0, total: 0 });
 const use = async (args: Record<string, unknown>) => {
+  if (red && told !== undefined) await courseOfEvents(told, called);
+  red = false;
+  called = Date.now();
   const first = sent.length;
   const startCPU = cpu();
   const from = Date.now();
@@ -159,6 +166,15 @@ const use = async (args: Record<string, unknown>) => {
   console.error(`> ${JSON.stringify(args)}  ${Date.now() - from} ms${r.isError ? "  FAILED" : ""}\n${text.split("\n").map((l) => `    ${l}`).join("\n")}`);
   return { text, failed: r.isError === true, content: r.content, ms: Date.now() - from };
 };
+
+/** A red row's course of events: what went to the simulator and what the app itself got of it, each with its time. It repeats nothing. */
+async function courseOfEvents(udid: string, from: number): Promise<void> {
+  for (const s of [...sent.filter((s) => s.at >= from && !/"describe_ui"|-move"/.test(s.line)), ...programs.filter((p) => p.at >= from)].sort((x, y) => x.at - y.at)) row(`course ${new Date(s.at).toISOString().slice(11, 23)} sent ${s.line.slice(0, 200)}`);
+  const reads = sent.filter((s) => s.at >= from && s.line.includes('"describe_ui"')).map((s) => new Date(s.at).toISOString().slice(11, 23));
+  row(`course screens asked for at ${reads.join(", ")}`);
+  const got = await sh(["/usr/bin/xcrun", "simctl", "spawn", udid, "log", "show", "--last", `${Math.ceil((Date.now() - from) / 60_000) + 1}m`, "--style", "compact", "--predicate", 'process == "Sample" AND (eventMessage BEGINSWITH "TOUCH began" OR eventMessage BEGINSWITH "TOUCH ended" OR eventMessage BEGINSWITH "TEXT")'], 60_000);
+  for (const l of got.out.split("\n")) { const i = l.search(/(TOUCH|TEXT) /); if (i > 0) row(`course ${l.slice(11, 23)} app ${l.slice(i)}`); }
+}
 
 // Sample has one field. Compare its entire value, independently of its label, position and focus.
 function entered(result: Awaited<ReturnType<typeof use>>, expected: string): boolean {
@@ -203,6 +219,7 @@ async function phone(): Promise<void> {
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
   const udid = (await host.devices()).devices.find(d => d.state === "Booted" && d.name.startsWith("iPhone") && (process.argv[3] === undefined || d.udid === process.argv[3]))!.udid;
+  told = udid;
   ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
   row(`the first start took ${ran.join(", ")}`);
@@ -226,6 +243,11 @@ async function phone(): Promise<void> {
   if (touch !== undefined) await panelPictures((await host.devices()).devices.find((d) => d.udid === udid)!, touch);
   const other = await use({ do: "type", name: "name-field", value: "Zoë 日", clear: true, then: "read" });
   check("other alphabets, in place of what was there", entered(other, "Zoë 日"), other.text);
+  // A Mac that stalls delivers a key's release late, which to iOS is a key held down. Here it is held for that long on purpose.
+  await use({ do: "key", value: "cmd+a" });
+  const long = await sh([program, "key", "--udid", udid, "--code", "KeyV", "--modifiers", "command", "--duration", "1.5"]);
+  const once = await use({ do: "read" });
+  check("a paste whose key stays down for 1.5 s enters the text once", long.code === 0 && entered(once, "Zoë 日"), `${long.err} ${once.text}`);
   await use({ do: "key", value: "Enter" });
   const two = await use({ do: "tap", name: "Delete" });
   check("two of one name tap nothing and are both said", two.failed && two.text.startsWith('2 elements are named "Delete"'), two.text);
@@ -304,6 +326,9 @@ async function phone(): Promise<void> {
   const locked = await use({ do: "button", value: "lock", then: "read" });
   check("it locks", !locked.failed && !locked.text.includes('app "Sample"'), locked.text);
   const stopped = await use({ do: "stop" });
+  told = undefined;
+  const repeat = await sh(["/usr/bin/plutil", "-extract", "KeyRepeatEnabled", "raw", "-o", "-", join(homedir(), "Library/Developer/CoreSimulator/Devices", udid, "data/Library/Preferences/com.apple.Accessibility.plist")]);
+  check("the simulator's key repeat is as it was", repeat.code !== 0 && /KeyRepeatEnabled|No value/i.test(repeat.out + repeat.err), `${repeat.code} ${repeat.out} ${repeat.err}`);
   check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
   check("runtime shutdown=confirmed", (await host.devices()).devices.some(d => d.udid === udid && d.state === "Shutdown"));
 }
