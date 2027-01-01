@@ -139,6 +139,7 @@ struct ScheduleDetail: View {
 
 /// The form of a coding routine: as the desktop's, on the phone's own controls.
 private struct ScheduleEditor: View {
+    static func iw(_ k: String) -> Bool { ProcessInfo.processInfo.arguments.contains("-iwForm=" + k) }
     let client: EngineClient
     @State private var form: CodeRoutineForm
     @State private var place: NewSessionModel?
@@ -195,9 +196,17 @@ private struct ScheduleEditor: View {
 
     private var when: some View {
         Section("When") {
-            Picker("Runs", selection: Binding(get: { form.every }, set: { form.choose($0) })) {
-                ForEach(CodeRoutineForm.Every.allCases, id: \.self) { Text(phoneText($0.rawValue)).tag($0) }
-            }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-every")
+            if Self.iw("N") {
+                NavigationLink { Text("x") } label: { VStack(alignment: .leading) { Text("Runs"); Text(phoneText(form.every.rawValue)).foregroundStyle(Theme.subtle) } }
+            } else if Self.iw("L") {
+                Picker(selection: Binding(get: { form.every }, set: { form.choose($0) })) {
+                    ForEach(CodeRoutineForm.Every.allCases, id: \.self) { Text(phoneText($0.rawValue)).tag($0) }
+                } label: { Text("Runs").fixedSize(horizontal: false, vertical: true) }.pickerStyle(.navigationLink)
+            } else {
+                Picker("Runs", selection: Binding(get: { form.every }, set: { form.choose($0) })) {
+                    ForEach(CodeRoutineForm.Every.allCases, id: \.self) { Text(phoneText($0.rawValue)).tag($0) }
+                }.modifier(WholeChoice(large: letters.isAccessibilitySize)).accessibilityIdentifier("code-routine-every")
+            }
             if form.every == .week {
                 Picker("Day", selection: Binding(get: { form.day }, set: { form.on($0) })) {
                     // From Monday on; the engine counts from Sunday.
@@ -289,8 +298,6 @@ private struct ScheduleEditor: View {
 private struct WholeChoice: ViewModifier {
     let large: Bool
     @ViewBuilder func body(content: Content) -> some View {
-        if large, (ProcessInfo.processInfo.arguments.contains("-iwForm=I")) { content.pickerStyle(.inline) }
-        else if large, (ProcessInfo.processInfo.arguments.contains("-iwForm=F")) { content.pickerStyle(.navigationLink).fixedSize(horizontal: false, vertical: true) }
-        else if large { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
+        if large, !ProcessInfo.processInfo.arguments.contains("-iwForm=M") { content.pickerStyle(.navigationLink) } else { content.pickerStyle(.menu) }
     }
 }
