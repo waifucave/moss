@@ -184,29 +184,32 @@ describe("a save over a file a second process has open (Windows' own answers)", 
     expect(p.holds()).toBe("NEW");
   }, 60_000);
 
-  winTest("marked read-only, or not this account's to write: refused at once in the words they always had", async () => {
+  winTest("marked read-only, or not this account's to write: refused at once in the words they always had, and the next save lands once it may", async () => {
     const p = picked();
     chmodSync(p.file, 0o444);
-    let started = Date.now();
     expect((await p.save("NEW"))?.message).toBe("Key-list.xlsx is read-only on Studio, so it wasn't written over. Save it under another name.");
     chmodSync(p.file, 0o666);
-    // The file, and what its folder allows on the files in it: both are needed for Windows to refuse the replacing.
+    // The file's own list, and what its folder allows on the files in it: with either one Windows lets the file be replaced.
     const sys = (name: string) => join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
     const dir = join(p.home, "Documents"), me = `*${spawnSync(sys("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }).stdout.trim().split(",").at(-1)!.replaceAll('"', "")}`;
     const acl = (...a: string[]) => { const r = spawnSync(sys("icacls.exe"), a, { encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stdout + r.stderr); };
+    const saved = async () => {
+      const child = Bun.spawn([process.execPath, join(import.meta.dir, "save-as-a-person.ts"), p.home, p.file], { stdout: "pipe", stderr: "inherit" });
+      const said = JSON.parse((await new Response(child.stdout).text()).trim()) as { message?: string; ms: number };
+      console.log(`by a person's own rights: ${JSON.stringify(said)}`);
+      return said;
+    };
     acl(p.file, "/deny", `${me}:(W,D)`);
     acl(dir, "/deny", `${me}:(DC)`);
-    try {
-      started = Date.now();
-      const no = await p.save("NEW");
-      console.log(`denied by its access list: ${JSON.stringify(no?.message)} after ${Date.now() - started} ms`);
-      expect(no?.message).toBe(TODAY);
-      expect(Date.now() - started).toBeLessThan(2_000);
-    } finally {
+    let no: { message?: string; ms: number };
+    try { no = await saved(); } finally {
       acl(dir, "/remove:d", me);
       acl(p.file, "/remove:d", me);
     }
+    expect(no.message).toBe(TODAY);
+    expect(no.ms).toBeLessThan(2_000);
     expect([p.holds(), p.temps()]).toEqual(["OLD", []]);
-    expect(await p.save("NEW")).toBeUndefined();
+    expect((await saved()).message).toBeUndefined();
+    expect(p.holds()).toBe("NEW");
   }, 60_000);
 });
