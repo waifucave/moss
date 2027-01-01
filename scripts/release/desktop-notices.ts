@@ -1,6 +1,7 @@
 // The licences of the open-source software in both desktop apps, in the app itself: `resources/licenses/` (`Contents/Resources/licenses/` on macOS).
 // The release builds make it beside the engine's stage (build.ts, build-packages.ts), from the packages, crates and modules that build used, so it
-// can't name another version than the one shipped. Cargo fetches the sources its lock names and the build had no need of.
+// can't name another version than the one shipped. Cargo fetches the sources its lock names and the build
+// had no need of, and Electron's package its own download.
 //
 //   bun scripts/release/desktop-notices.ts --target <darwin-arm64|linux-x64|linux-arm64|windows-x64> --out <folder> [--npm-only]
 //
@@ -206,6 +207,13 @@ export function noticesText(sections: readonly { title: string; parts: readonly 
 /** Where Electron's download is unpacked for apps/desktop: its LICENSE and Chromium's credits lie in it. */
 export const electronDist = (root: string): string => join(root, "apps", "desktop", "node_modules", "electron", "dist");
 
+/** `bun install` runs no package's own script, so on a fresh checkout Electron isn't unpacked yet: its package fetches it, checked against the sums it
+ *  carries, into the cache electron-builder takes it from a moment later. */
+function unpackElectron(root: string): void {
+  const pkg = dirname(electronDist(root));
+  for (let n = 0; n < 3 && !existsSync(join(pkg, "dist", "LICENSE")); n++) spawnSync(process.execPath, [join(pkg, "install.js")], { cwd: pkg, stdio: "inherit" });
+}
+
 /** Makes the folder `out` for `target`; throws with everything that is missing. */
 export function makeNotices(root: string, target: NoticeTarget, out: string, o: { npmOnly?: boolean; log?: (line: string) => void } = {}): void {
   const sources = run("git", ["ls-files", "packages", "apps/desktop", "apps/moss", "plugins", "services/shared"], root).split("\n").filter(isShippedSource);
@@ -215,6 +223,7 @@ export function makeNotices(root: string, target: NoticeTarget, out: string, o: 
   const problems = [...npm.problems, ...rust.problems, ...go.problems];
   const bun = readFileSync(join(root, ".bun-version"), "utf8").trim();
   const electron = electronDist(root);
+  if (target === "darwin-arm64" && o.npmOnly !== true) unpackElectron(root);
   const electronFiles = target === "darwin-arm64" ? ([["LICENSE", ELECTRON_LICENSE_FILE], ["LICENSES.chromium.html", CHROMIUM_LICENSES_FILE]] as const) : [];
   for (const [from] of electronFiles) if (!existsSync(join(electron, from))) problems.push(`Electron's ${from} isn't in ${relative(root, electron)}`);
   if (problems.length > 0) throw new Error(`the licences: ${problems.join("; ")}`);
