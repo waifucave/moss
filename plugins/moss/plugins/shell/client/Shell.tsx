@@ -524,9 +524,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     }
     const away: ShellRoute = onSide === "chat" ? newRoute("chat") : { route: "start", params: {} };
     const held = heldViews();
-    const finish = () => closeSessionViews(() => { dropTab(id); go(away); });
-    if (held.length === 0) return finish();
-    guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, finish));
+    if (held.length === 0) {
+      dropTab(id);
+      go(away);
+      return true;
+    }
+    guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, () => { dropTab(id); go(away); }));
     return false;
   };
   const closeDialog = () => setRoute(under ?? null);
@@ -701,7 +704,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const next = rest[at] ?? rest[at - 1];
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
     const leave = () => { dropTab(id); go(to); };
-    const finish = () => closeSessionViews(isPrivate(id) ? () => endPrivate(id, leave) : leave);
+    const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
     const held = heldViews();
     if (held.length === 0) finish();
     else guard.request(titlesOf(held), elOfView(held[0]!), () => letGo(held, finish));
@@ -1028,8 +1031,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const look = () => { if (kept.some((v) => guard.holds(elOfView(v))) && Date.now() < until) return void setTimeout(look, 30); setClosing([]); done(); };
     setTimeout(look, 30);
   };
-  // All ways out use the same handles. Only a live refusal keeps a view,
-  // and only once for that tab in that session.
+  // Every way to close a tab of the panel. Only a live refusal keeps it, and only
+  // once. (A session's own tab closes without these: what runs in them goes on.)
   const closeView = (tab: T.PanelTab): boolean | Promise<boolean> => {
     const at = closeKey(tab.id);
     const remove = () => {
@@ -1049,14 +1052,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         : tab.kind === "terminal" ? termControls.current.get(at)?.current?.close() : undefined;
       return closing ? closing.then(remove, refused) : remove();
     } catch (e) { return refused(e); }
-  };
-  const activeKey = useRef(key);
-  activeKey.current = key;
-  const closeSessionViews = (leave: () => void): boolean => {
-    const results = model.tabs.filter(t => t.kind === "terminal" || t.kind === "browser").map(closeView);
-    if (results.every(r => r === true)) { leave(); return true; }
-    void Promise.all(results).then(done => { if (done.every(Boolean) && activeKey.current === key) leave(); });
-    return false;
   };
   /** A tab whose frame holds unsaved work asks first. */
   const closeTabAsking = (id: string) => {

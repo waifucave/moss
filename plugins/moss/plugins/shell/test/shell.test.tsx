@@ -2035,14 +2035,14 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
   const OPEN = { route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] };
   const withSheets = [entry("sheets", "panel", "Sheets", { key: "sheets", id: "panel-sheets", source: "installed", fields: { title: "Sheets" } })];
 
-  for (const way of ["key", "middle click", "session"]) test("a refused terminal closes on the second " + way, async () => {
+  for (const way of ["key", "middle click"]) test("a refused terminal closes on the second " + way, async () => {
     let calls = 0;
     closeTerminal = async () => { calls++; throw new Error("The terminal is busy."); };
     const opened = await mount(OPEN);
     const close = async (n: number) => {
       if (way === "key") await key(opened, n, "close", "panel");
       else {
-        const tab = document.querySelector(way === "session" ? '.cl-tab[data-tab="code-1"]' : '[data-panel-tab="terminal"]')!;
+        const tab = document.querySelector('[data-panel-tab="terminal"]')!;
         fireEvent.mouseDown(tab, { button: 1 });
         fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
         await act(() => settle());
@@ -2055,7 +2055,19 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
     expect(calls).toBe(2);
     expect(screen.queryByText("The terminal is busy.")).toBeNull();
     expect(rowsPanel()).toEqual([]);
-    expect(sessionTabs()).toEqual(way === "session" ? [] : ["code-1"]);
+    expect(sessionTabs()).toEqual(["code-1"]);
+  });
+
+  test("closing a session's tab closes no terminal of it: what runs there goes on", async () => {
+    let calls = 0;
+    closeTerminal = async () => { calls++; };
+    await mount(OPEN);
+    const tab = document.querySelector('.cl-tab[data-tab="code-1"]')!;
+    fireEvent.mouseDown(tab, { button: 1 });
+    fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+    await act(() => settle());
+    expect(sessionTabs()).toEqual([]);
+    expect(calls).toBe(0);
   });
 
   test("with the focus in the panel: new shows the options page, next and previous move between its tabs, close closes the front one; the session strip is left alone", async () => {
