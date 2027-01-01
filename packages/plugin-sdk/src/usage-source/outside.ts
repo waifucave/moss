@@ -12,10 +12,14 @@ export type OutsideOutcome =
   | { kind: "timeout"; stdout: string }
   | { kind: "spawn-failed" }
   | { kind: "not-installed" }
+  /** macOS still has to ask the person about it, so it wasn't started (the source answers `failure: "not-opened"`). */
+  | { kind: "not-opened" }
   | { kind: "too-large" };
 
 /** `outside.run` refuses a program it does not find on the PATH with a message that says so; that is "not installed". */
 const NOT_ON_PATH = /isn't on your PATH/;
+/** It refuses one macOS still has to ask about the same way (the engine's `notOpenedYet`). */
+const NOT_OPENED = /\bmacOS still asks about /;
 
 export async function runOutside(outside: Outside, program: string, args: readonly string[], opts: { timeoutMs: number; input?: string; closeInputAfter?: string }): Promise<OutsideOutcome> {
   try {
@@ -24,6 +28,7 @@ export async function runOutside(outside: Outside, program: string, args: readon
     if (r.timedOut === true) return { kind: "timeout", stdout: r.stdout };
     return { kind: "exited", code: r.code, stdout: r.stdout };
   } catch (err) {
-    return NOT_ON_PATH.test(err instanceof Error ? err.message : String(err)) ? { kind: "not-installed" } : { kind: "spawn-failed" };
+    const why = err instanceof Error ? err.message : String(err);
+    return { kind: NOT_ON_PATH.test(why) ? "not-installed" : NOT_OPENED.test(why) ? "not-opened" : "spawn-failed" };
   }
 }

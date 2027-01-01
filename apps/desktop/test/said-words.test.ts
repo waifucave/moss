@@ -22,6 +22,7 @@ import { shellFoldersNotice } from "../../../packages/core/src/approvals/shell-g
 import { holderNoticeText } from "../../../packages/core/src/computers/fenced-executor";
 import { CREDENTIAL_NOTICE_TEXT } from "../../../packages/core/src/fence/win-credential-notice";
 import { PORTS_NOTICE_TEXT } from "../../../packages/core/src/fence/win-ports-notice";
+import { askedByMacos, notAnsweredYet, notOpenedYet } from "../../../packages/core/src/platform/first-open";
 import { linkAdvice } from "../../../packages/core/src/fence/win-home-registry";
 import { TOO_MANY_HOMES_LINE } from "../../../packages/core/src/fence/mount-homes";
 import { PEER_FOLDER_MOVED_TEXT } from "../../../packages/core/src/fence/peer-folder-windows-spawner";
@@ -318,6 +319,10 @@ test("a refusal the engine writes as a whole sentence has its Japanese, or is li
   expect(saidWords("Choose Ask if risky or Fully automatic.")).toBe("「リスクがある場合に確認」または「全自動」を選んでください。");
   expect(saidWords("This session is archived. Restore it first.")).toBe("このセッションはアーカイブ済みです。先に「復元」を選んでください。");
   expect(saidWords("Studio isn't a file this environment can reach.")).toBe("この環境からStudioを開けません。");
+  // What a session says while macOS asks about its program (platform/first-open.ts).
+  expect(saidWords(askedByMacos("claude", "Studio"))).toBe("macOSが「claude」を開いてもよいか確認しています。Studioで答えると、続行します。");
+  expect(saidWords(notAnsweredYet("claude", "Studio"))).toBe("「claude」は起動していません。macOSは初めて起動する前に確認を求めます。Studioで一度開いてから、もう一度お試しください。");
+  expect(saidWords(notOpenedYet("claude"))).toBe("macOSがclaudeを初めて起動する前に確認を求めるため、MOSSは自動では起動しません");
   const missing = source.refusals.filter((r) => /^[A-Z]/.test(r.text) && !NOT_FOR_A_PERSON.has(plain(r.text)) && !JAPANESE.test(saidWords(filled(r.text))));
   expect(missing.map((r) => `${r.at} ${r.text}`)).toEqual([]);
 });

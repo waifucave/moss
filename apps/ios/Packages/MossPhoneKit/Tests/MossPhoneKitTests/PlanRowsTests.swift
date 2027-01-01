@@ -35,6 +35,18 @@ final class PlanRowsTests: XCTestCase {
         XCTAssertEqual(PlanUsage(readings: [], unread: ["codex"]).rows(now: now), [])
     }
 
+    func testWhatAnAppWaitsForStandsInItsPlace() throws {
+        let asked = "macOS asks about Claude Code before its first start. Open it once on Studio, then its usage shows here."
+        var said = PlanUsage(readings: [read(46, age: 60_000)], unread: ["claude-code", "antigravity"])
+        said.waits = [.init(source: "claude-code", computer: "Studio", why: "not-opened"), .init(source: "opencode", computer: "Studio", why: "slow", nextAt: now + 40 * 60_000), .init(source: "codex", computer: "Studio", why: "of tomorrow")]
+        let rows = said.rows(now: now)
+        XCTAssertEqual(rows.map(\.title), ["Codex · Pro · Weekly", "Claude Code", "OpenCode", "Antigravity"])
+        XCTAssertEqual(rows.map(\.status), ["46% used", asked, "OpenCode didn’t answer in time. MOSS asks it again in 40 minutes.", "Not read yet"])
+        // Also where nothing was ever read.
+        let fresh = try JSONDecoder().decode(PlanUsage.self, from: Data(#"{"readings":[],"unread":["claude-code"],"waits":[{"source":"claude-code","computer":"Studio","why":"not-opened"}]}"#.utf8))
+        XCTAssertEqual(fresh.rows(now: now).map(\.status), [asked])
+    }
+
     /// An environment from before the two fields tells neither; one that does is read whole.
     func testAnOlderEnvironmentAndANewOne() throws {
         let weekly = #"{"source":"codex","computer":"Studio","plan":"pro","window":"weekly","usedPercent":46,"resetsAt":9000,"readAt":5000}"#

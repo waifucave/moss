@@ -58,6 +58,8 @@ export interface LegacyServiceDeps extends Partial<UsageServiceDeps> {
   claudeStatsMaxBytes?: number;
   /** The Codex plan's ladder is called at most this often (its rollout rung used to be re-read on its own: 0 = every ask). */
   fallbackEveryMs?: number;
+  /** Whether macOS still has to ask about a program (default: about none), and who calls (default: the engine, as the usage service does). */
+  firstOpen?: { asks(program: string): Promise<boolean>; answered(program: string): Promise<void> };
   /** The sources present (default: all four). */
   present?: Array<"codex" | "claude-code" | "antigravity" | "opencode">;
 }
@@ -98,10 +100,10 @@ export function sourcePort(o: LegacyServiceDeps): UsageSourcePort & { calls: Arr
   const folderOf: Record<string, string> = { codex: "usage-codex", "claude-code": "usage-claude-code", antigravity: "usage-antigravity", opencode: "usage-opencode" };
   const ctxFor = (id: string) => {
     const run = outsideApi({
-      mossHome, userHome,
+      mossHome, userHome, firstOpen: o.firstOpen ?? { asks: async () => false, answered: async () => {} },
       path: () => (["codex", "claude", "agy", "opencode"] as const).map(pathDir).filter((d): d is string => d !== undefined).join(":"),
     })["outside.run"]!;
-    const ctx = { pluginId: folderOf[id]!, record: { folder: join(PLUGINS, folderOf[id]!), manifest: { host: { outside: { programs: programsOf(folderOf[id]!) } } } } };
+    const ctx = { pluginId: folderOf[id]!, caller: { kind: "core" }, record: { folder: join(PLUGINS, folderOf[id]!), manifest: { host: { outside: { programs: programsOf(folderOf[id]!) } } } } };
     return { api: { outside: { run: (program: string, args?: readonly string[], opts?: unknown) => run(ctx as never, [program, args, opts] as never) } } } as never;
   };
   const codexHome = o.codexHome ?? none();
@@ -143,7 +145,7 @@ export function legacyDeps(o: LegacyServiceDeps): UsageServiceDeps & { port: Ret
   const {
     codexHome: _a, claudeHome: _b, codexExecutable: _c, claudeExecutable: _d, agyExecutable: _e, opencodeExecutable: _f, mossCodexWindows, codexAppServerEveryMs: _g,
     claudeCliEveryMs: _h, agyCliEveryMs: _i, appServerTimeoutMs: _j, claudeCliTimeoutMs: _k, agyCliTimeoutMs: _l, agyTimeoutBackoffMs: _m, opencodeEveryMs: _n,
-    opencodeSpawnBudget: _o, opencodeTimeoutMs: _p, fileBudgetBytes: _q, maxLineBytes: _r, claudeStatsMaxBytes: _s, fallbackEveryMs: _u, present: _t, ...deps
+    opencodeSpawnBudget: _o, opencodeTimeoutMs: _p, fileBudgetBytes: _q, maxLineBytes: _r, claudeStatsMaxBytes: _s, fallbackEveryMs: _u, present: _t, firstOpen: _v, ...deps
   } = o;
   return { ...deps, sources: port, reports: () => ({ "codex-oauth": mossCodexWindows?.() ?? [] }), port };
 }

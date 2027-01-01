@@ -58,6 +58,18 @@ export const PlanReading = z.object({
 });
 export type PlanReading = z.infer<typeof PlanReading>;
 
+/** Why one of the person's apps has nothing new to show. */
+export const PlanWait = z.object({
+  /** Its `usage.sources` entry. */
+  source: utf16(64, 1),
+  computer: ComputerName,
+  /** `not-opened`: macOS still has to ask the person about it before its first start, so MOSS doesn't start it; read by itself once they have
+   *  opened it. `slow`: it ran out of time again and again, and is asked again at `nextAt`, or at once by `opened`. */
+  why: z.enum(["not-opened", "slow"]),
+  nextAt: Timestamp.optional(),
+});
+export type PlanWait = z.infer<typeof PlanWait>;
+
 const Read = { roles: ["app", "cli", "remote", "layer"] as const, capability: "usage.read" };
 
 export const USAGE_METHODS = {
@@ -74,13 +86,17 @@ export const USAGE_METHODS = {
   }),
   usagePlans: defineMethod({
     name: "usage.plans", owner: "D", ...Read,
-    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }), result: z.object({
+    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional(),
+      /** The person opened the page just now: an app that waits after time-outs is asked at once. Never by what asks again by itself. */
+      opened: z.literal(true).optional() }), result: z.object({
       /** The windows running now. */
       readings: z.array(PlanReading),
       /** The last known windows that are over: how full each was when it was read (`readAt`), never how full it is. */
       last: z.array(PlanReading).optional(),
       /** The apps that are here and whose plan was never read, by their `usage.sources` entry. */
       unread: z.array(utf16(64, 1)).optional(),
+      /** The apps that wait for something, those without a plan too. One never read is in `unread` as well, for a client from before this. */
+      waits: z.array(PlanWait).optional(),
     }),
     doc: "The latest plan reading of each of the user's apps on one environment, and apart from it what was last known of a window that is over.",
   }),

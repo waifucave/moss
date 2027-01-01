@@ -28,6 +28,8 @@
     "moss.usage.lastOn": "{percent}% on {time}",
     "moss.usage.smallerShare": "Today’s share is smaller because many people use MOSS Cloud.",
     "moss.usage.unread": "Not read yet",
+    "moss.usage.notOpened": "macOS asks about {name} before its first start. Open it once on {computer}, then its usage shows here.",
+    "moss.usage.slow": "{name} didn’t answer in time. MOSS asks it again {when}.",
     "moss.usage.inMinutes": {
       "one": "in 1 min",
       "other": "in {count} min"

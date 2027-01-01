@@ -2137,8 +2137,11 @@ public actor CoreEngineClient: EngineClient {
         struct Answer: Decodable { let session: String }
         return try JSONDecoder().decode(Answer.self, from: try await saidWhy("agent.adoptOutside", ["token": token], link())).session
     }
-    public func planUsage(on computer: String?) async throws -> PlanUsage {
-        try JSONDecoder().decode(PlanUsage.self, from: try await boxCall("usage.plans", computer.map { ["computer": $0] } ?? [:], link()))
+    public func planUsage(on computer: String?, opened: Bool) async throws -> PlanUsage {
+        var params: [String: Any] = [:]
+        if let computer { params["computer"] = computer }
+        if opened { params["opened"] = true }
+        return try JSONDecoder().decode(PlanUsage.self, from: try await boxCall("usage.plans", params, link()))
     }
     public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
         var params: [String: Any] = ["from": from, "to": to, "groupBy": group, "timeZone": TimeZone.current.identifier]

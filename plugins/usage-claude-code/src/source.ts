@@ -51,12 +51,16 @@ const stateOf = (v: unknown): PlanState => {
   return s;
 };
 
-async function versionOf(outside: Outside): Promise<string> {
+/** Undefined: it wasn't started, macOS still has to ask the person about it. */
+async function versionOf(outside: Outside): Promise<string | undefined> {
   const r = await runOutside(outside, "claude", ["--version"], { timeoutMs: 8_000 });
+  if (r.kind === "not-opened") return undefined;
   return r.kind === "exited" ? (r.stdout.split("\n")[0] ?? "").trim().slice(0, 80) : "";
 }
 
 const PLAN_NAME_EVERY_MS = 3_600_000;
+/** What was learned before stays as it is: it is asked again once the person has opened it. */
+const NOT_OPENED: UsagePlanReply = { failure: "not-opened" };
 
 export async function plan(args: UsagePlanArgs, ctx: Pick<HandlerContext, "api">, o: ClaudeSourceOptions = {}): Promise<UsagePlanReply> {
   const outside = ctx.api.outside;
@@ -64,18 +68,22 @@ export async function plan(args: UsagePlanArgs, ctx: Pick<HandlerContext, "api">
   const state = stateOf(args.state);
   const log: string[] = [];
   if (state.latched !== undefined) {
-    if (state.latched.version === (await versionOf(outside))) return { failure: "latched" };
+    const version = await versionOf(outside);
+    if (version === undefined) return NOT_OPENED;
+    if (state.latched.version === version) return { failure: "latched" };
     delete state.latched;
   }
   // The plan's name (Max, Pro…), from Claude Code's own offline `auth status` — hourly.
   if (state.planName === undefined || args.now - state.planName.at >= PLAN_NAME_EVERY_MS) {
     const value = await claudeSubscriptionType(outside);
+    if (typeof value === "object") return NOT_OPENED;
     state.planName = { at: args.now, ...(value === undefined ? {} : { value }) };
   }
   const r = await claudePlanFromCli(outside, { now: () => args.now, timeoutMs: o.cliTimeoutMs ?? CLAUDE_USAGE_TIMEOUT_MS });
   if (r.failure === "not-installed") return { notInstalled: true };
+  if (r.failure === "not-opened") return NOT_OPENED;
   if (r.failure === "guard" || r.failure === "guard-model-turn") {
-    state.latched = { version: await versionOf(outside), reason: r.failure };
+    state.latched = { version: (await versionOf(outside)) ?? "", reason: r.failure };
     log.push("claude /usage did not come back as the local command; not asked again until Claude Code changes");
   } else if (r.failure !== undefined) {
     log.push(`claude /usage gave no plan reading: ${r.failure}`);

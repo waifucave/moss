@@ -4190,6 +4190,11 @@
 "install openh264 for smooth video" = "install openh264 for smooth video";
 "install your system's openh264 package for smooth video" = "install your system's openh264 package for smooth video";
 "just now" = "just now";
+"macOS asks about {0} before its first start. Open it once on {1}, then its usage shows here." = "macOS asks about {0} before its first start. Open it once on {1}, then its usage shows here.";
+"macOS asks about %@ before its first start. Open it once on %@, then its usage shows here." = "macOS asks about %1$@ before its first start. Open it once on %2$@, then its usage shows here.";
+"macOS asks about %@ before its first start. Open it once on %lld, then its usage shows here." = "macOS asks about %1$@ before its first start. Open it once on %2$lld, then its usage shows here.";
+"macOS asks about %lld before its first start. Open it once on %@, then its usage shows here." = "macOS asks about %1$lld before its first start. Open it once on %2$@, then its usage shows here.";
+"macOS asks about %lld before its first start. Open it once on %lld, then its usage shows here." = "macOS asks about %1$lld before its first start. Open it once on %2$lld, then its usage shows here.";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$@. Connect it there: MOSS, Settings, Plugins.";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "macOS asks on %1$lld. Connect it there: MOSS, Settings, Plugins.";
@@ -4422,6 +4427,11 @@
 "{0} didn't get your message. Try it in MOSS." = "{0} didn't get your message. Try it in MOSS.";
 "%@ didn't get your message. Try it in MOSS." = "%1$@ didn't get your message. Try it in MOSS.";
 "%lld didn't get your message. Try it in MOSS." = "%1$lld didn't get your message. Try it in MOSS.";
+"{0} didn’t answer in time. MOSS asks it again {1}." = "{0} didn’t answer in time. MOSS asks it again {1}.";
+"%@ didn’t answer in time. MOSS asks it again %@." = "%1$@ didn’t answer in time. MOSS asks it again %2$@.";
+"%@ didn’t answer in time. MOSS asks it again %lld." = "%1$@ didn’t answer in time. MOSS asks it again %2$lld.";
+"%lld didn’t answer in time. MOSS asks it again %@." = "%1$lld didn’t answer in time. MOSS asks it again %2$@.";
+"%lld didn’t answer in time. MOSS asks it again %lld." = "%1$lld didn’t answer in time. MOSS asks it again %2$lld.";
 "{0} didn’t answer. You’re on {1} now." = "{0} didn’t answer. You’re on {1} now.";
 "%@ didn’t answer. You’re on %@ now." = "%1$@ didn’t answer. You’re on %2$@ now.";
 "%@ didn’t answer. You’re on %lld now." = "%1$@ didn’t answer. You’re on %2$lld now.";

@@ -21,10 +21,13 @@ extension PlanUsage {
     private static let stale: Int64 = 6 * 3_600_000
 
     /// The fullest window first, a stale one after the fresh ones, what everybody together uses after the person's own; then the windows
-    /// that are over, the latest read first; then the apps never read. None when nothing was read of any app.
+    /// that are over, the latest read first; then the apps that wait for something and those never read. None when nothing was read of any app and none waits.
     func rows(now: Int64, calendar: Calendar = .current) -> [PlanRow] {
         let over = last ?? []
-        if readings.isEmpty && over.isEmpty { return [] }
+        let waiting = (waits ?? []).compactMap { w in
+            w.words(now: now).map { (source: w.source, row: PlanRow(id: "waits-" + w.source, title: PlanWords.source(w.source), status: $0, quiet: true)) }
+        }
+        if readings.isEmpty && over.isEmpty && waiting.isEmpty { return [] }
         let running = readings.enumerated().filter { $0.element.usedPercent.isFinite }.map { i, r -> (row: PlanRow, everyone: Bool) in
             let age = r.readAt.map { now - $0 } ?? 0, stale = age > Self.stale
             let resets = r.resetsAt.flatMap { !stale && $0 > now ? phoneText("Resets {0}", PlanWords.relative($0, now: now)) : nil }
@@ -44,7 +47,17 @@ extension PlanUsage {
             let today = calendar.isDate(Date(timeIntervalSince1970: Double(r.readAt!) / 1000), inSameDayAs: Date(timeIntervalSince1970: Double(now) / 1000))
             return PlanRow(id: "last\(i)", title: r.title, status: today ? phoneText("{0}% at {1}", percent, time) : "\(percent)% · \(time)", quiet: true)
         }
-        return running + ended + (unread ?? []).map { PlanRow(id: "unread-" + $0, title: PlanWords.source($0), status: phoneText("Not read yet"), quiet: true) }
+        let never = (unread ?? []).filter { id in !waiting.contains { $0.source == id } }
+        return running + ended + waiting.map(\.row) + never.map { PlanRow(id: "unread-" + $0, title: PlanWords.source($0), status: phoneText("Not read yet"), quiet: true) }
+    }
+}
+
+extension PlanUsage.Wait {
+    /// As a sentence; none for a reason this app doesn't know.
+    func words(now: Int64) -> String? {
+        if why == "not-opened" { return phoneText("macOS asks about {0} before its first start. Open it once on {1}, then its usage shows here.", PlanWords.source(source), Sealed.visible(computer)) }
+        guard why == "slow", let nextAt else { return nil }
+        return phoneText("{0} didn’t answer in time. MOSS asks it again {1}.", PlanWords.source(source), PlanWords.relative(max(nextAt, now + 60_000), now: now))
     }
 }
 
