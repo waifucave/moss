@@ -307,6 +307,8 @@ describe("a link that is lost", () => {
     cluster.net.partition(laptop.device);
     await first;
     await until(() => laptop.node.service.counts.running === 0, 5000, "the command to be ended");
+    // (Ended is when it is stopped; its own answer comes once its shell is gone.)
+    await until(() => seen.aborted.length > 0, 5000, "the command's shell to be gone");
     expect(seen.aborted).toEqual(["k6"]);
   });
 
