@@ -747,7 +747,7 @@ export interface SessionsApi {
    *  a session reads as empty. From a page alone. */
   history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
-  /** `sessions.names`, host halves only (absent in components): every session of this environment that has the plugin, a bot's too, those `conversation.send`
+  /** `sessions.names`, host halves only (absent in components): every session that runs on this environment now and has the plugin, a bot's too, those `conversation.send`
    *  takes a message for. */
   names?(): Promise<SessionName[]>;
   /** `sessions.names`, host halves only (absent in components): each one that begins or ends from now on. Watch first, then read `names`, and none is missed. */
@@ -760,10 +760,15 @@ export interface SessionName {
   kind: SessionView["kind"];
   /** Its title, or its bot's name for a bot's conversation; absent until it has one. */
   name?: string;
+  /** Whose it is, for a bot's conversation and its side threads (a routine's run is one): the bot's id. None for an agent a bot started. */
+  bot?: string;
   /** `ended`: stopped, failed or archived. */
   state: "working" | "idle" | "ended";
+  /** When it was last used, in milliseconds since 1970: when it last began or finished work. */
+  usedAt: number;
 }
-/** `began`: a new session, or one that goes on after it had ended, or has the plugin now. `ended`: it ended, was deleted, or doesn't have the plugin any more. */
+/** `began`: a new session, or one that goes on after it had ended, or has the plugin now. `ended`: it ended, was deleted, or doesn't have the plugin any more.
+ *  When another environment begins to run the bots, a bot's conversation ends here and begins there. */
 export interface SessionNews { event: "began" | "ended"; session: SessionName }
 
 /** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */

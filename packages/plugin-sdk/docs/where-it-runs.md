@@ -87,7 +87,7 @@ starts one. The session is told that your plugin brought it and who `sender` is.
 arrives once, however often you send it, also after a restart.
 
 `send` is refused, with why in one line, for a session or bot that doesn't have your plugin: the person turned it off there, or `scope` or `onlyBackends`
-leaves it out.
+leaves it out. The same holds for a note (`api.conversation.note`).
 
 `"host": { "start": "each" }` starts your host half with MOSS, so that it can watch for messages. Without it the host half starts at its first use.
 
@@ -101,10 +101,13 @@ export const start = async (api) => {
 ```
 
 For a plugin that keeps something for each session and has to know when one is over. It needs the capability `sessions.names`, which gives each session's
-`id`, `kind`, `name` and `state` (`working`, `idle` or `ended`) and nothing else. The person's card says so. `sessions.read` is another matter: it reads what is
+`id`, `kind`, `name`, `state` (`working`, `idle` or `ended`) and `usedAt` (when it last began or finished work, in milliseconds since 1970), and nothing else.
+`usedAt` is the same after MOSS starts again, so it tells you which of the idle ones are worth a place in a list. A bot's conversation and its side threads, a
+routine's run among them, also have `bot`, the bot's id: give them the bot's name, not one each. The person's card says so. `sessions.read` is another matter: it reads what is
 said in their code sessions, so don't ask for it to learn who is there.
 
-The list has the sessions of your plugin's own device that have your plugin, a bot's too: those `conversation.send` takes a message for. `began` comes for a new
+The list has the sessions that run on your plugin's own device now and have your plugin, a bot's too: those `conversation.send` takes a message for. One device runs the
+person's bots at a time, and only there is a bot's conversation in the list; when another takes them over, it ends on the one and begins on the other. `began` comes for a new
 session, one that goes on after it had ended, and one the person turns your plugin on for; `ended` when it ends, is archived or deleted, or no longer has your plugin.
 Host halves only.
 

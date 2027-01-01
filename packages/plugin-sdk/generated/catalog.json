@@ -226,7 +226,7 @@
     },
     {
       "name": "sessions.names",
-      "lets": "See which of the user's bots' and code sessions on this environment have the plugin: each one's id, name, kind and whether it is working, idle or has ended, and hear when one begins or ends; nothing of what is said or done in it",
+      "lets": "See which of the user's bots' and code sessions on this environment have the plugin: each one's id, name, kind, its bot, whether it is working, idle or has ended and when it was last used, and hear when one begins or ends; nothing of what is said or done in it",
       "ok": "sees which of your bots' and code sessions there are, by name, and when each begins and ends, but nothing said in them",
       "warns": false
     },
