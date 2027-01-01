@@ -2,13 +2,26 @@ import XCTest
 
 @MainActor
 final class CodeOrganizationUITests: XCTestCase {
-    private func menu(_ id: String, _ scenario: String) -> XCUIApplication {
+    private func menu(_ id: String, _ scenario: String, extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        app.launchArguments = ["-screen", "session", "-open", id, "-scenario", scenario, "-stillMotion"]
+        app.launchArguments = ["-screen", "session", "-open", id, "-scenario", scenario, "-stillMotion"] + extra
         app.launch()
         XCTAssertTrue(app.buttons["session-more"].waitForExistence(timeout: 40))
         app.buttons["session-more"].tap()
         return app
+    }
+
+    func testRefusedRenameShowsTheEnvironmentsWords() {
+        let app = menu("c2", "quiet", extra: ["-refuseOrganization"])
+        let rename = app.buttons["Rename"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: 10))
+        rename.tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(" notes")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.alerts.staticTexts["That session is busy."].waitForExistence(timeout: 10))
     }
 
     func testBranchBesideTheSessionID() {

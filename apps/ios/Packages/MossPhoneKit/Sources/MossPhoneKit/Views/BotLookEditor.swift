@@ -85,10 +85,14 @@ struct BotLookEditor: View {
                 }.scrollIndicators(.hidden)
             }
             if let failure {
-                Text(phoneText(failure)).font(.footnote).foregroundStyle(Theme.subtle)
+                Text(verbatim: failure).font(.footnote).foregroundStyle(Theme.subtle)
                     .padding(.horizontal).accessibilityIdentifier("look-error")
             }
             if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: phoneText("Opening the bot’s look"), compact: true, retry: { await model.reloadSettings() }); Spacer() }
+            else if model.environments.isEmpty, model.waiting != nil, only || (shownTab != "memory" && shownTab != "instructions") {
+                Waits(model: model).padding(.horizontal)
+                Spacer()
+            }
             else if only {
                 #if DEBUG
                 if let sample = UserDefaults.standard.string(forKey: "materialSheet"),
@@ -145,7 +149,7 @@ struct BotLookEditor: View {
             if let page = UserDefaults.standard.string(forKey: "botTab") { tab = page }
             #endif
         }
-        .onChange(of: name) { old, new in if draft == old && !naming { draft = new } }
+        .onChange(of: name) { old, new in if draft == old && !naming && failure == nil { draft = new } }
         .onChange(of: model.environments.map(\.computer), initial: true) { _, names in
             if let computer = bot.computer, names.contains(computer) { model.selectedEnvironment = computer }
             else if let owner = model.environments.first(where: { env in env.entries.contains { $0.section == "bot:" + bot.id } }) {
@@ -179,7 +183,8 @@ struct BotLookEditor: View {
                 }.padding(.vertical, 8)
             }
             if field("shape") == nil {
-                Text("Update MOSS on the environment to edit all face traits.").foregroundStyle(Theme.subtle).cardNote()
+                Text(model.olderMoss ? phoneText(model.olderMossLine) : model.olderEnvironmentText() ?? model.offlineAsOfText(now: Int64(Date().timeIntervalSince1970 * 1000)) ?? phoneText("No settings available here."))
+                    .foregroundStyle(Theme.subtle).cardNote()
             }
             ForEach(BotLook.traits, id: \.self) { key in
                 if let entry = field(key), let choices = entry.choices {
@@ -260,8 +265,7 @@ struct BotLookEditor: View {
                 onChange(key, text)
                 if close { onDone() }
             } else {
-                if key == "name" { draft = name }
-                failure = phoneText("Couldn’t save. Your previous look is back.")
+                failure = field(key).flatMap { model.error(for: $0) } ?? phoneText("Couldn’t save. Your previous look is back.")
             }
         }
     }

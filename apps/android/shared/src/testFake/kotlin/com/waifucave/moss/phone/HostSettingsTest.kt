@@ -154,6 +154,8 @@ class HostSettingsTest {
         assertTrue(model.canEdit(severe))
         model.setToggle(severe, true)
         assertEquals(HostSettingsModel.CARD_NOTE, model.error(severe))
+        model.cardSettled()
+        assertNull(model.error(severe))
         val sent = client.hostCalls.last { it.first == "plugin.settings.set" }.second
         assertTrue(sent.contains("\"noSecret\":true") && sent.contains("\"key\":\"severeOnly\""))
         val speak = model.entry("plugin:moss/voice.speakReplies")!!

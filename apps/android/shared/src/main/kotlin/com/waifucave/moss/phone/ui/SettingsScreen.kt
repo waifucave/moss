@@ -246,8 +246,11 @@ fun SettingsScreen(
                 }
                 if (page == "instructions") model.instructions?.let { BotInstructions(bot.name, it) }
                 else if (page == "memory") BotMemory(bot.id, bot.name, model.client)
-                else if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
-                    phoneText("No settings available here."), color = c.secondary, modifier = Modifier.padding(24.dp))
+                else if (current?.entries.isNullOrEmpty() && model.loadedSettings) {
+                    if (model.environments.isEmpty() && model.waiting != null) Waits(model)
+                    else Text(if (model.olderMoss) phoneText(model.olderMossLine) else model.olderEnvironmentText()
+                        ?: model.offlineAsOfText(now) ?: phoneText("No settings available here."), color = c.secondary, modifier = Modifier.padding(24.dp))
+                }
             }
             if (page == null && bot == null) {
                 val q = query.trim()

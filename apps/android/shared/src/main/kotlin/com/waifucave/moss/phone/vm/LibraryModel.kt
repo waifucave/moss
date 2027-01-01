@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.model.EnvironmentRefused
 import com.waifucave.moss.phone.model.FileAt
 import com.waifucave.moss.phone.model.LibraryAsk
 import com.waifucave.moss.phone.model.LibraryItem
@@ -116,7 +117,9 @@ class LibraryModel(private val client: EngineClient) {
     fun key(item: LibraryItem) = item.kept.firstOrNull() ?: item.id
     suspend fun delete(item: LibraryItem) {
         error = null
-        try { client.removeFromLibrary(item.kept) } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "It wasn't deleted. Try again."; return }
+        try { withContext(kotlinx.coroutines.NonCancellable) { client.removeFromLibrary(item.kept) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = (e as? EnvironmentRefused)?.words ?: "It wasn't deleted. Try again."; return }
         item.kept.forEach(kept::stop)
         withContext(kept.io) { item.kept.forEach { kept.fetched?.drop(it) } }
         gone += item.id

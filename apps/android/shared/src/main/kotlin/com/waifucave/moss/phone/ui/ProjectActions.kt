@@ -95,9 +95,10 @@ internal fun FinishProjectDialog(row: SessionRow, sessions: SessionsListModel, c
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf<String?>(null) }
     if (failed) {
         AlertDialog(onDismissRequest = close, title = { Text(phoneText("Couldn’t finish the project")) },
-            text = { Text(phoneText("Stop the main agent or wait until it is done, and check that its environment is on.")) },
+            text = { Text(reason ?: phoneText("Stop the main agent or wait until it is done, and check that its environment is on.")) },
             confirmButton = { TextButton(onClick = close) { Text("OK") } })
         return
     }
@@ -111,7 +112,7 @@ internal fun FinishProjectDialog(row: SessionRow, sessions: SessionsListModel, c
                         sessions.finishProject(row.id)
                         close()
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { failed = true }
+                    catch (e: Exception) { reason = (e as? com.waifucave.moss.phone.model.EnvironmentRefused)?.words; failed = true }
                     finally { busy = false }
                 }
             }) { Text(phoneText("Finish and keep sessions")) }

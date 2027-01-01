@@ -17,6 +17,7 @@ import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.AlertDestination
 import com.waifucave.moss.phone.ui.ReplyNotification
 import com.waifucave.moss.phone.ui.alertBody
+import com.waifucave.moss.phone.ui.alertTitle
 import com.waifucave.moss.phonecore.Connection
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -108,7 +109,8 @@ internal object PhonePush {
         val id = data.getValue("nonce").hashCode()
         val tap = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notification = ReplyNotification.builder(ctx, channel)
-            .setContentTitle(alert.text.getString("title"))
+            .setContentTitle(alertTitle(ctx, alert.text.getString("title"),
+                alert.text.has("card") && !alert.text.has("bot") && !alert.text.has("session")))
             .setContentText(alertBody(ctx, alert.text.optJSONObject("told")?.optString("key"), alert.text.getString("body"))).setContentIntent(tap)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).build()
         val about = about(alert.text.optString("bot"), alert.text.optString("session"), alert.text.optString("card"))

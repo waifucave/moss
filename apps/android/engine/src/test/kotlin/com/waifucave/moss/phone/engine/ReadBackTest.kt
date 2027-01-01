@@ -24,6 +24,19 @@ class ReadBackTest {
         assertNull(ReadBack.startedSession(emptySet(), rows, project.copy(projectName = "Other"), 1_000_000))
     }
 
+    @Test fun anUnconfirmedStartIsReportedOnceAndARefusalStaysARefusal() = runTest {
+        var calls = 0
+        try {
+            ReadBack.starting({ calls++; throw Timeout() }, uncertain) { null }
+            fail("the session could not be confirmed")
+        } catch (_: StartUnconfirmed) { assertEquals(1, calls) }
+        val refusal = Refused()
+        try {
+            ReadBack.starting({ throw refusal }, uncertain) { error("a refusal is final") }
+            fail("the start was refused")
+        } catch (e: Refused) { assertSame(refusal, e) }
+    }
+
     private class Timeout : Exception("timeout")
     private class Refused : Exception("refused")
     private val uncertain: (Throwable) -> Boolean = { it is Timeout }

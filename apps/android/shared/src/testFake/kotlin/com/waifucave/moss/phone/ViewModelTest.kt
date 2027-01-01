@@ -488,6 +488,46 @@ class ViewModelTest {
         assertEquals("gpt-5", c.models["c2"])
     }
 
+    @Test fun answeringOrSkippingKeepsTheNextQuestionAndItsDraft() = runTest {
+        for (skip in listOf(false, true)) {
+            val first = SampleData.questions.getValue("c4").copy(canSkip = true)
+            val next = first.copy(callId = "next")
+            lateinit var model: ConversationModel
+            val client = object : EngineClient by fake() {
+                var current = first
+                suspend fun advance() {
+                    current = next
+                    model.refreshQuestion()
+                    model.codeRunOf(next).write("Another answer")
+                }
+                override suspend fun pendingQuestion(session: String) = current
+                override suspend fun answerQuestion(session: String, question: AskQuestion, answers: Map<String, String>) = advance()
+                override suspend fun skipQuestion(session: String, question: AskQuestion) = advance()
+            }
+            model = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), client)
+            model.refreshQuestion()
+            assertTrue(if (skip) model.skipQuestion(first.callId) else model.answerQuestion(first.callId, mapOf(first.questions.single().text to "Green")))
+            assertEquals(next, model.question)
+            assertEquals("Another answer", model.codeRunOf(next).own)
+        }
+    }
+
+    @Test fun aLateReadDoesNotBringBackAnAnsweredQuestion() = runTest {
+        val first = SampleData.questions.getValue("c4").copy(canSkip = true)
+        lateinit var model: ConversationModel
+        val client = object : EngineClient by fake() {
+            override suspend fun pendingQuestion(session: String): AskQuestion {
+                if (model.question != null) model.skipQuestion(first.callId)
+                return first
+            }
+            override suspend fun skipQuestion(session: String, question: AskQuestion) {}
+        }
+        model = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), client)
+        model.refreshQuestion()
+        model.refreshQuestion()
+        assertNull(model.question)
+    }
+
     @Test fun questionIsAnsweredOnce() = runTest {
         val c = fake()
         val m = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), c)

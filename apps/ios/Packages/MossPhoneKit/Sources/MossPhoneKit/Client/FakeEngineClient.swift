@@ -2,6 +2,13 @@ import Foundation
 
 // Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
 #if DEBUG
+import UIKit
+
+/// Give the file editor its reply only after the next keystroke. No timer or file contents are needed.
+@MainActor private func waitForTyping() async {
+    for await _ in NotificationCenter.default.notifications(named: UITextView.textDidChangeNotification) { return }
+}
+
 /// Exercise the live controls without opening the microphone, speaker or a network connection.
 @MainActor
 final class SilentTalkDevice: TalkDevice {
@@ -246,6 +253,9 @@ public actor FakeEngineClient: EngineClient {
     private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
     private var olderSettings = false
     private var nextSettingsRefusal: String?
+    private var refuseSettingsList = false
+    private var beforeSetting: (@Sendable () async -> Void)?
+    func beforeNextSetting(_ act: @escaping @Sendable () async -> Void) { beforeSetting = act }
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
     private var clock: @Sendable () -> Int64
@@ -286,6 +296,8 @@ public actor FakeEngineClient: EngineClient {
     }
     /// When set, the next call that can fail throws it, once.
     public private(set) var failNext: Failure?
+    private var editRefusal: EnvironmentRefused?
+    func refuseNextEdit(_ words: String) { editRefusal = EnvironmentRefused(words: words) }
     public func setFail(_ f: Failure?) { failNext = f }
 
     public func voiceReady() async throws -> Bool {
@@ -519,6 +531,8 @@ public actor FakeEngineClient: EngineClient {
         case .quiet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+            if replyPage == "look-refused" { nextSettingsRefusal = "That colour is unavailable." }
+            if replyPage == "look-list" { refuseSettingsList = true }
             if let replyPage, let sample = BasicReplySamples.messages(replyPage) { conversations["s_alpha"] = sample }
             if let replyPage, replyPage.hasPrefix("code-table-") {
                 // The Mac's release notes in pictures-probe.ts, or the long and wide bot samples.
@@ -1102,6 +1116,7 @@ public actor FakeEngineClient: EngineClient {
     public var pairedComputer: PairedComputer? { paired }
 
     private func maybeFail() async throws {
+        if let refusal = editRefusal { editRefusal = nil; throw refusal }
         if scenario == .loading { try await Task.sleep(for: .seconds(3600)) }
         if case .unreachable = connection { throw Failure("unreachable") }
         if let f = failNext { failNext = nil; throw f }
@@ -1885,6 +1900,7 @@ public actor FakeEngineClient: EngineClient {
     func refuseSaves(_ words: String?) { saveRefusal = words }
     func changeSample(_ text: String?) { sample = (text.map { Data($0.utf8) }, sample.modified + 1) }
     public func saveFile(session: String, path: String, data: Data, was: FileStamp?) async throws -> FileSaved {
+        if ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         try await maybeFail()
         guard path == "Sources/Retry.swift" else { throw SessionPanelUnavailable() }
         if savesUnanswered { return .unanswered }
@@ -1930,6 +1946,7 @@ public actor FakeEngineClient: EngineClient {
         return []
     }
     public func organize(session: String, edit: SessionEdit) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-refuseOrganization") { throw EnvironmentRefused(words: "That session is busy.") }
         try await maybeFail()
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
         switch edit {
@@ -2912,6 +2929,7 @@ public actor FakeEngineClient: EngineClient {
         return try work(&state)
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        if request.method == "settings.saveFile", ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()
         if request.method == "command.list" {
@@ -3026,6 +3044,7 @@ public actor FakeEngineClient: EngineClient {
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         if scenario == .settingsWait { try await Task.sleep(for: .seconds(3600)) }
         if scenario == .settingsOff { throw Failure("off") }
+        if refuseSettingsList { refuseSettingsList = false; throw SettingsRefused(words: "Settings are busy.") }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let computer { return settingsEnvironments.filter { $0.computer == computer } }
@@ -3045,6 +3064,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        if let act = beforeSetting { beforeSetting = nil; await act() }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let refusal = nextSettingsRefusal { nextSettingsRefusal = nil; throw SettingsRefused(words: refusal) }

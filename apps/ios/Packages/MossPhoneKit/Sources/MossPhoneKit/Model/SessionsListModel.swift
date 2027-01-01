@@ -174,7 +174,23 @@ public final class SessionsListModel {
     func options(session: String) async throws -> SessionOptions { try await client.options(session: session) }
     func setOption(session: String, _ change: SessionOption) async throws { try await client.setOption(session: session, change) }
     public func organize(_ id: String, _ edit: SessionEdit) async throws {
+        let before = listed.first { $0.id == id }
         try await client.organize(session: id, edit: edit)
+        // The confirmation may arrive before the list event. Leave a newer row alone.
+        guard var row = before, let index = listed.firstIndex(of: row) else { return }
+        switch edit {
+        case .title(let title): row.title = title
+        case .label(let name): row.label = name
+        case .unread: row.unread = true
+        case .transcript(let style): row.transcript = style
+        case .pinned(let pinned): row.pinned = pinned
+        case .archived(let archived): row.archived = archived
+        case .under(let parent):
+            row.placed = true
+            row.under = parent
+            if parent != nil { row.pinned = false }
+        }
+        listed[index] = row
     }
 
     public func load() async {

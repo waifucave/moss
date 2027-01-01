@@ -4,6 +4,17 @@ import XCTest
 /// MOSS Code's start box after a session was made that the list doesn't hold.
 @MainActor
 final class CodeStartHuntTests: XCTestCase {
+    func testARefusedLevelSaysWhyAndKeepsTheFirstMessage() {
+        let model = NewSessionModel(client: FakeEngineClient(), computer: "Studio")
+        model.firstMessage = "Read the notes"
+        model.pendingID = "c101"
+        model.levelFailed(EnvironmentRefused(words: "That level is unavailable."))
+        XCTAssertTrue(model.errorText?.contains("That level is unavailable.") == true)
+        XCTAssertTrue(model.errorText?.contains("wasn’t sent") == true)
+        XCTAssertEqual(model.pendingID, "c101")
+        XCTAssertEqual(model.firstMessage, "Read the notes")
+    }
+
     func testACreatedSessionThatCannotBeListedSaysSoAndTheBoxIsFreedOnAsking() {
         let m = NewSessionModel(client: FakeEngineClient(), computer: "Studio")
         m.pendingID = "c101"

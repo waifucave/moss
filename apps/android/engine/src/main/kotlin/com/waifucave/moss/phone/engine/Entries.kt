@@ -7,6 +7,8 @@ import com.waifucave.moss.phonecore.CoreException
 
 /** When an entry of this phone is paired anew from its other app. */
 internal object Entries {
+    fun recent(at: Long?, now: Long): Boolean = at != null && now - at < 60_000
+
     /** What an error says of an entry. [EntryTrouble.Gone] alone is an entry that is no use any more; a locked phone, no network or anything else says
      *  nothing against it. */
     fun troubleOf(e: Exception): EntryTrouble? = when (e) {

@@ -21,6 +21,16 @@ struct AlertText: Decodable {
     var told: Told?
     struct Told: Decodable { let key: String }
 
+    func heading(in language: String) -> String {
+        guard language.hasPrefix("ja"), card != nil, bot == nil, session == nil else { return title }
+        if let translated = AlertCatalog.headings[title] { return translated }
+        for (start, end, pattern) in AlertCatalog.named where title.hasPrefix(start) && title.hasSuffix(end) {
+            let name = title.dropFirst(start.count).dropLast(end.count)
+            if !name.isEmpty { return pattern.replacingOccurrences(of: "{a}", with: String(name)) }
+        }
+        return title
+    }
+
     func words(in language: String) -> String {
         guard language.hasPrefix("ja"), let told, let said = AlertCatalog.japanese[told.key] else { return body }
         return said

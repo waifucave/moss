@@ -48,6 +48,18 @@ private fun PhoneWords.timeWords(said: String): String {
     return DateTimeFormatter.ofPattern("M月d日", Locale.JAPAN).format(date) + whole?.let { " " + it.groupValues[3] }.orEmpty()
 }
 
+/** Only a card outside a conversation has a question for a title. */
+fun alertTitle(context: Context, title: String, loose: Boolean): String {
+    PhoneWords.ready(context)
+    if (!loose || PhoneWords.language != "ja") return title
+    NoticeCatalog.headings[title]?.let { return it }
+    for ((start, end, pattern) in NoticeCatalog.named) {
+        if (title.startsWith(start) && title.endsWith(end) && title.length > start.length + end.length)
+            return pattern.replace("{a}", title.substring(start.length, title.length - end.length))
+    }
+    return title
+}
+
 /** A push's body: MOSS's own words come with their [key] and are said in the app's language, a bot's have none and stay. */
 fun alertBody(context: Context, key: String?, body: String): String {
     PhoneWords.ready(context)

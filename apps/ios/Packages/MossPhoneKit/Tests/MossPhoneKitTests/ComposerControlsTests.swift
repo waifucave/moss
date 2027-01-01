@@ -176,6 +176,16 @@ final class PermissionChangeTests: XCTestCase {
         XCTAssertEqual(calls.last?.level, "ask"); XCTAssertEqual(calls.last?.confirmed, false)
     }
 
+    func testARefusedLevelKeepsTheCurrentChoiceAndExplainsWhy() async {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        let before = m.level
+        await c.refuseNextEdit("This session is archived.")
+        await m.setPermission(.automatic, confirmed: true)
+        XCTAssertEqual(m.level, before)
+        XCTAssertEqual(m.permissionNote, "This session is archived.")
+    }
+
     func testAnOlderEngineSaysSoPlainlyAndNothingChanges() async {
         let c = FakeEngineClient(scenario: .composerControls)
         await c.setOlderEngine(true)
