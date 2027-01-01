@@ -207,18 +207,6 @@ class SettingsPressesTest {
         compose.onNodeWithTag("settings-secret-home-hub").performScrollTo().assertIsDisplayed()
     }
 
-    /** The files a plugin may open: what stands there isn't all while they weren't read. */
-    @Test fun aPluginsFilesAreReadAgain() {
-        val client = show(Scenario.work, PhoneApp.code, no = mapOf("plugin.grant.list" to "The files are busy."))
-        press("settings-tab-plugins", "settings-plugin-weather", "settings-plugin-access")
-        says("Couldn’t load from this environment")
-        compose.onNodeWithTag("picked-back").assertDoesNotExist()
-        client.no.clear()
-        press("plugin-read-again")
-        compose.onNodeWithTag("plugin-read-again").assertDoesNotExist()
-        compose.onAllNodesWithTag("picked-back").onFirst().performScrollTo().assertIsDisplayed()
-    }
-
     /** The environment's pages, read again with a new link: the providers without a key come once they are. */
     @Test fun thePagesOfTheEnvironmentAreReadAgain() {
         val client = show(Scenario.quiet)

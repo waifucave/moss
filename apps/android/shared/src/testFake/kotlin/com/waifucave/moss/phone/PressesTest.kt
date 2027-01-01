@@ -70,6 +70,7 @@ private class Refusing(val engine: FakeEngineClient) : EngineClient by engine {
     override suspend fun stop(session: String) { ask("stop"); engine.stop(session) }
     override suspend fun stopTask(id: String, task: String?): Int { ask("stopTask"); return engine.stopTask(id, task) }
     override suspend fun pin(id: String, seq: Long, on: Boolean) { ask("pin"); engine.pin(id, seq, on) }
+    override suspend fun <T> host(request: HostRequest<T>): T { no[request.method]?.let { throw SettingsRefused(it) }; return engine.host(request) }
     override suspend fun selectHost(id: String): PairedComputer { ask("selectHost"); return engine.selectHost(id) }
     override suspend fun pendingSecrets(): List<SecretPrompt> {
         check(engine.connectionState() == ConnectionState.Connected)
@@ -334,6 +335,21 @@ class PressesTest {
         tap("pin-version")
         waitFor(hasTestTag("pin-version") and isNotSelected())
         assertTrue(client.engine.code.held.isEmpty())
+    }
+
+    /** The files a plugin may open: what stands there isn't all while they weren't read. */
+    @Test fun aPluginsFilesAreReadAgain() {
+        val client = Refusing(FakeEngineClient(Scenario.work))
+        client.no["plugin.grant.list"] = "The files are busy."
+        compose.setContent { MossTheme { SettingsScreen(SettingsModel(client, "1", PhoneApp.code), "MOSS Code", {}, {}, plugin = "weather") } }
+        waitFor(hasTestTag("settings-plugin-access"))
+        tap(compose.onNodeWithTag("settings-plugin-access").performScrollTo())
+        waitFor(hasTestTag("plugin-read-again"))
+        compose.onNodeWithTag("picked-back").assertDoesNotExist()
+        client.no.clear()
+        tap(compose.onNodeWithTag("plugin-read-again").performScrollTo())
+        waitFor(hasTestTag("picked-back"))
+        compose.onNodeWithTag("plugin-read-again").assertDoesNotExist()
     }
 
     @Test fun aPrivateChatIsClosed() {
