@@ -11,9 +11,9 @@ final class PhotoKeysUITests: XCTestCase {
     private var screen: CGRect { app.windows.firstMatch.frame }
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
     private var bar: XCUIElement { any("chrome-composer") }
-    /// The message's own field, never the photos' search.
+    /// The message's own field, by its name: the photos under it have a search, and Apple's picker one of its own that isn't shown.
     private var field: XCUIElement {
-        let own = NSPredicate(format: "NOT (label BEGINSWITH 'Search photos') AND NOT (placeholderValue BEGINSWITH 'Search photos')")
+        let own = NSPredicate(format: "label == %@", code ? "Work on Studio" : "Message Ember")
         let high = bar.textViews.matching(own).firstMatch
         return high.exists ? high : bar.textFields.matching(own).firstMatch
     }
@@ -23,7 +23,7 @@ final class PhotoKeysUITests: XCTestCase {
     private func item(_ title: String) -> XCUIElement { app.menuItems[title].exists ? app.menuItems[title] : app.buttons[title] }
     /// The pictures in the message box.
     private var carried: Int { app.buttons.matching(NSPredicate(format: "label == 'Show picture'")).count }
-    private var photos: XCUIElementQuery { card.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo' OR label BEGINSWITH 'Screenshot'")) }
+    private var photos: XCUIElementQuery { card.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")) }
 
     override func setUp() { continueAfterFailure = false }
     override func record(_ issue: XCTIssue) {

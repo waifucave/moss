@@ -119,6 +119,7 @@ struct PhotoPanel: View {
     var body: some View {
         SystemPhotos(picked: picked, ready: $ready, most: most, pick: pick, photo: photo, tint: UIColor(tint), tall: tall, search: words, again: searches > 0)
             .id(searches)
+            .tint(tint)
             .opacity(ready ? 1 : 0).overlay { if !ready { ProgressView() } }
             .animation(motion, value: ready)
             // What is found stands over the keys.
@@ -266,6 +267,9 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                     if deep(p.view) > 2 { break }
                 }
                 try? await Task.sleep(for: .milliseconds(view.again ? 450 : 250))
+                // Told before it had come up it can miss its colour, and shows its checks in the app's own.
+                p?.view.tintColor = nil
+                p?.view.tintColor = view.tint
                 if UserDefaults.standard.bool(forKey: Self.used) {
                     p?.zoomIn()
                     try? await Task.sleep(for: .milliseconds(350))

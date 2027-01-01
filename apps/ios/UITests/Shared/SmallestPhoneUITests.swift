@@ -258,7 +258,9 @@ final class SmallestPhoneUITests: XCTestCase {
         open((code ? ["-screen", "session", "-open", "c2"] : ["-screen", "conversation", "-open", "ember"]) + ["-scenario", "quiet", "-draft", "A short note"])
         let bar = item("chrome-composer")
         XCTAssertTrue(bar.waitForExistence(timeout: 40))
-        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        // By its name: Apple's picker under it has a search field that isn't shown.
+        let own = NSPredicate(format: "label == %@", code ? "Work on Studio" : "Message Ember")
+        let field = bar.textViews.matching(own).firstMatch.exists ? bar.textViews.matching(own).firstMatch : bar.textFields.matching(own).firstMatch
         func stands(_ on: XCUIElement, _ what: String) {
             Thread.sleep(forTimeInterval: 1.5)
             AuditRunner.printScreen("smallest-\(code ? "code" : "moss")-box-\(what)", header: nil)
