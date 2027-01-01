@@ -47,9 +47,10 @@ describe("a plugin's routine trigger", () => {
       "let api;",
       "export function start(a) { api = a; }",
       "export const ping = {",
-      "  arm(args) {",
+      "  async arm(args) {",
       "    console.log(`armed ${args.routine} ${args.type}`);",
-      "    setTimeout(() => { api.routines.say(args.routine, \"ping\", { summary: \"When it pings, told at once\", note: \"It tells by itself.\" }).catch((e) => console.log(`say failed: ${e.message}`)); }, 0);",
+      // (Said while it is still being armed, and the arming itself ends without a word: that takes back nothing.)
+      "    await api.routines.say(args.routine, \"ping\", { summary: \"When it pings, told at once\", note: \"It tells by itself.\" }).catch((e) => console.log(`say failed: ${e.message}`));",
       "    setTimeout(() => { api.routines.say(args.routine, \"schedule\", {}).catch((e) => console.log(`refused: ${e.message}`)); }, 0);",
       "    setTimeout(() => { api.routines.fire(args.routine, \"ping\", `pinged ${args.fields.word}`, { messages: 2, in: \"Ping, #hello\" }).catch((e) => console.log(`fire failed: ${e.message}`)); }, 0);",
       "  },",
