@@ -17,6 +17,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.waifucave.moss.phone.ui.ScrollSteps
 import java.io.File
 import org.junit.Assert.assertTrue
 
@@ -134,7 +135,13 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         return (used(pkg, true).first - from) / (SystemClock.uptimeMillis() - began) * 5_000
     }
 
-    /** A long chat read back with her at its top, a 2D one and a 3D one, beside the same chat without her: the app stays up, its frames take no longer, and she
+    private companion object {
+        const val SWIPES = 12
+        /** So few steps of the list in a swipe say nothing: a phone is known as slow by its fourth late one, and that takes five. Chosen before the first run that counts steps. */
+        const val LEAST = 5
+    }
+
+    /** A long chat read back with her at its top, a 2D one and a 3D one, beside the same chat without her: the app stays up, the chat goes its steps as without her, and she
      *  draws nothing while the chat is away or the app is behind another. What the app takes of the memory is said, for a page of the chat and for all of it.
      *  (The app's own clock runs here, not the rule's: what is measured is how it draws for a person.) */
     @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
@@ -146,19 +153,36 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
         fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
         fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
-        /** How long the app's frames took while the chat is read back: the middle one and the slowest tenth, in ms. */
+        /** What the system counts while the chat is read back: the middle frame's time in ms, and how many there were. It counts the pauses between the swipes too, where she
+         *  herself or the bot's own face brings frames: it is printed and not judged. */
         fun frames(what: String): Pair<Int, Int> {
             shell("dumpsys gfxinfo $pkg reset")
             step("$what: it is read back")
-            back(12)
+            back(SWIPES)
             val said = String(shell("dumpsys gfxinfo $pkg"))
             fun number(words: String) = Regex("$words:?\\s+(\\d+)").find(said)?.groupValues?.get(1)?.toInt() ?: -1
-            val out = number("50th percentile") to number("90th percentile")
-            Log.i("MossE2E", "long chat, $what: ${number("Total frames rendered")} frames, middle ${out.first} ms, slowest tenth ${out.second} ms")
-            assertTrue("$what: the chat didn't move", number("Total frames rendered") > 30)
-            assertTrue("$what: no frame was measured", out.first > 0)
+            return number("50th percentile") to number("Total frames rendered")
+        }
+        /** The steps the chat's list went while `block` runs: from when until when, in ms, each pair of frames after one another between which its position changed. The app has
+         *  to be opened after `ScrollSteps.hears` is set. */
+        val seen = java.util.concurrent.ConcurrentLinkedQueue<Triple<Double, Int, Int>>()
+        fun steps(block: () -> Unit): List<Pair<Double, Double>> {
+            seen.clear(); block()
+            return seen.toList().zipWithNext().filter { (a, b) -> a.second != b.second || a.third != b.third }.map { (a, b) -> a.first to b.first }
+        }
+        fun List<Pair<Double, Double>>.middleStep(): Int = map { (a, b) -> b - a }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2].toInt() }
+        fun List<Pair<Double, Double>>.aSecond(): Int = if (isEmpty()) 0 else (this.size * 1000 / sumOf { (a, b) -> b - a }).toInt()
+        /** From when until when her picture stood in her place since `from`, as the app's log has it. */
+        fun held(from: Long): List<Pair<Long, Long>> {
+            val out = mutableListOf<Pair<Long, Long>>()
+            for ((what, at) in Regex("(her picture stands in|she is drawn again), at (\\d+)").findAll(String(shell("logcat -d -s MossCharacter:I"))).map { it.groupValues[1] to it.groupValues[2].toLong() }) {
+                if (at < from) continue
+                if (what.startsWith("her")) out += at to Long.MAX_VALUE else if (out.isNotEmpty()) out[out.size - 1] = out.last().first to at
+            }
             return out
         }
+        /** When the app found that the frames don't keep up, and had her hold her pose from there on. */
+        fun decided() = Regex("she holds her pose while the chat is scrolled, at (\\d+)").findAll(String(shell("logcat -d -s MossCharacter:I"))).map { it.groupValues[1].toLong() }.lastOrNull()
         fun opened(figure: String?, block: () -> Unit) {
             Runner.json("/character?bot=$bot" + if (figure == null) "" else "&figure=$figure")
             step("the app is opened, ${figure ?: "without her"}")
@@ -201,13 +225,19 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         val scale = String(shell("settings get global animator_duration_scale")).trim()
         try {
             shell("settings put global animator_duration_scale 1")
-            // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
-            val kinds = listOf<Pair<String?, String?>>(null to null, "alpha" to "MOSS", "alpha-vrm" to "MOSS (3D)"); val took = kinds.associateWith { mutableListOf<Int>() }
-            fun called(k: Pair<String?, String?>) = k.second?.let { "$it at the top" } ?: "without her"
-            repeat(3) { for (k in kinds) opened(k.first) { stands(k.second, "before"); took.getValue(k) += frames(called(k)).first; stands(k.second, "read back") } }
-            fun middle(k: Pair<String?, String?>) = took.getValue(k).sorted()[1]
-            for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: the middle frame of three reads back ${took.getValue(k).joinToString()} ms, judged by ${middle(k)} ms")
-            for (k in kinds.drop(1)) assertTrue("${called(k)}: the chat's frames take longer while she draws: $took", middle(k) <= middle(kinds[0]) + 17)
+            // What is judged is judged at the end, all of it: nothing here keeps the memory's part from being measured.
+            val judged = mutableListOf<Pair<String, Boolean>>()
+            ScrollSteps.hears = { at, item, offset -> seen += Triple(at / 1e6, item, offset) }
+            // Where the frames fall behind while the list moves (four late ones, more than a quarter of them), the app has her hold her pose, within the first swipe.
+            opened("alpha") {
+                stands("MOSS", "before the first swipe")
+                val from = SystemClock.uptimeMillis()
+                val went = steps { back(1); SystemClock.sleep(3_000) }
+                val late = went.count { (a, b) -> b - a > 25 }; val over = went.lastOrNull()?.second; val stood = held(from).firstOrNull()?.first; val holds = decided()
+                Log.i("MossE2E", "long chat, the first swipe: $late of ${went.size} steps late, the list stands after ${over?.let { it.toLong() - from }} ms; she holds from ${holds?.let { it - from }} ms on, her picture stands in after ${stood?.let { it - from }} ms")
+                judged += "the first swipe: too few steps to say anything, ${went.size}" to (went.size >= LEAST)
+                judged += "the first swipe: $late of ${went.size} steps came late, and she doesn't hold her pose" to (late < 4 || late * 4 <= went.size || holds != null && over != null && holds <= over)
+            }
             opened(null) {
                 val short = used(pkg, false).second
                 allOfIt()
@@ -232,12 +262,76 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                     stands(says, "back in front")
                     Log.i("MossE2E", "long chat, $says: her page used $front s of processor in 5 s in front, $tab s behind another tab, $behind s behind another app")
-                    assertTrue("$says: she draws in front ($front s)", front > 0.05)
-                    assertTrue("$says: she draws behind another tab ($tab s, $front s in front)", tab < front / 4)
-                    assertTrue("$says: she draws behind another app ($behind s, $front s in front)", behind < front / 4)
+                    judged += "$says: she draws in front ($front s)" to (front > 0.05)
+                    judged += "$says: she draws behind another tab ($tab s, $front s in front)" to (tab < front / 4)
+                    judged += "$says: she draws behind another app ($behind s, $front s in front)" to (behind < front / 4)
                 }
             }
+            // One start differs from another by more than she costs: three of each, by turns, and the middle one of each three is judged.
+            // Each of her twice: as the app has it, where she holds her pose while the chat is scrolled if the frames don't keep up, and moving on all the same.
+            data class Kind(val figure: String?, val says: String?, val on: Boolean = false)
+            val kinds = listOf(Kind(null, null), Kind("alpha", "MOSS"), Kind("alpha", "MOSS", true), Kind("alpha-vrm", "MOSS (3D)"), Kind("alpha-vrm", "MOSS (3D)", true))
+            // The steps the list went: how many, and the middle one's time. Beside them what the system counted over the whole time, which isn't judged.
+            val took = kinds.associateWith { mutableListOf<Int>() }; val drawn = kinds.associateWith { mutableListOf<Int>() }
+            val tookAll = kinds.associateWith { mutableListOf<Int>() }; val drawnAll = kinds.associateWith { mutableListOf<Int>() }
+            fun called(k: Kind) = k.says?.let { "$it at the top" + if (k.on) ", moving on" else "" } ?: "without her"
+            repeat(3) { for (k in kinds) {
+                System.setProperty("moss.character.scrolled", if (k.on) "moves" else "")
+                opened(k.figure) {
+                    stands(k.says, "before")
+                    val from = SystemClock.uptimeMillis(); var all = 0 to 0
+                    val went = steps { all = frames(called(k)) }; val stood = held(from)
+                    val inPicture = went.filter { (a, b) -> stood.any { (since, until) -> a >= since && b <= until } }
+                    took.getValue(k) += went.middleStep(); drawn.getValue(k) += went.size; tookAll.getValue(k) += all.first; drawnAll.getValue(k) += all.second
+                    Log.i("MossE2E", "long chat, ${called(k)}: the list went ${went.size} steps, middle ${went.middleStep()} ms, ${went.aSecond()} a second" +
+                        (if (k.says != null && !k.on) "; ${inPicture.size} of them with her picture in her place, middle ${inPicture.middleStep()} ms, ${inPicture.aSecond()} a second, it came ${stood.size} times" else "") +
+                        " | over the whole time ${all.second} frames, middle ${all.first} ms")
+                    judged += "${called(k)}: too few steps to say anything, ${went.size}" to (went.size >= SWIPES * LEAST)
+                    stands(k.says, "read back")
+                }
+            } }
+            System.clearProperty("moss.character.scrolled")
+            fun middle(k: Kind) = took.getValue(k).sorted()[1]
+            fun pictures(k: Kind) = drawn.getValue(k).sorted()[1]
+            for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: steps ${drawn.getValue(k).joinToString()}, judged by ${pictures(k)}; the middle step ${took.getValue(k).joinToString()} ms, judged by ${middle(k)}" +
+                " | over the whole time ${drawnAll.getValue(k).joinToString()} frames, ${tookAll.getValue(k).joinToString()} ms")
+            // OPEN, to be measured on a real slow phone: what holding her brings. The one run that counted the list's steps (2026-12-31), three reads back of each kind:
+            //   without her 83, 127, 113; the 2D one held 107, 136, 135, moving on 123, 134, 108; the 3D one held 87, 88, 91, moving on 60, 68, 63.
+            // So the chat went further with the 3D one held, and for the 2D one no gain is shown; the app has one rule for both. What these numbers can't carry:
+            //   They are one run on one runner, an emulator without a graphics chip.
+            //   They are steps the app moved the list, not pictures seen on the glass.
+            //   The first swipe tested no hold there (one late step of five): that she holds within a scroll whose frames fall behind is shown by the unit row alone (BotFigureTest).
+            //   The limit on the middle step can hardly be missed: it was 16 ms in all fifteen, the least this display has.
+            // The runs before counted all of the app's frames, those of the pauses between the swipes too, where she herself or the bot's own face moves: they show nothing of this.
+            // Judged is what the app itself does, holding or moving on. That she moves on against the app's choice is only measured, to compare with.
+            for (k in kinds.filter { it.says != null && !it.on }) {
+                judged += "${called(k)}: the chat goes fewer steps: $drawn" to (pictures(k) * 4 >= pictures(kinds[0]) * 3)
+                judged += "${called(k)}: the chat's steps take longer: $took" to (middle(k) <= middle(kinds[0]) + 17)
+            }
+            // With less motion (a phone without animations) she stands still at the top: the edge of her hair beside her face, which a blink and her mouth leave as it
+            // is, is the same picture again and again. (The 3D one: of the 2D one nothing moves by itself but her eyes, her mouth and her shoulders, which the chat's top
+            // doesn't show. That she is told is for her page's own rows.)
+            for ((figure, says) in listOf("alpha-vrm" to "MOSS (3D)")) {
+                fun looked(motion: Int): Boolean {
+                    shell("settings put global animator_duration_scale $motion")
+                    var moves = false
+                    opened(figure) {
+                        stands(says, "animations $motion"); SystemClock.sleep(3_000)
+                        val at = android.graphics.Rect().also { find("her") { n -> n.stateDescription?.toString() == says }.getBoundsInScreen(it) }
+                        fun hair() = ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false).let { Bitmap.createBitmap(it, at.centerX() + at.width() / 3, at.top + at.height() / 10, at.width() / 6, at.height() / 2) }
+                        val first = hair()
+                        repeat(12) { SystemClock.sleep(400); if (!hair().sameAs(first)) moves = true }
+                        Log.i("MossE2E", "long chat, $says, animations $motion: her hair moves: $moves, her page uses ${draws(pkg)} s of processor in 5 s")
+                    }
+                    return moves
+                }
+                judged += "$says: she moves although less motion is asked for" to !looked(0)
+                judged += "$says: this row can't see her move" to looked(1)
+            }
+            val missed = judged.filter { !it.second }.map { it.first }
+            assertTrue("${missed.size} missed:\n${missed.joinToString("\n")}", missed.isEmpty())
         } finally {
+            System.clearProperty("moss.character.scrolled"); ScrollSteps.hears = null
             shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
             Runner.json("/character?bot=$bot")
         }

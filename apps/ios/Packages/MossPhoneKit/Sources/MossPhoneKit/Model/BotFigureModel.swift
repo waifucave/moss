@@ -51,8 +51,9 @@ final class BotFigureModel: NSObject {
         /// Here, but nothing moves now: her picture stands.
         case rests
     }
-    /// What holds her still or away now.
-    struct Rest: Equatable { var hidden = false, saves = false, still = false }
+    /// What holds her still or away now. `calm`: less motion is asked for, so she stands still, and her expression, a slow blink and her mouth stay.
+    /// `still`: nothing at all moves (a test's screen).
+    struct Rest: Equatable { var hidden = false, saves = false, still = false, calm = false }
     private(set) var state = State.none
     private(set) var web: WKWebView?
     /// Whether her page draws nothing now.
@@ -72,6 +73,10 @@ final class BotFigureModel: NSObject {
     @ObservationIgnored var memory: () -> UInt64 = { ProcessInfo.processInfo.physicalMemory }
     @ObservationIgnored private(set) var figure: BotFigure?
     @ObservationIgnored private var rest = Rest()
+    /// What the chat asks for, and whether a page lies over her place.
+    @ObservationIgnored private var asked = Rest()
+    @ObservationIgnored private var covered = false
+    @ObservationIgnored private var places = 0
     @ObservationIgnored private var mood = "idle"
     @ObservationIgnored private var dark = false
     @ObservationIgnored private var job: Task<Void, Never>?
@@ -192,8 +197,9 @@ final class BotFigureModel: NSObject {
         state = .begins
         warned = NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             // Her picture stands until the chat is opened again.
-            MainActor.assumeIsolated { self?.end(.rests) }
+            MainActor.assumeIsolated { steps.notice("the phone is short of memory: her picture stands"); self?.end(.rests) }
         }
+        steps.notice("her page is asked for")
         web.load(URLRequest(url: server.start))
         late = Task { [weak self] in
             // (While nobody sees her the page gets no frames: that time doesn't count against her.)
@@ -220,15 +226,29 @@ final class BotFigureModel: NSObject {
 
     func moves(as mood: String) { guard self.mood != mood else { return }; self.mood = mood; say(["type": "mood", "mood": mood]) }
     func themed(dark: Bool) { guard self.dark != dark else { return }; self.dark = dark; say(["type": "dark", "dark": dark]) }
-    /// Nobody sees her, or nothing is to move: the page stops at the picture she stands in. While power is saved she goes, and her picture stands.
-    func rests(_ rest: Rest) {
+    /// Nobody sees her, or nothing at all is to move: the page stops at the picture she stands in. While power is saved she goes, and her picture stands.
+    func rests(_ rest: Rest) { asked = rest; settles() }
+    /// A page lies over her place, or doesn't any more. Her place says it here itself: a page over the whole screen takes the chat out of its window, and what is in none
+    /// isn't brought up to date, so that a state of the chat's views would tell her too late or not at all.
+    /// (The place she stands in now, `placed`: as the chat's top is made anew the older place leaves its window after the newer one has her, and says it is covered.)
+    func covers(_ covered: Bool, at place: Int) {
+        guard place == places else { return }
+        self.covered = covered
+        settles()
+    }
+    /// She stands in another place from now on, and nothing lies over it that is known.
+    func placed() -> Int { places += 1; covered = false; settles(); return places }
+    private func settles() {
+        var rest = asked
+        rest.hidden = rest.hidden || covered
         guard self.rest != rest else { return }
         let was = self.rest
         self.rest = rest
         let paused = rest.hidden || rest.saves || rest.still
         if self.paused != paused { self.paused = paused; say(["type": "paused", "paused": paused]) }
-        // Where nothing is to move the still picture stands in the panel.
-        if rest.still { small = nil }
+        if was.calm != rest.calm { say(["type": "calm", "calm": rest.calm]) }
+        // Where nothing is to move, or little, the still picture stands in the panel.
+        if rest.still || rest.calm { small = nil }
         if rest.saves, !was.saves { turn += 1; job?.cancel(); if web != nil || state != .none { end(.rests) } }
         if !rest.saves, was.saves { open() }
     }
@@ -252,7 +272,7 @@ final class BotFigureModel: NSObject {
             guard !ready, let server else { return }
             ready = true
             say(["type": "start", "bot": bot.id, "name": figure.name, "src": server.address(of: figure.main), "about": PageRules.json(figure.about) ?? [:],
-                 "language": Locale.current.language.languageCode?.identifier ?? "en", "dark": dark, "mood": mood, "paused": paused])
+                 "language": Locale.current.language.languageCode?.identifier ?? "en", "dark": dark, "mood": mood, "paused": paused, "calm": rest.calm])
             if rows > 0 { say(["type": "small", "on": true]) }
             voice = VoiceLevels.shared.hear { [weak self] session, levels, cut in
                 guard let self, session == self.bot.mainSession, self.state == .stands else { return }
@@ -261,9 +281,9 @@ final class BotFigureModel: NSObject {
         case "stands":
             guard ready else { return }
             late?.cancel()
-            if m["stands"] as? Bool == true { state = .stands; steps.notice("she stands") } else { end(.failed) }
+            if m["stands"] as? Bool == true { state = .stands; steps.notice("she stands") } else { steps.notice("the page can't draw her"); end(.failed) }
         case "small":
-            guard state == .stands, rows > 0, !rest.still, let text = m["picture"] as? String, let picture = BotPortraits.read(text) else { return }
+            guard state == .stands, rows > 0, !rest.still, !rest.calm, let text = m["picture"] as? String, let picture = BotPortraits.read(text) else { return }
             small = picture
             // (What a copy costs, once for each character shown.)
             if copied.count < 30, let took = m["took"] as? Double {
@@ -298,7 +318,7 @@ extension BotFigureModel: WKNavigationDelegate, WKUIDelegate {
     }
     /// The system ended the page (memory, mostly): the face stays until the chat is opened again.
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { steps.notice("the web view's program ended"); end(.failed) }
-    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError error: any Error) { end(.failed) }
+    func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError error: any Error) { steps.notice("her page didn't load"); end(.failed) }
     func webView(_ w: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision { .deny }
 }
 

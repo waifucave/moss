@@ -201,7 +201,8 @@ class MossEndToEndTest {
 
     @Test
     fun pairsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
-        withTimeout(900_000) {
+        // (The long chat, in a run of its own, reads the chat back some twenty times.)
+        withTimeout(if (InstrumentationRegistry.getArguments().getString("longChat") == "true") 1_800_000 else 900_000) {
             val ctx = InstrumentationRegistry.getInstrumentation().targetContext
             // With a bot listed, MOSS asks for the notification permission once (Android 13+, for keeping bots current); the test
             // grants it up front so no system dialog stands over the screen it drives (as MOSS Code's test does).

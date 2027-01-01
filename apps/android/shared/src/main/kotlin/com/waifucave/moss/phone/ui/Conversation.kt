@@ -951,7 +951,7 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null && !threadOpen) BotTop(bot, mood, rememberCharacter(bot, model), { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
+    if (bot != null && !threadOpen) BotTop(bot, mood, rememberCharacter(bot, model).also { HoldsWhileScrolled(it, list) }, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount,
         browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) }, modifier = measureTitle) {
         if (!model.gone && !model.reconnecting) key(model.engine, bot.mainSession) {
             TalkButton(model.engine, bot.mainSession, bot) { voicePanel = it }

@@ -7,6 +7,11 @@ import android.graphics.Paint
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -14,6 +19,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
@@ -165,9 +171,39 @@ class BotFigureTest {
             m.rests(BotFigureModel.Rest())
             assertFalse(m.paused || page.paused || page.last("paused").getBoolean("paused"))
         }
+        // With less motion asked for her page goes on: she stands still in it, and looks as her bot does.
+        m.rests(BotFigureModel.Rest(calm = true))
+        assertTrue(!m.paused && page.last("calm").getBoolean("calm") && m.state == BotFigureModel.State.Stands)
+        m.rests(BotFigureModel.Rest()); assertFalse(page.last("calm").getBoolean("calm"))
+        // The chat is scrolled where the frames don't keep up: she holds her pose, and goes on after, unless something else stops her.
+        fun held(picture: String) = page.says.heard(JSONObject().put("type", "held").put("picture", picture).toString())
+        held("data:image/webp;base64,AAAA"); assertNull("nobody asked for it", m.held)
+        m.holds(true); assertTrue(page.last("hold").getBoolean("on") && !m.paused)
+        for (none in listOf("https://example.com/a.png", "data:image/png;base64," + "A".repeat(70_000))) { held(none); assertNull(m.held) }
+        held("data:image/webp;base64,AAAA"); assertEquals("data:image/webp;base64,AAAA", m.held)
+        m.holds(false); assertTrue(!page.last("hold").getBoolean("on") && m.held == null)
+        // A page comes over the chat while she is held: each says its own, and she goes on only once neither keeps her.
+        m.holds(true); m.rests(BotFigureModel.Rest(hidden = true)); m.holds(false)
+        assertTrue("she goes on under the page", m.paused && page.paused && !page.last("hold").getBoolean("on"))
+        m.rests(BotFigureModel.Rest()); assertTrue("she doesn't go on", !m.paused && !page.paused && m.held == null)
         // And when it is saved again, her page goes: her picture stands.
         m.rests(BotFigureModel.Rest(saves = true))
         assertTrue(m.state == BotFigureModel.State.Rests && page.closed)
+    }
+
+    @Test fun whetherShesHeldWhileTheChatIsScrolledIsForTheFramesToSay() {
+        val every = 1_000_000_000L / 60
+        fun phone(vararg gaps: Double, times: Int = 60): Boolean { val f = ScrollFrames(); var at = 1L; f.begins(); repeat(times) { f.frame(at, every); at += (gaps[it % gaps.size] * every).toLong() }; return f.slow }
+        assertFalse("each frame in its time", phone(1.0))
+        assertFalse("one late now and then", phone(1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 3.0))
+        assertTrue("every second one late", phone(1.0, 2.0))
+        assertTrue("an emulator without a graphics chip", phone(4.0))
+        assertFalse("too few to say", phone(4.0, times = 4))
+        assertTrue("the fourth late one says it", phone(4.0, times = 5))
+        // The time between two scrolls is no late frame.
+        val f = ScrollFrames(); var at = 1L
+        repeat(20) { f.begins(); repeat(4) { f.frame(at, every); at += every }; at += 60 * every }
+        assertFalse(f.slow)
     }
 
     @Test fun whereNothingMovesShesDrawnOnceFirst() = runTest {
@@ -192,6 +228,8 @@ class BotFigureTest {
         assertEquals("data:image/webp;base64,AAAA" to (1.5 to 27), m.small to cost)
         // Nothing is to move: the still picture stands there.
         m.rests(BotFigureModel.Rest(still = true)); assertNull(m.small); copy(); assertNull(m.small)
+        m.rests(BotFigureModel.Rest()); copy(); assertNotNull(m.small)
+        m.rests(BotFigureModel.Rest(calm = true)); assertNull(m.small); copy(); assertNull(m.small)
         m.rests(BotFigureModel.Rest()); copy(); assertNotNull(m.small)
         m.row(false); assertTrue(page.last("small").getBoolean("on"))
         m.row(false); assertFalse(page.last("small").getBoolean("on"))
@@ -309,6 +347,62 @@ class BotFigureInTheAppTest {
     }
     @Test fun sheAndTheComputersCardShareTheChat() = sheAndTheCard()
     @Test @Config(qualifiers = "w320dp-h568dp-xhdpi") fun andOnASmallPhone() = sheAndTheCard()
+
+    /** A page over the whole chat stops her, as it does a bot's own face; one that leaves her in sight doesn't. */
+    @Test fun aPageThatLiesOverHerStopsHer() {
+        compose.mainClock.autoAdvance = false
+        client = FakeEngineClient(Scenario.quiet).also { it.setCharacter(SampleCharacter(), "alpha", null) }
+        val m = BotFigureModel(SampleData.bots.first { it.id == "alpha" }, client, FigureFiles(java.io.File(compose.activity.cacheDir, "covered")), kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate), { false }, WordsDouble(), true) { s, h -> PageDouble(s, h).also(pages::add) }
+        compose.setContent { BotHead(m.bot, FaceMood.idle, 64.dp, m, Modifier) }
+        compose.runOnUiThread { m.open() }
+        compose.waitUntil(20_000) { compose.onAllNodes(isRoot()).fetchSemanticsNodes().isNotEmpty() && pages.isNotEmpty() }
+        compose.runOnUiThread { pages.last().stands() }
+        // (What a change brings goes through the app's main loop, which a test lets run.)
+        fun after(what: () -> Unit): Boolean { compose.runOnUiThread(what); repeat(6) { compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }; return m.paused }
+        val page = android.view.View(compose.activity)
+        assertFalse("seen", after {})
+        assertFalse("a sheet at the foot leaves her in sight", after { FaceCover.lies(page, Rect(0f, 900f, 5_000f, 9_000f)) })
+        assertTrue("under a page over all of it", after { FaceCover.lies(page, Rect(0f, 0f, 5_000f, 9_000f)) })
+        assertFalse("seen again", after { FaceCover.gone(page) })
+        compose.runOnUiThread { m.close() }
+    }
+
+    /** With frames that fall behind she holds within the first scroll, and from then on in every chat from the first moment; where they keep up she never does. */
+    @Test fun framesThatFallBehindHaveHerHoldWithinTheFirstScroll() {
+        compose.mainClock.autoAdvance = false
+        client = FakeEngineClient(Scenario.quiet).also { it.setCharacter(SampleCharacter(), "alpha", null) }
+        fun character(of: String) = BotFigureModel(SampleData.bots.first { it.id == "alpha" }, client, FigureFiles(java.io.File(compose.activity.cacheDir, of)), kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main.immediate), { false }, WordsDouble(), true) { s, h -> PageDouble(s, h).also(pages::add) }
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        var apart = 16L; var at = 1L; var asked = 0
+        val app = ScrollFrames(); val quick = ScrollFrames()
+        val first = character("first"); val second = character("second"); val third = character("third")
+        var shown by mutableStateOf(first to app); var scrolled by mutableStateOf(false)
+        compose.setContent {
+            androidx.compose.foundation.lazy.LazyColumn(state = list) { items(60) { androidx.compose.material3.Text("Line $it") } }
+            androidx.compose.runtime.LaunchedEffect(scrolled) { if (scrolled) list.scroll { kotlinx.coroutines.awaitCancellation() } }
+            HoldsWhileScrolled(shown.first, list, shown.second) { kotlinx.coroutines.delay(apart); asked++; at += apart * 1_000_000; at }
+        }
+        fun goes(ms: Long, what: () -> Unit = {}) { compose.runOnUiThread(what); repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() } }
+        fun stands(m: BotFigureModel, f: ScrollFrames): PageDouble { val before = pages.size; compose.runOnUiThread { shown = m to f; m.open() }; compose.waitUntil(20_000) { goes(100); pages.size > before }; goes(200) { pages.last().stands() }; return pages.last() }
+        fun PageDouble.holds() = told.lastOrNull { it["type"] == "hold" }?.getBoolean("on") == true
+
+        val a = stands(first, app)
+        apart = 48; goes(1_000) { scrolled = true }
+        assertTrue("the frames fall behind, and she doesn't hold within the first scroll", a.holds() && app.slow)
+        goes(400) { scrolled = false }
+        assertFalse("she goes on once it has come to rest", a.holds())
+        // Another chat, though the frames would keep up now: from the first moment, without a look at them.
+        val b = stands(second, app); apart = 16; asked = 0
+        goes(400) { scrolled = true }
+        assertEquals("another chat looks at the frames anew", 0, asked)
+        assertTrue("another chat doesn't have her hold", b.holds())
+        goes(400) { scrolled = false }
+        // The app started anew, and its frames keep up.
+        val c = stands(third, quick)
+        goes(3_000) { scrolled = true }
+        assertTrue("she holds though the frames keep up", asked > 100 && !c.holds() && !quick.slow)
+        compose.runOnUiThread { scrolled = false; listOf(first, second, third).forEach(BotFigureModel::close) }
+    }
 
     @Test fun aBotWithoutOneKeepsItsFace() { open(null); compose.waitForIdle(); assertEquals(1 to 0, count("bot-top-face") to count("bot-character")) }
     @Test fun mobileDataIsAskedOnTheScreen() {
