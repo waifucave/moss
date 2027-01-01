@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mergedProgramOkLines } from "../../packages/plugin-sdk/src/manifest/validate";
-import { previewPhone, previewTablet, COPY_ID, PREVIEW_DEVICE_STEPS, buildCopy, cardLinesOf, cardProblems, expectedCard, layoutProblems, listFolder, PANEL_STATE, onRunner, readManifest, readStamp, showEntries, treeText } from "./preview-device-step";
+import { previewFamilies, previewPhone, previewTablet, COPY_ID, PREVIEW_DEVICE_STEPS, buildCopy, cardLinesOf, cardProblems, expectedCard, layoutProblems, listFolder, PANEL_STATE, onRunner, readManifest, readStamp, showEntries, treeText } from "./preview-device-step";
 
 describe("the preview-device unit's checks", () => {
   test("the hosted unit uses an existing phone first, otherwise the selected Xcode runtime", () => {
@@ -19,6 +19,11 @@ describe("the preview-device unit's checks", () => {
   test("two rows, named for the unit", () => {
     expect(PREVIEW_DEVICE_STEPS).toHaveLength(2);
     for (const s of PREVIEW_DEVICE_STEPS) expect(s).toStartWith("preview-device: ");
+  });
+
+  test("a job of its own checks the device it names, and one that names none checks both", () => {
+    expect([previewFamilies("iPad"), previewFamilies("iPhone"), previewFamilies("")]).toEqual([["iPad"], ["iPhone"], ["iPad", "iPhone"]]);
+    expect(() => previewFamilies("iPod")).toThrow("not iPad or iPhone");
   });
 
   test("the tablet must be stopped on the same runtime as the phone", () => {

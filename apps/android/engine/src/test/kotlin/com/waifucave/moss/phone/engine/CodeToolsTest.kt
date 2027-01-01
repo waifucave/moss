@@ -8,6 +8,54 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeToolsTest {
+    @Test fun refusalsOfChangesKeepTheEnvironmentsWords() = runBlocking {
+        val calls = EngineCalls({ _, _ -> throw EngineRpcError(-32001L, "The folder is read only.") }) { it }
+        suspend fun refused(act: suspend () -> Unit) {
+            try { act(); fail("the change was refused") }
+            catch (e: EnvironmentRefused) { assertEquals("The folder is read only.", e.words) }
+        }
+        refused { calls.saveNote("one", "notes", "a change") }
+        refused { calls.moveToProject("one", null) }
+        refused { calls.tellProject("one", "Please check", "id") }
+        refused { calls.setStyle("one", "plain") }
+        refused { calls.openRun("Studio", "one") }
+        refused { calls.changeFolder("one", "/Users/sam/notes") }
+        refused { calls.switchBranch("one", "main", false) }
+        refused { calls.goBack("one", "point", "now") }
+        refused { calls.createPr("one", null, null, null, false) }
+        refused { calls.openTerminal("one", "Studio", 80, 24) }
+        refused { calls.cloneRepo("Studio", "waifucave/moss") }
+        refused { calls.adopt("one") }
+        refused { calls.stopTask("one", "tests") }
+        refused { calls.clearTasks("one") }
+        refused { calls.pin("one", 3, true) }
+        refused { calls.answerProposal("one", "p", true) }
+        refused { calls.markSeen("one", "notes", "mark", true) }
+        refused { calls.openPage("one", "http://localhost:3000", null) }
+        refused { calls.dismissQuestion("one", 3) }
+        refused { calls.closeTerminal("one", "tab") }
+        refused { calls.stopClone("Studio", "clone") }
+        refused { calls.unlinkPr("one", "https://github.com/waifucave/moss/pull/1") }
+        refused { calls.setCompactAt("one", 32_000) }
+        refused { calls.connectorSignIn("one", "issues") }
+    }
+
+    @Test fun anUpdateThatNeedsAChoiceOrFailedSaysWhy() = runBlocking {
+        var result = """{"updated":[],"offered":[{"id":"notes","to":"2","why":"new"}],"failed":[{"id":"music","to":"","why":"Source unavailable"}]}"""
+        val calls = EngineCalls({ _, _ -> Decode.parse(result) }) { it }
+        assertEquals(listOf(PluginUpgrade("notes", "2", "new"), PluginUpgrade("music", "", "Source unavailable", failed = true)), calls.upgrades())
+        for ((key, why) in listOf("offered" to "Unpin it to update", "failed" to "This version is incomplete")) {
+            result = """{"updated":[{"id":"other"}],"$key":[{"id":"notes","why":"$why"}]}"""
+            try { calls.updatePlugin("notes"); fail("the change was refused") }
+            catch (e: EnvironmentRefused) { assertEquals(why, e.words) }
+        }
+        result = """{"updated":[],"offered":[{"id":"notes","why":"already waiting for your yes on its card"}]}"""
+        assertEquals(PluginResult.Card, calls.updatePlugin("notes"))
+        val refused = EngineCalls({ _, _ -> throw EngineRpcError(-32001L, "This version is fixed.") }) { it }
+        try { refused.pinPlugin("notes", false); fail("the change was refused") }
+        catch (e: EnvironmentRefused) { assertEquals("This version is fixed.", e.words) }
+    }
+
     @Test fun automaticMeansNullAndRestoreUsesThePreview() = runBlocking {
         val calls = EngineCalls({ method, p ->
             when (method) {
@@ -341,6 +389,16 @@ class CodeToolsTest {
         val over = """{"source":"codex","computer":"Studio","plan":"pro","window":"five_hour","usedPercent":80,"resetsAt":6000,"readAt":5000}"""
         assertEquals(PlansRead(listOf(now), listOf(PlanAmount("codex", "pro", "five_hour", 80.0, 6000, 5000)), listOf("antigravity")),
             read(""","last":[$over],"unread":["antigravity"]"""))
+        assertEquals(PlansRead(listOf(now), waits = listOf(PlanWait("claude-code", "Studio", "not-opened"), PlanWait("opencode", "Studio", "slow", 9000))),
+            read(""","waits":[{"source":"claude-code","computer":"Studio","why":"not-opened"},{"source":"opencode","computer":"Studio","why":"slow","nextAt":9000}]"""))
+    }
+
+    @Test fun onlyThePersonsOpeningOfThePlansIsSaid() = runBlocking {
+        val asked = mutableListOf<String>()
+        val calls = EngineCalls({ _, params -> asked += params.toString(); Decode.parse("""{"readings":[]}""") }) { it }
+        calls.plans("Studio", opened = true)
+        calls.plans(null)
+        assertEquals(listOf("""{"computer":"Studio","opened":true}""", "{}"), asked)
     }
 
     @Test fun aModelsUsualSpeedIsRead() = runBlocking {

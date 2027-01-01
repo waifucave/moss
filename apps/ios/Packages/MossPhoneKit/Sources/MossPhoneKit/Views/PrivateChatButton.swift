@@ -17,6 +17,8 @@ struct PrivateChatButton: View {
     @State private var confirm = false
     @State private var closingFailed = false
     @State private var resumed: String?
+    /// Why not, where the environment says it.
+    @State private var why: String?
 
     private func open(_ id: String) {
         let row = SessionRow(id: id, computer: computer, title: phoneText("Private chat"), status: .idle, startedAt: 0, updatedAt: 0, backend: AgentLook.mossCode, chat: true)
@@ -32,7 +34,7 @@ struct PrivateChatButton: View {
                     Task {
                         defer { busy = false }
                         do { open(try await client.beginPrivate(computer: computer, model: nil, effort: nil)) }
-                        catch { failure = true }
+                        catch { why = (error as? EnvironmentRefused)?.words; failure = true }
                     }
                 } label: { MossGlyph(.lock, size: 20).frame(minWidth: 44, minHeight: 44) }
                 .accessibilityLabel(resumed == nil ? phoneText("New private chat") : phoneText("Resume private chat"))
@@ -47,7 +49,7 @@ struct PrivateChatButton: View {
                 if let active, !state.privateChats.contains(active.id) { self.active = nil }
             }
         }
-        .alert("Couldn’t open a private chat", isPresented: $failure) { Button("OK") {} }
+        .alert("Couldn’t open a private chat", isPresented: $failure) { Button("OK") {} } message: { if let why { Text(verbatim: Sealed.visible(why)) } }
         .fullScreenCover(item: $active) { chat in
             NavigationStack {
                 ConversationScreen(model: chat.model, cards: cards)
@@ -65,12 +67,12 @@ struct PrivateChatButton: View {
                             chat.model.stopListening()
                             active = nil
                             resumed = nil
-                        } catch { closingFailed = true }
+                        } catch { why = (error as? EnvironmentRefused)?.words; closingFailed = true }
                     }
                 }.disabled(busy)
                 Button("Cancel", role: .cancel) {}
             } message: { Text("Closing deletes the chat and its files. The same happens if the phone stays disconnected for a minute.") }
-            .alert("Couldn’t confirm the chat was closed", isPresented: $closingFailed) { Button("OK") {} }
+            .alert("Couldn’t confirm the chat was closed", isPresented: $closingFailed) { Button("OK") {} } message: { if let why { Text(verbatim: Sealed.visible(why)) } }
         }
     }
 }

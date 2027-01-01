@@ -21,7 +21,7 @@ export const AGY_TIMEOUT_BACKOFF_MS = 3_600_000;
 
 /** Why a `/usage` run was refused. `guard` means it reached the model loop (a turn, tokens, another command, a
  *  conversation left behind): the caller latches the binary off. Everything else is ordinary, retried after the throttle. */
-export type AgyCliFailure = "guard" | "no-command" | "unverified" | "error" | "no-report" | "no-json" | "timeout" | "spawn-failed" | "too-large" | "not-installed";
+export type AgyCliFailure = "guard" | "no-command" | "unverified" | "error" | "no-report" | "no-json" | "timeout" | "spawn-failed" | "too-large" | "not-opened" | "not-installed";
 
 /** PURE: a group's name, shortly — "Gemini Models" → "Gemini", "Claude and GPT models" → "Claude & GPT"; an unknown
  *  group keeps its name (without a trailing "models"). */
@@ -107,7 +107,7 @@ export function agyJsonOf(lines: readonly string[]): unknown {
 export async function antigravityPlanFromCli(outside: Outside, opts: { timeoutMs?: number; now: () => number }):
   Promise<{ reading?: UsagePlanReading; failure?: AgyCliFailure }> {
   const ran = await runOutside(outside, "agy", [...AGY_USAGE_ARGS], { timeoutMs: opts.timeoutMs ?? AGY_USAGE_TIMEOUT_MS });
-  if (ran.kind === "spawn-failed" || ran.kind === "too-large" || ran.kind === "not-installed") return { failure: ran.kind };
+  if (ran.kind === "spawn-failed" || ran.kind === "too-large" || ran.kind === "not-installed" || ran.kind === "not-opened") return { failure: ran.kind };
   const parsed = agyJsonOf(ran.stdout.split("\n").map((l) => l.trim()).filter((l) => l.length > 0));
   // Positive evidence of a model turn latches whatever the exit; anything else needs a clean exit to be read.
   if (parsed !== undefined) {

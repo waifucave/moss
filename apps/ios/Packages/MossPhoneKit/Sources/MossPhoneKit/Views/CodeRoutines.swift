@@ -42,8 +42,7 @@ struct CodeRoutines: View {
     private func load() async {
         do { found = try await client.codeSchedules(); failed = false }
         catch { failed = !Task.isCancelled }
-        if let rows = try? await client.settingsList(computer: nil),
-           let entries = rows.first(where: { $0.isSelf })?.entries {
+        if let entries = (try? await client.ownSettings())?.entries {
             let names = ["ui.timeZone", "ui.deviceTimeZone"]
             zone = names.compactMap { id -> TimeZone? in
                 guard let value = entries.first(where: { $0.id == id })?.value else { return nil }
@@ -129,7 +128,7 @@ struct ScheduleDetail: View {
                     }
                     pick(session)
                 } else { await load() }
-            } catch { problem = phoneText("Check the routine on its environment before trying again.") }
+            } catch { problem = (error as? EnvironmentRefused)?.words ?? phoneText("Check the routine on its environment before trying again.") }
         }
     }
     private func load() async {

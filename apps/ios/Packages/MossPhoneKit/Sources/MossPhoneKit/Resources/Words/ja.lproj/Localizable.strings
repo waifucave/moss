@@ -90,7 +90,7 @@
 "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。従来のデプロイ（APIバージョンを入力したもの）では使われません。";
 "A copy of another routine" = "他のルーチンのコピー";
 "A copy of it" = "ボットのコピー";
-"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides." = "判断モデルは「安全」か、決められたリスクのどれか1つを選びます。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。確信が持てないときは、チャットモデルが判断します。";
+"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. Without one, or when it isn't sure, the chat model decides." = "判断モデルは「安全」か、決められたリスクのどれか1つを選びます。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。判断モデルがないときや確信が持てないときは、チャットモデルが判断します。";
 "A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作ります。";
 "A message" = "メッセージ";
 "A message can carry {0} files." = "1通に添付できるファイルは{0}個までです。";
@@ -1539,6 +1539,7 @@
 "It needs 3 GB of free space, and there is %lld." = "3 GBの空き容量が必要ですが、残りは%1$lldです。";
 "It reached its spending limit and stopped. Send a message to go on." = "利用額が上限に達したため停止しました。続けるにはメッセージを送信してください。";
 "It runs commands before it is read, which a skill here doesn't." = "読み込み前にコマンドを実行しますが、MOSSのスキルでは実行されません。";
+"It runs text that can't be read here." = "ここでは読めない内容を実行します。";
 "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait." = "見守る価値があることや繰り返す価値があることを、頼まれなくてもルーチンに設定します。オフにすると、頼まれたときだけ設定し、会話中以外に自分で作ったルーチンは一時停止します。";
 "It stopped after too many steps. Send a message to go on." = "手順が多くなりすぎたため停止しました。続けるにはメッセージを送信してください。";
 "It waits for a connection that isn't paid by the amount." = "従量制ではない接続になるまで待っています。";
@@ -4195,6 +4196,11 @@
 "install openh264 for smooth video" = "openh264をインストールすると映像が滑らかになります。";
 "install your system's openh264 package for smooth video" = "お使いのシステムのopenh264パッケージをインストールすると映像が滑らかになります。";
 "just now" = "たった今";
+"macOS asks about {0} before its first start. Open it once on {1}, then its usage shows here." = "macOSは、{0}を初めて起動する前に確認を求めます。{1}で一度開くと、使用量がここに表示されます。";
+"macOS asks about %@ before its first start. Open it once on %@, then its usage shows here." = "macOSは、%1$@を初めて起動する前に確認を求めます。%2$@で一度開くと、使用量がここに表示されます。";
+"macOS asks about %@ before its first start. Open it once on %lld, then its usage shows here." = "macOSは、%1$@を初めて起動する前に確認を求めます。%2$lldで一度開くと、使用量がここに表示されます。";
+"macOS asks about %lld before its first start. Open it once on %@, then its usage shows here." = "macOSは、%1$lldを初めて起動する前に確認を求めます。%2$@で一度開くと、使用量がここに表示されます。";
+"macOS asks about %lld before its first start. Open it once on %lld, then its usage shows here." = "macOSは、%1$lldを初めて起動する前に確認を求めます。%2$lldで一度開くと、使用量がここに表示されます。";
 "macOS asks on {0}. Connect it there: MOSS, Settings, Plugins." = "{0}でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %@. Connect it there: MOSS, Settings, Plugins." = "%1$@でmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
 "macOS asks on %lld. Connect it there: MOSS, Settings, Plugins." = "%1$lldでmacOSが許可を求めます。そちらのMOSSで「設定」→「プラグイン」から接続してください。";
@@ -4427,6 +4433,11 @@
 "{0} didn't get your message. Try it in MOSS." = "{0}にメッセージが届きませんでした。MOSSで試してください。";
 "%@ didn't get your message. Try it in MOSS." = "%1$@にメッセージが届きませんでした。MOSSで試してください。";
 "%lld didn't get your message. Try it in MOSS." = "%1$lldにメッセージが届きませんでした。MOSSで試してください。";
+"{0} didn’t answer in time. MOSS asks it again {1}." = "{0}から時間内に応答がありませんでした。{1}にもう一度問い合わせます。";
+"%@ didn’t answer in time. MOSS asks it again %@." = "%1$@から時間内に応答がありませんでした。%2$@にもう一度問い合わせます。";
+"%@ didn’t answer in time. MOSS asks it again %lld." = "%1$@から時間内に応答がありませんでした。%2$lldにもう一度問い合わせます。";
+"%lld didn’t answer in time. MOSS asks it again %@." = "%1$lldから時間内に応答がありませんでした。%2$@にもう一度問い合わせます。";
+"%lld didn’t answer in time. MOSS asks it again %lld." = "%1$lldから時間内に応答がありませんでした。%2$lldにもう一度問い合わせます。";
 "{0} didn’t answer. You’re on {1} now." = "{0}から応答がなかったため、{1}に切り替えました。";
 "%@ didn’t answer. You’re on %@ now." = "%1$@から応答がなかったため、%2$@に切り替えました。";
 "%@ didn’t answer. You’re on %lld now." = "%1$@から応答がなかったため、%2$lldに切り替えました。";

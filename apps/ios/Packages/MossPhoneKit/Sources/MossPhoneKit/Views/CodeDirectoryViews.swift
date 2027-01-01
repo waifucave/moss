@@ -43,8 +43,17 @@ struct MessageMatches: View {
     let pick: (SessionRow) -> Void
     @State private var found: SessionMatches?
     @State private var searched = ""
+    /// It went unanswered: that is no "nothing found".
+    @State private var failed = false
+    @State private var attempt = 0
+    private struct Ask: Equatable { let words: String, attempt: Int }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if failed {
+                Text("In conversations").font(.headline)
+                Text("Couldn’t load from this environment").font(.subheadline).foregroundStyle(Theme.subtle)
+                Button("Try again") { attempt += 1 }.buttonStyle(.plain).frame(minHeight: 44).accessibilityIdentifier("search-conversations-again")
+            }
             if searched == query, let found {
                 if !found.hits.isEmpty { Text("In conversations").font(.headline) }
                 ForEach(found.hits, id: \.session) { hit in
@@ -71,7 +80,8 @@ struct MessageMatches: View {
             }
         }
         .padding(.horizontal, 24)
-        .task(id: query) {
+        .task(id: Ask(words: query, attempt: attempt)) {
+            failed = false
             let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty, words.utf16.count <= 200 else { return }
             do {
@@ -83,7 +93,7 @@ struct MessageMatches: View {
                     if !got.reading { return }
                     try await Task.sleep(for: .seconds(2))
                 }
-            } catch { if !Task.isCancelled { found = nil } }
+            } catch { if !Task.isCancelled { found = nil; failed = true } }
         }
     }
 }
@@ -237,6 +247,8 @@ struct UsageList: View {
     @State private var own: [String: UsageTotals.Total] = [:]
     @State private var services: [String: [UsageTotals.Total]] = [:]
     @State private var plans: PlanUsage?
+    /// The environments whose plans the person has opened here: reading them again for another period is no new opening.
+    @State private var seen: Set<String> = []
     @Environment(\.nowMs) private var now
     @State private var rows: [CodeUsageRows.Row] = []
     @State private var cursor: String?
@@ -316,7 +328,8 @@ struct UsageList: View {
         .task(id: [computer ?? "", String(days), group.rawValue]) {
             next = nil; cursor = nil; rows = []; amounts = nil; models = nil; plans = nil; names = [:]; own = [:]; services = [:]
             loading = true; failed = false
-            async let p = try? client.planUsage(on: computer)
+            let opening = seen.insert(computer ?? "").inserted
+            async let p = try? client.planUsage(on: computer, opened: opening)
             async let t = try? client.usageTotals(on: computer, from: since, to: until, group: group.rawValue, bot: nil)
             async let m = group == .model ? nil : (try? await client.usageTotals(on: computer, from: since, to: until, group: UsageSplit.model.rawValue, bot: nil))
             async let page = try? client.usageRows(on: computer, from: since, to: until, cursor: nil)

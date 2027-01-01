@@ -148,6 +148,7 @@ import { SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { Projects } from "./projects/service";
 import { CodeRoutines } from "./code-routines/service";
+import { SettingsChangedThere } from "./settings-list/whole";
 import { actHere, KeptThere, KeptTold, ListChanged, SessionLists } from "./sessions/kept-there";
 import { answerMade, Library } from "./sessions/library";
 import { ownFolder } from "./sessions/library/own";
@@ -330,6 +331,8 @@ export interface DaemonPartsInput {
   /** The MOSS server's `core.event` sender: the terminal panel's output (`terminal_output`) goes to the connection
    *  that opened each terminal. Without it, the app's `terminal.*` methods aren't served. */
   coreEvent?: (event: CoreEventInput, opts?: CoreEventOptions) => number;
+  /** Another environment says that its settings changed (settings-list/whole.ts). */
+  settingsChangedThere?: (computer: string) => void;
   /** Whether a window of MOSS Code is connected now (private chats, `deletion/private-chats.ts`). */
   codeWindowOpen?: () => boolean;
   /** Lane RT: the per-program answer keys, for a proof that names its program (`deviceProofVerifier`). */
@@ -1744,11 +1747,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       /** Another program's agent whose conversations MOSS can move. */
       const savedOf = (agent: string): SavedSessions | undefined => (backends().find((b) => b.id === agent) as { saved?: SavedSessions } | undefined)?.saved;
       place = new AnyPlace({
-        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), saved: (agent) => { const b = backends().find((x) => x.id === agent), saved = savedOf(agent); return b === undefined || saved === undefined ? undefined : { saved, installed: async () => (await b.detect()).installed }; }, over: arriving }),
+        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), saved: (agent) => { const b = backends().find((x) => x.id === agent), saved = savedOf(agent); return b === undefined || saved === undefined ? undefined : { saved, installed: async () => (await b.detect({ background: true })).installed }; }, over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
-          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, terminals: (from, raw) => sharedTerminals?.hear(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
+          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, terminals: (from, raw) => sharedTerminals?.hear(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; if (SettingsChangedThere.safeParse(raw).success) { input.settingsChangedThere?.(from); return { ok: true }; } input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host, undefined, true), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => { const kind = side!.host.get(id)?.kind; return (kind === "coding" || kind === "agent") && !side!.host.runsElsewhere(id); } }, raw),
           remove: (id) => side!.deleteKept(id),

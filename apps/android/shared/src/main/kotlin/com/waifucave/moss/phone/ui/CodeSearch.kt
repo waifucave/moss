@@ -120,6 +120,8 @@ internal fun UsagePanel(sessions: SessionsListModel) {
     var days by remember { mutableIntStateOf(7) }
     var measure by remember { mutableStateOf(UsageMeasure.Cost) }
     var group by remember { mutableStateOf(UsageSplit.Source) }
+    // The environments whose plans the person has opened here: reading them again for another period is no new opening.
+    val seen = remember { mutableSetOf<String?>() }
     val hosts = sessions.rows.map { it.computer }.distinct()
     AdvancedChoice(phoneText("Environment"), listOf(phoneText("Linked")) + hosts, hosts.indexOf(host) + 1) { host = hosts.getOrNull(it - 1) }
     AdvancedChoice(phoneText("Period"), UsagePeriod.all.map(UsagePeriod::title), UsagePeriod.all.indexOf(days)) { days = UsagePeriod.all[it] }
@@ -129,7 +131,7 @@ internal fun UsagePanel(sessions: SessionsListModel) {
     key(host, days) {
         val to = remember { now ?: System.currentTimeMillis() }
         val from = UsagePeriod.from(days, to)
-        CodeRead(host, { code.plans(host) }) { plans ->
+        CodeRead(host, { code.plans(host, opened = seen.add(host)) }) { plans ->
             val lines = plans.rows(to)
             if (lines.isNotEmpty() || plans.unread.isNotEmpty()) WorkHeading(phoneText("Plans"))
             if (lines.isEmpty() && plans.unread.isNotEmpty()) CodeNote(phoneText("No plans read yet"))

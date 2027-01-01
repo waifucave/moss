@@ -43,7 +43,7 @@ public final class ConversationModel {
             opens = .version(newID, at: nil, unsent: nil)
         } catch let made as StartedElsewhere { errorText = made.words }
         catch is MayHaveReached { errorText = "Check your session list before trying again. The environment didn’t answer." }
-        catch { errorText = "Couldn’t start a session in this folder." }
+        catch { errorText = (error as? EnvironmentRefused)?.words ?? "Couldn’t start a session in this folder." }
     }
     private var held: [ChatMessage] = [] {
         didSet { if kind != .bot { projected = drawnRows } }
@@ -1077,14 +1077,18 @@ public final class ConversationModel {
             held.removeAll { $0.id == "\(sessionID)#\(m.seq)" }
             draft = draft.isEmpty ? words : words + "\n" + draft
             errorText = m.images + m.files > 0 ? "Its words are back in the box. Add its files again." : nil
-        } catch { errorText = "That message isn't waiting any more." }
+        } catch { errorText = Self.stillWaits(error) }
         refreshBox()
     }
     /// A waiting message goes now: into the running turn, or in its place where the agent takes none.
     public func sendNow(_ m: MessageBox.Waiting) async {
         do { try await client.act(session: sessionID, .sendNow(m.seq)); errorText = nil }
-        catch { errorText = "That message isn't waiting any more." }
+        catch { errorText = Self.stillWaits(error) }
         refreshBox()
+    }
+    /// That it isn't waiting any more is said only where the environment says so: without the link nobody knows.
+    private static func stillWaits(_ error: any Error) -> String {
+        error is MessageNotWaiting ? "That message isn't waiting any more." : (error as? EnvironmentRefused)?.words ?? "That didn't work."
     }
 
     /// One of MOSS's own commands, or a plugin's: it is no message. What is typed stays when it didn't work.
@@ -1122,7 +1126,7 @@ public final class ConversationModel {
             done()
             return true
         } catch {
-            errorText = "/\(command.name) didn't work."
+            errorText = (error as? EnvironmentRefused)?.words ?? "/\(command.name) didn't work."
             return false
         }
     }
@@ -1315,7 +1319,7 @@ public final class ConversationModel {
 
     public func run(_ command: PluginCommand) async {
         if kind == .codingSession { await runPlugin(command.id, words: nil); return }
-        do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = "That didn't work." }
+        do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
     /// The picker can close while Photos is still fetching the chosen picture from iCloud.
     func pickPicture(_ load: () async -> Data?) async {
@@ -1602,6 +1606,6 @@ public final class ConversationModel {
     public func stop() async {
         isInterrupting = true
         defer { isInterrupting = false }
-        do { try await client.stop(session: sessionID) } catch { errorText = "That didn't work." }
+        do { try await client.stop(session: sessionID) } catch { errorText = (error as? EnvironmentRefused)?.words ?? "That didn't work." }
     }
 }

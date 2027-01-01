@@ -75,7 +75,7 @@ struct NewLibraryDocument: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var format = "docx"
-    @State private var failed = false
+    @State private var failure: String?
     @State private var busy = false
 
     var body: some View {
@@ -95,7 +95,7 @@ struct NewLibraryDocument: View {
                 } footer: {
                     Text("The new file is saved in the linked environment’s Library. An existing file keeps its name and contents.")
                 }
-                if failed { Text("The environment didn’t confirm the new file. Check the Library before trying again.") }
+                if let failure { Text(verbatim: failure) }
             }
             .disabled(busy)
             .navigationTitle("New file").navigationBarTitleDisplayMode(.inline)
@@ -108,7 +108,7 @@ struct NewLibraryDocument: View {
                         Task {
                             defer { busy = false }
                             do { finish(try await model.create(name, format: format)) }
-                            catch { failed = true }
+                            catch { failure = (error as? EnvironmentRefused)?.words ?? phoneText("The environment didn’t confirm the new file. Check the Library before trying again.") }
                         }
                     }.disabled(busy || name.utf16.count > 255)
                 }

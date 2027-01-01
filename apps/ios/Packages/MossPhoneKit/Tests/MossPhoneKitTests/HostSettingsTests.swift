@@ -27,6 +27,20 @@ final class HostSettingsTests: XCTestCase {
         }
     }
 
+    func testTheListIsReadAsAnOpenPageOnlyWhileOneIs() async {
+        let client = FakeEngineClient()
+        let model = SettingsModel(client: client, app: .code, version: "1.0 (1)")
+        await model.load()
+        var looks = await client.settingsLooks
+        XCTAssertEqual(looks, 0)
+        model.openPages += 1
+        await model.reloadSettings()
+        model.openPages -= 1
+        await model.reloadSettings()
+        looks = await client.settingsLooks
+        XCTAssertEqual(looks, 1)
+        XCTAssertFalse(model.environments.isEmpty)
+    }
     func testAnOlderMossAndAnotherEnvironmentKeepTheListsOwnTabs() async {
         let (client, model) = await make()
         model.selectedEnvironment = "Laptop"
@@ -95,6 +109,20 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertEqual(host.botName(web().tools[1].rules[0].bot), "Alpha")
         await host.takeBack(server: "web", tool: "WebFetch", bot: "alpha")
         XCTAssertTrue(web().tools[1].rules.isEmpty)
+    }
+
+    /// A list asked for before a change and answered after it doesn't put the old choice back.
+    func testAnAnswerThatComesLateDoesntUndoAChoice() async throws {
+        let (client, model) = await make()
+        let host = model.host
+        await host.loadTools()
+        await client.lateAnswer(to: "tool.permissions")
+        let early = Task { await host.loadTools() }
+        while !(await client.holdsAnswer()) { try await Task.sleep(for: .milliseconds(10)) }
+        await host.setTool(server: "web", tool: "WebFetch", permission: .deny)
+        await client.lateAnswer(to: nil)
+        await early.value
+        XCTAssertEqual(host.tools?.first { $0.server == "web" }?.tools.map(\.permission), [.allow, .deny])
     }
 
     func testAConnectorsToolsStandInTheEnginesTwoGroupsAndAGroupIsSetAtOnce() async throws {

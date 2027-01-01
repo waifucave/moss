@@ -221,8 +221,10 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
     var typing by remember { mutableStateOf(false) }
     var searching by remember(model) { mutableStateOf(false) }
     val actions = model.fanActions
-    val fan = remember(model, actions) { mutableStateOf(ScreenFanPull()) }
-    val edge = remember { ScreenEdge() }
+    // The picture and the session details arrive independently. Learning that Copy is available
+    // must not dismiss a menu just opened on the first frame.
+    val fan = remember(model, actions.isNotEmpty(), model.session?.locked == true) { mutableStateOf(ScreenFanPull()) }
+    val edge = remember(model) { ScreenEdge() }
     val scope = rememberCoroutineScope()
     val paste = pastes(model)
     // A picture came: until then the page is only opening.

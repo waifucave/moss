@@ -434,6 +434,17 @@ class ScreenWatchTest {
         assertEquals(ScreenWatchModel.nothingToPasteWords, r.model.said)
     }
 
+    @Test fun aPullKeepsTheSameChoiceWhenMoreActionsArrive() {
+        val early = ScreenFanAct.entries.filterNot { it == ScreenFanAct.copy || it == ScreenFanAct.paste }
+        val start = Offset(4f, 400f)
+        val point = Offset(115f, 318f)
+        val first = ScreenFanPull().move(start, point, 800f, early)
+        assertEquals(ScreenFanAct.windows, first.aim)
+        val held = first.move(start, point, 800f, ScreenFanAct.entries)
+        assertEquals(first.aim, held.aim)
+        assertNull(held.move(start, start, 800f, ScreenFanAct.entries).released().dragging)
+    }
+
     @Test fun theFanReachesEitherEndEvenWhenTheFingerReturnsToTheEdge() {
         for (y in listOf(0f, 400f, 800f)) {
             for ((dy, end) in listOf(-136f to ScreenFanAct.search, 136f to ScreenFanAct.screenshot)) {

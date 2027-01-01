@@ -2369,7 +2369,7 @@ export interface HoldAwakeOptions {
    *  Leave it out (false) for work held only in the page's memory. */
   survivesQuit?: true;
   /** True while a copy of the work is on this environment and is offered or comes back when the document opens again. MOSS still asks before a close or a quit; when the part's page stops,
-   *  the person isn't told that the work is lost. `"older"`: there is a copy, but the work has gone on without it for a while: MOSS says that the changes are lost when the page stops. Either
+   *  the person isn't told that the work is lost. `"older"`: there is a copy, but the work has gone on without it for a while, or the first one is still to be made: MOSS says that the changes are lost when the page stops. Either
    *  way a panel that the person closes with its changes is told first (`closing`), so that it can let its copy go. */
   kept?: boolean | "older";
 }

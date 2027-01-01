@@ -56,19 +56,22 @@ private fun angle(index: Int, count: Int) =
     if (count < 2) 0f else Math.toRadians(-76.0 + 152.0 * index / (count - 1)).toFloat()
 
 /** In dp from the inside of the system's gesture inset. Once the pull reaches 70 the radius stays fixed. */
-internal data class ScreenFanPull(val middle: Float? = null, val out: Float = 0f, val aim: ScreenFanAct? = null, val stays: Boolean = false) {
+internal data class ScreenFanPull(val middle: Float? = null, val out: Float = 0f, val aim: ScreenFanAct? = null, val stays: Boolean = false,
+                                  val dragging: List<ScreenFanAct>? = null) {
     fun move(start: Offset, at: Offset, height: Float, actions: List<ScreenFanAct>): ScreenFanPull {
         val half = min(height / 2, if (height >= 390) 195f else 165f)
         val center = middle ?: start.y.coerceIn(half, height - half)
         val amount = if (out == 1f) 1f else ((at.x - start.x) / 70).coerceIn(0f, 1f)
         val y = at.y - center
         val direction = atan2(y, at.x)
+        // Keep the same choices under the finger for this pull. On release the page checks the choice is still offered.
+        val choices = dragging ?: actions
         val index = if (amount == 1f && hypot(at.x, y) > 56)
-            actions.indices.minByOrNull { abs(angle(it, actions.size) - direction) } else null
-        return ScreenFanPull(center, amount, index?.let { actions[it] })
+            choices.indices.minByOrNull { abs(angle(it, choices.size) - direction) } else null
+        return ScreenFanPull(center, amount, index?.let { choices[it] }, dragging = choices)
     }
 
-    fun released() = if (aim == null && out > 0.35f) copy(out = 1f, stays = true) else ScreenFanPull()
+    fun released() = if (aim == null && out > 0.35f) copy(out = 1f, stays = true, dragging = null) else ScreenFanPull()
 }
 
 /** Where the menu, all that takes the computer's touches and the computer's picture are on the page. They say so as they are laid out. */
@@ -107,10 +110,10 @@ internal class ScreenEdge {
 @Composable
 internal fun Modifier.screenEdge(edge: ScreenEdge, actions: List<ScreenFanAct>, menu: MutableState<ScreenFanPull>, choose: (ScreenFanAct) -> Unit): Modifier {
     val acts by rememberUpdatedState(actions)
-    val state by rememberUpdatedState(menu)
+    val state = menu
     val current by rememberUpdatedState(choose)
     val haptic = LocalHapticFeedback.current
-    return onGloballyPositioned { edge.page = it }.pointerInput(edge) {
+    return onGloballyPositioned { edge.page = it }.pointerInput(edge, menu) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val fan = edge.place(edge.fan)
@@ -224,10 +227,11 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
                             }
                         }
                     } else {
-                        actions.forEachIndexed { n, action ->
+                        val choices = pull.dragging ?: actions
+                        choices.forEachIndexed { n, action ->
                             val on = pull.aim == action
                             val far = 132 * pull.out + 8
-                            val a = angle(n, actions.size)
+                            val a = angle(n, choices.size)
                             val x = cos(a) * far
                             val y = middle + sin(a) * far
                             val scale by animateFloatAsState(if (on && !still) 1.16f else 1f, spring(), label = "selection")
@@ -242,7 +246,7 @@ internal fun ScreenFan(actions: List<ScreenFanAct>, typing: Boolean, state: Muta
                                 Icon(action.icon(typing).vector, null, Modifier.size(22.dp), tint = if (on) Color.Black else Color.White)
                             }
                             if (on || pull.stays) {
-                                val end = when (n) { 0 -> -1; actions.lastIndex -> 1; else -> 0 }
+                                val end = when (n) { 0 -> -1; choices.lastIndex -> 1; else -> 0 }
                                 val outside = end != 0 && height >= 390
                                 val nameX = if (outside) 10f else if (end == 0) x + 32 else 128f
                                 val nameY = y + end * (if (outside) 43 else 6)

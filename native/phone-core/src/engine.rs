@@ -3586,6 +3586,12 @@ pub async fn settings_list(c: &impl Caller, computer: Option<String>) -> Result<
     settings_list_of(&r)
 }
 
+/// `settings.list` for a page of settings that is open (`look`): the engine then asks the other environments for what their records don't hold, and
+/// says `settings_changed` when it is in. An older engine answers as without it.
+pub async fn settings_look(c: &impl Caller) -> Result<Vec<SettingsComputerList>, CoreError> {
+    settings_list_of(&c.call_json("settings.list", json!({ "look": true })).await?)
+}
+
 /// `settings.choices`: a long choice list (`choicesFrom`) from the environment that owns the entry.
 pub async fn settings_choices(c: &impl Caller, computer: &str, list: &str) -> Result<SettingChoices, CoreError> {
     need_computer(computer)?;

@@ -49,7 +49,8 @@ internal fun PluginCatalogue(code: CodeTools, close: () -> Unit, installed: (Str
                 2 -> CodeRead(revision, { code.upgrades() }) { updates ->
                     if (updates.isEmpty()) CodeNote(phoneText("No updates offered."))
                     updates.forEach { item ->
-                        SheetRow(phoneText("Update {0} to {1}", item.id, item.version), item.note, false, "plugin-update", enabled = !op.busy) {
+                        if (item.failed) CodeNote(Sealed.visible(item.id) + " · " + item.note.ifBlank { phoneText("Update unavailable") })
+                        else SheetRow(phoneText("Update {0} to {1}", item.id, item.version), item.note, false, "plugin-update", enabled = !op.busy) {
                             change { code.updatePlugin(item.id) }
                         }
                     }
@@ -107,7 +108,15 @@ internal fun PluginAccess(model: SettingsModel, plugin: HostPlugin, close: () ->
             }
             if (detail.tools.isNotEmpty()) SheetSection(phoneText("Access")) { detail.tools.forEach { CodeNote(it) } }
             var files by remember { mutableStateOf(emptyList<PickedFile>()) }
-            LaunchedEffect(id, revision) { files = workReply { model.client.host(AccountCalls.pickedFiles(id)) }.orEmpty() }
+            // Not read: what stands here may not be all. (An older environment has none to tell.)
+            var unread by remember { mutableStateOf(false) }
+            LaunchedEffect(id, revision) {
+                unread = try { files = model.client.host(AccountCalls.pickedFiles(id)); false }
+                catch (e: CancellationException) { throw e }
+                catch (_: HostSettingsNotOffered) { false }
+                catch (_: Exception) { true }
+            }
+            if (unread) SheetRow(phoneText("Couldn’t load from this environment"), phoneText("Try again"), false, "plugin-read-again") { revision++ }
             if (files.isNotEmpty()) SheetSection(phoneText("Files it may open")) {
                 files.forEach { file ->
                     CodeNote(file.path + "\n" + if (file.writes) phoneText("To read and change") else phoneText("To read"))

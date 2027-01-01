@@ -475,6 +475,8 @@ class SettingsModel(
     /** What the bot should do, for the Instructions tab of its settings. */
     val instructions = editingBot?.let { BotInstructionsModel(it.id, client, it.computer) }
     private val listener = Listener()
+    /** The pages of settings on the screen that are drawn from this. The Code app follows some settings while none is. */
+    internal var openPages = 0
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
     val host = HostSettingsModel(client, app, there)
     /** The icons of the apps in OpenSky's list. */
@@ -578,7 +580,10 @@ class SettingsModel(
     val shardText: String? get() = (shardEntry?.value as? SettingValue.Text)?.value
     val canSaveShard: Boolean get() = shardOwner?.let { it.online && !it.older } == true && shardEntry?.change == SettingChange.yes
 
+    var shardRefusal by mutableStateOf<String?>(null)
+        private set
     internal suspend fun saveShard(design: ShardDesign, expected: ShardDesign): Boolean {
+        shardRefusal = null
         val owner = shardOwner ?: return false
         if (!canSaveShard || readShard(shardText) != expected) return false
         val wire = design.wire() ?: return false
@@ -588,7 +593,11 @@ class SettingsModel(
             if (shardOwner?.device != owner.device || !isShard(saved) || readShard(text) != design) return false
             replace(saved, owner.computer)
             true
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+        } catch (e: CancellationException) { throw e }
+        catch (e: SettingsRefused) {
+            if (shardOwner?.device == owner.device) shardRefusal = e.words
+            false
+        } catch (_: Exception) { false }
     }
 
     val appSections: List<SettingsSectionGroup>
@@ -648,6 +657,7 @@ class SettingsModel(
 
     private fun resetHostSettings() {
         readNumber++
+        shardRefusal = null
         listRefusal = null
         host.reset()
         listFailed = false
@@ -667,7 +677,7 @@ class SettingsModel(
     suspend fun reloadSettings() {
         val read = ++readNumber
         try {
-            val list = client.settingsList(null)
+            val list = if (openPages > 0) client.settingsLook() else client.settingsList(null)
             if (read != readNumber) return
             olderMoss = false
             listRefusal = null
@@ -728,7 +738,7 @@ class SettingsModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hostError = "Couldn't switch environment."
+            hostError = com.waifucave.moss.phone.ui.switchTrouble(e, id, client, app)
             null
         } finally {
             switchingHost = false

@@ -71,9 +71,9 @@ export function usePage<T>(format: Format<T>, props: Props) {
   const [failed, fails] = useState<string>();
   /** The name of the document's file, once a save found that it isn't there any more. */
   const [gone, setGone] = useState<string>();
-  const holds = dirty && !away;
-  useHoldAwake(holds, { kept: work.kept });
-  useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty: holds, ...(holds && work.kept ? { kept: work.kept } : {}) }); }, [holds, work.kept]);
+  const holds = dirty && !away, kept = work.kept || "older";
+  useHoldAwake(holds, { kept });
+  useEffect(() => { const p = edit.current; p?.onState?.(p.id, { dirty: holds, ...(holds ? { kept } : {}) }); }, [holds, kept]);
   const files = (): FilesApi => {
     if (!api.files) throw new Error(L.files);
     return api.files;

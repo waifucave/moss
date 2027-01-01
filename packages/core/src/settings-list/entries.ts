@@ -96,7 +96,7 @@ export const JOB_MODELS = [
 ] as const;
 
 export const REVIEW_WAY_TITLE = "Command safety check uses";
-export const REVIEW_WAY_HELP = "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides.";
+export const REVIEW_WAY_HELP = "A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. Without one, or when it isn't sure, the chat model decides.";
 export const REVIEW_WAYS: SettingChoice[] = [{ value: "chat", title: "Chat model" }, { value: "decisions", title: "Decision model" }];
 
 export interface SettingsSources {

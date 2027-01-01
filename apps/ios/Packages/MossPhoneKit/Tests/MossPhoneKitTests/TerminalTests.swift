@@ -149,7 +149,7 @@ final class TerminalTests: XCTestCase {
             if fails { throw SessionPanelUnavailable() }
             if paste { pastes.append(text) }
             sent.append(text)
-        }, failed: { failures += 1 })
+        }, failed: { _ in failures += 1 })
         typing.begin()
         for key in "ls -l" { typing.type(String(key)) }
         typing.paste("one\ntwo")
@@ -174,7 +174,7 @@ final class TerminalTests: XCTestCase {
         let tab = try await client.openTerminal("c3", on: "Studio", cols: 60, rows: 12)
         let (first, stream) = try await client.watchTerminal("c3", tab: tab)
         let model = TerminalModel()
-        model.start(.init(cols: 60, rows: 12), write: { try await client.terminalAction("c3", tab: tab, .write($0, paste: $1)) }, failed: { XCTFail("not sent") })
+        model.start(.init(cols: 60, rows: 12), write: { try await client.terminalAction("c3", tab: tab, .write($0, paste: $1)) }, failed: { _ in XCTFail("not sent") })
         model.receive(first)
         let reading = Task { for await part in stream { model.receive(part) } }
         func settle() async throws { await model.settled(); try await Task.sleep(for: .milliseconds(80)) }

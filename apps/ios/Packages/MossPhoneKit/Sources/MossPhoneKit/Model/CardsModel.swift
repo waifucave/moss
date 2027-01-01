@@ -477,7 +477,9 @@ public final class CardsModel {
         switch event {
         case .secretPromptsChanged, .eventsMissed, .connection(.connected):
             if app == .moss { privateEntries.reload() }
-        case .connection, .hostChanged:
+        case .connection:
+            privateEntries.lost()
+        case .hostChanged:
             privateEntries.clear()
         case .cardRequested(let c):
             guard await client.shows(c, in: app) else { break }

@@ -876,6 +876,8 @@ class FakeEngineClient(
     private val hostCards = mutableMapOf<String, HostRequest<*>>()
     /** Tests: an older MOSS that doesn't know what else can start a routine. */
     fun knowsStarts(knows: Boolean) { hostState.knowsStarts = knows }
+    /** Tests: a device of the person's that is off is on. */
+    fun turnOn(device: String) = hostState.turnOn(device)
     /** Tests: a service a routine can wait for is connected, wherever that was done. */
     fun connectService(plugin: String) { hostState.connected += plugin }
     /** Tests: an older MOSS that keeps these pages to its own window. */
@@ -1389,7 +1391,7 @@ class FakeEngineClient(
         if (boxSays == null) throw MessageBoxNotOffered()
         acts.add(act)
         fun leaves(seq: Long, mark: Delivery?): MessageBox.Waiting {
-            val m = waiting[session]?.firstOrNull { it.seq == seq } ?: throw Failure("that message isn't waiting any more")
+            val m = waiting[session]?.firstOrNull { it.seq == seq } ?: throw MessageNotWaiting()
             waiting[session]?.remove(m)
             val id = "$session#$seq"
             if (mark == Delivery.TakenBack) conversations[session]?.removeAll { it.id == id }

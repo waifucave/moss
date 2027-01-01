@@ -206,7 +206,12 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -225,6 +230,15 @@
         ],
         "defaultEffort": "high",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-fable-5.1"
@@ -236,13 +250,36 @@
         },
         "perMessageEffort": {
           "value": {
-            "item": "configuration_update"
+            "beta": "mid-conversation-output-config-2026-07-01"
           },
           "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens (read 2027-01-01), \"Changing Effort Mid-Conversation\", the Messages API's form; \"Models that accept mid-conversation effort changes include Claude Fable 5.2, Claude Fable 5.1, Claude Opus 5\". OpenRouter adds the beta itself; the adapter sends no name.",
           "confidence": "declared",
-          "observedAt": "2027-01-01T00:00:00Z",
-          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens — Mid-conversation effort model list. Chat Completions uses configuration_update.reasoning.effort on a content-less system message before the user. Standard mode only. Claude excludes none."
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
+        "blockBinding": {
+          "value": {
+            "beta": "thinking-binding-controls-2026-08-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/fable-5-1 (read 2027-01-01), \"Prefix-Locked Thinking\": \"set `drop_block` yourself if you want that\". OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/fable-5-1 (read 2027-01-01), \"Ephemeral Mid-Conversation System Messages (Beta)\", on the Messages API; \"The same five changes apply to Claude Fable 5.2\". Anthropic lists the model too (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages). Sonnet 5 has none: OpenRouter counts it in, Anthropic leaves it out. The 5.6 models have none: OpenRouter's pages don't name them.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -356,7 +393,12 @@
         "confidence": "declared",
         "observedAt": "2026-11-24T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -375,6 +417,15 @@
         ],
         "defaultEffort": "high",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-fable-5.2"
@@ -386,13 +437,36 @@
         },
         "perMessageEffort": {
           "value": {
-            "item": "configuration_update"
+            "beta": "mid-conversation-output-config-2026-07-01"
           },
           "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens (read 2027-01-01), \"Changing Effort Mid-Conversation\", the Messages API's form; \"Models that accept mid-conversation effort changes include Claude Fable 5.2, Claude Fable 5.1, Claude Opus 5\". OpenRouter adds the beta itself; the adapter sends no name.",
           "confidence": "declared",
-          "observedAt": "2027-01-01T00:00:00Z",
-          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens — Mid-conversation effort model list. Chat Completions uses configuration_update.reasoning.effort on a content-less system message before the user. Standard mode only. Claude excludes none."
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
+        "blockBinding": {
+          "value": {
+            "beta": "thinking-binding-controls-2026-08-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/fable-5-1 (read 2027-01-01), \"Prefix-Locked Thinking\": \"set `drop_block` yourself if you want that\". OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/fable-5-1 (read 2027-01-01), \"Ephemeral Mid-Conversation System Messages (Beta)\", on the Messages API; \"The same five changes apply to Claude Fable 5.2\". Anthropic lists the model too (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages). Sonnet 5 has none: OpenRouter counts it in, Anthropic leaves it out. The 5.6 models have none: OpenRouter's pages don't name them.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -513,7 +587,11 @@
         "confidence": "declared",
         "observedAt": "2026-10-24T12:56:43Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled+output_config.effort.xhigh",
+        "thinking.type.disabled+output_config.effort.max"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -533,6 +611,15 @@
         ],
         "defaultEffort": "medium",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-haiku-5.5"
@@ -541,7 +628,48 @@
           "sourceRef": "https://openrouter.ai/docs/use-cases/reasoning-tokens (read 2026-10-24), BOTH halves. Own-state acceptance: \"Preserving reasoning\" -- the assistant message's `reasoning_details` are sent back unchanged (\"Pass the full reasoning_details block\"). Why the domain is NARROW: \"the entire sequence of consecutive reasoning blocks must match the outputs generated by the model\", so the state is valid for the model that produced it; the domain is this OpenRouter route alone, never the upstream vendor's own row (a different provider, credential and account).",
           "confidence": "declared",
           "observedAt": "2026-10-24T12:56:43Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "beta": "mid-conversation-output-config-2026-07-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Mid-Conversation Controls\": \"Per-turn effort changes: a system message with `output_config.effort` changes effort for later turns without busting the prompt cache\", on all three models. OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
+        "blockBinding": {
+          "value": {
+            "beta": "thinking-binding-controls-2026-08-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Preserved Thinking\": \"set `drop_block` yourself if you want that\". OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Mid-Conversation Controls\": \"These Messages API controls work on all three models\". Anthropic lists the model too (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages). Sonnet 5 has none: OpenRouter counts it in, Anthropic leaves it out. The 5.6 models have none: OpenRouter's pages don't name them.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationToolChanges": {
+        "value": {
+          "beta": "mid-conversation-tool-changes-2026-07-01"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/opus-5 (read 2027-01-01), \"Mid-Conversation Tool Changes (Beta)\": \"Tool changes are supported on Claude Opus 4.8, Claude Opus 5, Claude Fable 5, and Claude 5.5\". By reference, which more of the providers behind it take than a definition inline. OpenRouter adds the beta itself; the adapter sends no name.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -657,7 +785,11 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled+output_config.effort.xhigh",
+        "thinking.type.disabled+output_config.effort.max"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -677,6 +809,15 @@
         ],
         "defaultEffort": "high",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-opus-5"
@@ -688,13 +829,36 @@
         },
         "perMessageEffort": {
           "value": {
-            "item": "configuration_update"
+            "beta": "mid-conversation-output-config-2026-07-01"
           },
           "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens (read 2027-01-01), \"Changing Effort Mid-Conversation\", the Messages API's form; \"Models that accept mid-conversation effort changes include Claude Fable 5.2, Claude Fable 5.1, Claude Opus 5\". OpenRouter adds the beta itself; the adapter sends no name.",
           "confidence": "declared",
-          "observedAt": "2027-01-01T00:00:00Z",
-          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens — Mid-conversation effort model list. Chat Completions uses configuration_update.reasoning.effort on a content-less system message before the user. Standard mode only. Claude excludes none."
+          "observedAt": "2027-01-01T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/opus-5 (read 2027-01-01): \"place a system message after a user message or tool results, before the next assistant turn\". Anthropic lists the model too (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages). Sonnet 5 has none: OpenRouter counts it in, Anthropic leaves it out. The 5.6 models have none: OpenRouter's pages don't name them.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationToolChanges": {
+        "value": {
+          "beta": "mid-conversation-tool-changes-2026-07-01"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/opus-5 (read 2027-01-01), \"Mid-Conversation Tool Changes (Beta)\": \"Tool changes are supported on Claude Opus 4.8, Claude Opus 5, Claude Fable 5, and Claude 5.5\". By reference, which more of the providers behind it take than a definition inline. OpenRouter adds the beta itself; the adapter sends no name.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -808,7 +972,12 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -827,6 +996,15 @@
         ],
         "defaultEffort": "high",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-opus-5.5"
@@ -835,7 +1013,48 @@
           "sourceRef": "https://openrouter.ai/docs/use-cases/reasoning-tokens (read 2026-10-29), BOTH halves. Own-state acceptance: \"Preserving reasoning\" -- the assistant message's `reasoning_details` are sent back unchanged (\"Pass the full reasoning_details block\"); OpenRouter normalizes every upstream's reasoning into `reasoning_details`, and the adapter's capture and verbatim replay are gated on the OpenRouter connection and this row's continuation alone, not on the upstream. Why the domain is NARROW: \"the entire sequence of consecutive reasoning blocks must match the outputs generated by the model\", so the state is valid for the model that produced it; the domain is this OpenRouter route alone, never the upstream vendor's own row (a different provider, credential and account). Set catalog-wide for every OpenRouter reasoning row on 2026-10-29, the same shape as openrouter/openai/gpt-6.1-sol; documented, not live-probed per upstream.",
           "confidence": "declared",
           "observedAt": "2026-10-29T18:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "beta": "mid-conversation-output-config-2026-07-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Mid-Conversation Controls\": \"Per-turn effort changes: a system message with `output_config.effort` changes effort for later turns without busting the prompt cache\", on all three models. OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
+        "blockBinding": {
+          "value": {
+            "beta": "thinking-binding-controls-2026-08-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Preserved Thinking\": \"set `drop_block` yourself if you want that\". OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Mid-Conversation Controls\": \"These Messages API controls work on all three models\". Anthropic lists the model too (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages). Sonnet 5 has none: OpenRouter counts it in, Anthropic leaves it out. The 5.6 models have none: OpenRouter's pages don't name them.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationToolChanges": {
+        "value": {
+          "beta": "mid-conversation-tool-changes-2026-07-01"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/opus-5 (read 2027-01-01), \"Mid-Conversation Tool Changes (Beta)\": \"Tool changes are supported on Claude Opus 4.8, Claude Opus 5, Claude Fable 5, and Claude 5.5\". By reference, which more of the providers behind it take than a definition inline. OpenRouter adds the beta itself; the adapter sends no name.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -949,7 +1168,12 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -968,6 +1192,15 @@
         ],
         "defaultEffort": "medium",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-opus-5.6"
@@ -977,6 +1210,13 @@
           "confidence": "declared",
           "observedAt": "2026-12-23T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -1090,7 +1330,9 @@
         "confidence": "declared",
         "observedAt": "2026-09-27T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -1110,6 +1352,15 @@
         ],
         "defaultEffort": "high",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-sonnet-5"
@@ -1119,6 +1370,13 @@
           "confidence": "declared",
           "observedAt": "2026-10-29T18:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -1232,7 +1490,12 @@
         "confidence": "declared",
         "observedAt": "2026-09-29T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -1251,6 +1514,15 @@
         ],
         "defaultEffort": "high",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-sonnet-5.5"
@@ -1259,7 +1531,48 @@
           "sourceRef": "https://openrouter.ai/docs/use-cases/reasoning-tokens (read 2026-10-24), BOTH halves. Own-state acceptance: \"Preserving reasoning\" -- the assistant message's `reasoning_details` are sent back unchanged (\"Pass the full reasoning_details block\"). Why the domain is NARROW: \"the entire sequence of consecutive reasoning blocks must match the outputs generated by the model\", so the state is valid for the model that produced it; the domain is this OpenRouter route alone, never the upstream vendor's own row (a different provider, credential and account).",
           "confidence": "declared",
           "observedAt": "2026-10-24T12:56:43Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "beta": "mid-conversation-output-config-2026-07-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Mid-Conversation Controls\": \"Per-turn effort changes: a system message with `output_config.effort` changes effort for later turns without busting the prompt cache\", on all three models. OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
+        "blockBinding": {
+          "value": {
+            "beta": "thinking-binding-controls-2026-08-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Preserved Thinking\": \"set `drop_block` yourself if you want that\". OpenRouter adds the beta itself; the adapter sends no name.",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01), \"Mid-Conversation Controls\": \"These Messages API controls work on all three models\". Anthropic lists the model too (https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages). Sonnet 5 has none: OpenRouter counts it in, Anthropic leaves it out. The 5.6 models have none: OpenRouter's pages don't name them.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
+      },
+      "midConversationToolChanges": {
+        "value": {
+          "beta": "mid-conversation-tool-changes-2026-07-01"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/opus-5 (read 2027-01-01), \"Mid-Conversation Tool Changes (Beta)\": \"Tool changes are supported on Claude Opus 4.8, Claude Opus 5, Claude Fable 5, and Claude 5.5\". By reference, which more of the providers behind it take than a definition inline. OpenRouter adds the beta itself; the adapter sends no name.",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {
@@ -1373,7 +1686,12 @@
         "confidence": "declared",
         "observedAt": "2026-12-23T00:00:00Z"
       },
-      "unsupportedParameters": [],
+      "unsupportedParameters": [
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -1392,6 +1710,15 @@
         ],
         "defaultEffort": "medium",
         "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://openrouter.ai/docs/guides/best-practices/reasoning-tokens and https://openrouter.ai/docs/cookbook/evaluate-and-optimize/model-migrations/claude-5-5 (read 2027-01-01): on the Messages API the effort is `output_config.effort`, \"Claude receives both fields unchanged\" with adaptive thinking",
+          "confidence": "declared",
+          "observedAt": "2027-01-01T00:00:00Z"
+        },
         "continuationDomain": {
           "value": [
             "openrouter/anthropic/claude-sonnet-5.6"
@@ -1401,6 +1728,13 @@
           "confidence": "declared",
           "observedAt": "2026-12-23T00:00:00Z"
         }
+      },
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://openrouter.ai/docs/guides/features/server-tools/tool-search (read 2027-01-01), \"Client-Side Tool Search\": on the Messages API `tools[].defer_loading` is \"passed through, including `tool_reference` blocks in tool results\" to \"endpoints that defer natively\": \"Anthropic models on Anthropic, Vertex, Azure Foundry and Claude Platform on AWS\"",
+        "confidence": "declared",
+        "observedAt": "2027-01-01T00:00:00Z"
       },
       "pricing": {
         "value": {

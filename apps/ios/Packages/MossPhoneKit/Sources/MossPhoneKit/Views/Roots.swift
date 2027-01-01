@@ -42,12 +42,16 @@ public struct AppLaunch {
     public init(screen: Screen = .home, scenario: FakeEngineClient.Scenario = .idle) { self.screen = screen; self.scenario = scenario }
     var sharedPhone = false
     var unpaired: Bool { scenario == .unpaired }
+    var answersNotifications: Bool { pressed != nil }
     /// Pictures: the side chat to show over its session.
     var sideChat: String?
+    /// A notification was pressed: the environment and the bot or the session it is of (`-pressedNotification workstation|cedar`).
+    var pressed: [String]?
     #else
     // A Release build has no fake and no scenario: it runs on the engine it was given.
     public init(screen: Screen = .home) { self.screen = screen }
     var unpaired: Bool { false }
+    var answersNotifications: Bool { false }
     #endif
 
     public static func fromProcess(_ args: [String] = ProcessInfo.processInfo.arguments) -> AppLaunch {
@@ -165,6 +169,7 @@ public struct AppLaunch {
             default: break
             }
         }
+        if let i = args.firstIndex(of: "-pressedNotification"), i + 1 < args.count { l.pressed = args[i + 1].split(separator: "|").map(String.init) }
         l.startNew = args.contains("-startNew")
         l.confirmUnpair = args.contains("-confirmUnpair")
         l.scrollTop = args.contains("-scrollTop")
@@ -472,7 +477,8 @@ public struct MossRoot: View {
         case .bot(let id, let host):
             guard var on = paired else { return false }
             if let host, host != on.id {
-                guard let other = try? await client.selectHost(id: host) else { doors.note = phoneText("That environment isn't paired with this phone any more."); return true }
+                let other: PairedComputer
+                do { other = try await client.selectHost(id: host) } catch { doors.note = await HostSwitch.words(for: error, to: host, client, app: .moss); return true }
                 switchToHost(other)
                 on = other
             } else if bots.loaded, !bots.loadFailed, !bots.rows.contains(where: { $0.id == id }) {
@@ -788,14 +794,15 @@ public struct MossRoot: View {
                 }
             }
         }
-        .task(id: checked ? AlertDestination.shared.route?.id : nil) {
-            guard keeps, checked, let route = AlertDestination.shared.route,
-                  let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
+        .task(id: checked ? AlertDestination.shared.look(bots.connection) : nil) {
+            let alerts = AlertDestination.shared
+            guard keeps || launch.answersNotifications, checked, let route = alerts.route, let host = await alerts.host(of: route, client, app: .moss), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false
             showCards = false
             showNotices = false
-            if let id = route.bot, let bot = try? await client.bots().first(where: { $0.id == id }), !Task.isCancelled {
+            if let id = route.bot {
+                guard let bot = await alerts.find(for: route, client, gone: "That bot isn't there any more.", { try await client.bots().first { $0.id == id } }) else { return }
                 botTab = .chat
                 showSearch = false
                 settingsBot = nil; lookBot = nil
@@ -803,10 +810,11 @@ public struct MossRoot: View {
                 select(bot, on: host)
             }
             if let card = route.card, !Task.isCancelled { looseCard = card; showCards = true }
-            if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
+            if !Task.isCancelled { alerts.done(route) }
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if let pressed = launch.pressed { AlertDestination.shared.open(host: pressed[0], bot: pressed[1], session: nil) }
             if launch.handedFile {
                 let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
                 try? Data("Milk, eggs, bread".utf8).write(to: file)
@@ -978,7 +986,7 @@ public struct MossCodeRoot: View {
         if launch.screen == .environments, let id = launch.openID { _newSession.wrappedValue.environment = id }
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
-        _hostsRail = State(initialValue: HostsRailModel(client: c))
+        _hostsRail = State(initialValue: HostsRailModel(client: c, app: .code))
         _pages = State(initialValue: CodePageSelection(opens: launch.panels))
         if [.session, .barIcons, .barEdit].contains(launch.screen), var s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
             #if DEBUG
@@ -1242,7 +1250,8 @@ public struct MossCodeRoot: View {
         switch door {
         case .session(let id, let host):
             if let host, host != paired.id {
-                guard let other = try? await client.selectHost(id: host) else { doors.note = phoneText("That environment isn't paired with this phone any more."); return true }
+                let other: PairedComputer
+                do { other = try await client.selectHost(id: host) } catch { doors.note = await HostSwitch.words(for: error, to: host, client, app: .code); return true }
                 // Its sessions are read first; then this is asked again.
                 switchToHost(other)
                 return false
@@ -1418,10 +1427,10 @@ public struct MossCodeRoot: View {
                 .fullScreenCover(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
-                    environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }
+                    environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client, app: .code) { switchToHost($0) }
                 }
                 .environment(\.openEnvironmentScreen, { name in
-                    environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
+                    environmentScreen = EnvironmentScreenModel(name: name, client: client, app: .code) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
@@ -1550,14 +1559,15 @@ public struct MossCodeRoot: View {
             await sessions.load()
             if let row = sessions.sessions.first(where: { $0.id == window }) { openRow(row) }
         }
-        .task(id: checked && leads ? AlertDestination.shared.route?.id : nil) {
-            guard keeps, checked, leads, let route = AlertDestination.shared.route,
-                  let host = try? await client.selectHost(id: route.host), !Task.isCancelled else { return }
+        .task(id: checked && leads ? AlertDestination.shared.look(sessions.connection) : nil) {
+            let alerts = AlertDestination.shared
+            guard keeps || launch.answersNotifications, checked, leads, let route = alerts.route, let host = await alerts.host(of: route, client, app: .code), !Task.isCancelled else { return }
             switchToHost(host)
             showSettings = false
             showCards = false
             showNotices = false
-            if let id = route.session, let row = try? await client.sessions().first(where: { $0.id == id }), !Task.isCancelled {
+            if let id = route.session {
+                guard let row = await alerts.find(for: route, client, gone: "That session isn't there any more.", { try await client.sessions().first { $0.id == id } }) else { return }
                 showNew = false
                 // A side chat opens over the session it stands beside.
                 if let of = row.sideOf {
@@ -1566,10 +1576,11 @@ public struct MossCodeRoot: View {
                 } else { openRow(row) }
             }
             if let card = route.card, !Task.isCancelled { looseCard = card; showCards = true }
-            if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
+            if !Task.isCancelled { alerts.done(route) }
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if let pressed = launch.pressed { AlertDestination.shared.open(host: pressed[0], bot: nil, session: pressed[1]) }
             if ProcessInfo.processInfo.arguments.contains("-newSessionDoor") { PhoneDoors.shared.open(.newSession(words: "")) }
             if launch.handedFile {
                 let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")

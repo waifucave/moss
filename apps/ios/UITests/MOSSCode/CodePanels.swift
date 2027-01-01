@@ -13,8 +13,8 @@ struct CodePanels {
         XCTAssertTrue(app.buttons["view-live-output"].firstMatch.waitForExistence(timeout: 40))
         menu.tap()
         let rows = app.descendants(matching: .any)["session-menu"].firstMatch
-        // The files stand in the menu itself, the other panels behind its last row.
-        for name in panel == "Files" ? [panel] : ["More", panel] {
+        // The files and the changes stand in the menu itself, the other panels behind its last row.
+        for name in ["Files", "Changes"].contains(panel) ? [panel] : ["More", panel] {
             let line = rows.buttons[name].firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10), name)
             Thread.sleep(forTimeInterval: 0.8)

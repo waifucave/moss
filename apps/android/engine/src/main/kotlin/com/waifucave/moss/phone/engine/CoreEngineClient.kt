@@ -128,7 +128,7 @@ class CoreEngineClient(
         if (!inFront || link.state() != LinkState.UP || "settings.list" !in link.features()) return
         try {
             val zone = SettingValue.Text(java.util.TimeZone.getDefault().id)
-            val own = link.settingsList(null).map(Typed::settingsComputerList).firstOrNull { it.isSelf } ?: return
+            val own = ownList(link) ?: return
             val row = own.entries.firstOrNull { it.id == "ui.deviceTimeZone" } ?: return
             if (inFront && row.value != zone && lock.withLock { conn === link }) {
                 link.settingsSet(own.computer, row.id, Typed.coreSettingValue(zone), false)
@@ -1496,7 +1496,7 @@ class CoreEngineClient(
 
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
     override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
-    override suspend fun noticesDismiss(id: String?): Unit = io { c().noticesDismiss(id); Unit }
+    override suspend fun noticesDismiss(id: String?): Unit = io { editing { c().noticesDismiss(id) }; Unit }
 
     // The one settings list (`settings.list`, `settings.choices`, `settings.set`)
 
@@ -1512,6 +1512,28 @@ class CoreEngineClient(
         val conn = c()
         if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
         settingsMapped { conn.settingsList(computer).map(Typed::settingsComputerList) }
+    }
+
+    override suspend fun settingsLook(): List<SettingsComputerList> = io {
+        val conn = c()
+        if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
+        settingsMapped { conn.settingsLook().map(Typed::settingsComputerList) }
+    }
+
+    override suspend fun ownSettings(): SettingsComputerList? = io {
+        val conn = c()
+        if (conn.state() == LinkState.UP && "settings.list" !in conn.features()) throw SettingsNotOffered()
+        settingsMapped { ownList(conn) }
+    }
+
+    /** What the environment of a link calls itself, once its list said so. */
+    @Volatile private var ownName: Pair<Connection, String>? = null
+    /** Its list alone: asked for by its name, and by none where that isn't known or isn't its name any more. */
+    private suspend fun ownList(link: Connection): SettingsComputerList? {
+        suspend fun read(name: String?) = link.settingsList(name).map(Typed::settingsComputerList).firstOrNull { it.isSelf }
+        val name = ownName?.takeIf { it.first === link }?.second
+        if (name != null) try { read(name)?.let { return it } } catch (e: CoreException.Rpc) { /* It was given another name. */ }
+        return read(null)?.also { ownName = link to it.computer }
     }
 
     override suspend fun settingsChoices(computer: String, list: String): SettingChoices = io {
@@ -1562,7 +1584,8 @@ class CoreEngineClient(
 
     override suspend fun pendingSecrets(): List<SecretPrompt> = io {
         if (app != PhoneApp.moss) return@io emptyList()
-        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: return@io emptyList()
+        // (Nobody to ask isn't the same as nothing waiting.)
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw IllegalStateException("not connected")
         val gen = generation
         val ticket = synchronized(this) { ++promptRevision }
         val prompts = link.secretPending().map { SecretPrompt(it.request, it.bot, it.name, it.purpose, it.replacing, gen) }
@@ -1686,7 +1709,7 @@ class CoreEngineClient(
     override suspend fun act(session: String, act: BoxAct): String? = io {
         when (act) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
-            BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
+            BoxAct.Compact -> editing { try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null } }
             // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
             BoxAct.SideChat, is BoxAct.Anew, is BoxAct.Branch -> {
                 suspend fun beside() = sessions().filter { when (act) {
@@ -1702,11 +1725,17 @@ class CoreEngineClient(
             is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
                 catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }
                 catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(e.words) }
-            else -> boxed { calls.act(session, act) }
+            is BoxAct.TakeBack, is BoxAct.SendNow -> try { boxed { calls.act(session, act) } } catch (e: EngineRpcError) {
+                throw when {
+                    "isn't waiting any more" in e.words -> MessageNotWaiting()
+                    e.words.isBlank() || e.code == -32603L -> e
+                    else -> EnvironmentRefused(visibleText(e.words, true))
+                }
+            }
         }
     }
 
-    override suspend fun stop(session: String): Unit = io { c().stop(session) }
+    override suspend fun stop(session: String): Unit = io { editing { c().stop(session) } }
 
     // Cards
 
@@ -1945,7 +1974,7 @@ class CoreEngineClient(
         }
     }
 
-    override suspend fun runCommand(session: String, command: String): Unit = io { c().runCommand(command) }
+    override suspend fun runCommand(session: String, command: String): Unit = io { editing { c().runCommand(command) } }
 
     /** The newest open question (`session.openQuestions`, through the core's `open_questions`, in the order asked). */
     override suspend fun pendingQuestion(session: String): AskQuestion? = io { c().openQuestions(session).lastOrNull()?.let(Typed::question) }

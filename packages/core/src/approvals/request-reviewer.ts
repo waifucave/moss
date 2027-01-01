@@ -5,9 +5,12 @@
 //
 // It is shown what the card shows, never more: a command as a command, a change as its paths, a fetch or another tool
 // as a short line. `safe` only on its own safe verdict; `risky` on unsafe; `unavailable` (so a card, as before) with
-// no reviewer, no model that can run, or any failure: it fails closed. Why it is risky goes with the answer, for the card alone.
+// no reviewer, no model that can run, or any failure: it fails closed. A command that runs text nobody can read in it
+// (`agent/review-unreadable.ts`) is risky by rule, before any of that. Why it is risky goes with the answer, for the card alone.
 import type { ApprovalRequest, Reviewer } from "../contracts/approval-broker";
 import type { ReviewInput } from "../agent/reviewer";
+import { UNREADABLE_SAYS } from "../agent/review-risks";
+import { runsUnreadable } from "../agent/review-unreadable";
 import type { SafetyReviewer } from "../computers/node-parts";
 import { plainOf } from "./strings";
 import { PRICE, PRICE_UNKNOWN } from "../runtime-sdk/turn-loop/plugin-extras";
@@ -87,6 +90,9 @@ function inputOf(req: ApprovalRequest, rules: readonly string[]): ReviewInput {
 /** The broker's reviewer over the daemon's `SafetyReviewer` (none: always `unavailable`). */
 export function requestReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void, rules: () => readonly string[] = () => [], asked: (req: ApprovalRequest) => string | undefined = () => undefined): Reviewer {
   return async (req) => {
+    // What it runs can't be read by anybody: the person's to answer, and no model is asked.
+    const act = inputOf(req, []);
+    if ("command" in act && runsUnreadable(act.command)) return { verdict: "risky", why: UNREADABLE_SAYS, own: true };
     if (reviewer === undefined) return "unavailable";
     try {
       let kept: readonly string[] = [];

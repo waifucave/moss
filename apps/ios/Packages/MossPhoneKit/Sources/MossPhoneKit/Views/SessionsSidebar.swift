@@ -195,7 +195,7 @@ struct SessionsSidebar: View {
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
+                        } label: { BarMenuSign(words: phoneText("Session list actions"), sign: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }

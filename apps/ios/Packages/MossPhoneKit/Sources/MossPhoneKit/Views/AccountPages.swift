@@ -26,6 +26,7 @@ struct AccountTab: View {
                     }
                     if waits { HostNote(text: phoneText("Finish signing in in the browser on {0}.", model.selectedList?.computer ?? phoneText("your environment"))) }
                 } else { FadingDetailRow(label: phoneText("Account"), value: "") }
+                ReadAgain(words: host.readNotes[row]) { await host.loadAccount(environment) }
                 HostNote(text: host.notes[row])
             } footer: {
                 if host.accounts[environment]?.signedIn == false { Text(phoneText("Signing in links your environments and phone.")).foregroundStyle(Theme.subtle).cardNote() }

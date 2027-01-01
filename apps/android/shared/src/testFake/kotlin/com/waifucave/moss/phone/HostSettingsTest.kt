@@ -332,6 +332,64 @@ class HostSettingsTest {
     }
     private fun press(vararg tags: String) = tags.forEach { compose.onNodeWithTag(it).performScrollTo().performClick(); compose.waitForIdle() }
 
+    private fun missingList(method: String) {
+        val engine = FakeEngineClient(Scenario.quiet)
+        var first = true
+        val client = object : EngineClient by engine {
+            override suspend fun <T> host(request: HostRequest<T>): T {
+                if (first && request.method == method && (method != "plugin.auth.list" || request.params.optString("id") == "moss/model-mistral")) {
+                    first = false
+                    throw SettingsRefused("That list is busy.")
+                }
+                return engine.host(request)
+            }
+        }
+        val model = SettingsModel(client, "1")
+        compose.setContent { MossTheme { SettingsScreen(model, "MOSS", {}, {}) } }
+        compose.waitForIdle()
+    }
+
+    @Test fun aPartialListKeepsTheRowsItHasAndCanBeReadAgain() {
+        missingList("plugin.auth.list")
+        press("settings-tab-keys", "settings-add-provider")
+        compose.onNodeWithText("That list is busy.").assertExists()
+        compose.onNodeWithTag("settings-provider-moss/model-mistral#0").assertDoesNotExist()
+        press("settings-read-again")
+        compose.onNodeWithTag("settings-provider-moss/model-mistral#0").assertExists()
+        compose.onNodeWithText("That list is busy.").assertDoesNotExist()
+    }
+
+    /** A list asked for before a change and answered after it doesn't put the old choice back. */
+    @Test fun anAnswerThatComesLateDoesntUndoAChoice() = runTest {
+        val engine = FakeEngineClient(Scenario.quiet)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var late = false
+        val client = object : EngineClient by engine {
+            override suspend fun <T> host(request: HostRequest<T>): T {
+                val answer = engine.host(request)
+                if (late && request.method == "tool.permissions") { late = false; gate.await() }
+                return answer
+            }
+        }
+        val host = HostSettingsModel(client, PhoneApp.moss)
+        late = true
+        val early = launch { host.loadTools() }
+        testScheduler.runCurrent()
+        assertFalse("its answer is on the way", late)
+        host.setTool("web", "WebFetch", ToolPermission.deny)
+        gate.complete(Unit)
+        early.join()
+        assertEquals(ToolPermission.deny, host.tools!!.first { it.server == "web" }.tools.first { it.name == "WebFetch" }.permission)
+    }
+
+    @Test fun toolsCanBeReadAgainAfterARefusal() {
+        missingList("tool.permissions")
+        press("settings-tab-tools")
+        compose.onNodeWithText("That list is busy.").assertExists()
+        press("settings-read-again")
+        compose.onNodeWithTag("settings-tools-web").assertExists()
+    }
+
     @Test fun removingAPluginShowsTheEnginesOneCardOverSettings() {
         show()
         press("settings-tab-plugins", "settings-plugin-weather", "settings-plugin-remove")

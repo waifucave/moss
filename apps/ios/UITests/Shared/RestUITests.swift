@@ -53,6 +53,26 @@ final class RestUITests: XCTestCase {
             app.terminate()
         }
     }
+    /// The list's menu comes to rest while it stands open, and the page under it once it is closed. (One that never does is waited for 60 s each time.)
+    func testTheListsMenuComesToRest() throws {
+        try XCTSkipUnless(code, "the list of sessions: MOSS Code has it")
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "sessions", "-scenario", "quiet", "-stillMotion"]
+        app.launch()
+        let open = app.buttons["sessions-more"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 40))
+        XCTAssertEqual(open.label, "Session list actions")
+        let began = Date()
+        open.tap()
+        XCTAssertTrue(app.buttons["Settings"].firstMatch.waitForExistence(timeout: 10))
+        let opened = Date().timeIntervalSince(began)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
+        _ = open.exists
+        let closed = Date().timeIntervalSince(began) - opened
+        print("IW REST menu of the list: open \(String(format: "%.1f", opened)) s, closed \(String(format: "%.1f", closed)) s, button \(open.frame)")
+        XCTAssertLessThan(opened, 45, "it never rested while the menu was open")
+        XCTAssertLessThan(closed, 45, "it never rested after the menu was closed")
+    }
     func testTheList() throws {
         try XCTSkipUnless(code, "the list of sessions: MOSS Code has it")
         rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more")

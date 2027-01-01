@@ -17,6 +17,8 @@ const STOPS = "It could stop programs that are running.";
 const APPS = "It could act through your other apps or the system.";
 const SYSTEM = "It could change the system or its safety settings.";
 export const UNCLEAR_SAYS = "It isn't clear what it would do.";
+/** On the card of a command that no model is asked about (`review-unreadable.ts`). */
+export const UNREADABLE_SAYS = "It runs text that can't be read here.";
 
 /** With no sandbox under it. */
 export const OPEN_RISK_LIST: readonly Risk[] = [

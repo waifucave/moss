@@ -24,7 +24,10 @@ final class FoldersModel {
     /// The ones to pick from: neither its own folder nor one it has.
     var offered: [String] { recent.filter { $0 != row.root && given?.contains($0) != true } }
     /// A folder as it is written there: its place in the home folder.
-    static func words(_ path: String) -> String { path.split(separator: "/").dropFirst(2).joined(separator: "/") }
+    static func words(_ path: String) -> String {
+        guard path.hasPrefix("home/"), let slash = path.dropFirst(5).firstIndex(of: "/"), path.index(after: slash) < path.endIndex else { return path }
+        return String(path[path.index(after: slash)...])
+    }
 
     func load() async {
         await read()
@@ -41,9 +44,10 @@ final class FoldersModel {
 
     func add(_ path: String) async { await act(NewSessionModel.path(path.trimmingCharacters(in: .whitespacesAndNewlines), on: row.computer), on: true) }
     func addTyped() async {
-        guard !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        await add(typed)
-        if refused == nil { typed = "" }
+        guard !busy, !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let sent = typed
+        await add(sent)
+        if refused == nil, typed == sent { typed = "" }
     }
     func remove(_ path: String) async { await act(path, on: false) }
 
@@ -51,7 +55,11 @@ final class FoldersModel {
         guard !busy else { return }
         busy = true; refused = nil
         defer { busy = false }
-        do { try await client.act(session: row.id, .folder(path, on: on)) }
+        do {
+            try await client.act(session: row.id, .folder(path, on: on))
+            // The folder was confirmed even if the following read loses the link.
+            given = (given ?? []).filter { $0 != path } + (on ? [path] : [])
+        }
         catch let e as EnvironmentRefused { refused = Sealed.visible(e.words) } catch { refused = phoneText("That didn't work.") }
         await read()
     }

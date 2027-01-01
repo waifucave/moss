@@ -640,8 +640,7 @@ public actor CoreEngineClient: EngineClient {
         if let lastZoneCheck, (0..<5).contains(at.timeIntervalSince(lastZoneCheck)) { return }
         lastZoneCheck = at
         let zone = TimeZone.autoupdatingCurrent.identifier
-        guard let rows = try? await link.settingsList(computer: nil),
-              inView, conn === link, let own = rows.first(where: { $0.isSelf }),
+        guard let own = try? await ownList(link), inView, conn === link,
               let entry = own.entries.first(where: { $0.id == "ui.deviceTimeZone" }),
               entry.value != .text(zone) else { return }
         _ = try? await link.settingsSet(computer: own.computer, id: entry.id, value: .text(zone), confirmed: false)
@@ -1079,7 +1078,7 @@ public actor CoreEngineClient: EngineClient {
     private struct OpenTab: Decodable { let terminalId: String }
     public func openTerminal(_ id: String, on environment: String, cols: Int, rows: Int) async throws -> String {
         let c = try await link()
-        let data = try await boxCall("terminal.open", ["session": id, "computer": environment, "cols": cols, "rows": rows], c)
+        let data = try await saidWhy("terminal.open", ["session": id, "computer": environment, "cols": cols, "rows": rows], c)
         let tab = try JSONDecoder().decode(OpenTab.self, from: data).terminalId
         // Keep the new shell quiet until its view is on screen, even if the sheet closed during the request.
         _ = try await boxCall("terminal.join", ["session": id, "terminalId": tab, "watch": false], c)
@@ -1087,7 +1086,7 @@ public actor CoreEngineClient: EngineClient {
     }
     public func runCommand(_ id: String, command: ReplyCommand) async throws -> String {
         let c = try await link()
-        let data = try await boxCall("terminal.runLine", ["session": id, "seq": command.seq, "at": command.at, "line": command.line], c)
+        let data = try await saidWhy("terminal.runLine", ["session": id, "seq": command.seq, "at": command.at, "line": command.line], c)
         return try JSONDecoder().decode(OpenTab.self, from: data).terminalId
     }
     public func terminalAction(_ id: String, tab: String, _ action: TerminalAction) async throws {
@@ -1096,12 +1095,12 @@ public actor CoreEngineClient: EngineClient {
         switch action {
         case .write(let data, let paste):
             p["data"] = data; p["paste"] = paste
-            _ = try await boxCall("terminal.write", p, c)
+            _ = try await saidWhy("terminal.write", p, c)
         case .resize(let cols, let rows):
             p["cols"] = cols; p["rows"] = rows
             _ = try await boxCall("terminal.resize", p, c)
         case .close:
-            _ = try await boxCall("terminal.close", p, c)
+            _ = try await saidWhy("terminal.close", p, c)
             if let readers = terminalReaders.removeValue(forKey: tab) { for reader in readers.values { reader.finish() } }
         }
     }
@@ -1834,10 +1833,12 @@ public actor CoreEngineClient: EngineClient {
 
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
-    public func noticesDismiss(id: String?) async throws { try await link().noticesDismiss(id: id) }
+    public func noticesDismiss(id: String?) async throws { try await editing { try await link().noticesDismiss(id: id) } }
 
     public func secretPending() async throws -> [PrivatePrompt] {
-        guard app == .moss, let c = conn, c.state() == .up else { return [] }
+        guard app == .moss else { return [] }
+        // (Nobody to ask isn't the same as nothing waiting.)
+        guard let c = conn, c.state() == .up else { throw PrivateEntryUnavailable() }
         promptRevision += 1
         let ticket = promptRevision
         let rows = try await c.secretPending()
@@ -1869,10 +1870,33 @@ public actor CoreEngineClient: EngineClient {
         catch { throw PrivateEntryUnavailable() }
     }
 
+    public func ownSettings() async throws -> SettingsComputerList? {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await self.ownList(c) }
+    }
+    /// What the environment of a link calls itself, once its list said so.
+    private var ownName: (link: ObjectIdentifier, name: String)?
+    /// Its list alone: asked for by its name, and by none where that isn't known or isn't its name any more.
+    private func ownList(_ link: any ConnectionLink) async throws -> SettingsComputerList? {
+        if let known = ownName, known.link == ObjectIdentifier(link) {
+            do { if let own = try await link.settingsList(computer: known.name).first(where: { $0.isSelf }) { return own } }
+            catch LinkError.rpc { /* It was given another name. */ }
+        }
+        let own = try await link.settingsList(computer: nil).first { $0.isSelf }
+        ownName = own.map { (ObjectIdentifier(link), $0.computer) }
+        return own
+    }
+
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         let c = try await link()
         if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
         return try await settingsMapped { try await c.settingsList(computer: computer) }
+    }
+    public func settingsLook() async throws -> [SettingsComputerList] {
+        let c = try await link()
+        if c.state() == .up && !c.features().contains("settings.list") { throw SettingsNotOffered() }
+        return try await settingsMapped { try await c.settingsLook() }
     }
     public func settingsChoices(computer: String, list: String) async throws -> SettingChoices {
         let c = try await link()
@@ -1966,7 +1990,7 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         switch action {
         case .seen(let path, let mark, let seen):
-            _ = try await boxCall("session.markSeen", ["id": id, "path": path, "mark": mark, "seen": seen], c)
+            _ = try await saidWhy("session.markSeen", ["id": id, "path": path, "mark": mark, "seen": seen], c)
         case .branch(let name, let create):
             _ = try await saidWhy("session.switchBranch", ["id": id, "branch": name, "create": create], c)
         case .createPR(let title, let body, let base, let draft):
@@ -1976,7 +2000,7 @@ public actor CoreEngineClient: EngineClient {
             if !body.isEmpty { params["body"] = body }
             _ = try await saidWhy("session.createPr", params, c)
         case .unlinkPR(let url):
-            _ = try await boxCall("session.unlinkPr", ["id": id, "url": url], c)
+            _ = try await saidWhy("session.unlinkPr", ["id": id, "url": url], c)
         case .restore(let point, let now):
             _ = try await saidWhy("session.goBack", ["id": id, "point": point, "now": now], c)
         }
@@ -1985,7 +2009,7 @@ public actor CoreEngineClient: EngineClient {
         try await link().findFiles(session: session, query: query, mode: mode, cursor: cursor)
     }
     public func createFile(name: String, format: String) async throws -> CreatedFile {
-        try await link().createFile(name: name, format: format)
+        try await editing { try await link().createFile(name: name, format: format) }
     }
     public func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await link().files(session: session, path: path, offset: offset)
@@ -2090,7 +2114,7 @@ public actor CoreEngineClient: EngineClient {
             }
             let tab: Tab
         }
-        let t = try JSONDecoder().decode(Page.self, from: try await boxCall("session.openPage", ["id": id, "url": url], link())).tab
+        let t = try JSONDecoder().decode(Page.self, from: try await saidWhy("session.openPage", ["id": id, "url": url], link())).tab
         guard t.owner.kind == "session", t.owner.session == id else { throw SessionPanelUnavailable() }
         return ViewableTab(id: t.id, computer: t.computer, owner: .session(id), title: Sealed.visible(t.title), url: Sealed.visible(t.url),
                            width: t.viewport.width, height: t.viewport.height, heldByUser: t.heldByUser)
@@ -2113,10 +2137,13 @@ public actor CoreEngineClient: EngineClient {
     }
     public func openOutside(_ token: String) async throws -> String {
         struct Answer: Decodable { let session: String }
-        return try JSONDecoder().decode(Answer.self, from: try await boxCall("agent.adoptOutside", ["token": token], link())).session
+        return try JSONDecoder().decode(Answer.self, from: try await saidWhy("agent.adoptOutside", ["token": token], link())).session
     }
-    public func planUsage(on computer: String?) async throws -> PlanUsage {
-        try JSONDecoder().decode(PlanUsage.self, from: try await boxCall("usage.plans", computer.map { ["computer": $0] } ?? [:], link()))
+    public func planUsage(on computer: String?, opened: Bool) async throws -> PlanUsage {
+        var params: [String: Any] = [:]
+        if let computer { params["computer"] = computer }
+        if opened { params["opened"] = true }
+        return try JSONDecoder().decode(PlanUsage.self, from: try await boxCall("usage.plans", params, link()))
     }
     public func usageTotals(on computer: String?, from: Int64, to: Int64, group: String, bot: String?) async throws -> UsageTotals {
         var params: [String: Any] = ["from": from, "to": to, "groupBy": group, "timeZone": TimeZone.current.identifier]
@@ -2140,11 +2167,11 @@ public actor CoreEngineClient: EngineClient {
         var params = ["computer": computer]
         if let model { params["model"] = model }
         if let effort { params["effort"] = effort }
-        return try JSONDecoder().decode(Answer.self, from: try await boxCall("agent.startPrivate", params, link())).session
+        return try JSONDecoder().decode(Answer.self, from: try await saidWhy("agent.startPrivate", params, link())).session
     }
     public func endPrivate(_ id: String) async throws {
         struct Answer: Decodable { let ok: Bool }
-        guard try JSONDecoder().decode(Answer.self, from: try await boxCall("session.closePrivate", ["id": id], link())).ok else {
+        guard try JSONDecoder().decode(Answer.self, from: try await saidWhy("session.closePrivate", ["id": id], link())).ok else {
             throw SessionPanelUnavailable()
         }
         await stopFollowing(session: id)
@@ -2158,10 +2185,10 @@ public actor CoreEngineClient: EngineClient {
     public func changeWork(_ id: String, _ change: WorkChange) async throws {
         let c = try await link()
         switch change {
-        case .many(let on): _ = try await boxCall("session.setManyAgents", ["id": id, "on": on], c)
-        case .style(let name): _ = try await boxCall("session.setStyle", ["id": id, "style": name], c)
-        case .compactAt(let size): _ = try await boxCall("session.setCompactAt", ["id": id, "size": size.map { $0 as Any } ?? NSNull()], c)
-        case .folder(let path): _ = try await boxCall("session.changeFolder", ["id": id, "folder": path], c)
+        case .many(let on): _ = try await saidWhy("session.setManyAgents", ["id": id, "on": on], c)
+        case .style(let name): _ = try await saidWhy("session.setStyle", ["id": id, "style": name], c)
+        case .compactAt(let size): _ = try await saidWhy("session.setCompactAt", ["id": id, "size": size.map { $0 as Any } ?? NSNull()], c)
+        case .folder(let path): _ = try await saidWhy("session.changeFolder", ["id": id, "folder": path], c)
         }
     }
     public func overviewOrder() async throws -> String {
@@ -2185,7 +2212,7 @@ public actor CoreEngineClient: EngineClient {
     }
     public func saveOverviewOrder(_ order: String) async throws {
         struct Answer: Decodable { let applied: Bool }
-        let reply = try await boxCall("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
+        let reply = try await saidWhy("plugin.settings.set", ["id": "moss/panel", "key": "sections", "value": order, "noSecret": true], link())
         guard try JSONDecoder().decode(Answer.self, from: reply).applied else { throw SessionPanelUnavailable() }
     }
     public func voiceReady() async throws -> Bool {
@@ -2244,14 +2271,14 @@ public actor CoreEngineClient: EngineClient {
         switch action {
         case .pause(let paused):
             params["patch"] = ["paused": paused]
-            _ = try await boxCall("coderoutines.edit", params, c)
+            _ = try await saidWhy("coderoutines.edit", params, c)
         case .run:
             struct Result: Decodable { let session: String }
-            return try JSONDecoder().decode(Result.self, from: try await boxCall("coderoutines.runNow", params, c)).session
-        case .remove: _ = try await boxCall("coderoutines.delete", params, c)
-        case .stop: _ = try await boxCall("coderoutines.stop", params, c)
+            return try JSONDecoder().decode(Result.self, from: try await saidWhy("coderoutines.runNow", params, c)).session
+        case .remove: _ = try await saidWhy("coderoutines.delete", params, c)
+        case .stop: _ = try await saidWhy("coderoutines.stop", params, c)
         case .open(let session):
-            _ = try await boxCall("coderoutines.openRun", ["computer": row.computer, "session": session], c)
+            _ = try await saidWhy("coderoutines.openRun", ["computer": row.computer, "session": session], c)
             return session
         }
         return nil
@@ -2266,17 +2293,17 @@ public actor CoreEngineClient: EngineClient {
     public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
         let c = try await link()
         guard let params = try JSONSerialization.jsonObject(with: updated.patch(from: original)) as? [String: Any] else { throw SessionPanelUnavailable() }
-        _ = try await boxCall("projects.edit", params, c)
+        _ = try await saidWhy("projects.edit", params, c)
     }
     public func openMember(_ id: String, session: String) async throws {
-        _ = try await boxCall("projects.openSession", ["project": id, "session": session], link())
+        _ = try await saidWhy("projects.openSession", ["project": id, "session": session], link())
     }
     public func moveMember(_ session: String, to project: String?) async throws {
         let c = try await link()
-        _ = try await boxCall("projects.moveSession", ["session": session, "project": project.map { $0 as Any } ?? NSNull()], c)
+        _ = try await saidWhy("projects.moveSession", ["session": session, "project": project.map { $0 as Any } ?? NSNull()], c)
     }
     public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
-        let data = try await boxCall("projects.tell", ["id": id, "text": words, "clientMessageId": message], link())
+        let data = try await saidWhy("projects.tell", ["id": id, "text": words, "clientMessageId": message], link())
         return try JSONDecoder().decode(ProjectDelivery.self, from: data)
     }
     public func instructionFolders() async throws -> AgentInstructions {
@@ -2295,7 +2322,7 @@ public actor CoreEngineClient: EngineClient {
         var params: [String: Any] = ["text": text.map { $0 as Any } ?? NSNull()]
         if let project { params["project"] = project }
         if let note { params["note"] = note }
-        _ = try await boxCall("coding.set", params, c)
+        _ = try await saidWhy("coding.set", params, c)
     }
 
     public func nextMessages(_ id: String) async throws -> [String] {
@@ -2377,21 +2404,21 @@ public actor CoreEngineClient: EngineClient {
         let c = try await link()
         var params = ["id": id]
         if let task { params["task"] = task }
-        return try JSONDecoder().decode(Answer.self, from: try await boxCall("session.stopTask", params, c)).stopped
+        return try JSONDecoder().decode(Answer.self, from: try await saidWhy("session.stopTask", params, c)).stopped
     }
     public func clearTasks(_ id: String) async throws {
-        _ = try await boxCall("session.clearTasks", ["id": id], link())
+        _ = try await saidWhy("session.clearTasks", ["id": id], link())
     }
     public func retryFailedTurn(_ id: String) async throws -> Int64 {
         struct Sent: Decodable { let seq: Int64 }
-        return try JSONDecoder().decode(Sent.self, from: try await boxCall("session.resend", ["session": id], link())).seq
+        return try JSONDecoder().decode(Sent.self, from: try await saidWhy("session.resend", ["session": id], link())).seq
     }
     public func answerProposal(_ id: String, proposal: String, start: Bool) async throws -> String? {
         struct Answer: Decodable { let session: String? }
-        return try JSONDecoder().decode(Answer.self, from: try await boxCall("session.answerProposal", ["id": id, "proposal": proposal, "start": start], link())).session
+        return try JSONDecoder().decode(Answer.self, from: try await saidWhy("session.answerProposal", ["id": id, "proposal": proposal, "start": start], link())).session
     }
     public func putAway(_ id: String, card: String) async throws {
-        _ = try await boxCall("session.putAway", ["id": id, "card": card], link())
+        _ = try await saidWhy("session.putAway", ["id": id, "card": card], link())
     }
     public func outputs(_ id: String) async throws -> SessionOutputs {
         try JSONDecoder().decode(SessionOutputs.self, from: try await boxCall("session.outputs", ["id": id, "limit": 100], link()))
@@ -2400,7 +2427,7 @@ public actor CoreEngineClient: EngineClient {
         try JSONDecoder().decode(AnswerPins.self, from: try await boxCall("session.pins", ["id": id], link()))
     }
     public func pin(_ id: String, seq: Int64, on: Bool) async throws {
-        _ = try await boxCall("session.pin", ["id": id, "seq": seq, "on": on], link())
+        _ = try await saidWhy("session.pin", ["id": id, "seq": seq, "on": on], link())
     }
 
     private func boxCall(_ method: String, _ params: [String: Any], _ c: ConnectionLink) async throws -> Data {
@@ -2459,7 +2486,9 @@ public actor CoreEngineClient: EngineClient {
         catch LinkError.rpc(let code, let words, let data) {
             // Why not, in that environment's own words.
             switch act {
+            case .takeBack where words.contains("isn't waiting any more"), .sendNow where words.contains("isn't waiting any more"): throw MessageNotWaiting()
             case .folder where !words.isEmpty, .branch where !words.isEmpty, .sideChat where !words.isEmpty: throw EnvironmentRefused(words: words)
+            case .takeBack where !words.isEmpty && code != -32603, .sendNow where !words.isEmpty && code != -32603, .compact where !words.isEmpty && code != -32603: throw EnvironmentRefused(words: words)
             default: break
             }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
@@ -2475,7 +2504,7 @@ public actor CoreEngineClient: EngineClient {
         return answer.text ?? answer.id
     }
 
-    public func stop(session: String) async throws { try await link().stop(session: session) }
+    public func stop(session: String) async throws { try await editing { try await link().stop(session: session) } }
 
     // MARK: Moving a session to another environment
 
@@ -2598,13 +2627,13 @@ public actor CoreEngineClient: EngineClient {
     }
     public func clone(on computer: String, repo: String) async throws -> String {
         struct Answer: Decodable { let clone: String }
-        return try JSONDecoder().decode(Answer.self, from: try await boxCall("agent.clone", ["computer": computer, "repo": repo], link())).clone
+        return try JSONDecoder().decode(Answer.self, from: try await saidWhy("agent.clone", ["computer": computer, "repo": repo], link())).clone
     }
     public func cloneStatus(on computer: String, id: String) async throws -> RepositoryClone {
         try JSONDecoder().decode(RepositoryClone.self, from: try await boxCall("agent.cloneStatus", ["computer": computer, "clone": id], link()))
     }
     public func stopClone(on computer: String, id: String) async throws {
-        _ = try await boxCall("agent.cloneStop", ["computer": computer, "clone": id], link())
+        _ = try await saidWhy("agent.cloneStop", ["computer": computer, "clone": id], link())
     }
     public func startSession(_ request: StartRequest) async throws -> String {
         var r = request
@@ -2773,7 +2802,7 @@ public actor CoreEngineClient: EngineClient {
     static func made(name: String, model: String?, in bots: [Bot], before: Set<String>) -> Bot? {
         bots.first { !before.contains($0.id) && $0.name == name && (model == nil || $0.model == model) }
     }
-    public func runCommand(session: String, command: String) async throws { try await link().runCommand(name: command) }
+    public func runCommand(session: String, command: String) async throws { try await editing { try await link().runCommand(name: command) } }
 
     public func watchableTabs(on: String?) async throws -> [ViewableTab] {
         try await notOfferedMapped("browser.watchable") { try await link().watchable(on: on) }
@@ -2821,7 +2850,7 @@ public actor CoreEngineClient: EngineClient {
         var p: [String: Any] = ["id": tab, "stream": stream]
         if let on { p["computer"] = on }
         if let device { p["device"] = ["kind": device.kind.rawValue, "width": device.width, "height": device.height] as [String: Any] }
-        _ = try await boxCall("browser.device", p, link())
+        _ = try await saidWhy("browser.device", p, link())
     }
     public func botScreen(bot: String, after: UInt64?, on: String?) async throws -> BotScreenNow? {
         try await screenMapped { try await link().botScreen(bot: bot, after: after, on: on) }

@@ -65,7 +65,7 @@ export class FakeSettings {
         { id, section: "models", title, apps: BOTH, kind: "choice", choicesFrom: id, value: role === "reviewer.model" ? o.model : "auto", belongs: "person", change: "yes" },
         { id: id + ".effort", section: "models", title: effort, apps: BOTH, kind: "choice", choices: [{ value: "default", title: "Default effort" }, { value: "low", title: "low" }, { value: "high", title: "high" }], value: "default", belongs: "person", change: "yes" },
       ]),
-      { id: "model.reviewer.way", section: "models", title: REVIEW_WAY_TITLE, help: REVIEW_WAY_HELP, apps: BOTH, kind: "choice", choices: REVIEW_WAYS, value: "chat", belongs: "computer", change: "yes" },
+      { id: "model.reviewer.way", section: "models", title: REVIEW_WAY_TITLE, help: REVIEW_WAY_HELP, apps: BOTH, kind: "choice", choices: REVIEW_WAYS, value: "decisions", belongs: "computer", change: "yes" },
       { id: "ui.timeZone", section: "appearance", title: "Routine time zone", apps: BOTH, kind: "choice", choicesFrom: "timeZones", value: "auto", belongs: "person", change: "yes" },
       { id: "ui.deviceTimeZone", section: "appearance", title: "Last device time zone", apps: BOTH, kind: "state", value: Intl.DateTimeFormat().resolvedOptions().timeZone, belongs: "person", change: "no" },
       toggle("model.local", "models", "Local model", true, { help: `${MOSS_LOCAL_MODEL.displayName} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}` }),

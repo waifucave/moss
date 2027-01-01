@@ -45,13 +45,11 @@ struct WorkSettings: View {
     @State private var path = ""
     @State private var usage: CodeContext?
     @State private var working = false
-    @State private var problem: String?
     private var row: SessionRow { sessions.rows.first { $0.id == board.id } ?? controls.row }
     private var box: MessageBox? { board.conversation?.box }
 
     var body: some View {
         Form {
-            if let problem { Text(problem).foregroundStyle(Theme.subtle) }
             if !board.features.isEmpty {
                 SessionOrganization(row: row, labels: sessions.availableLabels, label: $label, edit: edit) {
                     run {
@@ -134,7 +132,7 @@ struct WorkSettings: View {
     }
     private func run(_ act: @escaping () async throws -> Void) {
         guard !working else { return }
-        working = true; problem = nil
+        working = true
         Task {
             defer { working = false }
             do {
@@ -142,7 +140,8 @@ struct WorkSettings: View {
                 board.conversation?.refreshBox()
                 await sessions.load()
                 usage = try? await board.client.context(board.id)
-            } catch { problem = phoneText("Couldn’t change this. Check the session and try again.") }
+            // (Over the page: the form is longer than the screen, and its top isn't where the person is.)
+            } catch { board.fails(error) }
         }
     }
 }

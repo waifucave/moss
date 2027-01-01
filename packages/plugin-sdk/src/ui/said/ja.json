@@ -670,6 +670,7 @@
     "moss.kit.said.thisEnvironmentRefused": "この環境で{a}が拒否されました",
     "moss.kit.said.isStillBeingReadByMoss": "この環境のMOSSが{a}を読み取り中のため、まだ置き換えられません。しばらくしてからもう一度お試しください",
     "moss.kit.said.isOpenInAnotherProgramIn": "この環境の別のプログラム（{b}）が{a}を開いているため、置き換えられません。閉じてからもう一度お試しください",
+    "moss.kit.said.isOpenInAnotherProgram": "この環境の別のプログラムが{a}を開いているため、置き換えられません。閉じてからもう一度お試しください",
     "moss.kit.said.isntALink": "{a}はリンクではありません",
     "moss.kit.said.thisEnvironmentDoesntRun": "この環境では{a}を実行していません",
     "moss.kit.said.leadsOutOfItsFolder": "{a}がフォルダの外を指しています",
@@ -1104,6 +1105,9 @@
     "moss.kit.said.foldersFromYourOtherEnvironmentsAppear": "このLinux環境でほかの環境のフォルダを表示するには、MOSSをdebまたはrpmパッケージからインストールしてください。",
     "moss.kit.said.noInternetThisIsSentWhen": "オフラインです。接続が回復すると送信されます。",
     "moss.kit.said.theAgentsOwnMemoryOfThis": "この会話についてのエージェントの記憶が失われたため、ここに残っている内容から続けます。",
+    "moss.kit.said.macosAsksWhetherMayBeOpened": "macOSが「{a}」を開いてもよいか確認しています。{b}で答えると、続行します。",
+    "moss.kit.said.wasntStartedMacosStillAsks": "「{a}」は起動していません。macOSは初めて起動する前に確認を求めます。{b}で一度開いてから、もう一度お試しください。",
+    "moss.kit.said.macosStillAsksAboutBeforeIts": "macOSが{a}を初めて起動する前に確認を求めるため、MOSSは自動では起動しません",
     "moss.kit.said.isUsedUpForToday": "{a}の本日分を使い切りました",
     "moss.kit.said.isUsedUpForThisMonth": "{a}の全員分の今月の上限に達しました",
     "moss.kit.said.isUsedUpForTodayThis": "{a}の本日分を使い切りました。このメッセージは{b}まで待機します。すぐに続けるには、設定で別のモデル（ローカルモデル、APIキー、ログイン）を選んでください。",
@@ -1267,6 +1271,9 @@
     "moss.kit.said.noPriceKnown": "料金はわかりません。",
     "moss.kit.said.conversationNotSaved": "この会話は保存できなくなりました：{why}。セッションは続きますが、もう一度保存できるようになるまでの内容は、再開したときに残っていません。",
     "moss.kit.said.readOnlyFile": "{environment}の「{name}」は読み取り専用のため、上書きしませんでした。別の名前で保存してください。",
-    "moss.kit.said.unwritableFile": "{environment}では「{name}」に書き込めません。システムで許可されていません。別の名前か別のフォルダーに保存してください。"
+    "moss.kit.said.unwritableFile": "{environment}では「{name}」に書き込めません。システムで許可されていません。別の名前か別のフォルダーに保存してください。",
+    "moss.kit.said.inUse": "{environment}の別のプログラムが「{name}」を開いているため、保存できませんでした。閉じてからもう一度保存してください。",
+    "moss.kit.said.inUseBy": "{environment}の別のプログラム（{program}）が「{name}」を開いているため、保存できませんでした。閉じてからもう一度保存してください。",
+    "moss.kit.said.inUseHere": "{environment}のMOSSが「{name}」を読み取り中のため、保存できませんでした。しばらくしてからもう一度保存してください。"
   }
 }

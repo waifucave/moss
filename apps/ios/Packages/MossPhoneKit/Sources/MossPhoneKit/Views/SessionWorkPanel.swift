@@ -142,14 +142,17 @@ final class WorkBoard {
     }
     func readPins() async {
         let got = try? await client.pins(id)
-        if !Task.isCancelled { pins = got?.pins }
+        // A reading that fails keeps what was read before.
+        if !Task.isCancelled, let got { pins = got.pins }
     }
+    /// What the alert says: why it wasn't done, where the environment says it. Nothing of a refusal before.
+    func fails(_ error: (any Error)?) { refusal = (error as? EnvironmentRefused)?.words ?? (error as? SettingsRefused)?.words; failed = true }
     func change(_ perform: @escaping () async throws -> Void) {
         guard !busy else { return }
         busy = true
         Task {
             defer { busy = false }
-            do { try await perform() } catch { refusal = (error as? EnvironmentRefused)?.words; failed = true }
+            do { try await perform() } catch { fails(error) }
             await refresh()
         }
     }
@@ -505,18 +508,18 @@ struct ProposalLine: View {
     @State private var answering = false
     @State private var starting = false
     @State private var decided: String?
-    @State private var failure = false
+    @State private var failure: String?
     private func answer(_ start: Bool) {
         guard !answering else { return }
-        answering = true; starting = start; failure = false
+        answering = true; starting = start; failure = nil
         Task {
             defer { answering = false }
             do {
                 let id = try await board.client.answerProposal(board.id, proposal: proposal.id, start: start)
-                if start && id == nil { failure = true; return }
+                if start && id == nil { failure = phoneText("Couldn’t answer. Try again."); return }
                 decided = id ?? ""
                 if start { await sessions.load() }
-            } catch { failure = true }
+            } catch { failure = (error as? EnvironmentRefused)?.words ?? phoneText("Couldn’t answer. Try again.") }
         }
     }
     var body: some View {
@@ -547,7 +550,7 @@ struct ProposalLine: View {
                         }.frame(maxWidth: .infinity, alignment: .trailing).controlSize(.large).disabled(answering)
                     }
                 }
-                if failure { Text("Couldn’t answer. Try again.").font(.footnote) }
+                if let failure { Text(verbatim: Sealed.visible(failure)).font(.footnote) }
             }
         }.padding(16).background(.quaternary, in: RoundedRectangle(cornerRadius: 18)).tint(.primary)
     }

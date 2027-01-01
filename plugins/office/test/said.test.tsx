@@ -39,6 +39,8 @@ test("an English window has the line as it was written; a Japanese one has it in
     [`Opened Plan.docx. ${keptNote("charts, pivot tables (2)")} ${FALLBACK_NOTE}`, "Plan.docxを開きました。この書類には、エディタで保持できない内容（グラフ、ピボットテーブル (2)）があります。「別名で保存」を使ってください。エディタが何を保持したかを確認できなかったため、内容が失われる保存はここではできません。「別名で保存」を使ってください。"],
     ["Vector saves .svg files; choose a name ending in .svg", "Vectorで保存できるのは.svgです。末尾が.svgの名前にしてください。"],
     ["Opened Film.fcproj. 3 media file(s), all online.", "Film.fcprojを開きました。メディアファイル3個はすべて利用できます。"],
+    ["Not saved: Plan.docx is open in another program on Studio (Microsoft Word), so it wasn't saved. Close it there and save again.", "保存していません。Studioの別のプログラム（Microsoft Word）が「Plan.docx」を開いているため、保存できませんでした。閉じてからもう一度保存してください。"],
+    ["Not saved: Plan.docx is still being read by MOSS on Studio, so it wasn't saved. Save again in a moment.", "保存していません。StudioのMOSSが「Plan.docx」を読み取り中のため、保存できませんでした。しばらくしてからもう一度保存してください。"],
     ["Not renamed: there is already a Logo.svg here", "名前を変更できませんでした。ここにはすでにLogo.svgがあります。"],
     // An editor's or the system's own words for an error stay as they are.
     ["Not saved: ENOSPC: no space left on device", "保存していません。ENOSPC: no space left on device。"],

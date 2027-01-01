@@ -103,7 +103,7 @@ fun validIndexAddress(url: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 data class PluginIndex(val name: String, val url: String, val error: String?)
-data class PluginUpgrade(val id: String, val version: String, val note: String)
+data class PluginUpgrade(val id: String, val version: String, val note: String, val failed: Boolean = false)
 enum class PluginResult(val words: String) {
     Applied("Updated."), Card("Review the request in Needs you."), Waiting("Check the plugin on your environment.")
 }
@@ -153,7 +153,8 @@ interface CodeTools {
     suspend fun archivedMessages(id: String, cursor: String?): OlderPage
     suspend fun outside(): OutsideChoices
     suspend fun adopt(choice: String): String
-    suspend fun plans(computer: String?): PlansRead
+    /** [opened]: the person opened the page just now, so an app left alone for its time-outs is asked at once. */
+    suspend fun plans(computer: String?, opened: Boolean = false): PlansRead
     /** [by]: as `usage.summary` groups. [bot]: only what this one used. */
     suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null, session: String? = null): List<TokenAmount>
     suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage

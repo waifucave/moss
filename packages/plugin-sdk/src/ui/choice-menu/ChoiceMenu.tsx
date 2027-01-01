@@ -111,12 +111,17 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
   const [thirdId, setThirdId] = useState<string | undefined>(undefined);
   const setOpenId = (id: string | undefined) => { openSecond(id); if (id !== openId) setThirdId(undefined); };
   const into = useRef(false);
+  // The last of the three menus that had the keyboard, and the opener it last took it for.
+  const inside = useRef<"first" | "second" | "third" | undefined>(undefined);
+  const openedBy = useRef<typeof opener | undefined>(undefined);
   const close = useCallback((restoreFocus: boolean) => {
     onClose();
     if (restoreFocus) opener.current?.focus();
   }, [onClose, opener]);
   useEffect(() => {
-    (menu.current?.querySelector<HTMLElement>("input") ?? menu.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLElement>(ITEMS))?.focus();
+    // It takes the keyboard as it opens, and once it has had it not again: a caller's new `onClose` runs this anew with every draw.
+    if (inside.current === undefined || openedBy.current !== opener) (menu.current?.querySelector<HTMLElement>("input") ?? menu.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLElement>(ITEMS))?.focus();
+    openedBy.current = opener;
     const outside = (e: MouseEvent) => {
       const target = e.target as Element | null;
       if (!target || both.current?.contains(target) || opener.current?.contains(target)) return;
@@ -157,11 +162,16 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
     last.style.top = `${besideRow(of.getBoundingClientRect(), c.height, win, place) - all.top}px`;
   });
 
-  // A row that stays and changes the list (a folder opened) may be gone after it: the focus goes to the list's first row, never to the page.
-  const inside = useRef<"first" | "second" | "third" | undefined>(undefined);
+  // A row that stays and changes the list (a folder opened) may be gone after it: the focus goes to the list's first row, never to the page. Only
+  // where that change took it (the menu had it as this draw began, and it is nowhere after): a menu the person has let go of doesn't take the keyboard
+  // back because it is drawn again.
+  const held = both.current?.contains(document.activeElement) === true;
+  const lost = useRef(false);
   useEffect(() => {
-    if (inside.current === undefined || (document.activeElement !== null && document.activeElement !== document.body)) return;
-    (inside.current === "third" ? third : inside.current === "second" ? second : menu).current?.querySelector<HTMLElement>(ITEMS)?.focus();
+    if (document.activeElement !== null && document.activeElement !== document.body) { lost.current = false; return; }
+    // Kept until a row is there to take it: the new list may come a draw later.
+    lost.current ||= held;
+    if (lost.current) (inside.current === "third" ? third : inside.current === "second" ? second : menu).current?.querySelector<HTMLElement>(ITEMS)?.focus();
   });
 
   const flat = sections.flatMap((s) => s.items);
@@ -294,7 +304,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
   );
 
   return (
-    <div ref={both} className="cl-menus" data-side={side} data-place={place} onFocus={(e) => { inside.current = third.current?.contains(e.target) ? "third" : second.current?.contains(e.target) ? "second" : "first"; }}>
+    <div ref={both} className="cl-menus" data-side={side} data-place={place} onFocus={(e) => { lost.current = false; inside.current = third.current?.contains(e.target) ? "third" : second.current?.contains(e.target) ? "second" : "first"; }}>
       <div ref={menu} className="cl-menu" role="menu" aria-label={label} onKeyDown={(e) => move(e, menu.current, 0)}>
         {find && field(find, true)}
         {list(sections, 0)}

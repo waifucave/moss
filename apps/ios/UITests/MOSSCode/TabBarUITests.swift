@@ -103,6 +103,19 @@ final class TabBarUITests: XCTestCase {
         XCTAssertFalse(app.tabBars.firstMatch.exists)
     }
 
+    func testARefusedDesignStaysOpenAndSaysWhy() {
+        let app = launch(["-screen", "settings", "-shardRefused"])
+        let entry = app.buttons["settings-shard"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        entry.tap()
+        let shuffle = app.buttons["shard-shuffle"]
+        XCTAssertTrue(shuffle.waitForExistence(timeout: 10))
+        shuffle.tap()
+        app.buttons["shard-save"].tap()
+        XCTAssertTrue(app.staticTexts["That design is unavailable."].waitForExistence(timeout: 10))
+        XCTAssertTrue(shuffle.exists)
+    }
+
     func testSaveReopenAndCancelShard() {
         let app = launch(["-screen", "settings"])
         let entry = app.buttons["settings-shard"]

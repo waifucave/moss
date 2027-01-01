@@ -242,7 +242,7 @@ describe("startModelPlugins", () => {
   }, 30_000);
 
   test("Bedrock helpers and sessions use the chosen profile on the signed request, and the key stays in the plugin", async () => {
-    const respond = () => bedrockFake.eventStreamResponse(bedrockFake.textTurnFrames("hello"));
+    const respond = (r: { path: string }) => bedrockFake.textTurnFor(r, "hello");
     const fake = await bedrockFake.startBedrockFake({ scenarios: {
       "eu.anthropic.claude-haiku-5-5": respond, "global.anthropic.claude-haiku-5-5": respond,
     } });
@@ -280,7 +280,7 @@ describe("startModelPlugins", () => {
       await started.plugins.refresh();
       expect(started.plugins.providerKey("bedrock")).not.toBe(before);
       expect(await turn()).toBe("hello");
-      expect(fake.requests.map((r) => r.path)).toEqual(["/model/eu.anthropic.claude-haiku-5-5/converse-stream", "/model/global.anthropic.claude-haiku-5-5/converse-stream"]);
+      expect(fake.requests.map((r) => r.path)).toEqual(["/model/eu.anthropic.claude-haiku-5-5/invoke-with-response-stream", "/model/global.anthropic.claude-haiku-5-5/invoke-with-response-stream"]);
       expect(fake.signatures.every((s) => s.verified && s.region === "eu-west-1")).toBe(true);
     } finally { await fake.close(); }
   }, 30_000);

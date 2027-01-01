@@ -1,15 +1,16 @@
-// Which programs hold a file open, asked of Windows' Restart Manager (rstrtmgr.dll), for one engine log line when a
-// replacing rename is still refused after its tries (`holder.ts`). Only a line of text: nothing here decides anything.
+// Which programs hold a file open, asked of Windows' Restart Manager (rstrtmgr.dll), for the engine log and the person's words when a
+// write is refused because the file is open (`files-pieced/held.ts`).
 import { basename } from "node:path";
 import { ffiLib, ffiPtr as ptr } from "../platform/ffi";
 
 const RM_PROCESS_INFO = 668; // RM_UNIQUE_PROCESS (pid, start time: 12 bytes), name (256 wide), service (64 wide), 4 more DWORDs
 const ERROR_MORE_DATA = 234;
 
-/** One program that holds a file open: its process id, and `name (pid N)` for a log line. */
+/** One program that holds a file open: its process id, `name (pid N)` for a log line, and the name a person knows it by. */
 export interface FileHolder {
   pid: number;
   text: string;
+  name?: string;
 }
 
 /** The programs that hold `file` open; null when Windows doesn't say (or off Windows). */
@@ -71,7 +72,7 @@ function ask(file: string): FileHolder[] | null {
       const pid = infos.readUInt32LE(at);
       const app = infos.subarray(at + 12, at + 12 + 512).toString("utf16le").split("\0")[0] ?? "";
       const exe = k ? imageName(k, pid) : "";
-      out.push({ pid, text: `${exe !== "" ? exe : app !== "" ? app : "a program"}${exe !== "" && app !== "" ? ` "${app}"` : ""} (pid ${pid})` });
+      out.push({ pid, text: `${exe !== "" ? exe : app !== "" ? app : "a program"}${exe !== "" && app !== "" ? ` "${app}"` : ""} (pid ${pid})`, ...(app !== "" || exe !== "" ? { name: app !== "" ? app : exe } : {}) });
     }
     return out;
   } finally {

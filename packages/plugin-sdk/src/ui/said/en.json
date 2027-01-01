@@ -670,6 +670,7 @@
     "moss.kit.said.thisEnvironmentRefused": "this environment refused {a}",
     "moss.kit.said.isStillBeingReadByMoss": "{a} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment",
     "moss.kit.said.isOpenInAnotherProgramIn": "{a} is open in another program in this environment ({b}), so it can't be replaced now; close it there and try again",
+    "moss.kit.said.isOpenInAnotherProgram": "{a} is open in another program in this environment, so it can't be replaced now; close it there and try again",
     "moss.kit.said.isntALink": "{a} isn't a link",
     "moss.kit.said.thisEnvironmentDoesntRun": "this environment doesn't run {a}",
     "moss.kit.said.leadsOutOfItsFolder": "{a} leads out of its folder",
@@ -1104,6 +1105,9 @@
     "moss.kit.said.foldersFromYourOtherEnvironmentsAppear": "Folders from your other environments appear on this Linux environment only when MOSS is installed from its deb or rpm package.",
     "moss.kit.said.noInternetThisIsSentWhen": "No internet. This is sent when the connection is back.",
     "moss.kit.said.theAgentsOwnMemoryOfThis": "The agent's own memory of this conversation is gone, so it goes on from what was said here.",
+    "moss.kit.said.macosAsksWhetherMayBeOpened": "macOS asks whether “{a}” may be opened. Answer it on {b}, and this goes on.",
+    "moss.kit.said.wasntStartedMacosStillAsks": "“{a}” wasn't started: macOS still asks about it before its first start. Open it once on {b}, then try again.",
+    "moss.kit.said.macosStillAsksAboutBeforeIts": "macOS still asks about {a} before its first start, so MOSS doesn't start it by itself",
     "moss.kit.said.isUsedUpForToday": "{a} is used up for today",
     "moss.kit.said.isUsedUpForThisMonth": "{a} is used up for this month, by everybody together",
     "moss.kit.said.isUsedUpForTodayThis": "{a} is used up for today. This waits until {b}, or goes on now with another model: the local model, an API key or a sign-in, in Settings.",
@@ -1267,6 +1271,9 @@
     "moss.kit.said.noPriceKnown": "No price is known.",
     "moss.kit.said.conversationNotSaved": "This conversation is no longer being saved: {why}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed.",
     "moss.kit.said.readOnlyFile": "{name} is read-only on {environment}, so it wasn't written over. Save it under another name.",
-    "moss.kit.said.unwritableFile": "{name} can't be written on {environment}: the system doesn't allow it there. Save it under another name or in another folder."
+    "moss.kit.said.unwritableFile": "{name} can't be written on {environment}: the system doesn't allow it there. Save it under another name or in another folder.",
+    "moss.kit.said.inUse": "{name} is open in another program on {environment}, so it wasn't saved. Close it there and save again.",
+    "moss.kit.said.inUseBy": "{name} is open in another program on {environment} ({program}), so it wasn't saved. Close it there and save again.",
+    "moss.kit.said.inUseHere": "{name} is still being read by MOSS on {environment}, so it wasn't saved. Save again in a moment."
   }
 }

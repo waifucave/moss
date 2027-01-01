@@ -157,6 +157,8 @@ struct ProjectHome: View {
                 Button("Send to all sessions") {
                     perform { await message.send { try await client.tellMembers(id, words: $0, message: $1) } }
                 }.disabled(busy || !message.canSend || page.project.offline == true)
+                .accessibilityIdentifier("project-send")
+                if let why = message.refusal { Text(verbatim: Sealed.visible(why)) }
                 if message.unconfirmed { Text("The environment didn’t confirm the request. Check the project before trying again.") }
                 if let report = message.report {
                     Text(report.told == 1 ? phoneText("Sent to 1 session") : phoneText("Sent to {0} sessions", report.told))
@@ -175,7 +177,7 @@ struct ProjectHome: View {
         Task {
             defer { busy = false }
             do { try await action() }
-            catch { self.error = phoneText("The environment didn’t confirm the request. Check the project before trying again.") }
+            catch { self.error = (error as? EnvironmentRefused)?.words ?? phoneText("The environment didn’t confirm the request. Check the project before trying again.") }
         }
     }
 
@@ -207,7 +209,7 @@ private struct ProjectEditor: View {
     @State var draft: ProjectInfo
     @Environment(\.dismiss) private var dismiss
     @State private var busy = false
-    @State private var failed = false
+    @State private var failed: String?
     private func binding(_ key: WritableKeyPath<ProjectInfo, String?>) -> Binding<String> {
         Binding(get: { draft[keyPath: key] ?? "" }, set: { draft[keyPath: key] = $0.isEmpty ? nil : $0 })
     }
@@ -230,7 +232,7 @@ private struct ProjectEditor: View {
                         draft.folders = text.components(separatedBy: "\n")
                     })).frame(minHeight: 90).autocorrectionDisabled().textInputAutocapitalization(.never)
                 } header: { Text("Additional folders") } footer: { Text("One path per line, starting with home/ and the environment name.") }
-                if failed { Text("Couldn’t update the project. Check the folder paths and try again.") }
+                if let failed { Text(verbatim: failed) }
             }
             .disabled(busy)
             // A swipe over changes not saved keeps the page; Cancel lets them go.
@@ -245,7 +247,7 @@ private struct ProjectEditor: View {
                         Task {
                             defer { busy = false }
                             do { try await client.editProject(original, to: draft); dismiss() }
-                            catch { failed = true }
+                            catch { failed = (error as? EnvironmentRefused)?.words ?? phoneText("Couldn’t update the project. Check the folder paths and try again.") }
                         }
                     }.disabled(!draft.valid || busy)
                 }
@@ -278,6 +280,7 @@ struct MoveIntoProject: View {
     var target: String? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var listing: ProjectList?
+    @State private var refusal: String?
     @State private var failed = false
     @State private var busy = false
     @State private var host: PairedComputer?
@@ -301,7 +304,7 @@ struct MoveIntoProject: View {
                     }
                     if listing.projects.isEmpty && host == nil { Text("No projects") }
                 } else if !failed { ProgressView() }
-                if failed { Text("Couldn’t change this session’s project.") }
+                if failed { Text(verbatim: refusal ?? phoneText("Couldn’t change this session’s project.")) }
             }
             .disabled(busy)
             .navigationTitle("Move to project").navigationBarTitleDisplayMode(.inline)
@@ -329,6 +332,7 @@ struct MoveIntoProject: View {
             do { try await client.moveMember(row.id, to: project); await sessions.load(); dismiss() }
             catch {
                 failed = true
+                refusal = (error as? EnvironmentRefused)?.words
                 if let latest = try? await client.codeProjects() { listing = latest }
             }
         }

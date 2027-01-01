@@ -63,6 +63,7 @@ internal fun AccountTab(model: SettingsModel, open: (HostPage) -> Unit, usage: B
                 PressRow(phoneText(service.button), "settings-account-${service.name}", enabled = row !in host.busy) { scope.launch { host.signIn(service, environment) } }
             }
             if (waits) HostNote(phoneText("Finish signing in in the browser on {0}.", model.selectedList?.computer ?: phoneText("your environment")))
+            ReadAgain(host.readNotes[row]) { host.loadAccount(environment) }
             HostNote(host.notes[row])
         }
         if (account?.signedIn == false) HostNote(phoneText("Signing in links your environments and phone."), Modifier.padding(horizontal = 16.dp))

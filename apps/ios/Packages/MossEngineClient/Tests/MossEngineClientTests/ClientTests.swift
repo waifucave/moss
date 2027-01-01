@@ -283,7 +283,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         if let p = pages?[beforeSeq], p.session == session { return p }
         return LinkPage(session: session, items: [], hasMore: false)
     }
-    func stop(session: String) async throws {}
+    func stop(session: String) async throws { if let hostRefusal { throw hostRefusal } }
     func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
     /// The sessions the engine lists; an icon set on one shows on its row, `nil` clears it.
@@ -378,7 +378,15 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var settingsSetError: LinkError?
     var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     func features() -> [String] { helloFeatures }
-    func settingsList(computer: String?) async throws -> [SettingsComputerList] { settingsEnvironments }
+    private(set) var settingsListed: [String?] = []
+    private(set) var settingsLooks = 0
+    func settingsLook() async throws -> [SettingsComputerList] { settingsLooks += 1; return settingsEnvironments }
+    func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        settingsListed.append(computer)
+        guard let computer else { return settingsEnvironments }
+        guard settingsEnvironments.contains(where: { $0.computer == computer }) else { throw LinkError.rpc(code: -32000, words: "There is no environment named \(computer)", dataJSON: nil) }
+        return settingsEnvironments.filter { $0.computer == computer }
+    }
     func settingsChoices(computer: String, list: String) async throws -> SettingChoices { SettingChoices(settingsChoicesList, more: true) }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
         if let e = settingsSetError { throw e }
@@ -1088,9 +1096,41 @@ final class ClientTests: XCTestCase {
         conn.hostRefusal = LinkError.rpc(code: -32001, words: "There is no answer to go on from yet.", dataJSON: nil)
         do { try await c.act(session: "c1", .branch(nil, .folder)); XCTFail("refused") } catch { XCTAssertEqual(error as? EnvironmentRefused, EnvironmentRefused(words: "There is no answer to go on from yet.")) }
         XCTAssertEqual(try sent(), ["id": "c1", "place": "folder"])
+        // A waiting message: that it isn't waiting any more is the environment's word alone.
+        conn.hostRefusal = LinkError.rpc(code: -32004, words: "that message isn't waiting any more", dataJSON: nil)
+        do { try await c.act(session: "c1", .takeBack(3)); XCTFail("refused") } catch { XCTAssertTrue(error is MessageNotWaiting) }
+        conn.hostRefusal = .offline("not connected")
+        do { try await c.act(session: "c1", .sendNow(3)); XCTFail("not reached") } catch { XCTAssertFalse(error is MessageNotWaiting) }
         conn.onHostCall = nil
         conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
         do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }
+    }
+
+    /// What a person presses in a session and the environment refuses: why is its own sentence, never one of ours in its place.
+    func testRefusalsOfWhatIsPressedInASessionKeepTheEnvironmentsWords() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.hostRefusal = LinkError.rpc(code: -32001, words: "This session is working. Stop it first.", dataJSON: nil)
+        func refused(_ what: String, _ act: () async throws -> Void) async {
+            do { try await act(); XCTFail(what + " was done") } catch { XCTAssertEqual((error as? EnvironmentRefused)?.words, "This session is working. Stop it first.", what) }
+        }
+        await refused("the folder") { try await c.changeWork("c1", .folder("/Users/sam/notes")) }
+        await refused("the style") { try await c.changeWork("c1", .style("Brief")) }
+        await refused("stop") { _ = try await c.stopTask("c1", task: "tests") }
+        await refused("clear") { try await c.clearTasks("c1") }
+        await refused("pin") { try await c.pin("c1", seq: 3, on: true) }
+        await refused("the proposal") { _ = try await c.answerProposal("c1", proposal: "p", start: true) }
+        await refused("the terminal") { _ = try await c.openTerminal("c1", on: "Studio", cols: 80, rows: 24) }
+        await refused("the clone") { _ = try await c.clone(on: "Studio", repo: "waifucave/moss") }
+        await refused("the clone's end") { try await c.stopClone(on: "Studio", id: "clone") }
+        await refused("the turn's end") { try await c.stop(session: "c1") }
+        await refused("the summary") { _ = try await c.act(session: "c1", .compact) }
+        await refused("the page") { _ = try await c.openPage("c1", url: "http://localhost:3000") }
+        await refused("a change seen") { try await c.repositoryAction("c1", .seen(path: "a.swift", mark: "m", seen: true)) }
+        await refused("the link to a pull request") { try await c.repositoryAction("c1", .unlinkPR("https://github.com/waifucave/moss/pull/1")) }
+        await refused("the terminal's end") { try await c.terminalAction("c1", tab: "t", .close) }
+        await refused("a private chat") { _ = try await c.beginPrivate(computer: "Studio", model: nil, effort: nil) }
+        await refused("the private chat's end") { try await c.endPrivate("private-1") }
     }
 
     /// The engine's notices: the list is read through the link, a `notice_changed` arrives as an event, and seen and dismiss go through.
@@ -1669,6 +1709,8 @@ final class ClientTests: XCTestCase {
         let conn = FakeConnection()
         let (c, _) = client(conn)
         let prompt = PrivatePrompt(request: UUID().uuidString, bot: "alpha", name: "Forecast", purpose: "Weather", replacing: false)
+        // Before there is a link nobody says that nothing waits.
+        do { _ = try await c.secretPending(); XCTFail("nobody answered") } catch is PrivateEntryUnavailable {}
         _ = await c.pairedComputer
         conn.privateRequests = [prompt]
         do { _ = try await c.secretRefuse(prompt); XCTFail("unseen request") } catch is PrivateEntryUnavailable {}
@@ -1705,6 +1747,25 @@ final class ClientTests: XCTestCase {
             XCTFail("repeated request")
         } catch is PrivateEntryUnavailable {}
         XCTAssertEqual(conn.privateWrites, 1)
+    }
+
+    func testWhatIsNoPageOfSettingsAsksForItsOwnEnvironmentAlone() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        conn.helloFeatures = ["settings.list"]
+        func environment(_ name: String, own: Bool) -> SettingsComputerList { SettingsComputerList(computer: name, device: "\(name.lowercased())0000000001", isSelf: own, online: true, asOf: 10, entries: []) }
+        conn.settingsEnvironments = [environment("Studio", own: true), environment("Beta", own: false)]
+        for _ in 0..<3 { let own = try await c.ownSettings(); XCTAssertEqual(own?.computer, "Studio") }
+        XCTAssertEqual(conn.settingsListed, [nil, "Studio", "Studio"])
+        // A page of settings that is open reads every environment's, and says that it does.
+        let shown = try await c.settingsLook()
+        XCTAssertEqual(shown.map(\.computer), ["Studio", "Beta"])
+        XCTAssertEqual(conn.settingsLooks, 1)
+        // Given another name meanwhile.
+        conn.settingsEnvironments = [environment("Desk", own: true), environment("Beta", own: false)]
+        let renamed = try await c.ownSettings()
+        XCTAssertEqual(renamed?.computer, "Desk")
+        XCTAssertEqual(conn.settingsListed.suffix(2), ["Studio", nil])
     }
 
     func testSettingsChecksHelloFeatureMapsRefusalsAndForwardsEvents() async throws {

@@ -31,7 +31,7 @@ export async function plan(args: UsagePlanArgs, ctx: Pick<HandlerContext, "api">
   const app = await codexPlanFromAppServer(outside, { now: () => args.now, ...(o.appServerTimeoutMs === undefined ? {} : { timeoutMs: o.appServerTimeoutMs }) });
   if (app.failure === "not-installed") return { notInstalled: true };
   if (app.reading !== undefined) return { reading: app.reading, keep: true };
-  if (app.failure !== undefined) log.push(`codex app-server gave no plan reading: ${app.failure}${app.detail === undefined ? "" : ` (${app.detail})`}`);
+  if (app.failure !== undefined && app.failure !== "not-opened") log.push(`codex app-server gave no plan reading: ${app.failure}${app.detail === undefined ? "" : ` (${app.detail})`}`);
   // The latest probe failed: the last good one (a failed probe, a restart) against the passive rung, the newer of the two.
   let fromRollout: UsagePlanReading | undefined;
   try { fromRollout = await codexPlanFromRollouts(await codexRollouts((o.home ?? codexHomeOf)()), args.now); } catch { /* unreadable: no rung */ }

@@ -69,19 +69,22 @@ export async function ingest(args: UsageIngestArgs, ctx: Pick<HandlerContext, "a
   let budget = o.spawnBudget ?? 40;
   let more = false;
   let missing = false;
+  /** Why the last run that gave nothing did (the engine says it in its place, and waits longer after several time-outs). */
+  let why: string | undefined;
   let allRun: OpencodeStats | undefined;
   const run = async (a: readonly string[]): Promise<OpencodeStats | undefined> => {
     budget -= 1;
     const r = await runOpencodeStats(outside, a, o.timeoutMs === undefined ? {} : { timeoutMs: o.timeoutMs });
     if (r.failure === "not-installed") missing = true;
-    if (r.stats === undefined && r.failure !== "not-installed") log.push(`opencode stats gave no reading: ${r.failure ?? "no-json"}`);
+    if (r.stats === undefined) why = r.failure;
+    if (r.stats === undefined && r.failure !== "not-installed" && r.failure !== "not-opened") log.push(`opencode stats gave no reading: ${r.failure ?? "no-json"}`);
     return r.stats;
   };
   const all = async (): Promise<OpencodeStats | undefined> => (allRun ??= await run(OPENCODE_ALL_ARGS));
   const days = (k: number): Promise<OpencodeStats | undefined> => run(opencodeDaysArgs(k));
   // Today's latest run: every pair is judged against the one before it and the one after it.
   let current = await days(1);
-  if (current === undefined) return { ...(missing ? { notInstalled: true as const } : {}), log };
+  if (current === undefined) return { ...(missing ? { notInstalled: true as const } : why === undefined ? {} : { failure: why }), log };
   let failed = false;
   if (!listed) {
     const a = await all();

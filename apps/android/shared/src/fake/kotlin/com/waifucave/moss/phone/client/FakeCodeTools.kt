@@ -19,7 +19,9 @@ class FakeCodeTools : CodeTools {
     }
     override suspend fun catalog(query: String) = listOf(PluginListing("Notebook", "Project notes", PluginSourceChoice.Package("notes"))).filter { it.title.contains(query, true) }
     override suspend fun connectors() = listOf(PluginListing("Calendar", "Read events", null, "calendar"))
-    override suspend fun plugin(id: String) = PluginInfo("1.0", "Project notes", "agents", false, emptyList(), emptyMap())
+    /** The plugins whose version is kept. */
+    val held = mutableSetOf<String>()
+    override suspend fun plugin(id: String) = PluginInfo("1.0", "Project notes", "agents", id in held, emptyList(), emptyMap())
     override suspend fun indexes() = emptyList<PluginIndex>()
     override suspend fun addIndex(url: String): PluginResult {
         check("indexApproval" in controls.value.features && validIndexAddress(url))
@@ -29,7 +31,7 @@ class FakeCodeTools : CodeTools {
     override suspend fun install(source: PluginSourceChoice) = PluginResult.Card
     override suspend fun upgrades() = listOf(PluginUpgrade("notes", "2.0", "New version"))
     override suspend fun updatePlugin(id: String) = PluginResult.Card
-    override suspend fun pinPlugin(id: String, pinned: Boolean) = PluginResult.Applied
+    override suspend fun pinPlugin(id: String, pinned: Boolean): PluginResult { if (pinned) held.add(id) else held.remove(id); return PluginResult.Applied }
     override suspend fun pluginScope(id: String, scope: String?) = PluginResult.Applied
     override suspend fun pluginPlace(id: String, place: String) = PluginResult.Applied
     override suspend fun pluginComputers(id: String, target: String, computers: List<String>) = PluginResult.Applied
@@ -68,7 +70,7 @@ class FakeCodeTools : CodeTools {
                          PlanAmount("claude-code", "max", "five_hour", 23.0, now + 4 * 3_600_000L, now - 120_000)),
                   listOf(PlanAmount("codex", "pro", "five_hour", 80.0, now - 3_600_000L, now - 2 * 3_600_000L)), listOf("antigravity"))
     }
-    override suspend fun plans(computer: String?) = plansRead
+    override suspend fun plans(computer: String?, opened: Boolean) = plansRead
     override suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String?, session: String?): List<TokenAmount> {
         // A longer period has more of it.
         val part = if (from == 0L) 6.0 else (to - from) / 604_800_000.0

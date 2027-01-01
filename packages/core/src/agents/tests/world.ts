@@ -152,6 +152,10 @@ export interface WorldOptions {
   editsFollowMode?: boolean;
   modeConfirmMs?: number;
   readOnlyMode?: { option: string; values: readonly string[] };
+  /** Whether macOS still has to ask about the agent's program, and how long a start waits for the person's answer. */
+  firstOpen?: AcpBackendOptions["firstOpen"];
+  firstOpenWaitMs?: number;
+  firstOpenSayMs?: number;
   /** The backend's table of its own modes by level (`agents/level-modes.ts`). */
   levelModes?: LevelModes;
   askDuringReplay?: boolean;
@@ -269,6 +273,7 @@ export class World {
       wire: (id) => manager.wire(id),
       admissions: { [o.backendId ?? "fake"]: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor).fake },
       ...(o.held === true ? { opensOn: () => "none" as const } : {}),
+      ...(o.firstOpen ? { firstOpen: o.firstOpen } : {}), ...(o.firstOpenWaitMs === undefined ? {} : { firstOpenWaitMs: o.firstOpenWaitMs }), ...(o.firstOpenSayMs === undefined ? {} : { firstOpenSayMs: o.firstOpenSayMs }),
       ...(o.modeConfirmMs === undefined ? {} : { modeConfirmMs: o.modeConfirmMs }),
       ...(o.place ? { place: o.place } : {}),
       ...(o.levelModes ? { levelModes: o.levelModes } : {}), ...(o.log ? { log: o.log } : {}),

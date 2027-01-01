@@ -201,6 +201,32 @@ final class SessionWorkTests: XCTestCase {
         XCTAssertFalse(board.canRetry(note))
     }
 
+    func testARefusalsWordsAreShownForThatRefusalAlone() async {
+        let board = WorkBoard("c3", FakeEngineClient(scenario: .work))
+        func settled() async { for _ in 0..<200 where board.busy { try? await Task.sleep(for: .milliseconds(10)) } }
+        board.change { throw EnvironmentRefused(words: "This session is working.") }
+        await settled()
+        XCTAssertTrue(board.failed); XCTAssertEqual(board.refusal, "This session is working.")
+        board.failed = false
+        board.change { throw SessionPanelUnavailable() }
+        await settled()
+        XCTAssertTrue(board.failed); XCTAssertNil(board.refusal)
+        board.fails(nil)
+        XCTAssertNil(board.refusal)
+    }
+
+    func testPinsStayWhenTheyCantBeReadAgain() async {
+        let client = FakeEngineClient(scenario: .work)
+        let board = WorkBoard("c3", client)
+        await board.readPins()
+        let before = board.pins
+        XCTAssertNotNil(before)
+        let away = WorkBoard("c3", FakeEngineClient(scenario: .quiet))
+        away.pins = before
+        await away.readPins()
+        XCTAssertEqual(away.pins?.map(\.seq), before?.map(\.seq))
+    }
+
     func testATaskListFailureDoesNotTakeAwayTheTerminalOrCommands() async {
         let client = FakeEngineClient(scenario: .quiet)
         let board = WorkBoard("c3", client)

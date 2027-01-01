@@ -22,6 +22,7 @@
 import type { Level, TreePatchChange } from "@waifucave/moss-protocol";
 import type { Caller, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ReviewInput, ReviewVerdict } from "../agent/reviewer";
+import { runsUnreadable } from "../agent/review-unreadable";
 import type { MossApprovalRequest } from "../approvals/broker";
 import { plainOf } from "../approvals/strings";
 import { createHash } from "node:crypto";
@@ -133,6 +134,8 @@ const PATCH_PRECIS_MAX = 6_000;
  *  failure: it fails closed. */
 export function peerReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void, rules: () => readonly string[] = () => []): PeerReviewer {
   return async (call) => {
+    const act = inputFor(call, []);
+    if ("command" in act && runsUnreadable(act.command)) return "risky"; // by rule, as on this computer (`request-reviewer.ts`)
     if (!reviewer) return "unavailable";
     // More than it can be shown: the person is asked, on the card that names every file.
     if (call.method === "tree.patch" && patchPrecis((call.params as { changes: unknown }).changes).length > PATCH_PRECIS_MAX) return "unavailable";
