@@ -149,12 +149,12 @@ struct SessionsSidebar: View {
                 }
                 .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} } message: { if let refusal { Text(verbatim: refusal) } }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    if !MenuPlace.at("noback") { ToolbarItem(placement: .topBarLeading) {
                         Button {
                             if archived { archived = false; query = "" } else { onClose() }
                         } label: { Label(phoneText("Back"), moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
-                    }
+                    } }
                     if !plans.isEmpty && !searching {
                         ToolbarItem(placement: .topBarTrailing) { PlanRing(readings: plans) { place = .usage } }.sharedBackgroundVisibility(.hidden)
                     }
@@ -195,7 +195,7 @@ struct SessionsSidebar: View {
                                 Button(phoneText("Settings"), menu: .gear) { onSettings(nil) }
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label(phoneText("Session list actions"), moss: .more, mark: .more) }
+                        } label: { if MenuPlace.at("glyph") { MossGlyph(.more, size: 20) } else { Label(phoneText("Session list actions"), moss: .more, mark: .more) } }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }

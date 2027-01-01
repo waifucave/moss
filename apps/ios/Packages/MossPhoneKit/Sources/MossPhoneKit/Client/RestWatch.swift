@@ -12,6 +12,14 @@ extension View {
     }
 }
 
+/// Temporary: where the page with the menu stands.
+enum MenuPlace {
+    static let asked: String = {
+        let a = ProcessInfo.processInfo.arguments
+        return a.firstIndex(of: "-menuPlace").flatMap { a.indices.contains($0 + 1) ? a[$0 + 1] : nil } ?? ""
+    }()
+    static func at(_ k: String) -> Bool { asked.split(separator: ",").contains(Substring(k)) }
+}
 #if DEBUG
 private struct RestWatched: ViewModifier {
     func body(content: Content) -> some View {
@@ -22,8 +30,9 @@ private struct RestWatched: ViewModifier {
     }
 }
 
+#endif
 /// A page of the system's own parts alone, with a menu: what the simulator does by itself. `-menuPart`: with one thing more that the sessions' list has.
-private struct EmptyMenuPage: View {
+struct EmptyMenuPage: View {
     private static let part: String = {
         let asked = ProcessInfo.processInfo.arguments
         return asked.firstIndex(of: "-menuPart").flatMap { asked.indices.contains($0 + 1) ? asked[$0 + 1] : nil } ?? ""
@@ -65,6 +74,7 @@ private struct EmptyMenuPage: View {
     }
 }
 
+#if DEBUG
 private struct RestLabel: View {
     @State private var said: [String] = []
     var body: some View {
