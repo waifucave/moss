@@ -85,6 +85,8 @@ class FakeEngineClient(
         botLimit,
         /** Paired; the one card waiting is the provider-consent card, whose provider is only in its `host` field. */
         providerConsent,
+        /** A plugin was installed from a terminal: its card is no bot's and no session's. */
+        looseCard,
         /** Paired; the one card waiting is the engine's with no internet. */
         noInternet,
         pictureCard,
@@ -414,6 +416,7 @@ class FakeEngineClient(
                 botList = mutableListOf(); summaryList = mutableListOf(); sessionList.clear(); cardList = mutableListOf()
             }
             Scenario.providerConsent -> cardList = mutableListOf(SampleData.providerConsentCard)
+            Scenario.looseCard -> cardList = mutableListOf(SampleData.looseCard)
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
             Scenario.pictureCard -> cardList = mutableListOf(SampleData.pictureCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
@@ -1786,8 +1789,8 @@ class FakeEngineClient(
     }
 
     override suspend fun shows(card: Card, app: PhoneApp): Boolean {
-        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
-        if (!otherAppInstalled || card.id in hostCards) return true
+        // One that is neither a bot's nor a session's: both apps show it, as the real client does.
+        if (!otherAppInstalled || card.id in hostCards || card.bot == null && card.session == null) return true
         return (card.bot != null) == (app == PhoneApp.moss)
     }
     /** Whether the other phone app is on this phone; when it is not, each app shows every pending card. */

@@ -556,8 +556,10 @@ public struct PairedComputer: Hashable, Sendable {
     public var deviceName: String
     /// When the link last carried anything (epoch ms), if it ever has.
     public var lastSeen: Int64?
-    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil) {
-        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen
+    /// `name` as this phone lists it: with what tells it apart, where this phone has two of one name.
+    public var shown: String
+    public init(id: String = "default", name: String, deviceName: String, lastSeen: Int64? = nil, shown: String? = nil) {
+        self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.shown = shown ?? name
     }
 }
 
@@ -572,7 +574,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var reachable: Bool?
     /// One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one.
     public var joined: Bool
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false) {
+    /// `name`, which its engine goes by, as this phone lists it: with what tells it apart, where this phone has two of one name.
+    public var shown: String
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false, shown: String? = nil) {
+        self.shown = shown ?? name
         self.joined = joined
         self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }
@@ -761,6 +766,24 @@ public enum LinkReach: Hashable, Sendable {
     case cantReach
     /// The environment answers, and says it isn't paired with this phone.
     case notPaired
+    /// Nothing is even tried: this phone can't use its own entry for the environment, and why.
+    case cantOpen(EntryTrouble)
+}
+
+/// Why this phone can't use the entry it has for an environment. That says nothing about the environment.
+public enum EntryTrouble: Hashable, Sendable {
+    /// The phone was started and not unlocked yet: its keys can't be read.
+    case locked
+    /// What it kept of the pairing isn't there any more, or can't be read.
+    case gone
+    /// The phone gives the app no network to dial on.
+    case network
+}
+
+/// The environment that was chosen has an entry here that can't be used.
+public struct EntryNotOpened: Error, Sendable {
+    public let trouble: EntryTrouble
+    public init(trouble: EntryTrouble) { self.trouble = trouble }
 }
 
 /// The code scanned is of an environment this phone is paired with already, and it was reached: nothing to pair.

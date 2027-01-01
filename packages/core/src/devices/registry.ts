@@ -649,6 +649,30 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return this.phoneFamily(id).some((x) => this.#find(x)?.app === app);
   }
 
+  /** The key of the phone's other app here, by the signed introduction of one of the two. */
+  otherApp(id: string): string | undefined {
+    const other = this.#phoneApps(id).find((x) => x !== id);
+    return other === undefined || this.#find(other)?.revokedAt !== undefined ? undefined : other;
+  }
+
+  /** Whether `other` is the key that the phone's other app, `app`, has here now: what an introduction in its place may name. */
+  isOtherApp(id: string, other: string, app: DeviceRecord["app"]): boolean {
+    return this.otherApp(id) === other && this.#find(other)?.app === app;
+  }
+
+  /** An app of a phone that THIS engine was pairing again as it ended: both of its keys are here. `whole`: the new one's pairing was written down. A key
+   *  that came by the group is another member's exchange, which the group's statements settle. */
+  cutExchange(): { old: string; now: string; whole: boolean } | undefined {
+    const on = this.#state.devices.filter((d) => d.kind === "phone" && d.revokedAt === undefined);
+    for (const now of on) {
+      const first = now.phoneParent === undefined ? undefined : on.find((d) => d.id === now.phoneParent);
+      if (!first || now.addedBy !== "code") continue;
+      const old = on.find((d) => d.id !== now.id && d.app === now.app && on.indexOf(d) < on.indexOf(now) && (d.phoneParent === first.id || d.id === first.phoneParent));
+      if (old) return { old: old.id, now: now.id, whole: this.pairWith(now.id) !== undefined };
+    }
+    return undefined;
+  }
+
   #phoneApps(id: string): string[] {
     const d = this.#find(id);
     if (d?.kind !== "phone") return [id];
@@ -682,10 +706,12 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const record: DeviceRecord = { ...stripUndefined(device), ...computer, addedAt: this.#addedNow(device.id), addedBy: proof.via };
     if ("phoneParent" in proof) {
       const first = this.#find(proof.phoneParent);
-      if (!first || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || first.phoneParent || !first.app ||
+      // In place of the key the other app has here, or as the phone's first other app.
+      const fits = first !== undefined && (proof.replaces === undefined ? first.phoneParent === undefined && !this.phoneHasApp(first.id, device.app) : this.isOtherApp(first.id, proof.replaces, device.app));
+      if (!first || !fits || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || !first.app ||
           !first.answerKey || !(this.pairWith(first.id) || first.addedBy === "group") || device.kind !== "phone" || device.runsCore || !device.app ||
           first.app === device.app || !device.answerKey || first.answerKey.publicKey === device.answerKey.publicKey ||
-          first.os !== device.os || this.phoneHasApp(first.id, device.app)) throw new ContractError("refused", "this phone cannot add another app");
+          first.os !== device.os) throw new ContractError("refused", "this phone cannot add another app");
       record.phoneParent = first.id;
       record.name = first.name;
     }

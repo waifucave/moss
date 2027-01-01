@@ -71,6 +71,10 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
         guard let outgoing else { return }
         try core.sharePhonePairing(computerId: id, shared: KeychainSecretStorage(outgoing, prefix: "host:\(id):"))
     }
+    func sharePhonePairingAgain(_ id: String, replaces: String) throws {
+        guard let outgoing else { return }
+        do { try core.sharePhonePairingAgain(computerId: id, replaces: replaces, shared: KeychainSecretStorage(outgoing, prefix: "host:\(id):")) } catch { throw linkError(error) }
+    }
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer {
         guard let incoming else { throw PairingError.unreachable }
         let storage = KeychainSecretStorage(incoming, prefix: "host:\(id):")
@@ -696,7 +700,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         return try JSONDecoder().decode(Links.self, from: Data(json.utf8)).pairs
     }
     func readEnvironments() async throws -> LinkGroup {
-        try await mapped { let g = try await c.readEnvironments(); return LinkGroup(environments: g.environments.map(\.link), selfOut: g.selfOut) }
+        try await mapped { let g = try await c.readEnvironments(); return LinkGroup(environments: g.environments.map(\.link), selfOut: g.selfOut, otherApp: g.otherApp) }
     }
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool {
         try await mapped { try await c.saySamePhone(other: SamePhone(publicKey: other.publicKey, sig: other.sig)) }
@@ -1069,6 +1073,7 @@ public enum MossEngine {
                 return String(parts[1])
             }
         }
+        factory.holdsPairing = { prefix in (try? items.names().contains(prefix + "computers")) == true }
         factory.withdrawInvitation = { id in
             try outgoing?.delete("host:\(id):phone-app-grant-v1")
         }

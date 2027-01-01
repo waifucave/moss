@@ -210,8 +210,14 @@ export class OneGroup {
       if (keys.length + 1 > MAX_SAME || s.ins.length + keys.length > MAX_STATEMENTS || s.outs.length >= MAX_STATEMENTS || (s.same?.length ?? 0) >= MAX_STATEMENTS) throw new ContractError("refused", "too many");
       // What is one phone with a key goes out with it, in the stays it was said in (`readGroup`): so each of those is given a new stay here,
       // the new key too where it was said to be one with the old one already.
+      // (One that isn't keeps the stay it is in: with two of them, the members might each read another one, and not see one phone.)
+      const goes = goesWith(r, old);
       const phones = keys.includes(now) ? [] : [{ device: now, gen: r.stays.get(now)! }];
       for (const id of keys) {
+        if (!goes.has(id)) {
+          phones.push({ device: id, gen: r.stays.get(id)! });
+          continue;
+        }
         const { phoneParent, ...record } = r.members.get(id)!;
         const gen = freshStay(), after = r.from.get(id)!.after;
         s.ins.push(signIn(this.#o.key, s.stay, phoneParent === undefined || phoneParent === old ? record : { ...record, phoneParent }, gen, 0, after));
@@ -928,6 +934,16 @@ function phoneKeys(r: GroupReading, id: string): string[] {
     grew = all.size > before;
   }
   return [...all].sort();
+}
+
+/** The phone's keys whose stay ends when `id` goes out, as the statements are read (`readGroup`): what was said to be one phone with it, and the second app
+ *  it let in. (The second app of any other key stays: that key goes on.) */
+function goesWith(r: GroupReading, id: string): Set<string> {
+  const all = new Set([id]);
+  for (const m of r.members.values()) if (m.phoneParent === id) all.add(m.id);
+  // (Two rows have no key in common.)
+  for (const row of r.phones) if (row.some((x) => all.has(x))) for (const x of row) all.add(x);
+  return all;
 }
 
 /** Takes the newer word of each computer on where it is reached. */

@@ -112,7 +112,7 @@ import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./mos
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
 import { installMossProcessIdentity } from "./runtime-sdk/process-identity";
 import { acquireLock, type Lock } from "./lock";
-import { keychainService, resolveMossProfile } from "./profile";
+import { keychainService, profileFeatures, resolveMossProfile } from "./profile";
 import { describeHomePristineness, planMigrationB, runMigrationB, MigrationRefused } from "./migration/migrate-b";
 import { inspectCoworkSource } from "./migration/cowork-exclusion";
 import { markFresh } from "./migration/old-home/choice";
@@ -245,6 +245,7 @@ import { appearancePlugins, manifestIconOf, pluginUi } from "./plugin-host/ui";
 import { registryEvents } from "./plugin-host/registry-events";
 import { phoneSpeakers, planSender, simulatorOffer } from "./plugin-host/offers";
 import { uiLanguage, uiSettingsMethods } from "./plugin-host/ui-settings";
+import { LooseCards } from "./notify/loose-cards";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
 import { CoreNotices, mayTellPerson } from "./notify/core-updates";
@@ -4991,6 +4992,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let notifyService: NotifyService | undefined;
   /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
   let coreNotices: CoreNotices | undefined;
+  let looseCards: LooseCards | undefined;
   /** What this computer's desktop tells the person of coding sessions, made with them. */
   let deskNotices: DeskNotices | undefined;
   /** Whether this desktop tells the person of their bots now, while they are at it. */
@@ -5343,7 +5345,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     processes: sessionProcesses,
     serverVersion: CORE_VERSION,
     // What the engine serves that a client asks about before relying on it (`app.unsavedHold`): an older engine lists none.
-    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE, PRIVATE_CHATS_FEATURE],
+    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE, PRIVATE_CHATS_FEATURE, ...profileFeatures()],
     // `app.openIn` to a program that isn't running (lane CA, spec revision 20, §9.5): the way the engine already starts an app (the
     // home's app records, through the OS). A test's engine passes its own (`opts.launchProgram`: the acceptance run's leaves a marker
     // and starts its own app from source); a test never starts a real app.
@@ -5658,7 +5660,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     preferences: () => settings?.phoneAlerts ?? {}, changed: () => settingsListWire.settingsChanged(),
     store: contractSecrets, registry: () => ownDevices, account: () => daemonLinks?.account,
     device: () => liveDeviceId, front: app => mossServer?.surfaces.router.front(app) ?? false,
-    desk: async () => deskNotices?.telling(), bots: async () => (await botsTold?.()) === true, waiting: () => coreNotices?.waiting(),
+    desk: async () => deskNotices?.telling(), bots: async () => (await botsTold?.()) === true, mayTell: (card, phone) => looseCards?.tells(card, phone) ?? true,
+    waiting: () => { const talks = coreNotices?.waiting(); return talks && [...talks, ...(looseCards?.waiting() ?? [])]; },
   });
   let stopPresence: (() => void) | undefined;
   mossServer.surfaces.router.watchFront(() => phoneAlerts.presenceChanged());
@@ -8275,7 +8278,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const server = mossServer;
           server.pendingCards = (device) => broker.cards().filter((c) => broker.answerableBy(c.id, device));
           const unroute = routeBrokerCards(broker, server.surfaces.router);
-          return () => { unroute(); server.pendingCards = undefined; };
+          const loose = looseCards = new LooseCards(broker, { phone: (u, how) => void phoneAlerts.notify(u, "", how).catch(() => {}), over: () => phoneAlerts.settle() });
+          return () => { unroute(); loose.close(); server.pendingCards = undefined; };
         },
         log: (line) => console.error(line),
       });

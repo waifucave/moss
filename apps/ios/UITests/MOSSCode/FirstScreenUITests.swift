@@ -23,6 +23,20 @@ final class FirstScreenCodeUITests: XCTestCase {
         return app
     }
 
+    /// The line of a card that is no session's moves the page down: the bar's buttons stay in sight, under it.
+    @MainActor
+    func testTheLineOfACardOfNoChatLeavesTheBarInSight() {
+        let app = launch(["-screen", "home", "-scenario", "looseCard"])
+        defer { app.terminate() }
+        let line = app.buttons["loose-card"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 30))
+        for id in ["sidebar-open", "new-project"] {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 10), id)
+            XCTAssertGreaterThanOrEqual(button.frame.minY, line.frame.maxY - 1, id)
+        }
+    }
+
     @MainActor
     func testNewSessionKeepsBothActionsInTheNavigationBar() {
         for dark in [false, true] {

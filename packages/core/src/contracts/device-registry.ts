@@ -69,7 +69,7 @@ export type PairingProof =
   | { via: "code"; card: string }
   /** The joining app entered the code and received the host’s signed confirmation. */
   | { via: "code"; joined: true }
-  | { via: "code"; phoneParent: string }
+  | { via: "code"; phoneParent: string; /** The other app's key that this one is let in beside, and that goes out right after. */ replaces?: string }
   /** The user added it in their own terminal (§5.1: no card). */
   | { via: "terminal" }
   /** A cloud computer MOSS made from its own image after the person's create card (§9.2): no words were compared and no

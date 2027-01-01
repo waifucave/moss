@@ -423,7 +423,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const self = registry.self().id;
       // One on an older MOSS, which a phone of another environment's can't link with, is left out.
       const members = new Set((deps.oneGroup?.members() ?? []).map((m) => m.id));
+      const otherApp = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.otherApp(ctx.caller.device) : undefined;
       return {
+        ...(otherApp === undefined ? {} : { otherApp }),
         environments: registry.list().filter((d) => d.runsCore && (d.id === self || members.has(d.id))).slice(0, 64).map((d) => {
           const at = deps.whereIs?.(d.id);
           return {

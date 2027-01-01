@@ -24,7 +24,9 @@ public struct LinkGroup: Sendable, Equatable {
     public var environments: [LinkComputer]
     /// This phone itself is out of the person's devices.
     public var selfOut: Bool
-    public init(environments: [LinkComputer], selfOut: Bool = false) { self.environments = environments; self.selfOut = selfOut }
+    /// The key this phone's other app has at the environment asked: what an introduction in its place names. Nil from an older MOSS.
+    public var otherApp: String?
+    public init(environments: [LinkComputer], selfOut: Bool = false, otherApp: String? = nil) { self.environments = environments; self.selfOut = selfOut; self.otherApp = otherApp }
 }
 
 /// One of the phone's keys says that another is the same phone's (`SamePhone`).
@@ -373,6 +375,8 @@ public protocol CoreLink: AnyObject, Sendable {
     /// Kept in this core's store until that environment has taken it (`sayReplaced`).
     func keepReplaced(computerId: String, _ said: LinkSamePhone) throws
     func sharePhonePairing(_ id: String) throws
+    /// Leaves an introduction that this phone's other app can take its pairing over again with, in place of the key `replaces` it has there.
+    func sharePhonePairingAgain(_ id: String, replaces: String) throws
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
     /// Pairs again by the key this store has with that environment; refused when that key is out, or by an older MOSS.
@@ -408,6 +412,7 @@ public extension CoreLink {
     func keepReplaced(computerId: String, _ said: LinkSamePhone) throws {}
     func pairedByCode(_ qr: String) throws -> LinkComputer? { nil }
     func sharePhonePairing(_ id: String) throws {}
+    func sharePhonePairingAgain(_ id: String, replaces: String) throws {}
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }
 }
 
@@ -418,10 +423,17 @@ public extension CoreLink {
 public struct CoreFactory: Sendable {
     public var invitations: @Sendable () throws -> [String] = { [] }
     public var withdrawInvitation: @Sendable (String) throws -> Void = { _ in }
+    /// Whether the store under this prefix keeps a list of paired environments: asked without opening it, which would make keys in an empty one.
+    public var holdsPairing: @Sendable (String) -> Bool = { _ in false }
     /// The environment a pairing code names (its id), read from the code alone; nil when it isn't one.
     public var environmentOfCode: @Sendable (String) -> String? = { _ in nil }
     /// How long a paired environment's link has to come up when its code is read again; one that is only slow stays the pairing it is.
     var linkWait: Duration = .seconds(20)
+    /// How long an environment beside the one in use has to answer, when that one doesn't.
+    var answerWait: Duration = .seconds(8)
+    /// How long it waits between two tries to take one pairing over again, and between two looks for an environment that answers.
+    var againAfter: Duration = .seconds(60)
+    var lookAfter: Duration = .seconds(20)
     public var makeForPrefix: @Sendable (String) throws -> CoreLink
     public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void

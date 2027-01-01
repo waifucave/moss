@@ -68,6 +68,8 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// A plugin was installed from a terminal: its card is no bot's and no session's.
+        case looseCard
         /// Paired; the one card waiting is the engine's with no internet.
         case noInternet
         /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
@@ -624,6 +626,9 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .looseCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.looseCard]
         case .noInternet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.noInternetCard]
@@ -2594,8 +2599,8 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func shows(_ card: Card, in app: PhoneApp) async -> Bool {
-        // One a press in Settings raised is neither a bot's nor a session's: both apps show it, as the real client does.
-        guard otherAppInstalled, hostCards[card.id] == nil else { return true }
+        // One that is neither a bot's nor a session's: both apps show it, as the real client does.
+        guard otherAppInstalled, hostCards[card.id] == nil, card.bot != nil || card.session != nil else { return true }
         return (card.bot != nil) == (app == .moss)
     }
     /// Whether the other phone app is on this phone; when it is not, each app shows every pending card.
@@ -2699,6 +2704,14 @@ public actor FakeEngineClient: EngineClient {
     public func linkReach() async -> LinkReach {
         if let reach { return reach }
         return await connectionState() == .connected ? .up : .cantReach
+    }
+    /// The environment that answers when the one in use doesn't (`goToOneThatAnswers`), when a test sets it: asked for once.
+    private var answering: PairedComputer?
+    public func setAnswering(_ c: PairedComputer?) { answering = c }
+    public func goToOneThatAnswers() async -> PairedComputer? {
+        switch await linkReach() { case .up, .trying: return nil; default: break }
+        defer { answering = nil }
+        return answering
     }
     private var seqs: [String: Int] = [:]
     private var followedSeq: [String: Int] = [:]

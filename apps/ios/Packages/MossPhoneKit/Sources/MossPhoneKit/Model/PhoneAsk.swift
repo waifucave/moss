@@ -102,7 +102,7 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
             switch await client.linkReach() {
             case .up: return
             case .notPaired: throw DoorRefusal.forgotten(name)
-            case .trying, .cantReach: if ContinuousClock.now >= end { throw DoorRefusal.unreachable(name) }
+            case .trying, .cantReach, .cantOpen: if ContinuousClock.now >= end { throw DoorRefusal.unreachable(name) }
             }
             try await Task.sleep(for: .milliseconds(200))
         }

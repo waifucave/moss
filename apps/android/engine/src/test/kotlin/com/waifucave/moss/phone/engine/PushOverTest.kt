@@ -14,6 +14,14 @@ class PushOverTest {
         assertEquals(emptyList<String>(), PhonePush.over(tray, "one", listOf("luna", "alpha", "s_1")))
     }
 
+    @Test fun aCardOfNoChatGoesByItsOwnName() {
+        assertEquals("card:card_1", PhonePush.about("", "", "card_1"))
+        assertEquals("luna", PhonePush.about("luna", "b_luna", ""))
+        val tray = listOf(tag("one", "card:card_1"))
+        assertEquals(emptyList<String>(), PhonePush.over(tray, "one", listOf("card:card_1")))
+        assertEquals(tray, PhonePush.over(tray, "one", listOf("luna")))
+    }
+
     @Test fun aBotsNextNotificationTakesThePlaceOfItsLast() {
         assertEquals(PhonePush.place("luna", 7), PhonePush.place("luna", 8))
         assertEquals(listOf(7, 8), listOf(PhonePush.place("", 7), PhonePush.place("", 8)))

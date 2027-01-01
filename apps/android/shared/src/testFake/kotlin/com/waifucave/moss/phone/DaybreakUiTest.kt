@@ -119,6 +119,35 @@ class DaybreakUiTest {
         compose.onNodeWithText("Can’t reach Studio").assertDoesNotExist()
     }
 
+    @Test fun anEntryThatCantBeOpenedIsNotCalledAnEnvironmentThatDoesntAnswer() {
+        val client = object : EngineClient by FakeLaunch.of(scenario = Scenario.multiHost).still().client() {
+            override suspend fun connectionState() = ConnectionState.Unreachable(null)
+            override suspend fun linkReach() = LinkReach.CantOpenGone
+        }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { MossTheme { CompositionLocalProvider(LocalDestination provides away(client)) { Connecting() } } }
+        compose.mainClock.advanceTimeBy(12_000)
+        compose.onNodeWithText("MOSS can’t use its pairing with Studio").assertExists()
+        compose.onNodeWithText("Open MOSS Code on this phone for a moment, then try again. Or pair it again with its code.").assertExists()
+        compose.onNodeWithText("Pair again").assertExists()
+        compose.onNodeWithText("Can’t reach Studio").assertDoesNotExist()
+    }
+
+    @Test fun theAppGoesToTheEnvironmentThatAnswersAndSaysSo() {
+        val host = mutableStateOf(PairedComputer("Studio", "Phone", id = "a"))
+        val client = object : EngineClient by FakeLaunch.of(scenario = Scenario.multiHost).still().client() {
+            override suspend fun connectionState() = if (host.value.id == "a") ConnectionState.Unreachable(null) else ConnectionState.Connected
+            override suspend fun linkReach() = if (host.value.id == "a") LinkReach.CantReach else LinkReach.Up
+            override suspend fun goToOneThatAnswers() = PairedComputer("Laptop", "Phone", id = "b").takeIf { host.value.id == "a" }
+        }
+        compose.setContent { DaybreakHost(false, Destination(PhoneApp.moss, client, host.value, null) { host.value = it }) { androidx.compose.material3.Text("here") } }
+        compose.waitUntil(10_000) { host.value.id == "b" }
+        compose.waitForIdle()
+        compose.onNodeWithTag("moved-environment").assertExists()
+        compose.onNodeWithText("Studio didn’t answer. You’re on Laptop now.").assertExists()
+        compose.onNodeWithText("here").assertExists()
+    }
+
     @Test fun aLinkStillTryingIsNotCalledUnreachable() {
         val client = object : EngineClient by FakeLaunch.of(scenario = Scenario.multiHost).still().client() {
             override suspend fun connectionState() = ConnectionState.Unreachable(null)

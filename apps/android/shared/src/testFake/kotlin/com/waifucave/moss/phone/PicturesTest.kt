@@ -405,6 +405,8 @@ val PICTURES = listOf(
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
+    moss("61-loose-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.looseCard, openID = "alpha")),
+    code("61-loose-card", FakeLaunch.of(Screen.home, scenario = Scenario.looseCard)),
     moss("picture-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.pictureCard, openID = "alpha")),
     moss("picture-card-ja", FakeLaunch.of(Screen.conversation, scenario = Scenario.pictureCard, openID = "alpha")),
     moss("48-no-internet", FakeLaunch.of(Screen.conversation, scenario = Scenario.noInternet, openID = "alpha")),

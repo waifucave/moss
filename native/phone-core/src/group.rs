@@ -40,6 +40,8 @@ pub struct GroupChange {
     pub gone: Vec<String>,
     /// This phone itself is out of the person's devices.
     pub self_out: bool,
+    /// The key that this phone's other app has at the environment asked, as it says: what an introduction in its place names. None from an older MOSS.
+    pub other_app: Option<String>,
 }
 
 /// One of this phone's keys says that another is the same phone's (`PhoneCore::same_phone`): this one's link key, and its signature.
@@ -236,9 +238,10 @@ pub fn forgotten(storage: &Arc<dyn SecretStorage>, id: &str) -> Result<(), CoreE
 pub fn take_in(storage: &Arc<dyn SecretStorage>, me: &str, asked: &PairedComputer, answer: &Value) -> Result<GroupChange, CoreError> {
     let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     let mut held = computers::list(storage)?;
+    let other_app = answer["otherApp"].as_str().filter(|id| is_id(id) && *id != me).map(str::to_string);
     // Forgotten while the answer was on its way: nothing it says comes in.
     if !held.iter().any(|c| c.id == asked.id) || answer.get("statements").is_none() {
-        return Ok(GroupChange { environments: held, added: vec![], gone: vec![], self_out: false });
+        return Ok(GroupChange { environments: held, added: vec![], gone: vec![], self_out: false, other_app });
     }
     let mut k = load(storage)?;
     for c in held.iter().filter(|c| !k.taken.contains(&c.id) && is_id(&c.id)) {
@@ -252,7 +255,7 @@ pub fn take_in(storage: &Arc<dyn SecretStorage>, me: &str, asked: &PairedCompute
     // What was heard is kept before anything is done by it: an out is never lost to a save that fails after it.
     save(storage, &k)?;
     if reading.self_out {
-        return Ok(GroupChange { environments: held, added: vec![], gone: vec![], self_out: true });
+        return Ok(GroupChange { environments: held, added: vec![], gone: vec![], self_out: true, other_app: None });
     }
 
     let mut gone = vec![];
@@ -300,5 +303,5 @@ pub fn take_in(storage: &Arc<dyn SecretStorage>, me: &str, asked: &PairedCompute
     if !gone.is_empty() {
         save(storage, &k)?;
     }
-    Ok(GroupChange { environments: held, added, gone, self_out: false })
+    Ok(GroupChange { environments: held, added, gone, self_out: false, other_app })
 }

@@ -5,6 +5,9 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { Secret } from "../../contracts/secret-store";
 import type { DeviceRecord } from "../../contracts/device-registry";
 import { PhoneAlerts } from "../phone-push";
+import { LooseCards } from "../loose-cards";
+import type { ApprovalEvent } from "../../contracts/approval-broker";
+import type { Card } from "@waifucave/moss-protocol";
 
 test("front suppresses replies, away resumes them, and unpair retires both key and target", async () => {
   const store = new MemorySecretStore();
@@ -214,6 +217,52 @@ test("a phone hears the true number of what waits; when something is over the nu
   expect(await alerts.state(id, { v: 1, front: false })).toMatchObject({ badge: 0, waits: [] });
   // Withdrawn, a phone hears no more of it.
   expect(await alerts.state(id, { v: 1, front: false, off: true })).toEqual({ v: 1, status: "off" });
+});
+
+test("a card that belongs to no chat is pushed once, to MOSS or where there is none to MOSS Code, and its notification goes when it is over", async () => {
+  for (const apps of [["moss", "code"], ["code"]] as const) {
+    const store = new MemorySecretStore(), idOf = (app: string) => (app === "moss" ? "c" : "d").repeat(32);
+    const phones: DeviceRecord[] = apps.map((app) => ({ id: idOf(app), kind: "phone", app, os: "ios", addedAt: 1, addedBy: "code", name: "Phone", publicKey: "", runsCore: false }));
+    const pending: Card[] = [], sent: { path: string; badge: number; sealed: Record<string, { nonce: string; ciphertext: string }> }[] = [];
+    let hear: (e: ApprovalEvent) => void = () => {}, front: string | undefined, hidden: string | undefined;
+    let loose: LooseCards | undefined;
+    const alerts = new PhoneAlerts({
+      store, registry: () => ({ get: (x) => phones.find((p) => p.id === x), list: () => phones }), device: () => "studio", front: (app) => app === front, now: () => 100, settleMs: 1,
+      account: () => ({ accountId: async () => "demo", mint: async () => ({ value: new Secret("test"), expiresAt: 60_000 }) }), waiting: () => loose?.waiting() ?? [], mayTell: (card, phone) => loose!.tells(card, phone),
+      fetch: async (req) => { if (req.method === "POST") sent.push({ path: new URL(req.url).pathname, ...await req.json() as object } as never); return new Response(null, { status: 204 }); },
+    });
+    const keys = new Map<string, string>();
+    for (const app of apps) keys.set(idOf(app), ((await alerts.state(idOf(app), { v: 1, registration: { app, env: "sandbox", at: 1, publicKey: "", token: "", signature: "" } })) as { key: string }).key);
+    const open = (x: string, blob: { nonce: string; ciphertext: string }) => {
+      const bytes = Buffer.from(blob.ciphertext, "base64url"), d = createDecipheriv("aes-256-gcm", Buffer.from(keys.get(x)!, "base64url"), Buffer.from(blob.nonce, "base64url"));
+      d.setAuthTag(bytes.subarray(-16));
+      return JSON.parse(Buffer.concat([d.update(bytes.subarray(0, -16)), d.final()]).toString()) as object;
+    };
+    loose = new LooseCards({ cards: () => pending, watch: (fn) => { hear = fn; return () => {}; }, answerableBy: (_card, device) => device !== hidden }, { phone: (u, how) => void alerts.notify(u, "", how), over: () => alerts.settle() });
+    const card = (id: string, more: Partial<Card> = {}) => ({ id, fields: { title: { type: "text", text: "Allow Harbour?" } }, options: [], ...more }) as unknown as Card;
+    const asks = async (c: Card) => { hear({ type: "requested", card: c }); await Bun.sleep(15); };
+    const to = idOf(apps[0]);
+
+    await asks(card("card_1"));
+    expect(sent.map((s) => [s.path, s.badge, Object.keys(s.sealed)])).toEqual([["/v1/notify", 1, [to]]]);
+    expect(open(to, sent[0]!.sealed[to]!)).toEqual({ title: "Allow Harbour?", body: "Needs your OK", card: "card_1", told: expect.anything() });
+    // The same card again, and a chat's own: nothing of it from here.
+    await asks(card("card_1"));
+    await asks(card("card_2", { bot: "luna", session: "b_luna" }));
+    expect(sent).toHaveLength(1);
+    // Answered: the number falls and the phone hears that it doesn't wait any more.
+    sent.length = 0;
+    hear({ type: "resolved", cardId: "card_1", outcome: "approved" } as ApprovalEvent);
+    await Bun.sleep(15);
+    expect(sent.filter((s) => s.sealed[to] !== undefined).map((s) => [s.path, s.badge, open(to, s.sealed[to]!)])).toEqual([["/v1/quiet", 0, { waits: [] }]]);
+    // With either app in front it shows itself there; and a phone that may not answer it isn't told of it.
+    sent.length = 0;
+    front = "code";
+    await asks(card("card_3"));
+    front = undefined; hidden = to;
+    await asks(card("card_4"));
+    expect(sent.filter((s) => s.path === "/v1/notify")).toEqual([]);
+  }
 });
 
 test("an engine's start: a phone hears once what still waits, never before the sessions are known", async () => {

@@ -30,7 +30,7 @@ final class EnvironmentScreenModel: Identifiable {
     func start() async {
         guard case .opening = step else { return }
         guard name == nil else { return await open() }
-        let names = await Self.names(client)
+        let names = await Self.listed(client)
         if names.count > 1 { step = .choosing(names) } else if let only = names.first { await pick(only) } else { step = .failed }
     }
 
@@ -46,9 +46,12 @@ final class EnvironmentScreenModel: Identifiable {
 
     private func open() async {
         step = .opening
-        let hosts = await client.hosts().filter { $0.name == name }
+        let all = await client.hosts()
+        let listed = all.filter { $0.shown == name }, hosts = listed.isEmpty ? all.filter { $0.name == name } : listed
         let host = hosts.first(where: \.isActive) ?? hosts.first
-        if host?.isActive != true, let name, ((try? await client.environmentStates()) ?? []).contains(where: { $0.name == name }) {
+        // (Of two that have one name the engine's own can't tell which is meant: this phone goes to the one it has.)
+        let alone = all.filter { $0.name == host?.name }.count < 2
+        if host?.isActive != true, alone, let name, ((try? await client.environmentStates()) ?? []).contains(where: { $0.name == name }) {
             do {
                 _ = try await client.computerDisplays(on: name)
                 step = .displays(ScreenDisplaysModel(client: client, on: name))
@@ -67,7 +70,7 @@ final class EnvironmentScreenModel: Identifiable {
 
     /// Paired from here: that environment is the one in use, and its screen opens.
     func paired(_ next: PairedComputer) {
-        name = next.name
+        name = next.shown
         switched(next)
         step = .displays(ScreenDisplaysModel(client: client))
     }
@@ -78,5 +81,11 @@ final class EnvironmentScreenModel: Identifiable {
         let others = ((try? await client.environmentStates()) ?? []).map(\.name)
         var seen = Set<String>()
         return (hosts + others).filter { seen.insert($0).inserted }
+    }
+
+    /// The same as a list to choose from, where two that this phone has under one name are told apart.
+    private static func listed(_ client: any EngineClient) async -> [String] {
+        let hosts = await client.hosts().sorted { $0.isActive && !$1.isActive }, known = Set(hosts.map(\.name))
+        return hosts.map(\.shown) + (await names(client)).filter { !known.contains($0) }
     }
 }

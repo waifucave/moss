@@ -360,6 +360,8 @@ export const DEVICES_METHODS = {
       /** The signed statements of who belongs, as this environment holds them (core's devices/belong.ts): a phone takes an environment
        *  only on these, checked by itself, never on the list alone. */
       statements: z.object({ ins: z.array(z.unknown()).max(1024), outs: z.array(z.unknown()).max(1024), same: z.array(z.unknown()).max(1024) }),
+      /** The key that the phone's other app has here, when it has one: what the app that asks names when it introduces that app once more. */
+      otherApp: DeviceId.optional(),
     }),
     doc: "The person's environments with what a paired phone needs to link with each of them: paired with one, it belongs to all, and each takes its link and checks its answers itself (§8.1).",
   }),

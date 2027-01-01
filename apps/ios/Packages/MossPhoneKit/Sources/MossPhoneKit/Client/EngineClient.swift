@@ -250,6 +250,9 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     func linkReach() async -> LinkReach
     /// The person asked to try again: from the start, as when the app opens.
     func tryAgain() async
+    /// When the environment in use doesn't answer, or can't be used, and another one of this phone's does: the app goes to that one, which is returned.
+    /// Nil: nothing changed. One that is still being tried, as after a choice by hand, is left alone.
+    func goToOneThatAnswers() async -> PairedComputer?
     /// The app is in front of the person, or was put away: in front, an environment that comes back is found within seconds.
     func inFront(_ front: Bool) async
     func userInput() async
@@ -380,6 +383,7 @@ public extension EngineClient {
     /// A client that can't tell more says only whether it is connected.
     func linkReach() async -> LinkReach { await connectionState() == .connected ? .up : .cantReach }
     func tryAgain() async { await networkChanged() }
+    func goToOneThatAnswers() async -> PairedComputer? { nil }
     func inFront(_ front: Bool) async {}
     func userInput() async {}
     func keepFollowing(_ sessions: [String]) async {}
