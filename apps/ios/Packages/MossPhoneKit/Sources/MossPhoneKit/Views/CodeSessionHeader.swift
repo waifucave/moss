@@ -136,7 +136,7 @@ struct CodeSessionHeader: View {
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.semibold))
-                    .modifier(ConversationTitle())
+                    .modifier(ConversationTitle(endsThere: nameAlone))
                 if !nameAlone {
                     Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
                         .font(.caption).foregroundStyle(Theme.subtle).modifier(ConversationTitle())

@@ -154,9 +154,9 @@ struct PhotoPanel: View {
     private var handle: some View {
         Capsule().fill(.white).frame(width: 52, height: 5).shadow(color: .black.opacity(0.35), radius: 3)
             .padding(.top, 7).frame(width: 150, height: 44, alignment: .top).contentShape(.rect)
-            // A press on the handle itself is never the photo's under it.
-            .overlay(alignment: .top) { Color.clear.frame(width: 76, height: 44).contentShape(.rect).onTapGesture { turn() } }
-            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { pull = -$0.translation.height }.onEnded { drag in
+            // A press on the handle itself is never the photo's under it. Apple's picker runs outside the app and takes every touch where the app draws nothing: so a breath of colour.
+            .overlay(alignment: .top) { Button(action: turn) { Color.black.opacity(0.01).frame(width: 76, height: 44).contentShape(.rect) }.buttonStyle(.plain) }
+            .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { pull = -$0.translation.height }.onEnded { drag in
                 let way = -drag.predictedEndTranslation.height
                 if !tall, way < -90 { pull = 0; close(); return }
                 withAnimation(motion) { if way > 70 { pulled = true } else if way < -70 { pulled = false; writing = false; search = nil }; pull = 0 }
@@ -233,9 +233,6 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         context.coordinator.opens(p)
         return p
     }
-    static func dismantleUIViewController(_ p: PHPickerViewController, coordinator: Coordinator) {
-        if coordinator.view.ready { UserDefaults.standard.set(true, forKey: Coordinator.used) }
-    }
     func updateUIViewController(_ p: PHPickerViewController, context: Context) {
         let c = context.coordinator
         c.view = self
@@ -263,8 +260,9 @@ private struct SystemPhotos: UIViewControllerRepresentable {
         var search: String?
         var tall = false
         var most: Int
-        /// At a keyboard's height the picker sets five small photos in a row; once closer it is three. It hears that only when it has come
-        /// up, and its view is empty until then. The first time it has three by itself, once Apple's note about private access is answered. After that, or after five seconds whatever it did, it is shown.
+        /// At a keyboard's height the picker sets five small photos in a row; once closer it is three, and once closer again a single one. It hears that only when it has come
+        /// up, and its view is empty until then. As long as Apple's note about private access isn't answered it has three by itself. It doesn't say how many it shows: until it is sure that
+        /// the note was answered it goes as close as it can, and from there one step back. After that, or after five seconds whatever it did, it is shown.
         func opens(_ p: PHPickerViewController) {
             Task { [weak p] in
                 func deep(_ v: UIView) -> Int { 1 + (v.subviews.map(deep).max() ?? 0) }
@@ -277,19 +275,25 @@ private struct SystemPhotos: UIViewControllerRepresentable {
                 // Told before it had come up it can miss its colour, and shows its checks in the app's own.
                 p?.view.tintColor = nil
                 p?.view.tintColor = view.tint
-                if UserDefaults.standard.bool(forKey: Self.used) {
-                    p?.zoomIn()
+                func step(_ go: (PHPickerViewController) -> Void) async {
+                    if let p { go(p) }
                     try? await Task.sleep(for: .milliseconds(350))
+                }
+                await step { $0.zoomIn() }
+                if !UserDefaults.standard.bool(forKey: Self.used) {
+                    await step { $0.zoomIn() }
+                    await step { $0.zoomOut() }
                 }
                 view.ready = true
             }
         }
-        /// It stood here once before, so the note was answered.
+        /// A photo was picked here once, so the note was answered.
         static let used = "photos.used"
         init(_ view: SystemPhotos) { self.view = view; most = view.most }
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             let now = results.compactMap { r in r.assetIdentifier.map { view.photo($0, r.itemProvider) } }
             sent = now.map(\.id)
+            if !now.isEmpty { UserDefaults.standard.set(true, forKey: Self.used) }
             let taken = Set(view.pick(now).map(\.id)), refused = sent.filter { !taken.contains($0) }
             if !refused.isEmpty { sent.removeAll { refused.contains($0) }; picker.deselectAssets(withIdentifiers: refused) }
         }

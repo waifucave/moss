@@ -197,6 +197,8 @@ final class PhotoKeysUITests: XCTestCase {
         picture("up")
         app.buttons["Show fewer photos"].tap()
         holds("and low again") { abs(self.card.frame.height - after) < 2 }
+        Thread.sleep(forTimeInterval: 1.5)
+        picture("low")
     }
 
     private func audit(largest: Bool, dark: Bool = false) throws {
