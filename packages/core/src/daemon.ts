@@ -70,6 +70,7 @@ import { DisplayKeeper } from "./screen/display";
 import { BoxKey } from "./identity/box-key";
 import { startDisplayHelper, startUnlockHelper } from "./screen/binary";
 import { MossScreenOpener, UnlockNoted, forgetUnlockPassword } from "./screen/unlock";
+import { UnlockAlways, fileUnlockHolders } from "./approvals/unlock-always";
 import { UnlockCards, openPassword } from "./approvals/unlock-card";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
@@ -4448,6 +4449,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // While macOS's permission window is open no copy of MOSS Screen may run, as above.
     start: (io) => (daemonParts?.screen?.host.guiding === true ? undefined : startUnlockHelper(io, { mossHome })), noted: (kept) => unlockNoted.set(kept), log: (line) => console.error(line),
   });
+  /** Who the person gave "Always allow" to, and the kept password's end: with the last of them, or at their word. */
+  const unlockAlways = new UnlockAlways({
+    store: fileUnlockHolders(mossHome), now: () => Date.now(), changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
+    emptied: async () => { if (unlockNoted.kept) await screenOpener?.forget(); },
+  });
+  const forgetUnlock = async (): Promise<void> => { unlockAlways.clear(); if (unlockNoted.kept) await screenOpener?.forget(); };
   const unlockCards = new UnlockCards(() => daemonParts?.broker);
   Object.assign(mossLaneHandlers, laneMethodHandlers(unlockCards.methods((device) => mayStartSessions(ownDevices?.get(device)))));
   const askerName = (session: string, bot: string | undefined, agent?: string): string => {
@@ -4455,10 +4462,32 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const named = bot !== undefined && side?.bots.has(bot) === true ? plainText(side.bots.effective(bot).name) : undefined;
     return (named ?? agent ?? (side?.host.get(session)?.title?.trim() || (bot === undefined ? "the agent" : "the bot"))).slice(0, 200);
   };
+  /** Of a coding session's helper: the session at the top, through those that started each other. */
+  const topSession = (session: string): string | undefined => {
+    const host = daemonParts?.bots?.host;
+    let top = session;
+    for (const seen = new Set([session]); ;) {
+      const view = host?.get(top), next = view?.parent ?? (view?.startedBy?.kind === "session" ? view.startedBy.session : undefined);
+      if (next === undefined || seen.has(next) || host?.get(next) === undefined) break;
+      seen.add(top = next);
+    }
+    return top === session ? undefined : top;
+  };
+  const calledBy = (session: string, bot: string | undefined): string | undefined => {
+    const side = daemonParts?.bots;
+    return bot !== undefined ? (side?.bots.has(bot) === true ? plainText(side.bots.effective(bot).name) : undefined) : side?.host.get(session)?.title?.trim() || undefined;
+  };
+  /** Each of them by the name it has now. */
+  const unlockWho = (): { holder: string; name: string }[] => unlockAlways.list().map((h) => {
+    const on = h.device === undefined ? undefined : daemonParts?.node?.registry.byDevice(h.device)?.name ?? "another environment";
+    const now = h.holder.startsWith("bot:") ? calledBy("", h.holder.slice(4)) : h.device === undefined ? calledBy(h.holder.slice(8), undefined) : undefined;
+    const name = now ?? (h.name || (h.holder.startsWith("bot:") ? "A bot" : "A session"));
+    return { holder: h.holder, name: on === undefined || h.holder.startsWith("bot:") ? name : `${name} on ${on}` };
+  });
   /** macOS and the OpenSky here let an allowed app be looked at behind the lock. */
   const seesWhileLocked = (): boolean => process.platform === "darwin" && pluginMcp?.worksWhileLocked() === true;
   const screenLock = new ScreenLock({
-    display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock, ...(screenOpener === undefined ? {} : { opener: screenOpener }), cards: unlockCards,
+    display, computer: accessComputer, tell: tellOfAccess, waits: waitsForUnlock, ...(screenOpener === undefined ? {} : { opener: screenOpener, always: unlockAlways }), cards: unlockCards, called: (who) => calledBy(who.top ?? who.session, who.bot),
     key: async () => { const box = await BoxKey.loadOrCreate(contractSecrets); return { key: box.publicKeyBase64Url, open: (ask, sealed) => openPassword(box, ask, sealed) }; },
     named: (who) => askerName(who.session, who.bot, who.agent), behind: () => seesWhileLocked() && appsWhileLockedFrom(settings), blind: (on) => { botScreens.blind(on); daemonParts?.screen?.host.blind(on); }, log: (line) => console.error(line),
   });
@@ -4538,9 +4567,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** Whose call it is, as the answers about apps know it; `undefined`: another environment's conversation that can't be asked. */
   const accessWho = async (as: Caller, session: string): Promise<AccessAsker | undefined> => {
     if (as.kind === "peer" && accessLink?.with(as.device) === true) return accessLink.asker(as.device, session);
-    const bot = as.kind === "session" ? as.bot : undefined, agent = accessAgentName(as, session);
+    const bot = as.kind === "session" ? as.bot : undefined, agent = accessAgentName(as, session), top = bot === undefined ? topSession(session) : undefined;
     return {
-      session, ...(bot === undefined ? {} : { bot }), ...(agent === undefined ? {} : { agent }),
+      session, ...(bot === undefined ? {} : { bot }), ...(top === undefined ? {} : { top }), ...(agent === undefined ? {} : { agent }),
       waits: !(as.kind === "session" && (as.sessionKind === "bot" || as.sessionKind === "side-thread")),
       ...(as.kind === "session" && as.sessionKind === "side-thread" ? { quiet: true as const } : {}),
     };
@@ -4666,7 +4695,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const state = await ownBrowser.state();
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
     },
-    ...(screenOpener === undefined ? {} : { unlockKept: () => unlockNoted.kept, forgetUnlock: () => screenOpener.forget() }),
+    ...(screenOpener === undefined ? {} : { unlockKept: () => unlockNoted.kept, forgetUnlock, unlockWho, takeUnlock: (holder: string) => unlockAlways.take(holder) }),
     whileLocked: () => (seesWhileLocked() ? appsWhileLockedFrom(settings) : undefined),
     setWhileLocked: async (on) => { writeSettings((s) => ({ ...s, whileLocked: { ...s.whileLocked, apps: on } })); },
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
@@ -6659,10 +6688,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const letGo = e.type === "bot_removed" && e.reason !== "off";
           if (letGo || e.type === "bot_deleted") connectorCards.botGone(e.id);
           if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); screenLock.botGone(e.id); accessLink?.botGone(e.id); }
+          // What it may always do with the screen, here and on the other environments, is over with it.
+          if (letGo || e.type === "bot_deleted") { unlockAlways.gone(`bot:${e.id}`); accessLink?.goneForGood({ bot: e.id }); }
           // The notices of what the person read, archived or deleted go with it.
           if (letGo || e.type === "bot_deleted") { notifyService?.answered(e.id); phoneAlerts.settle(); }
           if (e.type === "bot_summary_changed") { coreNotices?.summary(e.summary.id, e.summary.unread); if (!e.summary.unread) desktopPort.read(); }
-          if (e.type === "session_removed") { pluginMcp?.sessionEnded(e.id); coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          if (e.type === "session_removed") { pluginMcp?.sessionEnded(e.id); coreNotices?.gone(e.id); talks.sessionRemoved(e.id); connectorCards.sessionEnded(e.id); waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); screenLock.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); unlockAlways.gone(`session:${e.id}`); accessLink?.goneForGood({ session: e.id }); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -8189,13 +8220,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.
       void settingsListWire.linksUp(links, contractSecrets).catch((err: unknown) => console.error(`[settings list] not started (${err instanceof Error ? err.name : "error"})`));
       // This Mac is no longer one of the person's devices: the password that unlocks it goes too.
-      links.onAlone(() => { if (unlockNoted.kept) void screenOpener?.forget().catch(() => console.error("[unlock] the kept password couldn't be deleted")); });
+      links.onAlone(() => { void forgetUnlock().catch(() => console.error("[unlock] the kept password couldn't be deleted")); });
       // A question whether a bot may use an app, between the person's environments: asked where the bot's conversation is.
       blocking("parts: app access over the links", () => {
         accessLink?.close();
         accessLink = new AccessLink({
-          transport: links.transport, access: appAccess, choice: browserChoice, lock: screenLock, unlockCards, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock,
+          transport: links.transport, access: appAccess, choice: browserChoice, lock: screenLock, unlockCards, always: unlockAlways, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, waitsForUnlock,
           named: (session) => { const view = daemonParts?.bots?.host.get(session); return askerName(session, view?.bot, accessAgentName({ kind: "session", sessionId: session, ...(view?.bot === undefined ? {} : { bot: view.bot }) } as Caller, session)); }, log: (line) => console.error(line),
+          called: (session) => calledBy(session, daemonParts?.bots?.host.get(session)?.bot),
+          still: ({ session, bot }) => {
+            const side = daemonParts?.bots;
+            if (side === undefined) throw new ContractError("busy", "the conversations aren't up yet");
+            return bot !== undefined ? side.bots.has(bot) : session !== undefined && side.host.get(session) !== undefined;
+          },
           holds: (device, session) => daemonParts?.node?.mcp?.cardFor(device, session) ?? (() => {}),
           mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
@@ -8204,7 +8241,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const view = daemonParts?.bots?.host.get(session);
             if (view === undefined || view.status === "stopped" || view.status === "failed") return undefined;
             const agent = accessAgentName({ kind: "session", sessionId: session, ...(view.bot === undefined ? {} : { bot: view.bot }) } as Caller, session);
-            return { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(agent === undefined ? {} : { agent }), waits: view.kind !== "bot" && view.kind !== "side-thread", ...(view.private === true ? { private: true as const } : {}) };
+            const top = view.bot === undefined ? topSession(session) : undefined;
+            return { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(agent === undefined ? {} : { agent }), ...(top === undefined ? {} : { top }), waits: view.kind !== "bot" && view.kind !== "side-thread", ...(view.private === true ? { private: true as const } : {}) };
           },
         });
       });
