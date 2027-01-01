@@ -117,6 +117,7 @@ final class WorkBoard {
     var jump: Int64?
     var question: InputQuestion?
     var failed = false
+    var refusal: String?
     var busy = false
     private var reading = 0
 
@@ -148,7 +149,7 @@ final class WorkBoard {
         busy = true
         Task {
             defer { busy = false }
-            do { try await perform() } catch { failed = true }
+            do { try await perform() } catch { refusal = (error as? EnvironmentRefused)?.words; failed = true }
             await refresh()
         }
     }
@@ -330,7 +331,7 @@ struct ShowsWork: ViewModifier {
                 .modifier(ShowsPanels(board: here, controls: controls, client: client, beside: beside))
                 .alert("Couldn’t update the session", isPresented: Binding(get: { here?.failed == true && here?.showing == nil }, set: { here?.failed = $0 })) {
                     Button("OK") {}
-                }
+                } message: { if let why = here?.refusal { Text(verbatim: why) } }
         } else if let row = controls?.row, row.chat, row.sideOf == nil {
             content.onChange(of: row.transcript, initial: true) { _, style in
                 model.transcriptStyle = style ?? "short"
@@ -632,7 +633,7 @@ private struct WorkPanel: View {
         .tint(.primary)
         .modifier(WorkFileConfirmation(board: board))
         .modifier(LeavesSheetForCard(sheet: !beside))
-        .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} }
+        .alert("Couldn’t update the session", isPresented: $board.failed) { Button("OK") {} } message: { if let why = board.refusal { Text(verbatim: why) } }
     }
 
     private func tabs(_ open: [WorkBoard.Place], _ place: WorkBoard.Place) -> some View {

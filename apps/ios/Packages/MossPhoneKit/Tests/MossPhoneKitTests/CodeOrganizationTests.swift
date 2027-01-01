@@ -3,6 +3,19 @@ import XCTest
 
 @MainActor
 final class CodeOrganizationTests: XCTestCase {
+    func testConfirmedEditsShowBeforeTheListEvent() async throws {
+        let client = FakeEngineClient(scenario: .quiet)
+        let model = SessionsListModel(client: client)
+        await model.load()
+        try await model.organize("c2", .title("Notes"))
+        try await model.organize("c2", .pinned(true))
+        let row = try XCTUnwrap(model.sessions.first { $0.id == "c2" })
+        XCTAssertEqual(row.title, "Notes")
+        XCTAssertEqual(row.pinned, true)
+        try await model.organize("c2", .archived(true))
+        XCTAssertFalse(model.inLists.contains { $0.id == "c2" })
+    }
+
     func testLabelsCanBeReusedAndChatsKeepTheirTranscriptChoice() async throws {
         let client = FakeEngineClient(scenario: .chats)
         let model = SessionsListModel(client: client)

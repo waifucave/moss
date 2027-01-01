@@ -37,6 +37,7 @@ struct SessionsSidebar: View {
     @State private var restoreFailed = false
     @State private var deleteTarget: SessionRow?
     @State private var archiveFailed = false
+    @State private var refusal: String?
     @State private var query = ""
     @Binding var searching: Bool
     @State private var directoryProjects: [ProjectInfo] = []
@@ -142,11 +143,11 @@ struct SessionsSidebar: View {
             }
                 .navigationTitle(archived ? phoneText("Archived") : phoneText("Sessions"))
                 .modifier(ConfirmSessionDeletion(model: model, target: $deleteTarget))
-                .alert(phoneText("Couldn’t archive this session"), isPresented: $archiveFailed) { Button(phoneText("OK")) {} }
+                .alert(phoneText("Couldn’t archive this session"), isPresented: $archiveFailed) { Button(phoneText("OK")) {} } message: { if let refusal { Text(verbatim: refusal) } }
                 .navigationDestination(item: $searchProject) { id in
                     ProjectHome(client: client, sessions: model, id: id, pick: onPick)
                 }
-                .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} }.navigationBarTitleDisplayMode(.inline)
+                .alert(phoneText("Couldn’t restore the session"), isPresented: $restoreFailed) { Button(phoneText("OK")) {} } message: { if let refusal { Text(verbatim: refusal) } }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button {
@@ -492,7 +493,7 @@ struct SessionsSidebar: View {
                     do {
                         try await model.organize(row.id, .archived(false))
                         archived = false
-                    } catch { restoreFailed = true }
+                    } catch { refusal = (error as? EnvironmentRefused)?.words; restoreFailed = true }
                 }
             } else { onPick(row) }
         } label: {
@@ -510,7 +511,10 @@ struct SessionsSidebar: View {
         .modifier(SessionSwipeActions(row: row, enabled: model.offersDeletion(row), archive: {
             Task {
                 do { try await model.organize(row.id, .archived(row.archived != true)) }
-                catch { if row.archived == true { restoreFailed = true } else { archiveFailed = true } }
+                catch {
+                    refusal = (error as? EnvironmentRefused)?.words
+                    if row.archived == true { restoreFailed = true } else { archiveFailed = true }
+                }
             }
         }, remove: { deleteTarget = row }))
         .id(row.id)

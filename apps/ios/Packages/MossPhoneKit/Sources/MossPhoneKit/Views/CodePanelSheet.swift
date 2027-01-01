@@ -109,15 +109,16 @@ struct SessionOptionsList: View {
                 try await model.organize(session, edit)
                 await model.load()
                 if case .unread = edit { dismiss(); controls?.open() }
-            } catch { refused = true }
+            } catch { refusal = (error as? EnvironmentRefused)?.words; refused = true }
         }
     }
     @State private var failed = false
     @State private var refused = false
+    @State private var refusal: String?
 
     private func set(_ change: SessionOption) {
         Task {
-            do { try await model.setOption(session: session, change) } catch { refused = true }
+            do { try await model.setOption(session: session, change) } catch { refusal = (error as? EnvironmentRefused)?.words; refused = true }
             if let now = try? await model.options(session: session) { options = now }
         }
     }
@@ -167,7 +168,9 @@ struct SessionOptionsList: View {
             do { options = try await model.options(session: session) }
             catch { failed = !Task.isCancelled }
         }
-        .alert("Couldn’t change this", isPresented: $refused) { Button("OK") {} }
+        .alert("Couldn’t change this", isPresented: $refused) { Button("OK") {} } message: {
+            if let refusal { Text(verbatim: refusal) }
+        }
     }
 }
 
