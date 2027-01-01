@@ -2,6 +2,7 @@
 // the pill's canvas that takes clicks only on the pill, and a normal window on Wayland.
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render } from "@testing-library/react";
+import { createRoot } from "react-dom/client";
 import type { Rect, SurfaceEnvironment, SurfaceHostApi, SurfaceWindowSpec } from "../src/surface/window";
 import { PILL } from "../src/model/metrics";
 import { RESTING_CANVAS, pieceRects, pillMode, pillRegions, pillWindow } from "../src/model/placement";
@@ -9,6 +10,7 @@ import { estimatedMenuHeight } from "../src/model/metrics";
 import { DispatchPill } from "../src/ui/DispatchPill";
 import { memoryOf, type PillBot } from "../src/model/targets";
 import { PillSurface } from "../src/ui/PillSurface";
+import type { FrameTimers } from "../src/ui/Plume";
 import { PillApp, PillHostContext, type PillHost } from "../src/ui/host";
 
 const MAC: SurfaceEnvironment = {
@@ -311,4 +313,45 @@ test("the surface keeps Send inside the expanded window through a refusal", asyn
   expect(windows.slice(start).every(w => w.bounds.width === wide)).toBe(true);
   expect(container.querySelector("[role=alert]")?.textContent).toBe("The engine is away.");
   expect(field.value).toBe("A message");
+});
+
+// As in the app, where React draws when it comes to it: inside `act` every render is committed in order, and this was never seen.
+test("the window and the places that take clicks follow the pill as it grows with the first words and folds again", async () => {
+  const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const was = scope.IS_REACT_ACT_ENVIRONMENT;
+  scope.IS_REACT_ACT_ENVIRONMENT = false;
+  const { host, windows, regions } = fakeHost();
+  const at = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(at);
+  // A second of the spring in about 60 ms: each frame is a sixtieth later than the one before.
+  let frames = 0;
+  const timers: FrameTimers = { now: () => (frames * 1000) / 60, requestFrame: (draw) => setTimeout(() => { draw((++frames * 1000) / 60); }, 1) as unknown as number, cancelFrame: (id) => clearTimeout(id) };
+  const settled = async (width: number) => {
+    const shell = () => at.querySelector<HTMLElement>(".clp-shell");
+    for (let i = 0; i < 400 && !(shell()?.style.width === `${width}px` && shell()!.dataset.moving === undefined); i++) await Bun.sleep(5);
+    // The pill is drawn at its width; what it says of it comes with that drawing.
+    await Bun.sleep(50);
+    expect(shell()?.style.width).toBe(`${width}px`);
+    return { window: windows.at(-1)!.bounds.width, drawn: at.querySelector<HTMLElement>(".clp-surface")!.style.width, clicks: regions.at(-1)![0]!.width };
+  };
+  const fits = (width: number) => ({ window: width + 2 * PILL.shadowPad, drawn: `${width + 2 * PILL.shadowPad}px`, clicks: width + 12 });
+  const type = (field: HTMLTextAreaElement, text: string) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    root.render(<PillSurface environment={X11} host={host} target={{ id: "bot:alpha", name: "Alpha" }} timers={timers} onSend={() => {}} />);
+    expect(await settled(PILL.compactWidth)).toEqual(fits(PILL.compactWidth));
+    const field = at.querySelector("textarea")!;
+    field.focus();
+    type(field, "A message");
+    expect(await settled(PILL.expandedWidth)).toEqual(fits(PILL.expandedWidth));
+    type(field, "");
+    field.blur();
+    expect(await settled(PILL.compactWidth)).toEqual(fits(PILL.compactWidth));
+  } finally {
+    root.unmount();
+    at.remove();
+    scope.IS_REACT_ACT_ENVIRONMENT = was;
+  }
 });

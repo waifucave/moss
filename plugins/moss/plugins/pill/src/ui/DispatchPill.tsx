@@ -105,6 +105,19 @@ interface Swap {
   changed: boolean;
 }
 
+/** Tells the host what was drawn, once for each change. It compares with what was last told, never through an effect's dependencies: the shape is in
+ *  refs, and a render that sets a state to what it already is reads the new shape, is dropped by React, and leaves its dependencies behind as if
+ *  the effect had run. The host then never heard of the new size, and the window stayed small around a pill that had grown. */
+function useTold<T>(tell: ((value: T) => void) | undefined, value: T): void {
+  const told = useRef<{ tell: typeof tell; key: string } | null>(null);
+  useEffect(() => {
+    const key = JSON.stringify(value);
+    if (told.current?.tell === tell && told.current?.key === key) return;
+    told.current = { tell, key };
+    tell?.(value);
+  });
+}
+
 export function DispatchPill(props: DispatchPillProps): ReactElement {
   usePillStyles();
   const {
@@ -375,19 +388,13 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const floating = (agents.length > 0 ? PILL.pillHeight : 0) + (menuHeight > 0 ? menuHeight + (agents.length > 0 ? PILL.stackGap : 0) : 0);
   const accessory = floating > 0 ? { width: s.target.width, height: floating } : null;
   const canvas = canvasSize(s.target, accessory);
-  const onCanvas = props.onCanvas;
-  useEffect(() => {
-    onCanvas?.(canvas);
-  }, [canvas.width, canvas.height, onCanvas]);
-  const onPieces = props.onPieces;
+  useTold(props.onCanvas, canvas);
   const openMenu = menuHeight > 0 && swap.current.shown === "bar" ? menu : null;
-  useEffect(() => {
-    onPieces?.({
-      main: { width: s.target.width, height: s.target.height },
-      menu: openMenu ? { width: menuMeasured.width, height: menuHeight, side: openMenu === "more" ? "trailing" : "leading" } : null,
-      agents: agents.length > 0,
-    });
-  }, [onPieces, s.target.width, s.target.height, openMenu, menuMeasured.width, menuHeight, agents.length]);
+  useTold(props.onPieces, {
+    main: { width: s.target.width, height: s.target.height },
+    menu: openMenu ? { width: menuMeasured.width, height: menuHeight, side: openMenu === "more" ? "trailing" : "leading" } : null,
+    agents: agents.length > 0,
+  });
 
   // Called up and left again: it goes by itself. (The pointer that was on it when it went is no sign of the next time.)
   const onLeave = props.onLeave;
