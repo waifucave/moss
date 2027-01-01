@@ -198,8 +198,10 @@ does too, always on the environment it is linked to (none of these names another
   `tool.setAvailability`, `tool.takeBackRule`.
 - Private files: `reads.list`, `reads.deny`, `reads.remove`.
 - What MOSS's coding agent is told and noted: `coding.list`, `coding.get`, `coding.set`.
-- Unlocking an environment's screen: `unlock.about` (whether its card has a field for the password, and the key it is sealed to) and `unlock.enter`, sent
-  once on the live link before the card's own answer; the phone core seals the password to the environment it opens.
+- Unlocking an environment's screen: `unlock.about` (whether its card has a field for the password, whether "Always allow" can go without one, and the key it
+  is sealed to) and `unlock.enter`, sent once on the live link before the card's own answer; the phone core seals the password to the environment it opens.
+  Whether it is kept is the answer's to say, so the switch an older phone still shows keeps nothing. An older phone draws the three answers it is sent and asks
+  for the password with both yeses; with an older engine a phone draws that engine's two.
 - A bot at work on an environment's screen: `screen.bot` (what it does there, in which app, and the newest picture it took itself, made smaller; nothing is
   captured for it), `screen.take` (through the phone's own `screen.watch`: the bot's acts on that screen and its apps are refused and it is told) and
   `screen.giveBack`. The phone gone, or its watch ended, gives the screen back too. `screen_bot_changed` says what changed, without the picture.

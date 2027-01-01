@@ -191,7 +191,7 @@ public struct SettingsScreen: View {
         ) { _ in
             Button("OK", role: .cancel) { helpEntry = nil }
         } message: { entry in
-            Text(phoneText(entry.help ?? ""))
+            Text(unlockRows.contains(entry.id) ? unlockWords(entry.help ?? "") : phoneText(entry.help ?? ""))
         }
         .alert(
             phoneText(model.pendingConfirmation?.entry.title ?? ""),
@@ -897,7 +897,7 @@ struct SettingEntryRow: View {
                     .task(id: entry.id) { await model.icons.want(on, entry.id) }
             }
             // In a bot's tab, the bot's name is the page's title: the row names only the setting.
-            Text(entry.id.hasPrefix("opensky:") ? entry.title : phoneText(SettingsModel.nameInTab(entry)))
+            Text(entry.id.hasPrefix("opensky:") && !unlockRows.contains(entry.id) ? entry.title : phoneText(SettingsModel.nameInTab(entry)))
                 .foregroundStyle(Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             if entry.help != nil && !entry.helpInline {

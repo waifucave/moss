@@ -96,8 +96,36 @@ private let downloadLines = [
     "It can't be saved in {0}. See whether that disk works and MOSS may write there.",
 ]
 
+/// What the environment says on a card that asks to unlock its screen, and of its two rows in Settings: each line is known whole, by its fixed parts, and the
+/// names in it stay as they are. The one about "this session" stands before the one with a bot's name.
+private let unlockLines = [
+    "Always allow counts for this session on {0}.",
+    "Always allow counts for {0} on {1}.",
+    "{0} needs {1}'s screen, and it is locked. MOSS types your password and locks {2} again when {3} is done.",
+    "The password kept on {0} is no longer right. Nothing was typed. Enter it again.",
+    "That isn't {0}'s password. Nothing was typed.",
+    "{0}'s lock screen didn't look as expected, so nothing was typed. Unlock it yourself.",
+    "{0} stayed locked. Unlock it yourself.",
+    "Enter {0}'s password in MOSS on an environment or a phone.",
+    "Unlock {0}?",
+    "Kept on {0} alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
+    "You chose Always allow on their card. They unlock {0} without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+]
+func unlockWords(_ said: String) -> String {
+    for line in unlockLines {
+        var pattern = NSRegularExpression.escapedPattern(for: line)
+        for n in 0...3 { pattern = pattern.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: "{\(n)}"), with: "(.+)") }
+        guard let all = try? NSRegularExpression(pattern: "^" + pattern + "$"), let m = all.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)) else { continue }
+        return PhoneWords.current.text(line, (1..<m.numberOfRanges).compactMap { Range(m.range(at: $0), in: said).map { String(said[$0]) } })
+    }
+    return phoneText(said)
+}
+let unlockRows: Set<String> = ["opensky:unlock", "opensky:unlock.who"]
+
 /// A choice of one of the environment's settings, as this phone says it.
 func choiceWords(_ setting: String, _ said: String) -> String {
+    // Who may unlock a Mac: their names, and "Remove" with one.
+    if setting == "opensky:unlock.who" { return said.hasPrefix("Remove ") ? phoneText("Remove {0}", String(said.dropFirst(7))) : said }
     guard setting == "model.localFiles" else { return phoneText(said) }
     for line in downloadLines {
         let fixed = line.replacingOccurrences(of: "{1}", with: "{0}").components(separatedBy: "{0}")
@@ -139,7 +167,7 @@ extension CardOption {
     /// Limit translations to the app's own controls for this kind of answer.
     var phoneLabel: String {
         switch kind {
-        case .approve where ["Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock"].contains(label):
+        case .approve where ["Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock", "Unlock once"].contains(label):
             return phoneText(label)
         case .deny where ["Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject"].contains(label):
             return phoneText(label)

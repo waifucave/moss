@@ -651,9 +651,9 @@ public actor FakeEngineClient: EngineClient {
         case .unlockScreen, .unlockKept, .unlockWrong:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             var card = SampleData.unlockCard
-            if scenario == .unlockWrong { card.fields["reason"] = .text("That isn't Delta's password. Nothing was typed.") }
+            if scenario == .unlockWrong { card.fields["reason"] = .text("The password kept on Delta is no longer right. Nothing was typed. Enter it again.") }
             cardList = [card]
-            unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: false, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
+            unlockable[SampleData.unlockCard.id] = scenario != .unlockKept ? SampleData.unlockAbout : UnlockAbout(computer: "Delta", field: true, kept: true, ask: SampleData.unlockAbout.ask, key: SampleData.unlockAbout.key)
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
@@ -2803,12 +2803,12 @@ public actor FakeEngineClient: EngineClient {
     /// Tests and pictures: what an unlock card needs, the password it takes, and what was sent for it (never the password).
     private var unlockable: [String: UnlockAbout] = [:]
     private var unlockPassword = ""
-    public private(set) var unlockEntries: [(card: String, keep: Bool)] = []
+    public private(set) var unlockEntries: [String] = []
     public func setUnlock(_ card: String, _ about: UnlockAbout?, password: String = "") { unlockable[card] = about; unlockPassword = password }
     public func unlockAbout(card: String) async throws -> UnlockAbout? { unlockable[card] }
-    public func unlockEnter(card: String, about: UnlockAbout, password: String, keep: Bool) async throws -> String? {
+    public func unlockEnter(card: String, about: UnlockAbout, password: String) async throws -> String? {
         guard unlockable[card] == about else { throw PrivateEntryUnavailable() }
-        unlockEntries.append((card, keep))
+        unlockEntries.append(card)
         return password == unlockPassword ? nil : "That isn't \(about.computer)'s password. Nothing was typed."
     }
 

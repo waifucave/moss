@@ -646,11 +646,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         catch { throw PrivateEntryUnavailable() }
     }
     func unlockAbout(card: String) async throws -> MossPhoneKit.UnlockAbout? {
-        try await mapped { try await c.unlockAbout(card: card).map { .init(computer: $0.computer, field: $0.field, ask: $0.ask, key: $0.key) } }
+        try await mapped { try await c.unlockAbout(card: card).map { .init(computer: $0.computer, field: $0.field, kept: $0.kept, ask: $0.ask, key: $0.key) } }
     }
-    func unlockEnter(card: String, about: MossPhoneKit.UnlockAbout, password: String, keep: Bool) async throws -> String? {
+    func unlockEnter(card: String, about: MossPhoneKit.UnlockAbout, password: String) async throws -> String? {
         do {
-            let r = try await own { try await c.unlockEnter(card: card, about: .init(computer: about.computer, field: about.field, ask: about.ask, key: about.key), password: password, keep: keep) }
+            // An engine from before "Always allow" asks whether it is kept: never, without that answer.
+            let r = try await own { try await c.unlockEnter(card: card, about: .init(computer: about.computer, field: about.field, kept: about.kept, ask: about.ask, key: about.key), password: password, keep: false) }
             return r.ok ? nil : r.say ?? "The password wasn’t taken. Try again."
         } catch { throw PrivateEntryUnavailable() }
     }

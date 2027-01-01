@@ -565,7 +565,14 @@ data class CardOption(val id: String, val kind: Kind, val label: String, val rem
 }
 
 /** The screen named on an unlock card and the public details the phone core seals its entry to. */
-data class UnlockAbout(val computer: String, val field: Boolean, val ask: String, val key: String)
+data class UnlockAbout(
+    val computer: String, val field: Boolean, val ask: String, val key: String,
+    /** That environment keeps a password: "Always allow" can go with the field left empty. */
+    val kept: Boolean = false,
+) {
+    /** Whether that answer needs a password typed. */
+    fun asksFor(option: CardOption) = field && option.kind == CardOption.Kind.approve && !(kept && option.id == "always")
+}
 const val UNLOCK_ROW = "opensky:unlock-screen"
 
 /** The characters a card's path leaves out (`HIDING` in the engine's `approvals/strings.ts`): controls, format characters, joiners, fillers and variation marks. */

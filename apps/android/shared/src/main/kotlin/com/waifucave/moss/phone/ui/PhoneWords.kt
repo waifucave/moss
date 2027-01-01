@@ -109,8 +109,31 @@ private val DOWNLOAD_LINES = listOf(
     "It can't be saved in {0}. See whether that disk works and MOSS may write there.",
 )
 
+/** What the environment says on a card that asks to unlock its screen, and of its two rows in Settings: each line is known whole, by its fixed parts, and the
+ *  names in it stay as they are. The one about "this session" stands before the one with a bot's name. */
+private val UNLOCK_LINES = listOf(
+    "Always allow counts for this session on {0}.",
+    "Always allow counts for {0} on {1}.",
+    "{0} needs {1}'s screen, and it is locked. MOSS types your password and locks {2} again when {3} is done.",
+    "The password kept on {0} is no longer right. Nothing was typed. Enter it again.",
+    "That isn't {0}'s password. Nothing was typed.",
+    "{0}'s lock screen didn't look as expected, so nothing was typed. Unlock it yourself.",
+    "{0} stayed locked. Unlock it yourself.",
+    "Enter {0}'s password in MOSS on an environment or a phone.",
+    "Unlock {0}?",
+    "Kept on {0} alone. MOSS types it at the lock screen only for a bot or session you chose Always allow for.",
+    "You chose Always allow on their card. They unlock {0} without asking you, and it is locked again when they are done. When you remove the last one, the password is deleted too.",
+).map { line -> line to Regex(line.split(Regex("""\{\d\}""")).joinToString("(.+)") { Regex.escape(it) }) }
+internal fun unlockWords(said: String): String {
+    for ((line, pattern) in UNLOCK_LINES) pattern.matchEntire(said)?.let { return PhoneWords.text(line, it.groupValues.drop(1).toTypedArray()) }
+    return phoneText(said)
+}
+internal val UNLOCK_ROWS = setOf("opensky:unlock", "opensky:unlock.who")
+
 /** A choice of one of the environment's settings, as this phone says it. */
 internal fun choiceWords(setting: String, said: String): String {
+    // Who may unlock a Mac: their names, and "Remove" with one.
+    if (setting == "opensky:unlock.who") return if (said.startsWith("Remove ")) phoneText("Remove {0}", said.removePrefix("Remove ")) else said
     if (setting != "model.localFiles") return phoneText(said)
     for (line in DOWNLOAD_LINES) {
         val fixed = line.replace("{1}", "{0}").split("{0}")
@@ -124,7 +147,7 @@ internal fun choiceWords(setting: String, said: String): String {
 /** Only the app's own controls are translated, and only for the corresponding kind of answer. */
 internal val CardOption.phoneLabel: String
     get() = when (kind) {
-        CardOption.Kind.approve -> if (label in listOf("Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock")) phoneText(label) else label
+        CardOption.Kind.approve -> if (label in listOf("Allow", "Allow once", "Always", "Always allow", "Approve", "Confirm", "Continue", "Yes", "Unlock", "Unlock once")) phoneText(label) else label
         CardOption.Kind.deny -> if (label in listOf("Deny", "Refuse", "No", "Not now", "Cancel", "Don’t unlock", "Reject")) phoneText(label) else label
         CardOption.Kind.other -> label
     }

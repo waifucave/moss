@@ -34,7 +34,7 @@ impl Caller for Engine {
 
 fn delta() -> UnlockAbout {
     let f: Value = serde_json::from_str(FIXTURE).unwrap();
-    UnlockAbout { computer: "Delta".into(), field: true, ask: f["ask"].as_str().unwrap().into(), key: f["key"].as_str().unwrap().into() }
+    UnlockAbout { computer: "Delta".into(), field: true, kept: false, ask: f["ask"].as_str().unwrap().into(), key: f["key"].as_str().unwrap().into() }
 }
 
 #[tokio::test]
@@ -42,6 +42,9 @@ async fn what_the_card_needs_is_read_and_a_broken_answer_is_none() {
     let d = delta();
     let whole = json!({ "card": { "computer": "Delta", "field": true, "ask": d.ask, "key": d.key } });
     assert_eq!(about(&Engine(Mutex::default(), whole.clone()), "card_1").await.unwrap(), Some(d));
+    let mut kept = whole.clone();
+    kept["card"]["kept"] = json!(true);
+    assert!(about(&Engine(Mutex::default(), kept), "card_1").await.unwrap().unwrap().kept);
     assert_eq!(about(&Engine(Mutex::default(), json!({ "card": null })), "card_1").await.unwrap(), None);
     for (k, v) in [("ask", json!("short")), ("key", json!("AAAA")), ("field", json!("yes"))] {
         let mut broken = whole.clone();

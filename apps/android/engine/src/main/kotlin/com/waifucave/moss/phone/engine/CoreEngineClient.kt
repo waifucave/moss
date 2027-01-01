@@ -1510,16 +1510,17 @@ class CoreEngineClient(
     }
 
     override suspend fun unlockAbout(card: String): UnlockAbout? = io {
-        c().unlockAbout(card)?.let { UnlockAbout(it.computer, it.field, it.ask, it.key) }
+        c().unlockAbout(card)?.let { UnlockAbout(it.computer, it.field, it.ask, it.key, it.kept) }
     }
 
     // The same live-link-only call as the iPhone. The core seals to the named environment, even through another one.
-    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String, keep: Boolean): String? = io {
+    override suspend fun unlockEnter(card: String, about: UnlockAbout, password: String): String? = io {
         require(password.length in 1..1024)
         val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
         try {
-            val to = com.waifucave.moss.phonecore.UnlockAbout(about.computer, about.field, about.ask, about.key)
-            val result = link.unlockEnter(card, to, password, keep)
+            val to = com.waifucave.moss.phonecore.UnlockAbout(computer = about.computer, field = about.field, kept = about.kept, ask = about.ask, key = about.key)
+            // An engine from before "Always allow" asks whether it is kept: never, without that answer.
+            val result = link.unlockEnter(card, to, password, false)
             if (result.ok) null else result.say ?: "The password wasn’t taken. Try again."
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { throw NotSaved() }

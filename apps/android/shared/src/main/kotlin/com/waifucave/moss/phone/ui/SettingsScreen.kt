@@ -640,7 +640,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { helpEntry = null },
             title = { Text(phoneText(entry.tabName())) },
-            text = { Text(phoneText(entry.help ?: "")) },
+            text = { Text(if (entry.id in UNLOCK_ROWS) unlockWords(entry.help ?: "") else phoneText(entry.help ?: "")) },
             confirmButton = {
                 TextButton(onClick = { helpEntry = null }) { Text("OK", color = c.text) }
             },
@@ -1116,7 +1116,7 @@ private fun SettingTitleBar(entry: SettingsEntry, onHelp: () -> Unit) {
     val c = MossTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (entry.id.startsWith("opensky:")) entry.title else phoneText(entry.title),
+            if (entry.id.startsWith("opensky:") && entry.id !in UNLOCK_ROWS) entry.title else phoneText(entry.title),
             style = MossType.body,
             color = c.text,
             modifier = Modifier.weight(1f, fill = false),
