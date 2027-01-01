@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.platform.app.InstrumentationRegistry
 import com.waifucave.moss.phone.ui.CodeAction
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.SessionActionPanel
@@ -21,10 +22,19 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
+// The sheet's rounded outline needs native hit testing. Touch mode leaves the handle's tooltip closed.
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
-@org.robolectric.annotation.Config(sdk = [35])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@org.robolectric.annotation.Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class SessionChangeUiTest {
     @get:org.junit.Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @org.junit.Before fun touchMode() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+    }
+
+    @org.junit.After fun leaveTouchMode() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
 
     private fun workspace(tools: CodeTools, page: CodePage) {
         val client = object : EngineClient by FakeEngineClient() { override val code = tools }
