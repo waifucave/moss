@@ -45,8 +45,8 @@ final class AnsweredQuestionUITests: XCTestCase {
     /// the question) comes exactly where the bubble was.
     func testAfterAPickedAnswerTheBubbleAndTheNextMessageStandInTheSamePlace() {
         for more in [[], ["-stillMotion"], ["-stillMotion"] + Self.largest] {
-            // (While the light runs through the words each look at the app takes seconds.)
-            open("luna", ["-thinks", more.isEmpty ? "60" : "15"] + more)
+            // (Each look at the app takes seconds, more on a busy machine: the bot thinks longer than they need.)
+            open("luna", ["-thinks", "60"] + more)
             _ = stands(asks)
             app.buttons["Taxes"].firstMatch.tap()
             let thinks = stands(bubble, "no thinking bubble"), card = foot()
@@ -62,10 +62,10 @@ final class AnsweredQuestionUITests: XCTestCase {
     }
 
     func testSeveralPicksAndDoneAndOwnWordsGoOnTheSameWay() {
-        open("juniper", ["-stillMotion", "-thinks", "15"])
+        open("juniper", ["-stillMotion", "-thinks", "60"])
         answerSeveral()
         XCTAssertEqual(stands(bubble, "no thinking bubble").minY - foot("Table"), 16, accuracy: 1)
-        open("luna", ["-stillMotion", "-thinks", "15"])
+        open("luna", ["-stillMotion", "-thinks", "60"])
         answerInOwnWords()
         let own = stands(element("You: Keep them"), "the person's own words are no message")
         XCTAssertGreaterThan(own.minY, foot())
