@@ -246,6 +246,7 @@ export const S = {
   get pairCancel() { return t("moss.settings.pairCancel"); },
   get pairExpired() { return t("moss.settings.pairExpired"); },
   choiceFailed: (what: string) => t("moss.settings.choiceFailed", { what }),
+  notRead: (what: string) => t("moss.settings.notRead", { what }),
   pairFailed: (reason: string) => pairingRemoval(reason) ?? (reason ? t("moss.settings.pairFailedYes", { reason: saidWords(reason) }) : t("moss.settings.pairFailedNo")),
   get cardsLabel() { return t("moss.settings.cardsLabel"); },
   get pairDone() { return t("moss.settings.pairDone"); },

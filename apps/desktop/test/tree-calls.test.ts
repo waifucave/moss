@@ -975,6 +975,17 @@ describe("the one settings list (G1) on the door", () => {
     expect(asked).toEqual([]);
   });
 
+  test("the local model fetched anew with no room for both takes the answer given in its row, and asks nothing about levels", async () => {
+    for (const confirmed of [true, undefined]) {
+      const p = { computer: "Studio", id: "model.localFiles", value: "again", ...(confirmed === undefined ? {} : { confirmed }) };
+      const sent: unknown[] = [], asked: unknown[] = [];
+      const { r } = route({ tree: { windowId: 1, pluginId: SETTINGS_PART }, method: "settings.set", params: p, gesture: true, request: async (m: string, x: unknown) => { sent.push([m, x]); return { applied: true }; } });
+      r.confirmFullyAutomatic = async (_w, q) => { asked.push(q); return false; };
+      await routeCall(r);
+      expect([sent, asked]).toEqual([[["settings.set", p]], []]);
+    }
+  });
+
   test("a raise to Fully automatic from the settings part asks once in the main process, and yes sets it, no leaves it", async () => {
     const yes = settingsRoute({ method: "settings.set", params: { computer: "Studio", id: "computer.level", value: "automatic" }, answer: true });
     await routeCall(yes.r);

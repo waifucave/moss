@@ -10,15 +10,16 @@ import { TakeOverPage } from "./TakeOverPage";
 
 /** One of the texts, read when it is shown. */
 function Loaded({ door, of, label, placeholder, onSaved }: { door: SettingsDoor; of: CodingTextOf; label: string; placeholder?: string; onSaved?: () => void }) {
-  const [text, setText] = useState<string | undefined | null>(undefined);
+  const [text, setText] = useState<string | undefined>(undefined);
+  const [why, setWhy] = useState<string | undefined>(undefined);
   const { project, note } = of;
   useEffect(() => {
     let live = true;
-    void door.codingText({ ...(project === undefined ? {} : { project }), ...(note === undefined ? {} : { note }) }).then((t) => { if (live) setText(t); }, () => { if (live) setText(null); });
+    void door.codingText({ ...(project === undefined ? {} : { project }), ...(note === undefined ? {} : { note }) }).then((t) => { if (live) { setText(t); setWhy(undefined); } },
+      (err: unknown) => { if (live) setWhy(/too long to change here/.test(String(err)) ? S.codingTooLong : S.notRead(label)); });
     return () => { live = false; };
   }, [door, project, note]);
-  if (text === undefined) return null;
-  if (text === null) return <p className="cl-settings__note" role="alert">{S.codingTooLong}</p>;
+  if (text === undefined) return why === undefined ? null : <p className="cl-settings__note" role="alert">{why}</p>;
   return <TextBox label={label} value={text} {...(placeholder === undefined ? {} : { placeholder })} onSave={async (next) => { await door.setCodingText(of, next); setText(next); onSaved?.(); }} />;
 }
 
@@ -43,6 +44,8 @@ function RemoveNote({ name, onYes }: { name: string; onYes: () => void }) {
 
 function ProjectPage({ row, door, onBack, onChanged }: { row: CodingProjectRow; door: SettingsDoor; onBack: () => void; onChanged: () => void }) {
   const [open, setOpen] = useState<string | undefined>(undefined);
+  /** The note that wasn't removed. */
+  const [kept, setKept] = useState<string | undefined>(undefined);
   const file = row.file ?? "MOSS.md";
   return (
     <SubPage title={row.name} onBack={onBack}>
@@ -54,8 +57,9 @@ function ProjectPage({ row, door, onBack, onChanged }: { row: CodingProjectRow; 
           {open === note ? <Loaded door={door} of={{ project: row.project, note }} label={note} /> : null}
           <span className="cl-settings__control">
             <button type="button" className="cl-settings__button" aria-expanded={open === note} aria-label={`${open === note ? S.close : S.codingOpen}: ${note}`} onClick={() => setOpen(open === note ? undefined : note)}>{open === note ? S.codingFold : S.codingOpen}</button>
-            <RemoveNote name={`${S.removeLabel} ${note}`} onYes={() => { void door.setCodingText({ project: row.project, note }, null).then(onChanged, onChanged); }} />
+            <RemoveNote name={`${S.removeLabel} ${note}`} onYes={() => { setKept(undefined); void door.setCodingText({ project: row.project, note }, null).then(onChanged, () => { setKept(note); onChanged(); }); }} />
           </span>
+          {kept === note ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(note)}</span> : null}
         </Row>
       ))}
     </SubPage>

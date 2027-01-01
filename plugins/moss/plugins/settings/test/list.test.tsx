@@ -7,6 +7,7 @@ import { refusal } from "../client/listed-words";
 import { fieldWords, rulePlace } from "../client/list";
 import { PLACES, type SettingsAppName } from "../client/places";
 import { SettingsModal } from "../client/SettingsModal";
+import { S } from "../client/strings";
 import type { SettingsModalProps } from "../client/types";
 import { VALUES } from "../gallery/fixtures";
 
@@ -86,7 +87,7 @@ function mount(section: string, o: { app?: SettingsAppName; entries?: ListedSett
     "coding.list": () => ({ projects: [{ project: "/p/web", name: "web", file: "AGENTS.md", notes }, { project: "/p/notes", name: "notes", notes: [] }] }),
     "coding.get": ({ note }) => ({ text: note === undefined ? "Run make check." : `about ${note}` }),
     "coding.set": ({ note, text }) => { if (text === null) notes = notes.filter((n) => n !== note); return { ok: true }; },
-    "reads.deny": ({ rule }) => { if (!rule.startsWith("~")) throw new Error("bad"); rules = [...rules, `Read(${rule})`]; return { rules }; },
+    "reads.deny": ({ rule }) => { if (!rule.startsWith("~")) throw new Error("reads.deny: Type a folder or file, like ~/Private"); rules = [...rules, `Read(${rule})`]; return { rules }; },
     "reads.remove": ({ rule }) => { rules = rules.filter((r) => r !== rule); return { rules }; },
     "secret.saved": () => ({ secrets }),
     "secret.save": ({ name, purpose }) => { secrets = [...secrets.filter((s) => s.name !== name), { name, purpose, lastUsedHere: null }]; return { secrets }; },
@@ -350,6 +351,26 @@ describe("the Coding agent page", () => {
     expect(screen.queryByRole("button", { name: "Open: tests.md" })).toBeNull();
   });
 
+  test("a file that couldn't be read isn't called too long, and a note that wasn't removed says so in its row", async () => {
+    let why = "no answer";
+    mount("coding", { answers: { "coding.get": () => { throw new Error(why); }, "coding.set": () => { throw new Error("no answer"); } } });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open: web" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(S.notRead("web: AGENTS.md"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove tests.md" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove for good" }));
+    await settle();
+    expect(screen.getAllByRole("alert").map((x) => x.textContent)).toContain(S.choiceFailed("tests.md"));
+    cleanup();
+    why = "coding.get: AGENTS.md is too long to change here. Open the file itself.";
+    mount("coding", { answers: { "coding.get": () => { throw new Error(why); } } });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open: web" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(S.codingTooLong);
+  });
+
   test("MOSS's window has no such page", () => {
     mount("account", { app: "moss" });
     expect(screen.queryByRole("button", { name: "Coding agent" })).toBeNull();
@@ -475,6 +496,33 @@ describe("the rows", () => {
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.default", value: "a/m17" }]);
   });
 
+  test("models that couldn't be read aren't called missing; Change reads them again", async () => {
+    let there = false;
+    const { of } = mount("models", { answers: { "settings.choices": () => { if (!there) throw new Error("no answer"); return { choices: [{ value: "a/one", title: "One" }, { value: "a/two", title: "Two" }] }; } } });
+    await settle();
+    const open = () => document.querySelector<HTMLElement>("[data-item='model.default'] [data-pick-open]")!;
+    fireEvent.click(open());
+    await settle();
+    expect(document.querySelector("[data-pick='model.default']")!.textContent).toBe(S.notRead("Default model"));
+    fireEvent.click(open());
+    there = true;
+    fireEvent.click(open());
+    await settle();
+    fireEvent.click(document.querySelector("[data-pick='model.default'] [data-value='a/two']")!);
+    await settle();
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.default", value: "a/two" }]);
+  });
+
+  test("a change the engine refuses in a sentence says that sentence", async () => {
+    mount("models", { answers: { "settings.set": () => { throw new Error("settings.set: Choose an available model."); } } });
+    await settle();
+    fireEvent.click(document.querySelector("[data-item='model.default'] [data-pick-open]")!);
+    await settle();
+    fireEvent.click(document.querySelector("[data-pick='model.default'] [data-value='a/m3']")!);
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("Choose an available model.");
+  });
+
   test("a choice with many of its own opens the same search: a letter is found and picked", async () => {
     const letters = ["off", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k === "off" ? "Off" : k }));
     const { of } = mount("appearance", { entries: [entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: letters, value: "N" })] });
@@ -587,6 +635,20 @@ describe("private files", () => {
     await settle();
     expect(of("reads.remove")).toEqual([{ rule: "Read(~/Private/**)" }]);
     expect(screen.queryByText("~/Private")).toBeNull();
+  });
+
+  test("a place that couldn't be kept isn't called a wrong one, and a list that couldn't be read says so", async () => {
+    mount("privacy", { answers: { "reads.deny": () => { throw new Error("reads.deny: the rules file couldn't be read"); } } });
+    await settle();
+    fireEvent.change(screen.getByRole("textbox", { name: "Folder or file" }), { target: { value: "~/taxes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(S.choiceFailed(S.section.privacy));
+    expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("~/taxes");
+    cleanup();
+    mount("privacy", { answers: { "reads.list": () => { throw new Error("no answer"); } } });
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe(S.notRead(S.section.privacy));
   });
 
   test("one removed with the pointer keeps its place, greyed, until the pointer leaves the list: the next isn't under a second press", async () => {

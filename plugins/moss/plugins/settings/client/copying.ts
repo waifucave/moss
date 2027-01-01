@@ -5,10 +5,10 @@ import type { SettingsDevice } from "./types";
 export interface LibrarySpace { on: string; /** The files that lie on the main environment. */ files: number; /** That one can't be reached now. */ away?: true; waiting: { computer: string; files: number; noRoom?: true; damaged?: number }[] }
 const AGAIN_MS = 10_000;
 
-/** Reads it while the devices are shown. The function returned ends that. An engine that keeps no files says nothing. */
+/** Reads it while the devices are shown. The function returned ends that. A read that got no answer is made again. */
 export function watchCopying(call: (method: string, params: unknown) => Promise<unknown>, then: (s: LibrarySpace) => void): () => void {
   let live = true, timer: ReturnType<typeof setTimeout> | undefined;
-  const read = () => void call("library.space", {}).then((s) => { if (!live) return; then(s as LibrarySpace); timer = setTimeout(read, AGAIN_MS); }, () => undefined);
+  const read = () => void call("library.space", {}).then((s) => { if (!live) return; then(s as LibrarySpace); timer = setTimeout(read, AGAIN_MS); }, () => { if (live) timer = setTimeout(read, AGAIN_MS); });
   read();
   return () => { live = false; if (timer !== undefined) clearTimeout(timer); };
 }

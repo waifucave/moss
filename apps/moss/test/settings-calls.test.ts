@@ -19,6 +19,7 @@ describe("Settings' own calls", () => {
 
   test("a page never says it was confirmed, never sets a key as a plain field, and a removal asks on its card", () => {
     expect(settingsParams("settings.set", { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true })).toEqual({ computer: "Studio", id: "computer.level", value: "automatic" });
+    expect(settingsParams("settings.set", { computer: "Studio", id: "model.localFiles", value: "again", confirmed: true })).toEqual({ computer: "Studio", id: "model.localFiles", value: "again", confirmed: true });
     expect(settingsParams("plugin.settings.set", { id: "a", key: "b", value: 1 })).toEqual({ id: "a", key: "b", value: 1, noSecret: true });
     expect(settingsParams("plugin.remove", { id: "a" })).toEqual({ id: "a", card: true });
     expect(settingsParams("plugin.list", null)).toEqual({});

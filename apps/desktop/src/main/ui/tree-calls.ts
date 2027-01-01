@@ -1029,6 +1029,8 @@ async function settingsSet(r: TreeRoute, part: string, c: TreeCaller): Promise<u
     throw r.refuse("settings.set takes an environment, a setting and a value");
   }
   const params = { computer: p.computer, id: p.id, value };
+  // Whether the local model that is here may go before the new one comes is asked in its own row; the press on that answer made this call.
+  if (p.id === "model.localFiles") return r.request("settings.set", p.confirmed === true ? { ...params, confirmed: true } : params);
   const listed = obj(await r.request("settings.list", { computer: p.computer }));
   const env = (Array.isArray(listed.computers) ? listed.computers : []).map(obj)[0];
   const entry = (env !== undefined && Array.isArray(env.entries) ? env.entries : []).map(obj).find((e) => e.id === p.id);
