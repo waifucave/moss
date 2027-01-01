@@ -593,3 +593,9 @@ test("in a session's panel: only what it made, with nothing of the page around i
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(document.querySelector(".cl-library__beside")).toBeNull();
 });
+
+test("a file requested from another page is no longer in the Library", async () => {
+  mount({}, { item: "o.s1.gone.txt" });
+  await ready();
+  expect(screen.getByText("This file is no longer in the Library.")).toBeTruthy();
+});

@@ -2,6 +2,9 @@
   "locale": 1,
   "lang": "ja",
   "strings": {
+    "moss.panel.linkFailed": "プルリクエストを開けませんでした。",
+    "moss.panel.orderFailed": "パネルの並び順を保存できませんでした。",
+    "moss.panel.library.gone": "このファイルはライブラリにありません。",
     "moss.panel.views.session": "セッション",
     "moss.panel.views.terminal": "ターミナル",
     "moss.panel.views.diff": "変更内容",

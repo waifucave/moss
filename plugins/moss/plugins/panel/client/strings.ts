@@ -4,6 +4,8 @@ import en from "../locales/en.json" with { type: "json" };
 const t = windowWords(en.strings);
 
 export const S = {
+  get linkFailed() { return t("moss.panel.linkFailed"); },
+  get orderFailed() { return t("moss.panel.orderFailed"); },
   views: {
     get session() { return t("moss.panel.views.session"); },
     get terminal() { return t("moss.panel.views.terminal"); },

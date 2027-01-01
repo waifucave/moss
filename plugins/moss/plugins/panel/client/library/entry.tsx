@@ -204,16 +204,21 @@ export function LibraryFiles({ host, ...props }: Pick<LibraryEntryProps, "params
   useEffect(() => {
     if (core === undefined || wanted === undefined) return;
     let live = true;
+    setProblem(undefined);
+    let timer: ReturnType<typeof setTimeout>;
     const session = /^[so]\.([A-Za-z0-9_-]+)\./.exec(wanted)?.[1];
     const find = (id: string, cursor?: string): Promise<void> => (core.call("library.list", { ...(session === undefined ? {} : { session }), limit: 100, ...(cursor === undefined ? {} : { cursor }) }) as Promise<Page>).then((p) => {
       const it = p.items.find((i) => i.id === id), now = movedTo.get(id);
       if (!live) return;
       if (it !== undefined) setSelected(it);
       else if (p.more && p.cursor !== undefined) return find(id, p.cursor);
-      else if (now !== undefined && id === wanted) return find(now);
+      else if (now !== undefined && id === wanted && now !== id) return find(now);
+      else if (p.asking) timer = setTimeout(look, AGAIN.asking);
+      else setProblem(windowText("moss.panel.library.gone"));
     });
-    find(wanted).catch(() => undefined);
-    return () => { live = false; };
+    const look = () => { void find(wanted).catch(e => { if (live) setProblem(errorWords(e) || L.failed); }); };
+    look();
+    return () => { live = false; clearTimeout(timer); };
   }, [core, wanted]);
 
   const extension = selected === undefined ? "" : extOf(selected.name);

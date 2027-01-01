@@ -2,6 +2,9 @@
   "locale": 1,
   "lang": "en",
   "strings": {
+    "moss.panel.linkFailed": "The pull request couldn’t open.",
+    "moss.panel.orderFailed": "The panel order couldn’t be saved.",
+    "moss.panel.library.gone": "This file is no longer in the Library.",
     "moss.panel.views.session": "Session",
     "moss.panel.views.terminal": "Terminal",
     "moss.panel.views.diff": "Changes",
