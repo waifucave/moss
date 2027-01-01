@@ -373,7 +373,13 @@ class MessageMotionFilm(private val dark: Boolean) {
         compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
         val asked = compose.onAllNodesWithTag("bot-question", useUnmergedTree = true).onLast()
         val gap = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot.top - asked.fetchSemanticsNode().boundsInRoot.bottom
-        play(1_200) { c.finishTurn(s, "Saturday it is.") }
+        val stood = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot
+        play(PICTURE) { c.finishTurn(s, "Saturday it is.") }
+        // The reply is the thinking bubble there was, on the same spot, while the line over it comes up from behind.
+        val drawn = compose.onRoot().captureToImage().asAndroidBitmap()
+        for (y in listOf(stood.top + 6, stood.bottom - 6)) assertNotEquals("the bubble isn't where it stood, at $y", drawn.getPixel((stood.left / 2).toInt(), y.toInt()), drawn.getPixel((stood.left + 12).toInt(), y.toInt()))
+        assertEquals("nothing hangs under it", drawn.getPixel((stood.left / 2).toInt(), (stood.bottom + 4).toInt()), drawn.getPixel((stood.left + 24).toInt(), (stood.bottom + 4).toInt()))
+        play(1_200) { }
         val reply = compose.onNodeWithContentDescription("Reply to: ${day.questions[0].text}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top - asked.fetchSemanticsNode().boundsInRoot.bottom
         assertEquals("the reply stands where the bubble stood", gap, reply, 1f)
     }
