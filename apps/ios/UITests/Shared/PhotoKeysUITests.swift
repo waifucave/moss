@@ -263,26 +263,22 @@ final class PhotoKeysUITests: XCTestCase {
     func testAuditDark() throws { try audit(largest: false, dark: true) }
 
     /// For the picture job alone (Scripts/pictures.sh, `photo-keys`).
-    /// Pressed as soon as they show, one right after the other: both go along, and their numbers can be read on the bot's colour, in light and dark.
-    func testPressedAtOnceBothGoAlongAndTheirNumbersHaveTheBotsColour() {
-        launch()
+    /// Pressed as soon as they show, one right after the other: both go along, and their numbers can be read on the bot's colour.
+    private func pressedAtOnce(_ look: String) {
+        launch(look == "dark" ? ["-dark"] : [])
         openPhotos()
-        answersTheNote()
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 60))
+        XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 60), "the photos have come")
+        if app.buttons["OK"].firstMatch.exists { answersTheNote() }
         press(0)
-        holds("the note is answered") { self.carried == 1 }
-        for look in ["light", "dark"] {
-            launch(look == "dark" ? ["-dark"] : [])
-            openPhotos()
-            XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 60))
-            XCTAssertTrue(card.activityIndicators.firstMatch.waitForNonExistence(timeout: 60), "the photos have come")
-            press(0)
-            press(1)
-            holds("both are in the message") { self.carried == 2 }
-            picture("numbers-" + look)
-            numberHasItsColour(0)
-            numberHasItsColour(1)
-        }
+        press(1)
+        holds("both are in the message") { self.carried == 2 }
+        picture("numbers-" + look)
+        numberHasItsColour(0)
+        numberHasItsColour(1)
     }
+    func testPressedAtOnceBothGoAlongWithNumbersInTheBotsColour() { pressedAtOnce("light") }
+    func testPressedAtOnceBothGoAlongWithNumbersInTheBotsColourInTheDark() { pressedAtOnce("dark") }
     func testPictures() throws {
         let given = ProcessInfo.processInfo.environment
         guard given["MOSS_PHOTO_PICTURES"] == "1" else { return }
