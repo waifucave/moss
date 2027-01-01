@@ -270,7 +270,12 @@ public actor CoreEngineClient: EngineClient {
     /// that was chosen would never be dialled.
     private var changes = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
-    private func beginChange() { changes += 1 }
+    /// Waits for the change that is being made, and begins another. What calls this actor from a screen gives way at every `await`, also at the return from a
+    /// call: so what was looked at before one is looked at again after it, and the wait and the beginning are one step.
+    private func takeChange() async {
+        while changes > 0 { await withCheckedContinuation { waiting.append($0) } }
+        changes += 1
+    }
     private func endChange() {
         changes -= 1
         guard changes == 0 else { return }
@@ -282,12 +287,13 @@ public actor CoreEngineClient: EngineClient {
         while changes > 0 { await withCheckedContinuation { waiting.append($0) } }
     }
 
-    /// The caller has waited for `changed()`.
+    /// The core of the one in use. The caller looks whether it still is (`core`) before it goes on with it.
     private func ensureActiveCore() async throws -> (HostIndex.Slot, CoreLink)? {
-        let idx = try await ensureIndex()
-        guard let activeId = idx.activeId, let slot = idx.slots.first(where: { $0.id == activeId }) else { return nil }
+        _ = try await ensureIndex()
+        while changes > 0 { await changed() }
+        guard let idx = hostIndex, let activeId = idx.activeId, let slot = idx.slots.first(where: { $0.id == activeId }) else { return nil }
         if let core, activePrefix == slot.prefix { return (slot, core) }
-        beginChange()
+        changes += 1
         defer { endChange() }
         if core != nil { await disconnectActiveCore() }
         let opened = try openCore(prefix: slot.prefix)
@@ -342,6 +348,8 @@ public actor CoreEngineClient: EngineClient {
         guard conn == nil else { return }
         do {
             guard let (slot, activeCore) = try await ensureActiveCore() else { return }
+            // Another one was chosen meanwhile.
+            guard core === activeCore else { return await start() }
             guard let c = try record(of: slot, in: activeCore) else { return cantOpen(.gone, "nothing of its pairing is here") }
             computer = c
             await connect(activeCore, c)
@@ -380,7 +388,7 @@ public actor CoreEngineClient: EngineClient {
     }
 
     private func connect(_ core: CoreLink, _ c: LinkComputer) async {
-        guard conn == nil else { return }
+        guard conn == nil, self.core === core else { return }
         if let opening, opening.core === core { await own { await opening.task.value }; return }
         // The task sets the connection itself, so whoever waited for it finds it there.
         let task = Task { await open(core, c) }
@@ -470,6 +478,7 @@ public actor CoreEngineClient: EngineClient {
         // Another environment is being opened: nothing is known of it yet.
         if changes > 0 { return .trying }
         if conn == nil { await start() }
+        if conn == nil, changes > 0 { return .trying }
         keepLog()
         // Not even opened (the Keychain is locked, or its pairing is gone): nothing is being tried.
         let reach = conn?.reach() ?? trouble.map { .cantOpen($0) } ?? .cantReach
@@ -536,7 +545,8 @@ public actor CoreEngineClient: EngineClient {
             if let held = try opened.pairedComputers().first(where: { $0.id == id && $0.app == linkApp }) { c = held }
             else { c = try await opened.joinPhonePairing(id, app: linkApp) }
             guard c.id == id, c.app == linkApp else { throw PairingError.unreachable }
-            await changed()
+            await takeChange()
+            defer { endChange() }
             guard var idx = hostIndex, let now = idx.slots.first(where: { $0.id == slot.id }), now.prefix == slot.prefix else { throw PairingError.unreachable }
             // The environments that stood in the same store came by the key that is out now: they come by this one.
             for i in idx.slots.indices where idx.slots[i].prefix == slot.prefix { idx.slots[i].prefix = prefix; idx.slots[i].deviceName = opened.deviceName }
@@ -544,8 +554,6 @@ public actor CoreEngineClient: EngineClient {
             hostIndex = idx
             log.notice("link: the pairing was taken over again from the other app")
             if idx.slots.first(where: { $0.id == idx.activeId })?.prefix == prefix {
-                beginChange()
-                defer { endChange() }
                 await disconnectActiveCore()
                 let active = idx.slots.first { $0.id == idx.activeId }
                 core = opened
@@ -1100,6 +1108,8 @@ public actor CoreEngineClient: EngineClient {
             await changed()
             do {
                 guard let (slot, activeCore) = try await ensureActiveCore() else { return nil }
+                // Another one was chosen meanwhile.
+                guard core === activeCore else { return await pairedComputer }
                 guard let c = try record(of: slot, in: activeCore) else {
                     cantOpen(.gone, "nothing of its pairing is here")
                     return entry(slot)
@@ -1196,8 +1206,7 @@ public actor CoreEngineClient: EngineClient {
             log.notice("link: the entry that was chosen can't be opened")
             throw EntryNotOpened(trouble: why)
         }
-        await changed()
-        beginChange()
+        await takeChange()
         defer { endChange() }
         await disconnectActiveCore()
         clearActiveState()
@@ -1246,9 +1255,11 @@ public actor CoreEngineClient: EngineClient {
             return await pairedComputer
         }
 
-        beginChange()
+        await takeChange()
         defer { endChange() }
-        if let activeCore = core {
+        // (Another was chosen meanwhile: that one stays.)
+        if let now = hostIndex { idx = now; idx.slots.removeAll { $0.id == removed.id } }
+        if let activeCore = core, activePrefix == removed.prefix {
             if shared { forget(removed, in: activeCore) }
             else { for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) } }
         }
@@ -1265,7 +1276,7 @@ public actor CoreEngineClient: EngineClient {
         }
 
         if !shared { try? factory.wipePrefix(removed.prefix) }
-        let nextSlot = idx.slots.first { $0.prefix == removed.prefix } ?? idx.slots[0]
+        let nextSlot = idx.slots.first { $0.id == idx.activeId } ?? idx.slots.first { $0.prefix == removed.prefix } ?? idx.slots[0]
         idx.activeId = nextSlot.id
         hostIndex = idx
         try? saveHostIndex(idx)
@@ -1490,7 +1501,7 @@ public actor CoreEngineClient: EngineClient {
         if idx.activeId == slot.id {
             if conn?.state() != .up {
                 // The place the code says, then the link opened again from there.
-                beginChange()
+                await takeChange()
                 await disconnectActiveCore()
                 let placed = await takePlace(qr, slot)
                 endChange()
@@ -1560,8 +1571,7 @@ public actor CoreEngineClient: EngineClient {
             throw PairingError.unreachable
         }
         // Switch cleanly to the newly added host without touching any earlier host's keys in the Keychain.
-        await changed()
-        beginChange()
+        await takeChange()
         defer { endChange() }
         await disconnectActiveCore(keeping: pending.core)
         clearActiveState()
@@ -1634,7 +1644,7 @@ public actor CoreEngineClient: EngineClient {
         if let activeCore = core {
             for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
         }
-        beginChange()
+        await takeChange()
         defer { endChange() }
         await disconnectActiveCore()
         hostIndex = HostIndex(slots: [], activeId: nil)
