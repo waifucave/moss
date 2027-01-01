@@ -72,6 +72,8 @@ Whichever app you install first also installs the engine, `moss-core`, and start
 
 Removing one app leaves the other working.
 
+The open-source software in both apps is named with its licences in `THIRD-PARTY-NOTICES.txt`: in `Contents/Resources/licenses` of the app on macOS, in `resources\licenses` where you installed it on Windows, and in `/opt/moss/resources/licenses` or `/opt/moss-code/resources/licenses` on Linux.
+
 ## When you first open MOSS
 
 A setup guide walks you through three steps. [Adding a model provider](/docs/setup/) goes through each in more detail.
