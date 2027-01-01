@@ -78,7 +78,8 @@ public struct MarkChange: Hashable, Sendable {
 }
 
 /// The marks of one conversation's messages over the log's events, in the desktop's rules (`DeliveryLog`, `apps/moss/src/main/engine.ts`):
-/// a message that arrived `queued` is Queued; `taken` and a `turn_started` naming it replace earlier marks with explicit acknowledgement; `waiting` makes it Queued;
+/// a message that arrived `queued` is Queued; `taken` is the explicit acknowledgement, and replaces earlier marks; a `turn_started` naming it is the same
+/// from an environment or a log that doesn't tell the two apart, else it only ends the waiting; `waiting` makes it Queued;
 /// `not_delivered` drops it with the engine's why. Messages are named by the seq of the event they were first shown as. What each event
 /// said is kept, by message, whether or not the message is shown: the latest event by its own seq wins, whichever page of the log it was
 /// read with, and a message read again from an older page never gets back a mark a newer event settled.
@@ -107,9 +108,10 @@ public struct DeliveryTracker: Sendable {
         return shown[seq] ?? nil
     }
 
-    /// A turn started (event `at`) with exactly these messages. An empty list acknowledges nothing.
-    public mutating func turnStarted(_ seqs: [UInt64], at: UInt64) -> [MarkChange] {
-        seqs.compactMap { (s: UInt64) -> MarkChange? in apply(s, at: at, mark: .taken) }
+    /// A turn started (event `at`) with exactly these messages. An empty list acknowledges nothing. `tellsSent`: they wait no longer, and a
+    /// `taken` comes once their request went out to the model; none for one that never did.
+    public mutating func turnStarted(_ seqs: [UInt64], at: UInt64, tellsSent: Bool = false) -> [MarkChange] {
+        seqs.compactMap { (s: UInt64) -> MarkChange? in apply(s, at: at, mark: tellsSent ? nil : .taken) }
     }
 
     public mutating func delivery(_ seqs: [UInt64], _ change: DeliveryChange, why: String?, at: UInt64) -> [MarkChange] {

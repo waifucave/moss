@@ -413,6 +413,7 @@ for AP in light dark; do
   # These fixtures live in the new Debug client only. The existing floating-middle
   # and seen-spacing shots compare the same states on both revisions.
   if [ "$LABEL" = after ]; then
+    shoot "$AP" moss "$MOSS" seen-not-yet -screen conversation -scenario seenLater -stillMotion
     for target in long card user; do
       shoot "$AP" moss "$MOSS" "edge-$target" -screen conversation -scenario bottomEdge -scrollTo "edge-$target"
       shoot "$AP" code "$CODE" "edge-$target" -screen session -open c2 -scenario bottomEdge -scrollTo "edge-$target"

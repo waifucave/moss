@@ -100,6 +100,15 @@ describe("what later events say", () => {
     });
   }
 
+  test("a start that says its request is told apart clears the mark all the same, and the word that it went out changes nothing here", () => {
+    const log = new DeliveryLog();
+    shown(log, KINDS[0]!, 2);
+    const started = log.change(ev("turn_started", 3, { messages: [2], tellsSent: true }));
+    expect(started).toHaveLength(1);
+    expect(started[0]).not.toHaveProperty("delivery");
+    expect(log.change(ev("message_delivery", 4, { messages: [2], state: "taken" }))).toEqual([]);
+  });
+
   test("not delivered carries the reason; waiting puts the mark back; a turn naming others changes nothing", () => {
     const log = new DeliveryLog();
     shown(log, KINDS[0]!, 2);

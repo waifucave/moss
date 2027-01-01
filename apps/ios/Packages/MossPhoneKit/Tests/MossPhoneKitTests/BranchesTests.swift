@@ -73,7 +73,8 @@ final class BranchesTests: XCTestCase {
         let rows = try await c.sessions(), made = try XCTUnwrap(rows.first { $0.id == id })
         XCTAssertEqual(made.branchOf, "c2"); XCTAssertEqual(made.title, "Move the settings page to the new form (branch)")
         let said = try await c.history(session: made.id, before: nil, limit: 50).messages
-        XCTAssertEqual(said.map(\.role), [.user, .agent])
+        // (Between the two the turn begins, which a chat doesn't show.)
+        XCTAssertEqual(said.map(\.role), [.user, .note, .agent])
         // In the list it stands under the session it goes on from.
         XCTAssertEqual(SessionNest.upper(of: made, in: rows)?.id, "c2")
     }

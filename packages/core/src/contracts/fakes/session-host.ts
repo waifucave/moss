@@ -321,8 +321,12 @@ export class FakeSessionDriver implements SessionDriver {
   /** `acks`: it says what its model took (`took`), as the real one does. */
   readonly acksInputs?: true;
 
+  /** `tells`: it says which inputs went out to its model (`sent`), as the real one does. */
+  readonly tellsSent?: true;
+
   /** `setsModel: false` for a driver that can't switch models. */
-  constructor(opts: { canFold?: boolean; setsModel?: boolean; acks?: boolean } = {}) {
+  constructor(opts: { canFold?: boolean; setsModel?: boolean; acks?: boolean; tells?: boolean } = {}) {
+    if (opts.tells === true) this.tellsSent = true;
     if (opts.acks === true) this.acksInputs = true;
     this.canFold = opts.canFold ?? true;
     if (opts.setsModel !== false) this.setModel = async (model, effort) => void this.models.push(effort === undefined ? { model } : { model, effort });
@@ -348,6 +352,9 @@ export class FakeSessionDriver implements SessionDriver {
 
   /** Its model took the turn's first `count` inputs, the start and what folded in. */
   took(count: number): void { this.#current?.ctl.inputsTaken?.(count); }
+
+  /** A request that holds these of the turn's inputs went out. */
+  sent(...which: number[]): void { this.#current?.ctl.inputsSent?.(which); }
 
   /** Ends the running turn. */
   end(end: Partial<TurnEnd> = {}): void {

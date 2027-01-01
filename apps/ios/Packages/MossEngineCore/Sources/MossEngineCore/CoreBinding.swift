@@ -278,7 +278,7 @@ enum Records {
             }
             // Ended by the person's Stop: the "Interrupted" note.
             return reason == "aborted" ? .turnAborted(.interrupted(id: i.id, at: i.at)) : .turnEnded
-        case .turnStarted(let messages): return .turnStarted(messages: messages, at: i.at)
+        case .turnStarted(let messages, let tellsSent): return .turnStarted(messages: messages, at: i.at, tellsSent: tellsSent)
         // A coding session's quiet lines, and what they go by (`QuietLines`).
         case .connectionProblem: return .message(.quiet(.connection, id: i.id, at: i.at))
         case .compacted(let tokens): return .message(.quiet(.compacted(tokens: tokens.flatMap { Int64(exactly: $0) }), id: i.id, at: i.at))
