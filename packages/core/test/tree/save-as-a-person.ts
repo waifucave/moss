@@ -13,7 +13,12 @@ const lib = ffiLib("save-as-a-person", "advapi32.dll", {
 })!;
 const token = Buffer.alloc(8);
 if (lib.OpenProcessToken!(0xffff_ffff_ffff_ffffn, 0x28, ffiPtr(token)) === 0) throw new Error("no token");
-if (lib.AdjustTokenPrivileges!(token.readBigUInt64LE(0), 1, null, 0, null, null) === 0) throw new Error("the rights stayed on");
+// TOKEN_PRIVILEGES: SeBackupPrivilege (17) and SeRestorePrivilege (18), each switched off. (The others stay: a person's programs have them.)
+const off = Buffer.alloc(4 + 2 * 12);
+off.writeUInt32LE(2, 0);
+off.writeUInt32LE(17, 4);
+off.writeUInt32LE(18, 16);
+if (lib.AdjustTokenPrivileges!(token.readBigUInt64LE(0), 0, ffiPtr(off), 0, null, null) === 0) throw new Error("the rights stayed on");
 
 const grants = new PluginGrants({ mossHome: join(home, ".moss"), userHome: home, installed: () => true, name: () => "Studio" });
 const started = Date.now();
