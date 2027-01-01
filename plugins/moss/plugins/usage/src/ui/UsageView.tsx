@@ -113,11 +113,11 @@ export function UsageView(props: UsageViewProps): ReactElement {
 
   const state = useUsageRead(
     api,
-    async (a) => {
+    async (a, opened) => {
       const at = now();
       const timeZone = props.timeZone ?? ownTimeZone();
       const period = rangeOf(range, at);
-      const [days, groups, models, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), by === "model" ? undefined : a.summary({ ...period, groupBy: "model" }), a.plans()]);
+      const [days, groups, models, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), by === "model" ? undefined : a.summary({ ...period, groupBy: "model" }), a.plans(opened)]);
       const own = new Map<string, UsageGroup[]>();
       if (by === "bot" || by === "session") {
         // Either metric can be selected without a new read. Fetch details only for the rows that can appear.
@@ -270,7 +270,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
               <span>
                 {row.title}{row.side === undefined ? null : <> <span className="cl-usage__muted">· {row.side}</span></>}
               </span>
-              <span className="cl-usage__status">{row.status}</span>
+              {row.status === undefined ? null : <span className="cl-usage__status">{row.status}</span>}
+              {row.waits === undefined ? null : <span className="cl-usage__muted" data-plan-note>{row.waits}</span>}
             </div>
           ))}
         </div>

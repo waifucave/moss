@@ -153,7 +153,8 @@ interface CodeTools {
     suspend fun archivedMessages(id: String, cursor: String?): OlderPage
     suspend fun outside(): OutsideChoices
     suspend fun adopt(choice: String): String
-    suspend fun plans(computer: String?): PlansRead
+    /** [opened]: the person opened the page just now, so an app left alone for its time-outs is asked at once. */
+    suspend fun plans(computer: String?, opened: Boolean = false): PlansRead
     /** [by]: as `usage.summary` groups. [bot]: only what this one used. */
     suspend fun usage(computer: String?, from: Long, to: Long, by: String, bot: String? = null, session: String? = null): List<TokenAmount>
     suspend fun usageRows(computer: String?, from: Long, to: Long, cursor: String?): UsagePage

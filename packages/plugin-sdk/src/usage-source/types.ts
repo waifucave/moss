@@ -69,8 +69,8 @@ export interface UsagePlanArgs {
   reports: Readonly<Record<string, readonly PlanStatusWindow[]>>;
   /** What the source gave back last time (`state`); undefined the first time. */
   state?: unknown;
-  /** The first call since this computer woke or its network changed, where the last one asked for a pause (`retryAfterMs`): a
-   *  pause made for a connection that was gone is over. */
+  /** The first call since this computer woke, its network changed or the person opened the Usage page, where the last one asked for a pause
+   *  (`retryAfterMs`): the pause is over. */
   networkBack?: boolean;
 }
 
@@ -81,7 +81,9 @@ export interface UsagePlanReply {
   keep?: boolean;
   /** The tool is not on this computer: the source has no slot at all. */
   notInstalled?: true;
-  /** Why the tool gave no reading this time, in a few words safe to log (never content from another app's file); also beside
+  /** `timeout`: its program ran out of time. After several in a row the core asks less often (up to an hour apart). `not-opened`: macOS still has
+   *  to ask the person about the program before its first start, so it wasn't started (`runOutside`'s outcome). The page says either in the source's
+   *  place. Any other: why the tool gave no reading this time, in a few words safe to log (never content from another app's file); also beside
    *  an older `reading` that stands in for it. */
   failure?: string;
   /** Not called again for a plan reading before this many ms (a program that outlived its own timeout), or before this
@@ -147,6 +149,8 @@ export interface UsageIngestArgs {
 export interface UsageIngestReply {
   /** The tool is not on this computer: the Usage settings do not offer its switch. */
   notInstalled?: true;
+  /** Why it gave nothing this time: `timeout` and `not-opened` as a plan's (`UsagePlanReply.failure`). */
+  failure?: string;
   /** New records to add (a record the store knows is skipped). */
   records?: readonly UsageRecord[];
   /** Spans whose records are REPLACED as a whole (a day's total that grows through the day); written only when they

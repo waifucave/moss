@@ -23,7 +23,9 @@ describe("the usage entries over the core's usage methods", () => {
     expect(await api.plans()).toEqual({ readings: [] });
     expect(await api.summary({ from: 1, to: 2, groupBy: "source" })).toEqual([{ key: "moss", inputTokens: 900, outputTokens: 300 }]);
     expect(await api.rows({ since: 1 })).toEqual({ rows: [] });
-    expect(core.calls.map((c) => c.method)).toEqual(["usage.plans", "usage.summary", "usage.rows"]);
+    await api.plans(true);
+    expect(core.calls.map((c) => c.method)).toEqual(["usage.plans", "usage.summary", "usage.rows", "usage.plans"]);
+    expect(core.calls.filter((c) => c.method === "usage.plans").map((c) => c.params)).toEqual([{}, { opened: true }]);
   });
 
   test("in a Japanese window the numbers are written as Japanese writes them", async () => {

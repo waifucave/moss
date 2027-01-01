@@ -381,6 +381,16 @@ class CodeToolsTest {
         val over = """{"source":"codex","computer":"Studio","plan":"pro","window":"five_hour","usedPercent":80,"resetsAt":6000,"readAt":5000}"""
         assertEquals(PlansRead(listOf(now), listOf(PlanAmount("codex", "pro", "five_hour", 80.0, 6000, 5000)), listOf("antigravity")),
             read(""","last":[$over],"unread":["antigravity"]"""))
+        assertEquals(PlansRead(listOf(now), waits = listOf(PlanWait("claude-code", "Studio", "not-opened"), PlanWait("opencode", "Studio", "slow", 9000))),
+            read(""","waits":[{"source":"claude-code","computer":"Studio","why":"not-opened"},{"source":"opencode","computer":"Studio","why":"slow","nextAt":9000}]"""))
+    }
+
+    @Test fun onlyThePersonsOpeningOfThePlansIsSaid() = runBlocking {
+        val asked = mutableListOf<String>()
+        val calls = EngineCalls({ _, params -> asked += params.toString(); Decode.parse("""{"readings":[]}""") }) { it }
+        calls.plans("Studio", opened = true)
+        calls.plans(null)
+        assertEquals(listOf("""{"computer":"Studio","opened":true}""", "{}"), asked)
     }
 
     @Test fun aModelsUsualSpeedIsRead() = runBlocking {

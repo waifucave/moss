@@ -48,7 +48,16 @@ export interface PlanReading {
   note?: string;
 }
 
-/** `usage.plans`' answer. An engine from before the last two gives neither. */
+/** An app with nothing new to show, and why: macOS still has to ask about it before its first start, or it ran out of time again and again and is
+ *  asked again at `nextAt`. */
+export interface PlanWait {
+  source: string;
+  computer: string;
+  why: "not-opened" | "slow" | (string & {});
+  nextAt?: number;
+}
+
+/** `usage.plans`' answer. An engine from before the last three gives none of them. */
 export interface PlansRead {
   /** The windows running now. */
   readings: readonly PlanReading[];
@@ -56,6 +65,8 @@ export interface PlansRead {
   last?: readonly PlanReading[];
   /** The apps that are here and whose plan was never read. */
   unread?: readonly string[];
+  /** The apps that wait for something; one never read is in `unread` too. */
+  waits?: readonly PlanWait[];
 }
 
 export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session" | "kind";
@@ -84,7 +95,8 @@ export interface UsualSpeed {
 /** `usage.read`, as lane B's plugin API gives it (`UsageApi`). */
 export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageSource; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
-  plans(): Promise<PlansRead>;
+  /** `opened`: the person opened the page just now, so an app left alone for its time-outs is asked at once. */
+  plans(opened?: boolean): Promise<PlansRead>;
   summary(query: { from: number; to: number; groupBy: GroupBy; bot?: string; session?: string; timeZone?: string }): Promise<UsageGroup[]>;
   /** New rows arrived; views re-read from `since`. */
   watch(listener: (since: number) => void): () => void;
@@ -300,8 +312,17 @@ export interface QuietRow {
   id: string;
   title: string;
   side?: string;
-  /** "80% at 23:10", "Not read yet". */
-  status: string;
+  /** "80% at 23:10", "Not read yet"; none for an app that waits, whose sentence says it all. */
+  status?: string;
+  /** What an app waits for, as a sentence under its name. */
+  waits?: string;
+}
+
+/** What an app waits for, in words; none for a reason this page doesn't know. */
+function waitWords(w: PlanWait, now: number): string | undefined {
+  const name = sourceTitle(w.source);
+  if (w.why === "not-opened") return t("moss.usage.notOpened", { name, computer: w.computer });
+  return w.why === "slow" && w.nextAt !== undefined ? t("moss.usage.slow", { name, when: inWords(w.nextAt, now) }) : undefined;
 }
 
 /** When something was read, as the user's language writes it: the time, and the day before it when it was not today. The
@@ -321,7 +342,7 @@ function clockWords(at: number, now: number, timeZone?: string): { today: boolea
   }
 }
 
-/** What there is to say beside the running windows, the latest read first, then the apps never read. */
+/** What there is to say beside the running windows, the latest read first, then the apps that wait for something and those never read, one line each. */
 export function quietRows(plans: PlansRead, now: number, timeZone?: string): QuietRow[] {
   const last = [...(plans.last ?? [])].sort((a, b) => b.readAt - a.readAt);
   const computers = new Set([...plans.readings, ...last].map((r) => r.computer));
@@ -335,9 +356,13 @@ export function quietRows(plans: PlansRead, now: number, timeZone?: string): Qui
       status: today ? t("moss.usage.lastAt", { percent, time }) : t("moss.usage.lastOn", { percent, time }),
     };
   });
+  const waiting = (plans.waits ?? []).flatMap((w): (QuietRow & { source: string })[] => {
+    const waits = waitWords(w, now);
+    return waits === undefined ? [] : [{ source: w.source, id: `waits:${w.source}`, title: sourceTitle(w.source), waits }];
+  });
   // Nothing read at all is one line for all of them, the page's own.
-  if (plans.readings.length === 0 && last.length === 0) return [];
-  return [...rows, ...(plans.unread ?? []).map((source): QuietRow => ({ id: `unread:${source}`, title: sourceTitle(source), status: t("moss.usage.unread") }))];
+  if (plans.readings.length === 0 && last.length === 0 && waiting.length === 0) return [];
+  return [...rows, ...waiting.map(({ source: _, ...row }) => row), ...(plans.unread ?? []).filter((source) => !waiting.some((w) => w.source === source)).map((source): QuietRow => ({ id: `unread:${source}`, title: sourceTitle(source), status: t("moss.usage.unread") }))];
 }
 
 export type UsageRange = "day" | "week" | "month" | "all";

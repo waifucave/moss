@@ -21,12 +21,14 @@ import { homedir } from "node:os";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import type { AgentPauseGate } from "./manager";
 import type { McpSdkServerConfigWithInstance } from "@waifucave/clover-agent-sdk";
-import type { AgentBackend, AgentDetection, AgentQuirks, AgentStartSpec, BridgeServer } from "../contracts/agent-backend";
+import type { AgentBackend, AgentDetection, AgentQuirks, AgentStartSpec, BridgeServer, UnopenedProgram } from "../contracts/agent-backend";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { pauseAfter } from "../platform/background-pause";
 import { findOnPath } from "../platform/find-program";
+import { FIRST_OPEN_SAY_MS, FIRST_OPEN_WAIT_MS, firstOpen, type FirstOpen } from "../platform/first-open";
 import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
 import { AcpAgentSession, type SavedOpening, type WireTap } from "./acp/session";
@@ -77,6 +79,10 @@ export interface AcpBackendOptions {
   clientInfo?: { name: string; version: string };
   table?: ProcessTableReader;
   versionTimeoutMs?: number;
+  /** Whether macOS still has to ask about a program (the engine's own by default), and how long a start waits for the person's answer. */
+  firstOpen?: Pick<FirstOpen, "asks" | "answered">;
+  firstOpenWaitMs?: number;
+  firstOpenSayMs?: number;
   startTimeoutMs?: number;
   /** How long an agent has to confirm a mode the floor switched it to (the session's `MODE_CONFIRM_MS`). */
   modeConfirmMs?: number;
@@ -276,10 +282,60 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     return buildAgentEnv(this.quirks.launch.envAllow, this.quirks.launch.envSet, this.#opts.baseEnv);
   }
 
-  async detect(): Promise<AgentDetection> {
-    const a = this.#opts.adapter;
-    if (a === undefined || this.#opts.adapters === undefined) return this.#detectOwn();
-    return this.#detectWithAdapter(a, this.#opts.adapters);
+  async detect(o: { background?: boolean } = {}): Promise<AgentDetection> {
+    const a = this.#opts.adapter, background = o.background === true;
+    if (a === undefined || this.#opts.adapters === undefined) return this.#detectOwn(background);
+    return this.#detectWithAdapter(a, this.#opts.adapters, background);
+  }
+
+  get #first(): Pick<FirstOpen, "asks" | "answered"> {
+    return this.#opts.firstOpen ?? firstOpen;
+  }
+
+  /** The programs whose version ran out of time, in a row, and until when what runs by itself leaves each alone. */
+  readonly #late = new Map<string, { n: number; until: number }>();
+
+  /** What a program says of its version. `skipped`: nobody asked for it and macOS would, or it has hung again and again, so it wasn't started. */
+  async #version(path: string, args: string[], env: Record<string, string>, background: boolean): Promise<{ out?: string; skipped?: true }> {
+    const late = this.#late.get(path), now = this.#opts.clock.now();
+    if (background && ((late?.until ?? 0) > now || await this.#first.asks(path))) return { skipped: true };
+    try {
+      const out = await runCapture(path, args, env, this.#opts.versionTimeoutMs ?? 10_000);
+      this.#late.delete(path);
+      return { out };
+    } catch (err) {
+      if (err instanceof TimedOut) {
+        const n = (late?.n ?? 0) + 1;
+        this.#late.set(path, { n, until: this.#opts.clock.now() + (pauseAfter(n, 60_000) ?? 0) });
+      }
+      return {};
+    }
+  }
+
+  async unopened(): Promise<UnopenedProgram[]> {
+    const env = this.#env(), pathVar = env["PATH"] ?? env["Path"], cmd = this.command(), a = this.#opts.adapter;
+    // (One the person named themselves, in the adapter's variable, is the one it starts.)
+    const programs = (a?.uses ?? []).flatMap((u) => (u.identity === undefined ? [] : [{ program: env[u.env] || u.program, args: [...u.identity.versionArgs] }]));
+    // Its own command, where that is what starts: not with MOSS's copy of the adapter in place.
+    if (cmd !== undefined && (a === undefined || this.#opts.adapters?.status(a).state !== "ready")) programs.push({ program: cmd.program, args: [...(cmd.prefixArgs ?? []), ...this.quirks.launch.identity.versionArgs] });
+    const out: UnopenedProgram[] = [];
+    for (const { program, args } of programs) {
+      const path = await resolveProgram(program, pathVar);
+      if (path === undefined || !(await this.#first.asks(path))) continue;
+      out.push({
+        program: basename(program),
+        open: async (signal, waiting) => {
+          const quiet = waiting === undefined ? undefined : setTimeout(waiting, this.#opts.firstOpenSayMs ?? FIRST_OPEN_SAY_MS);
+          const said = await runCapture(path, args, env, this.#opts.firstOpenWaitMs ?? FIRST_OPEN_WAIT_MS, signal).catch(() => "");
+          clearTimeout(quiet);
+          // (A no of theirs ends the program without a word.)
+          if (said.trim() === "") return !(await this.#first.asks(path));
+          await this.#first.answered(path);
+          return true;
+        },
+      });
+    }
+    return out;
   }
 
   /** An agent whose adapter MOSS provides. Never fetches and never asks: it says what is there.
@@ -287,9 +343,9 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
    *  2. MOSS's own copy of the adapter, where it was placed, is what runs (the tested one).
    *  3. Else the person's own installed adapter, as before, when the plugin's rules accept it.
    *  4. Else the agent is startable once the adapter is downloaded (installed, not yet usable), and the reason says so. */
-  async #detectWithAdapter(a: AdapterDecl, store: AdapterStore): Promise<AgentDetection> {
+  async #detectWithAdapter(a: AdapterDecl, store: AdapterStore, background: boolean): Promise<AgentDetection> {
     const env = this.#env();
-    const uses = await this.#usesOf(a, env);
+    const uses = await this.#usesOf(a, env, background);
     const st = store.status(a);
     if (uses.ok && st.state === "ready") {
       let runtime: string | undefined;
@@ -309,7 +365,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       }
       return { installed: true, identityOk: false, versionOk: false, sandboxed: false, reason: why! };
     }
-    const own = await this.#detectOwn();
+    const own = await this.#detectOwn(background);
     if (own.installed && own.identityOk) return own;
     if (!uses.ok) return { installed: uses.found, identityOk: false, versionOk: false, sandboxed: false, reason: uses.reason };
     const label = this.name ?? this.id;
@@ -335,36 +391,40 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
   /** The person's programs the adapter drives, found on the agent's PATH and identity-checked; each one's path goes to
    *  the adapter in its environment variable (unless the person set that variable themselves, and the plugin lets it
    *  through). A short memory, since a check runs the program. */
-  async #usesOf(a: AdapterDecl, env: Record<string, string>): Promise<UsesResult> {
+  async #usesOf(a: AdapterDecl, env: Record<string, string>, background = false): Promise<UsesResult> {
     const key = `${env["PATH"] ?? env["Path"] ?? ""}\u0000${JSON.stringify(a.uses ?? [])}`;
     const now = this.#opts.clock.now();
     const seen = this.#usesSeen.get(key);
     if (seen !== undefined && now - seen.at < 10_000) return seen.result;
-    const result = await this.#checkUses(a.uses ?? [], env);
-    this.#usesSeen.set(key, { at: now, result });
+    const { result, skipped } = await this.#checkUses(a.uses ?? [], env, background);
+    // (A look that left a program alone says nothing to a start that comes next.)
+    if (!skipped) this.#usesSeen.set(key, { at: now, result });
     return result;
   }
 
-  async #checkUses(uses: readonly AdapterUse[], env: Record<string, string>): Promise<UsesResult> {
+  async #checkUses(uses: readonly AdapterUse[], env: Record<string, string>, background: boolean): Promise<{ result: UsesResult; skipped: boolean }> {
+    let skipped = false;
+    const done = (result: UsesResult) => ({ result, skipped });
     const set: Record<string, string> = {};
     const label = this.name ?? this.id;
     for (const u of uses) {
       const given = env[u.env];
       if (given !== undefined && given !== "") continue; // the person's own choice, passed through
       const path = await resolveProgram(u.program, env["PATH"] ?? env["Path"]);
-      if (!path) return { ok: false, found: false, reason: `${u.program} isn't installed on this environment, and ${label}'s adapter drives it` };
+      if (!path) return done({ ok: false, found: false, reason: `${u.program} isn't installed on this environment, and ${label}'s adapter drives it` });
       if (u.identity !== undefined) {
-        const out = await runCapture(path, [...u.identity.versionArgs], env, this.#opts.versionTimeoutMs ?? 10_000).catch(() => undefined);
-        if (out === undefined || !new RegExp(u.identity.versionPattern, "m").test(out.trim())) {
-          return { ok: false, found: true, reason: `${path} doesn't answer ${u.identity.versionArgs.join(" ")} as ${u.program} does` };
+        const { out, skipped: left } = await this.#version(path, [...u.identity.versionArgs], env, background);
+        if (left === true) skipped = true;
+        else if (out === undefined || !new RegExp(u.identity.versionPattern, "m").test(out.trim())) {
+          return done({ ok: false, found: true, reason: `${path} doesn't answer ${u.identity.versionArgs.join(" ")} as ${u.program} does` });
         }
       }
       // The adapter spawns this itself on MOSS's Bun, which refuses an npm `.cmd` shim: hand it what the shim runs.
       const start = await startablePath(u.program, u.env, path);
-      if (!start.ok) return { ok: false, found: true, reason: start.reason };
+      if (!start.ok) return done({ ok: false, found: true, reason: start.reason });
       set[u.env] = start.path;
     }
-    return { ok: true, env: set };
+    return done({ ok: true, env: set });
   }
 
   async adapterOffer(): Promise<AdapterOffer | undefined> {
@@ -417,7 +477,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     this.#adapterNote = "ok" in outcome ? undefined : outcome;
   }
 
-  async #detectOwn(): Promise<AgentDetection> {
+  async #detectOwn(background = false): Promise<AgentDetection> {
     const cmd = this.command();
     const none = { installed: false, identityOk: false, versionOk: false, sandboxed: false };
     if (!cmd) return { ...none, reason: `${this.id} has no command for this OS` };
@@ -425,7 +485,8 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const path = await resolveProgram(cmd.program, env["PATH"] ?? env["Path"]);
     if (!path) return { ...none, reason: `${cmd.program} isn't installed on this environment` };
     const id = this.quirks.launch.identity;
-    const out = await runCapture(path, [...(cmd.prefixArgs ?? []), ...id.versionArgs], env, this.#opts.versionTimeoutMs ?? 10_000).catch(() => undefined);
+    const { out, skipped } = await this.#version(path, [...(cmd.prefixArgs ?? []), ...id.versionArgs], env, background);
+    if (skipped === true) return { installed: true, path, identityOk: true, versionOk: false, sandboxed: this.admission(undefined).status === "protected", reason: `${path} wasn't started only to look at it` };
     const m = out === undefined ? null : new RegExp(id.versionPattern, "m").exec(out.trim());
     const version = m ? (m[1] ?? m[0]).trim() : undefined;
     let identityOk = m !== null;
@@ -635,8 +696,13 @@ export async function resolveProgram(program: string, pathVar: string | undefine
   return found === undefined ? undefined : realpath(found).catch(() => undefined);
 }
 
-/** Runs `cmd` and gives its stdout (64 KiB at most): an agent's version probe. Exported for the spawn-note test. */
-export async function runCapture(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<string> {
+/** A program that gave no answer in its time. */
+export class TimedOut extends Error {
+  constructor() { super("timed out"); }
+}
+
+/** Runs `cmd` and gives its stdout (64 KiB at most): an agent's version probe. Exported for the spawn-note test. `signal`: nobody waits any more. */
+export async function runCapture(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number, signal?: AbortSignal): Promise<string> {
   const [program, ...before] = await programStart(cmd, env);
   const plan = spawnPlan(program, [...before, ...args]);
   return new Promise((resolve, reject) => {
@@ -647,16 +713,23 @@ export async function runCapture(cmd: string, args: string[], env: Record<string
     child.stdout.on("data", (c: string) => {
       if (out.length < 64 * 1024) out += c;
     });
-    const timer = setTimeout(() => {
+    const over = (): void => {
       child.kill("SIGKILL");
-      reject(new Error("timed out"));
-    }, timeoutMs);
-    child.on("error", (e) => {
+      reject(new TimedOut());
+    };
+    const timer = setTimeout(over, timeoutMs);
+    const settled = (): void => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", over);
+    };
+    if (signal?.aborted === true) over();
+    else signal?.addEventListener("abort", over, { once: true });
+    child.on("error", (e) => {
+      settled();
       reject(e);
     });
     afterLastWords(child, "an agent's version", () => {
-      clearTimeout(timer);
+      settled();
       resolve(out);
     });
   });

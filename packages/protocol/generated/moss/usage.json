@@ -209,6 +209,10 @@
             "minLength": 1,
             "maxLength": 63,
             "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "opened": {
+            "type": "boolean",
+            "const": true
           }
         }
       },
@@ -332,6 +336,43 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            }
+          },
+          "waits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "why": {
+                  "type": "string",
+                  "enum": [
+                    "not-opened",
+                    "slow"
+                  ]
+                },
+                "nextAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "source",
+                "computer",
+                "why"
+              ],
+              "additionalProperties": false
             }
           }
         },

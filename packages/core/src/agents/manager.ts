@@ -75,7 +75,7 @@ import { botChildSandboxSettings } from "./bot-child";
 import { fileToolRefusal } from "./file-tool-fence";
 import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
-import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin, type ToolDisplay } from "@waifucave/moss-protocol";
+import { isUserTurn, BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin, type ToolDisplay } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, WRITE_EFFECTS, acpOutcomeFor, writesRunLater } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
@@ -139,6 +139,7 @@ import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remot
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { sessionKept } from "../runtime-sdk/session-kept";
+import { askedByMacos, notAnsweredYet, notOpenedYet } from "../platform/first-open";
 import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, goesAlone, placeTaken, unreadInputs } from "./heard";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
@@ -945,7 +946,7 @@ export class AgentManager {
     const backend = this.#backend(q.backend);
     if (backend === undefined) throw new ContractError("not_installed", `${here} has no agent ${q.backend}; use one of ${this.#o.backends().map((b) => b.id).join(", ") || "another environment's"}`);
     if (backend.quirks.placement !== "local") throw new ContractError("refused", `${q.backend} runs in its vendor's cloud, which MOSS doesn't start yet; use another agent`);
-    const d = await backend.detect().catch(() => undefined);
+    const d = await backend.detect({ background: true }).catch(() => undefined);
     // An adapter MOSS provides is fetched at the start, behind its own card.
     if (d !== undefined && !d.installed && !isAdapterBackend(backend)) throw new ContractError("not_installed", `${q.backend} isn't installed on ${here}; use another agent, or ask the person to install it there`);
     if (d?.installed === true && !d.identityOk) throw new ContractError("refused", d.reason ?? `${q.backend}'s program on ${here} isn't its publisher's; use another agent`);
@@ -1125,6 +1126,9 @@ export class AgentManager {
     if (!backend?.listExternal) {
       throw new ContractError("refused", "This agent cannot list saved sessions.");
     }
+    // Only to list: a program macOS would ask the person about isn't started for it.
+    const first = (await backend.unopened?.())?.[0];
+    if (first !== undefined) throw new ContractError("refused", notOpenedYet(first.program));
     const sessionId = "listing_" + randomUUID();
     const admission = await this.#admit({ backend, root: "Saved sessions on this environment", computer: this.#o.computer }, new StepTimer());
     const dir = this.setupDir(sessionId);
@@ -1656,7 +1660,7 @@ export class AgentManager {
     const backend = this.#backend(r.backend);
     const name = (backend as { name?: string } | undefined)?.name ?? r.backend;
     const ours = backend !== undefined && ((backend as { bundled?: boolean }).bundled === true || (backend as { inProcess?: boolean }).inProcess === true);
-    if (backend === undefined || (r.pluginId !== undefined ? r.pluginId !== backend.pluginId : !ours) || !(await backend.detect()).installed) throw new ContractError("refused", `Its agent (${name}) isn't on ${this.#o.computer}.`);
+    if (backend === undefined || (r.pluginId !== undefined ? r.pluginId !== backend.pluginId : !ours) || !(await backend.detect({ background: true })).installed) throw new ContractError("refused", `Its agent (${name}) isn't on ${this.#o.computer}.`);
     await this.#rootPathAsync(root);
     writeAgentRecord(this.#o.home, { v: 1, sessionId: id, computer: this.#o.computer, root, ...r });
     if (r.agentSessionId !== undefined) this.#began(id, r.agentSessionId);
@@ -1803,7 +1807,7 @@ export class AgentManager {
     // A detection that hangs never holds a send: past a few seconds the program counts as there and the send goes on.
     let timer: ReturnType<Clock["setTimeout"]> | undefined;
     const late = new Promise<undefined>((resolve) => { timer = this.#o.clock.setTimeout(() => resolve(undefined), MISSING_PROGRAM_CHECK_MS); });
-    const d = await Promise.race([Promise.resolve().then(() => backend.detect()).catch(() => undefined), late]);
+    const d = await Promise.race([Promise.resolve().then(() => backend.detect({ background: true })).catch(() => undefined), late]);
     if (timer !== undefined) this.#o.clock.clearTimeout(timer);
     return d !== undefined && !d.installed ? backend.id : undefined;
   }
@@ -2624,8 +2628,22 @@ export class AgentManager {
     };
   }
 
+  /** A program of the person's that macOS asks about at its first start: the session says what it waits for, and goes on once they have answered. A
+   *  start before the first message (nobody asked for it yet) leaves it for the message, as with a card. One a bot or a routine began by itself isn't
+   *  made: the window would come up over whatever is on the screen, with nobody there who asked for it. */
+  async #opened(e: Entry, warm: boolean): Promise<void> {
+    for (const p of await e.backend.unopened?.() ?? []) {
+      if (warm) throw warmNeedsCard(e);
+      const signal = e.driver.currentSignal(), origin = e.driver.currentOrigin();
+      const ran = (origin === undefined || isUserTurn(origin)) && await p.open(signal, () => e.driver.say(askedByMacos(p.program, e.computer)));
+      if (signal?.aborted === true) throw new ContractError("closed", `${e.backend.id}'s start was given up`);
+      if (!ran) throw new ContractError("failed", notAnsweredYet(p.program, e.computer), { waited: true });
+    }
+  }
+
   /** Before an agent launches: an agent that isn't sandboxed, or is outside its tested versions, needs the user's OK. */
   async #admit(e: Entry | ListingStart, t: StepTimer, warm = false): Promise<{ admitted: NonNullable<AcpStartSpec["admitted"]>; detected?: AgentDetection }> {
+    if (e.driver) await this.#opened(e, warm);
     const asked = e.driver ? await this.#provideAdapter(e, warm) : false;
     t.mark("provide-adapter");
     const d = await e.backend.detect();

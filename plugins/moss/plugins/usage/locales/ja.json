@@ -28,6 +28,8 @@
     "moss.usage.lastOn": "{time}時点で{percent}%",
     "moss.usage.smallerShare": "MOSS Cloudの利用者が多いため、今日の割り当ては少なくなっています。",
     "moss.usage.unread": "まだ取得していません",
+    "moss.usage.notOpened": "macOSは、{name}を初めて起動する前に確認を求めます。{computer}で一度開くと、使用量がここに表示されます。",
+    "moss.usage.slow": "{name}から時間内に応答がありませんでした。{when}にもう一度問い合わせます。",
     "moss.usage.inMinutes": {
       "other": "{count}分後"
     },
