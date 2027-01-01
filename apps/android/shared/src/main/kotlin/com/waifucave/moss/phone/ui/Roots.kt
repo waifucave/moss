@@ -447,7 +447,7 @@ fun MossApp(
                 }
 
                 CompositionLocalProvider(LocalLanding provides landing, LocalPrivateRequests provides privateRequests, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
-                    LooseCardLine(cards, covered = bell, open = { looseCard = it.id; bell = true }) { BackStack(stack) { dest ->
+                    LooseCardLine(cards, covered = bell || (stack.last() == MossDest.Settings && settings.host.raisedCard != null), open = { looseCard = it.id; bell = true }) { BackStack(stack) { dest ->
                         when (dest) {
                             MossDest.Home, MossDest.Search -> {
                                 fun pick(bot: Bot, target: String?) {
@@ -996,7 +996,7 @@ fun MossCodeApp(
                 val design = remember(shardText) { readShard(shardText) }
                 val codeLook = remember(settings.environments) { codeAppearance(settings.environments.firstOrNull { it.isSelf }) }
                 CompositionLocalProvider(LocalCodeAppearance provides codeLook, LocalLanding provides landing, LocalShard provides design, LocalLinkedEnvironment provides activeHost?.name.orEmpty().ifEmpty { computerName }.ifEmpty { null }, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
-                    LooseCardLine(cards, covered = top == CodeDest.NeedsYou, open = { stack.add(CodeDest.NeedsYou) }) { WithPanelColumn { PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
+                    LooseCardLine(cards, covered = top == CodeDest.NeedsYou || (top == CodeDest.Settings && settings.host.raisedCard != null), open = { stack.add(CodeDest.NeedsYou) }) { WithPanelColumn { PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
                             BackStack(stack) { dest ->
                                 when (dest) {
                                     CodeDest.Home, is CodeDest.Session -> {

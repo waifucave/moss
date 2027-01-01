@@ -91,7 +91,7 @@ struct LooseCardLine: ViewModifier {
                     HStack(spacing: 12) {
                         NotificationSign(.hand)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: Sealed.visible(card.about?.question ?? card.heading)).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                            Text(verbatim: Sealed.visible(card.about?.question ?? card.heading)).font(.subheadline.weight(.medium)).foregroundStyle(.primary).fadesWhenLong(wrapLines: 2)
                             Text(loose.count > 1 ? phoneText("Needs you ({0})", loose.count) : phoneText("Needs your answer")).font(.footnote).foregroundStyle(Theme.subtle)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
