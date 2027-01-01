@@ -3,6 +3,7 @@
   "lang": "ja",
   "strings": {
     "moss.panel-terminal.failed": "ターミナルを開けませんでした。",
+    "moss.panel-terminal.unheard": "入力はこのターミナルに届きませんでした。",
     "moss.panel-terminal.retry": "再試行",
     "moss.panel-terminal.terminals": "ターミナル",
     "moss.panel-terminal.newTerminal": "新しいターミナル",

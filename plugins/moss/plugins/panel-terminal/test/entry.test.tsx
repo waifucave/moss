@@ -117,6 +117,34 @@ describe("the terminal entry", () => {
     sheet.remove();
   });
 
+  test("typing that didn't reach the terminal is said, with the way to a new one; a key the app doesn't hand on says nothing", async () => {
+    let n = 0, refuse: string | undefined;
+    const heard: string[] = [];
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      terminal: {
+        open: async () => ({ terminalId: `t${++n}` }), join: async () => ({ data: "" }), onData: () => () => undefined, resize: async () => undefined, close: async () => undefined,
+        input: async (id) => { if (refuse !== undefined) throw new Error(refuse); heard.push(id); },
+      },
+    });
+    render(<TestLayer runtime={runtimeWith({ api: () => api })}><TerminalEntry props={{ session: "code-1" }} /></TestLayer>);
+    await act(() => settle());
+    const type = () => act(async () => { fireEvent.keyDown(screen.getByRole("log"), { key: "l" }); await settle(); });
+    await type();
+    refuse = "only a key press the app saw in this frame reaches a terminal";
+    await type();
+    expect([heard, screen.queryByRole("status")]).toEqual([["t1"], null]);
+    // The engine started anew: the terminal it had is gone.
+    refuse = "no terminal t1";
+    await type();
+    expect(screen.getByRole("status").textContent).toBe("What you typed didn’t reach this terminal. New terminal");
+    refuse = undefined;
+    await act(async () => { fireEvent.click(screen.getByRole("status").querySelector("button")!); await settle(); });
+    expect(screen.queryByRole("status")).toBeNull();
+    await type();
+    expect(heard).toEqual(["t1", "t2"]);
+  });
+
   test("as a host's tab (the side panel draws each terminal as a tab): one terminal, no strip of its own, and the host's handle ends its shell", async () => {
     const closed: string[] = [];
     let n = 0;

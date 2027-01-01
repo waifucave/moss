@@ -466,7 +466,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     const goes = () => props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
     const away = r.kind === "agent" && projects.some((p) => p.sessions.some((x) => x.id === r.agentId && x.away));
     if (!away || !core || r.kind !== "agent") return goes();
-    void core.call("projects.openSession", { project: r.agentId, session: r.agentId }).then((got: { refused?: unknown } | undefined) => (got?.refused === undefined ? goes() : props.navigate({ route: "projects", params: {} })), () => props.navigate({ route: "projects", params: {} }));
+    setRefused(undefined);
+    void core.call("projects.openSession", { project: r.agentId, session: r.agentId }).then((got: { refused?: { why?: string } } | undefined) => {
+      if (got?.refused === undefined) return goes();
+      setRefused(typeof got.refused.why === "string" ? saidWords(got.refused.why) : S.notDone);
+      props.navigate({ route: "projects", params: {} });
+    }, (e: unknown) => { setRefused(e instanceof Error && e.message !== "" ? errorWords(e) : S.notDone); props.navigate({ route: "projects", params: {} }); });
   };
 
   const [refused, setRefused] = useState<string | undefined>();
@@ -561,7 +566,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
         onFind: find, onClose: closeFound, ...(outside === undefined ? {} : { list: outside }),
         onOpen: (token: string) => {
           setRefused(undefined);
-          void core!.call("agent.adoptOutside", { token }).then((result) => go({ kind: "agent", agentId: result.session }), () => setRefused(S.notOpened));
+          void core!.call("agent.adoptOutside", { token }).then((result) => go({ kind: "agent", agentId: result.session }), (e: unknown) => setRefused(e instanceof Error && e.message !== "" ? errorWords(e) : S.notOpened));
         },
       } } : {})}
       {...(core && talk !== undefined ? { onEndTalk: () => ask("talk.end", { id: talk.id }) } : {})}
@@ -580,7 +585,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       onOpenUsage={() => settingsAt("moss/usage#settings")}
       accountLinks={{ onLanguage: () => settingsAt("languages"), onDevices: () => settingsAt("devices"), onKeys: () => settingsAt("keys"), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false), onApps: () => void openLink(APPS).catch(() => false) }}
       {...(plan !== undefined ? { plan } : {})}
-      {...(update !== undefined ? { update, onUpdate: () => void ownCall(core!)("app.installUpdate", {}).catch(() => undefined) } : {})}
+      {...(update !== undefined ? { update, onUpdate: () => ask("app.installUpdate", {}) } : {})}
       onOutputs={() => props.navigate({ route: "library", params: { title: S.outputs } })}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}

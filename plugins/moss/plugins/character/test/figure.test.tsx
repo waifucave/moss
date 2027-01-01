@@ -271,5 +271,10 @@ describe("its Settings section", () => {
     const box = document.querySelector<HTMLButtonElement>("[role=switch][aria-label='Show it on the screen']")!;
     await act(async () => { box.click(); await settle(2); });
     expect(m.api.stored.get("onScreen")).toBe(true);
+    // A change that isn't kept says why.
+    const was = box.getAttribute("aria-checked");
+    m.api.settings.set = async () => { throw new Error("MOSS isn't running."); };
+    await act(async () => { box.click(); await settle(2); });
+    expect([box.getAttribute("aria-checked"), document.querySelector(".cl-figure-settings__said")?.textContent]).toEqual([was, "MOSS isn't running."]);
   });
 });

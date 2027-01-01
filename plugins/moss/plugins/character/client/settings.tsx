@@ -19,7 +19,7 @@ export function FigureSettings() {
   const own = ownModelsOf(useSetting<string>("ownModels"));
   const [said, setSaid] = useState<string | undefined>(undefined);
   if (!ready) return null;
-  const set = (key: string, value: unknown) => void api.settings.set(key, value).catch(() => undefined);
+  const set = (key: string, value: unknown) => { setSaid(undefined); void api.settings.set(key, value).catch((e: unknown) => setSaid(errorWords(e))); };
   // The app's own picker hands a token, never a path; the host half copies the model into this plugin's own data.
   const add = async (pick: "folder" | "file") => {
     const r = pick === "folder" ? await api.files?.pickFolder?.() : await api.files?.pickOpen?.({ multiple: false });
