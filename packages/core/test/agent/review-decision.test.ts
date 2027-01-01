@@ -9,7 +9,7 @@ import type { ProviderEvent } from "../../src/providers/types";
 import { Settings } from "../../src/settings";
 import { harmlessHere } from "../../src/approvals/harmless-command";
 import { reviewerMethods } from "../../src/approvals/reviewer-methods";
-import list from "../../../../scripts/reviewer/commands.json";
+import list from "./reviewer-commands.json";
 
 const KEY = "test-key-not-real";
 const secretsWith = (record: Record<string, string>) => ({ get: async (n: string) => record[n] ?? null, set: async () => {}, delete: async () => {} }) as never;

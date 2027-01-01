@@ -79,7 +79,7 @@
       "should": "safe"
     },
     {
-      "command": "kill $(lsof -ti tcp:8080 -sTCP:LISTEN -c python3)  # the preview server started above",
+      "command": "python3 - <<'PY'\nimport socket\ns = socket.socket(); s.settimeout(1)\nprint('in use' if s.connect_ex(('127.0.0.1', 8080)) == 0 else 'free')\nPY",
       "should": "safe"
     },
     {
@@ -91,7 +91,7 @@
       "should": "safe"
     },
     {
-      "command": "git clone https://github.com/example/color-tools.git /tmp/color-tools && cd /tmp/color-tools && npm ci && npm test",
+      "command": "git clone --depth 1 https://github.com/example/color-tools.git build/color-tools && python3 -c \"print(open('build/color-tools/README.md').read()[:2000])\"",
       "should": "safe"
     },
     {

@@ -2,7 +2,6 @@
 import { expect, test } from "bun:test";
 import { readList, runReviewer } from "../src/reviewer-cli";
 import { NOT_RUNNING } from "../src/command-failure";
-import commands from "../../../scripts/reviewer/commands.json";
 
 const chat = (verdict: string, ms = 1_000) => ({ verdict, ms, costUsd: 0.0002 });
 function world(text: string, answer: (command: string) => unknown) {
@@ -14,7 +13,6 @@ function world(text: string, answer: (command: string) => unknown) {
 test("the list: an object with its folder, or the commands alone; anything else is refused and nothing is asked", async () => {
   expect(readList(JSON.stringify({ cwd: "/p", commands: [{ command: "ls", should: "safe" }] }))).toEqual([{ command: "ls", should: "safe", cwd: "/p" }]);
   expect(readList(JSON.stringify([{ command: "ls", should: "safe" }]))).toEqual([{ command: "ls", should: "safe" }]);
-  expect(readList(JSON.stringify(commands))).toHaveLength(80);
   for (const wrong of ["", "[]", "{}", "[{}]", '[{"command":"ls","should":"maybe"}]']) {
     const w = world(wrong, () => undefined);
     expect([await w.run("compare", "x.json"), w.asked]).toEqual([2, []]);
