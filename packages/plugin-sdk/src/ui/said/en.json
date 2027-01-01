@@ -1010,6 +1010,7 @@
     "moss.kit.said.thereIsNoSettingOn": "There is no setting {a} on {b}",
     "moss.kit.said.onlyThePersonCanTurnOn": "Only the person can turn on reporting in Settings.",
     "moss.kit.said.chooseASecretField": "Choose a secret field.",
+    "moss.kit.said.tooManyAppearanceChoices": "This list has more than 10,000 choices. Disable some plugins to shorten it.",
     "moss.kit.said.theLevelChangedReadItAgain": "The level changed. Read it again before raising it.",
     "moss.kit.said.thereIsNoChoiceList": "There is no choice list {a}",
     "moss.kit.said.thatConversationDidntCome": "That conversation didn't come.",

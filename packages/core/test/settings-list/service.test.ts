@@ -424,6 +424,14 @@ describe("this environment's list", () => {
     }
   });
 
+  test("a choice list beyond the answer limit explains why it cannot be loaded", async () => {
+    const w = world();
+    w.sources.appearance = () => Array.from({ length: 101 }, (_, i) => ({
+      pluginId: `test/p${i}`, name: `Theme ${i}`, themes: Array.from({ length: 100 }, (_, j) => ({ id: `tone-${j}` })), locales: [],
+    }));
+    await expect(w.list.choicesHere("ui.theme")).rejects.toThrow("This list has more than 10,000 choices. Disable some plugins to shorten it.");
+  });
+
   test("a refresh needs only appearance choices, the default model and stored permissions", async () => {
     const w = world();
     w.sources.appearance = () => [{ pluginId: "test/theme", name: "Dusk", themes: [{ id: "dark" }], locales: [] }];

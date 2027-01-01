@@ -697,6 +697,14 @@ describe("devices", () => {
   });
 });
 
+test("a list that could not be loaded shows its limit instead of an empty search", async () => {
+  const why = "This list has more than 10,000 choices. Disable some plugins to shorten it.";
+  mount("models", { entries: [entry("model.default", { kind: "choice", choicesFrom: "models" })], answers: { "settings.choices": () => { throw new Error(why); } } });
+  await settle();
+  fireEvent.click(document.querySelector<HTMLButtonElement>("[data-pick-open]")!);
+  expect(screen.getByRole("alert").textContent).toBe(why);
+});
+
 test("beside a list that isn't complete what he typed can be taken; one that is complete offers only what is on it; a value that isn't on it is shown as it is", async () => {
   const voice = (value: string) => entry("model.default", { title: "Voice", kind: "choice", choicesFrom: "plugin:moss/voice.voice", value, belongs: "person" });
   const choices = [{ value: "clara", title: "Clara" }, { value: "bo", title: "Bo" }];

@@ -49,6 +49,7 @@ export const PICK_SHOWN = 12;
 /** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
 function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string | null) => void; children: (now: string, change: ReactNode) => ReactNode }) {
   const [read, setAll] = useState<ListedChoice[] | undefined>(undefined);
+  const [unread, setUnread] = useState<string>();
   /** The list isn't all there is: what is typed may be taken as it stands. */
   const [more, setMore] = useState(false);
   const [reset, setReset] = useState(false);
@@ -63,9 +64,12 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   useEffect(() => {
     setReset(false);
     setMore(false);
+    setUnread(undefined);
     if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : choiceWords(entry.id, row))); setMore(c.more === true); setReset(c.reset === true); } }, () => { if (live) setAll([]); });
+    void door.choiceList(computer, entry.choicesFrom).then((c) => { if (live) { setAll(c.choices.map(row => row.value === "auto" && (entry.choicesFrom === "timeZones" || entry.choicesFrom?.startsWith("model.")) ? { ...row, title: label(row.title) } : choiceWords(entry.id, row))); setMore(c.more === true); setReset(c.reset === true); } }, (err: unknown) => {
+      if (live) { setAll([]); setUnread(refusal(err) ?? S.choicesUnread); }
+    });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
@@ -88,7 +92,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
       {open ? (
         <div className="cl-settings__pick" ref={list} data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
           {reset && value !== "" && <button type="button" className="cl-settings__pick-option" data-pick-reset disabled={busy} onClick={() => { setOpen(false); onPick(null); }}>{S.pickReset}</button>}
-          {(all ?? []).length === 0 && !more && !reset ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
+          {unread ? <p className="cl-settings__note" role="alert">{unread}</p> : (all ?? []).length === 0 && !more && !reset ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
             <>
               <label className="cl-settings__search">
                 <IconSearch />

@@ -50,6 +50,8 @@ const NAMED_CHOICES = new Set(["ui.language", "model.default"]);
 const REFUSALS = ["moss.settings.list.proxySignIn", "moss.settings.list.proxyAddressWrong", "moss.settings.relayInvalid", "moss.settings.list.downloadNoRoomForBoth"] as const;
 export function refusal(err: unknown): string | undefined {
   const said = err instanceof Error ? err.message : "";
+  const tooMany = "This list has more than 10,000 choices. Disable some plugins to shorten it.";
+  if (said.endsWith(tooMany)) return saidWords(tooMany);
   const key = REFUSALS.find((k) => said.includes(en.strings[k]));
   if (key !== undefined) return windowText(key);
   // The shared sentence table translates the size and folder without changing their values.
