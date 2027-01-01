@@ -448,8 +448,8 @@ export const Settings = z.object({
   reviewer: z.object({
     enabled: z.boolean().optional(),
     model: ModelTagSchemaCore.optional(),
-    /** How it is asked about a command: its chat model, or the decision model of the same provider first. Absent, or a word this build doesn't know: the chat
-     *  model. Typed loosely, so that a later build's word never rolls the file back. */
+    /** How it is asked about a command: its chat model alone (`chat`), or the decision model of the same provider first, where a key can ask one
+     *  (`decisions`). Absent, or a word this build doesn't know: `decisions`. Typed loosely, so that a later build's word never rolls the file back. */
     way: z.string().optional(),
     allow: z.array(z.string()).optional(),
     // Phase 5e T4: per-class on/off, subordinate to `enabled` — an `enabled:false` reviewer
@@ -1604,9 +1604,9 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
 
-/** How the command reviewer is asked (`reviewer.way`). */
+/** How the command reviewer is asked (`reviewer.way`): the decision model first, unless the person chose the chat model. */
 export function reviewWayFrom(s: Settings | null | undefined): "chat" | "decisions" {
-  return s?.reviewer?.way === "decisions" ? "decisions" : "chat";
+  return s?.reviewer?.way === "chat" ? "chat" : "decisions";
 }
 
 /** Helpers in all coding sessions and chats on this environment. */

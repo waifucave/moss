@@ -52,7 +52,7 @@ export async function readRuleOf(typed: string, userHome = homedir(), platform: 
 }
 
 /** The person's own door, from an app's window. */
-export function readRuleMethods(o: { home: string; changed(): void; userHome?: string }): Record<string, MethodHandler> {
+export function readRuleMethods(o: { home: string; changed(): void; /** A phone read them, for its Settings. */ phoneLooks?(device: string): void; userHome?: string }): Record<string, MethodHandler> {
   const M = SETTINGS_LIST_METHODS;
   const set = (rule: string, denied: boolean) => {
     setReadRule(o.home, rule, denied);
@@ -62,6 +62,7 @@ export function readRuleMethods(o: { home: string; changed(): void; userHome?: s
   return {
     [M.readsList.name]: handler(M.readsList, (_p, ctx) => {
       requireUser(ctx, "read these rules");
+      if (ctx.caller.kind === "user" && (ctx.caller.client === "ios" || ctx.caller.client === "android") && ctx.caller.device !== undefined) o.phoneLooks?.(ctx.caller.device);
       return { rules: readRules(o.home) };
     }),
     [M.readsDeny.name]: handler(M.readsDeny, async ({ rule }, ctx) => {

@@ -110,7 +110,7 @@ private struct TextEditorPage: View {
                 place = nil
                 dismiss()
             }
-            catch { self.error = phoneText("Couldn’t save changes. Your text is still here.") }
+            catch { self.error = (error as? EnvironmentRefused)?.words ?? phoneText("Couldn’t save changes. Your text is still here.") }
         }
     }
 }

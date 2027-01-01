@@ -43,8 +43,17 @@ struct MessageMatches: View {
     let pick: (SessionRow) -> Void
     @State private var found: SessionMatches?
     @State private var searched = ""
+    /// It went unanswered: that is no "nothing found".
+    @State private var failed = false
+    @State private var attempt = 0
+    private struct Ask: Equatable { let words: String, attempt: Int }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if failed {
+                Text("In conversations").font(.headline)
+                Text("Couldn’t load from this environment").font(.subheadline).foregroundStyle(Theme.subtle)
+                Button("Try again") { attempt += 1 }.buttonStyle(.plain).frame(minHeight: 44).accessibilityIdentifier("search-conversations-again")
+            }
             if searched == query, let found {
                 if !found.hits.isEmpty { Text("In conversations").font(.headline) }
                 ForEach(found.hits, id: \.session) { hit in
@@ -71,7 +80,8 @@ struct MessageMatches: View {
             }
         }
         .padding(.horizontal, 24)
-        .task(id: query) {
+        .task(id: Ask(words: query, attempt: attempt)) {
+            failed = false
             let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty, words.utf16.count <= 200 else { return }
             do {
@@ -83,7 +93,7 @@ struct MessageMatches: View {
                     if !got.reading { return }
                     try await Task.sleep(for: .seconds(2))
                 }
-            } catch { if !Task.isCancelled { found = nil } }
+            } catch { if !Task.isCancelled { found = nil; failed = true } }
         }
     }
 }

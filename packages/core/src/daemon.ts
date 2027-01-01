@@ -4734,6 +4734,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     setWhileLocked: async (on) => { writeSettings((s) => ({ ...s, whileLocked: { ...s.whileLocked, apps: on } })); },
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
     home: mossHome, carry: (...of) => daemonParts?.there?.carry(...of),
+    tell: (computer) => daemonParts?.place?.ask(computer, "list.changed", { type: "settings_changed" }),
     node: () => daemonParts?.node,
     dispatch: (method, params) => {
       const server = mossServer;
@@ -4841,6 +4842,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const computer = daemonParts?.node?.registry.self().name;
     // A relay or a point's filler may also be an entry of the list.
     if (what === "neighbours") settingsListWire.settingsChanged();
+    settingsListWire.list.changeSaid();
     if (computer !== undefined) void mossServer?.coreEvent({ type: "settings_changed", ts: Date.now(), computer, ids: [what] });
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
@@ -4865,7 +4867,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     denyRead: async (rule) => { setReadRule(mossHome, rule, true); listChanged("reads"); },
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(takeOverMethods(() => takeOver)));
-  Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads"), phoneLooks: (device) => settingsListWire.list.phoneLooks(device) })));
   let lastZone = personZone(settings);
   function refreshRoutineZone(): void {
     const next = personZone(settings);
@@ -5336,7 +5338,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const movesThere = movedThere(moving);
   // (What the environment that shows a page or a screen can't see: how the phone is linked to this one.)
   const viewersLink = (caller: { device?: string }) => (daemonLinks?.links?.transport.links().some((l) => l.up && l.peer === caller.device && l.path === "relay") === true ? { relayed: true } : {});
-  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id), ...pagesWhere(() => daemonParts?.there) },
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SETTINGS_LIST_METHODS.settingsSet.name]: ({ computer }) => settingsListWire.list.changedThere(computer), [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id), ...pagesWhere(() => daemonParts?.there) },
     failed: { [SESSIONS_METHODS.sessionInterrupt.name]: ({ params }) => atWork.stopped(String(params["id"]), false) }, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   // The sidebar can already show the restored sessions when the agents are still
@@ -8305,6 +8307,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The MOSS server's core events: the terminal panel's output (owner-scoped: the opener only), and the broker's
         // cards to the app, remote clients and plugins with `approvals` (C-M3 item 2), from before the bot side starts.
         codeWindowOpen: () => (mossServer?.connections() ?? []).some(isCodeWindow),
+        settingsChangedThere: (computer) => settingsListWire.list.changedThere(computer),
         coreEvent: (event, o) => { if (event.type === "bots_paused") for (const fn of [...pauseListeners]) fn(); return mossServer?.coreEvent(event, o) ?? 0; },
         // Lane RT: program-named answers verify with their program's key; the broker's cards go to the router.
         programKeys,

@@ -5,6 +5,7 @@
 // Everything that decides what a preview may touch is here, so a test can hold it to the isolation list: a temp home and a temp user
 // home, the throwaway test keychain, a PATH of its own (never the person's), nothing of the installed apps.
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { sameProcessStart } from "../../packages/core/src/platform/process-start";
 
 export const PREVIEW_PREFIX = "mprev-";
 /** Where the preview names itself in the window (its title, and one plain line at the window's bottom right, on top of the page and deaf to the mouse). */
@@ -234,7 +235,7 @@ export function ownRoot(root: string, tmp: string): boolean {
 
 /** A pid is still the process the record named when its start time is the recorded one. */
 export function sameProcess(recorded: string, now: string | undefined): boolean {
-  return now !== undefined && now !== "" && now === recorded;
+  return now !== undefined && sameProcessStart(now, recorded);
 }
 
 /** The files a preview's source change watches: the plugins' client folders, the base theme and the plugin SDK's UI (relative to the checkout). */

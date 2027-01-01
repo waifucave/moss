@@ -178,6 +178,7 @@
     "moss.card.w.riskGitRuns": "It could change which commands git runs.",
     "moss.card.w.riskWritesOutside": "It could change files outside the project.",
     "moss.card.w.riskUnclear": "It isn't clear what it would do.",
+    "moss.card.w.riskUnreadable": "It runs text that can't be read here.",
     "moss.card.w.reviewerSilent": "The reviewer didn't answer.",
     "moss.card.w.id": "ID",
     "moss.card.w.inTechnicalWords": "In technical words",

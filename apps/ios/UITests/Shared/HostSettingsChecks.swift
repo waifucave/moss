@@ -66,7 +66,8 @@ enum HostSettingsChecks {
             XCTAssertTrue(choice.waitForExistence(timeout: 10))
             choice.tap()
             let kept = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", title), object: menu)
-            XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: 10), .completed)
+            XCTAssertEqual(XCTWaiter().wait(for: [kept], timeout: 10), .completed,
+                           "\(title) was pressed for \(menu.label): it says \(menu.value as? String ?? "nothing"), its menu is \(choice.exists ? "still open" : "closed")")
         }
         pick(all, "Always block")
         XCTAssertEqual(search.value as? String, "Always block", "the group's choice is each tool's")

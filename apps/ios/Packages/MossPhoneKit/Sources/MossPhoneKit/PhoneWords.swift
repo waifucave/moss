@@ -176,6 +176,7 @@ private let cardLines = [
     "It could change which commands git runs.",
     "It could change files outside the project.",
     "It isn't clear what it would do.",
+    "It runs text that can't be read here.",
     "The reviewer didn't answer.",
 ]
 private let quoteParts = ["1 picture", "billed by tokens", "{0} pictures", "about ${0}", "from about ${0}", "{0} from {1}"]

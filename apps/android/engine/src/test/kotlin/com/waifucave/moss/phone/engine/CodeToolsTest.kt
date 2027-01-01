@@ -8,6 +8,46 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CodeToolsTest {
+    @Test fun refusalsOfChangesKeepTheEnvironmentsWords() = runBlocking {
+        val calls = EngineCalls({ _, _ -> throw EngineRpcError(-32001L, "The folder is read only.") }) { it }
+        suspend fun refused(act: suspend () -> Unit) {
+            try { act(); fail("the change was refused") }
+            catch (e: EnvironmentRefused) { assertEquals("The folder is read only.", e.words) }
+        }
+        refused { calls.saveNote("one", "notes", "a change") }
+        refused { calls.moveToProject("one", null) }
+        refused { calls.tellProject("one", "Please check", "id") }
+        refused { calls.setStyle("one", "plain") }
+        refused { calls.openRun("Studio", "one") }
+        refused { calls.changeFolder("one", "/Users/sam/notes") }
+        refused { calls.switchBranch("one", "main", false) }
+        refused { calls.goBack("one", "point", "now") }
+        refused { calls.createPr("one", null, null, null, false) }
+        refused { calls.openTerminal("one", "Studio", 80, 24) }
+        refused { calls.cloneRepo("Studio", "waifucave/moss") }
+        refused { calls.adopt("one") }
+        refused { calls.stopTask("one", "tests") }
+        refused { calls.clearTasks("one") }
+        refused { calls.pin("one", 3, true) }
+        refused { calls.answerProposal("one", "p", true) }
+    }
+
+    @Test fun anUpdateThatNeedsAChoiceOrFailedSaysWhy() = runBlocking {
+        var result = """{"updated":[],"offered":[{"id":"notes","to":"2","why":"new"}],"failed":[{"id":"music","to":"","why":"Source unavailable"}]}"""
+        val calls = EngineCalls({ _, _ -> Decode.parse(result) }) { it }
+        assertEquals(listOf(PluginUpgrade("notes", "2", "new"), PluginUpgrade("music", "", "Source unavailable", failed = true)), calls.upgrades())
+        for ((key, why) in listOf("offered" to "Unpin it to update", "failed" to "This version is incomplete")) {
+            result = """{"updated":[{"id":"other"}],"$key":[{"id":"notes","why":"$why"}]}"""
+            try { calls.updatePlugin("notes"); fail("the change was refused") }
+            catch (e: EnvironmentRefused) { assertEquals(why, e.words) }
+        }
+        result = """{"updated":[],"offered":[{"id":"notes","why":"already waiting for your yes on its card"}]}"""
+        assertEquals(PluginResult.Card, calls.updatePlugin("notes"))
+        val refused = EngineCalls({ _, _ -> throw EngineRpcError(-32001L, "This version is fixed.") }) { it }
+        try { refused.pinPlugin("notes", false); fail("the change was refused") }
+        catch (e: EnvironmentRefused) { assertEquals("This version is fixed.", e.words) }
+    }
+
     @Test fun automaticMeansNullAndRestoreUsesThePreview() = runBlocking {
         val calls = EngineCalls({ method, p ->
             when (method) {

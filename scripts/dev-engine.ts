@@ -30,8 +30,8 @@ function fail(message: string): never {
   throw new DevBuildError(message);
 }
 
-export function run(cmd: string, args: string[], opts: { cwd?: string; input?: string } = {}): { status: number | null; stdout: string; stderr: string } {
-  const r = spawnSync(cmd, args, { cwd: opts.cwd, encoding: "utf8", ...(opts.input !== undefined ? { input: opts.input } : {}) });
+export function run(cmd: string, args: string[], opts: { cwd?: string; input?: string; env?: NodeJS.ProcessEnv } = {}): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync(cmd, args, { cwd: opts.cwd, encoding: "utf8", ...(opts.env !== undefined ? { env: opts.env } : {}), ...(opts.input !== undefined ? { input: opts.input } : {}) });
   return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
 }
 

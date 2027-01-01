@@ -53,7 +53,7 @@ struct CodeConfigurationView: View {
         }
         .task {
             do {
-                guard let host = try await client.settingsList(computer: nil).first(where: \.isSelf), !host.older else { throw SettingsNotOffered() }
+                guard let host = try await client.ownSettings(), !host.older else { throw SettingsNotOffered() }
                 document = try CodeConfiguration(entries: host.entries)
             } catch { failed = !Task.isCancelled }
         }

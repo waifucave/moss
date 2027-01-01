@@ -7,11 +7,15 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.FakeScreenSamples
+import com.waifucave.moss.phone.model.ScreenCursorEvent
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.ScreenFlow
 import org.junit.Rule
@@ -34,6 +38,9 @@ abstract class ScreenFanPictures(private val device: String) {
     private fun pictures(dark: Boolean, largest: Boolean = false) {
         rule.runOnUiThread { rule.activity.actionBar?.hide() }
         val client = FakeEngineClient(FakeEngineClient.Scenario.screenShare)
+        // At the largest size the first picture comes before the session details, every time.
+        val cursor = FakeScreenSamples.cursorEvents()
+        if (largest) client.screens.cursor = cursor.filterNot { it is ScreenCursorEvent.Session }
         rule.setContent { Themed(dark, if (largest) 2f else 1f) { MossTheme(dark) { ScreenFlow(client, "Studio") {} } } }
         rule.waitUntil(15_000) { rule.waitForIdle(); rule.onAllNodesWithTag("screen-fan-edge").fetchSemanticsNodes().isNotEmpty() }
         val edge = rule.onNodeWithTag("screen-fan-edge")
@@ -45,9 +52,17 @@ abstract class ScreenFanPictures(private val device: String) {
         if (largest) {
             rule.tapFanHandle()
             rule.onNodeWithTag("screen-fan-keyboard").assertExists()
+            rule.onNodeWithTag("screen-fan-copy").assertDoesNotExist()
+            rule.runOnIdle { client.screens.watches.single().say(cursor.filterIsInstance<ScreenCursorEvent.Session>().single()) }
+            rule.waitUntil(15_000) { rule.runOnIdle { client.screens.watches.single().takesCopies == 1 } }
+            rule.onNodeWithTag("screen-fan-keyboard").assertExists()
             rule.onNodeWithTag("screen-fan-copy").assertExists()
             shot("largest")
+            rule.onNodeWithTag("screen-fan-keyboard").performClick()
+            rule.onNodeWithTag("screen-fan-keyboard").assertDoesNotExist()
+            rule.onNodeWithContentDescription("Hide keyboard").assertExists()
         } else {
+            rule.waitUntil(15_000) { rule.runOnIdle { client.screens.watches.single().takesCopies == 1 } }
             edge.performTouchInput { down(center); moveTo(center + Offset(82f, 0f) * density) }
             for ((action, y) in listOf("search" to -136f, "screenshot" to 136f)) {
                 edge.performTouchInput { moveTo(center + Offset(20f, y) * density) }

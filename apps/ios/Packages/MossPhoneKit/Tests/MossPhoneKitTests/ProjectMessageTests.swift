@@ -3,6 +3,17 @@ import XCTest
 
 @MainActor
 final class ProjectMessageTests: XCTestCase {
+    func testARefusedMessageKeepsItsWordsAndSaysWhy() async {
+        let message = ProjectMessage()
+        message.words = "Read the notes"
+        await message.send { _, _ in throw EnvironmentRefused(words: "The project is finished.") }
+        XCTAssertEqual(message.refusal, "The project is finished.")
+        XCTAssertEqual(message.words, "Read the notes")
+        XCTAssertFalse(message.unconfirmed)
+        message.words = "Review the draft"
+        XCTAssertNil(message.refusal)
+    }
+
     func testOneMemberThatDidNotAnswerKeepsTheBroadcastID() async {
         let message = ProjectMessage()
         message.words = "Check the total"

@@ -3,7 +3,7 @@ import { buttonPage, fieldPage, ownCardPage } from "../src/main/sealed-pages";
 import { fieldPage as mossField } from "../../moss/src/main/sealed-pages";
 import { ownCardPage as mossCard } from "../../moss/src/main/sealed-pages";
 import { cardField, cardWord } from "../../../packages/app-release/src/card-language";
-import { OPEN_RISK_LIST, SANDBOXED_RISK_LIST, UNCLEAR_SAYS, UNSANDBOXED_RISK_LIST } from "../../../packages/core/src/agent/review-risks";
+import { OPEN_RISK_LIST, SANDBOXED_RISK_LIST, UNCLEAR_SAYS, UNREADABLE_SAYS, UNSANDBOXED_RISK_LIST } from "../../../packages/core/src/agent/review-risks";
 import { REVIEWER_SILENT, whyItAsks } from "../../../packages/core/src/contracts/approval-broker";
 import { capabilityOkText } from "../../../packages/plugin-sdk/src/index";
 import { okWords } from "../../../packages/core/src/registry/ok-words";
@@ -56,5 +56,5 @@ test("why the command reviewer has a card asked, in both apps: behind the card's
     expect(page("It could spend money.", "ja")).toContain("お金が使われる可能性があります。");
   }
   // Every line MOSS has for it is said in Japanese.
-  for (const line of [...OPEN_RISK_LIST, ...SANDBOXED_RISK_LIST, ...UNSANDBOXED_RISK_LIST].map((r) => r.says).concat(UNCLEAR_SAYS, REVIEWER_SILENT)) expect([line, cardField("risk", line, "tool", "ja")]).not.toEqual([line, line]);
+  for (const line of [...OPEN_RISK_LIST, ...SANDBOXED_RISK_LIST, ...UNSANDBOXED_RISK_LIST].map((r) => r.says).concat(UNCLEAR_SAYS, UNREADABLE_SAYS, REVIEWER_SILENT)) expect([line, cardField("risk", line, "tool", "ja")]).not.toEqual([line, line]);
 });

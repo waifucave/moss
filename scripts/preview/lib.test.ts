@@ -126,6 +126,7 @@ describe("the record and what --stop may end", () => {
   test("a pid is the recorded process only while its start time is the same (a reused pid is not it)", () => {
     expect(sameProcess("Sat Nov 22 10:00:00 2026", "Sat Nov 22 10:00:00 2026")).toBe(true);
     expect(sameProcess("Sat Nov 22 10:00:00 2026", "Sat Nov 22 11:30:00 2026")).toBe(false);
+    expect(sameProcess("Sat Nov 22 10:00:00 2026", "Sat 22 Nov 10:00:00 2026")).toBe(true);
     expect(sameProcess("Sat Nov 22 10:00:00 2026", undefined)).toBe(false);
     expect(sameProcess("", "")).toBe(false);
   });

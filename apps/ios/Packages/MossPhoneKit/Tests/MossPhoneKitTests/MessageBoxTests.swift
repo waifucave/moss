@@ -227,6 +227,15 @@ final class MessageBoxTests: XCTestCase {
         m.draft = ""
         await m.takeBack(first)
         XCTAssertEqual(m.draft, ""); XCTAssertEqual(m.errorText, "That message isn't waiting any more.")
+        // Without the link nobody knows whether it still waits.
+        m.draft = "One more"; _ = await m.send(queue: true)
+        await until { m.box?.waiting.map(\.text) == ["One more"] }
+        let third = m.box!.waiting[0]
+        await client.dropLink()
+        await m.takeBack(third)
+        XCTAssertEqual(m.errorText, "That didn't work.")
+        await m.sendNow(third)
+        XCTAssertEqual(m.errorText, "That didn't work.")
         m.stopListening()
     }
 

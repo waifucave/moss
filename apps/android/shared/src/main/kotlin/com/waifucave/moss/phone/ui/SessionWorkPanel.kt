@@ -37,13 +37,17 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     var pages by mutableStateOf(emptyList<WorkPage>())
     var busy by mutableStateOf(false)
     var failed by mutableStateOf(false)
+    /** Why, where the environment says it. */
+    var refusal by mutableStateOf<String?>(null)
+        private set
     private var reading = 0
     private var readingPins = 0
 
     suspend fun readPins() {
         val n = ++readingPins
         val got = workReply { client.pins(id) }
-        if (n == readingPins) pins = got
+        // A reading that fails keeps what was read before.
+        if (n == readingPins && got != null) pins = got
     }
 
     suspend fun refresh() {
@@ -57,7 +61,8 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
         busy = true
         scope.launch {
             try {
-                failed = workReply { action() } == null
+                refusal = null
+                failed = try { action(); false } catch (e: CancellationException) { throw e } catch (e: Exception) { refusal = (e as? EnvironmentRefused)?.words; true }
                 refresh()
             } finally { busy = false }
         }
@@ -66,7 +71,6 @@ internal class WorkBoard(val id: String, val client: EngineClient, private val s
     fun pin(seq: Long, on: Boolean) = change {
         client.pin(id, seq, on)
         readPins()
-        check(pins != null)
     }
     fun open(row: WorkRow? = null, overview: Boolean = false, at: WorkBoard = this) {
         pages = pages + WorkPage(at, row, overview)
@@ -98,6 +102,7 @@ internal fun sessionWork(row: SessionRow?, sessions: SessionsListModel?, actions
     val refused = page?.board?.takeIf { it.failed } ?: board.takeIf { it.failed }
     if (refused != null) AlertDialog(onDismissRequest = { refused.failed = false },
         title = { Text(phoneText("Couldn’t update the session")) },
+        text = refused.refusal?.let { why -> { Text(Sealed.visible(why)) } },
         confirmButton = { TextButton(onClick = { refused.failed = false }) { Text("OK") } })
     return board
 }
@@ -129,19 +134,20 @@ internal fun ProposalLine(board: WorkBoard, proposal: WorkProposal, sessions: Se
     var answering by remember(proposal.id) { mutableStateOf(false) }
     var starting by remember(proposal.id) { mutableStateOf(false) }
     var decided by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun answer(start: Boolean) {
         if (answering) return
         answering = true
         starting = start
         scope.launch {
-            failed = workReply {
+            failed = try {
                 val id = board.client.answerProposal(board.id, proposal.id, start)
                 check(!start || id != null)
                 decided = id ?: ""
                 if (start) sessions.load()
-            } == null
+                null
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { (e as? EnvironmentRefused)?.words ?: phoneText("Couldn’t answer. Try again.") }
             answering = false
         }
     }
@@ -172,7 +178,7 @@ internal fun ProposalLine(board: WorkBoard, proposal: WorkProposal, sessions: Se
                             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) { answers() }
                         }
                     }
-                    if (failed) Text(phoneText("Couldn’t answer. Try again."))
+                    failed?.let { Text(Sealed.visible(it)) }
                 }
             }
         }

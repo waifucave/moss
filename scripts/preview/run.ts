@@ -41,6 +41,7 @@ import { newToken } from "./control-lib";
 import { devBundledBuildSource, stageDevPluginFetches } from "../dev-plugin-stage";
 import { hostShipTarget } from "../../packages/core/src/registry/ship";
 import { installElectron } from "../acceptance/electron-install";
+import { PS_ENV } from "../../packages/core/src/platform/process-start";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
@@ -56,7 +57,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** A process's start time as `ps` prints it: with its pid, what tells a process from a later one that reused the pid. */
 function startOf(pid: number): string | undefined {
-  try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 }).trim() || undefined; } catch { return undefined; }
+  try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, env: { ...process.env, ...PS_ENV } }).trim() || undefined; } catch { return undefined; }
 }
 const aliveAs = (p: { pid: number; start: string }): boolean => sameProcess(p.start, startOf(p.pid));
 

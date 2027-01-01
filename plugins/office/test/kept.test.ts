@@ -407,6 +407,72 @@ test("a save names the copy it makes needless: written, that copy goes though th
   b.stop();
 });
 
+test("put away while its first copy is being made, before that is handed over: no copy is left, and its tab is empty the next time", async () => {
+  const h = host(home()), a = panelOf(h, { tab: "s/t" }), digest = crypto.subtle.digest.bind(crypto.subtle);
+  let on!: () => void, reached!: () => void;
+  const going = new Promise<void>((ok) => { on = ok; }), made = new Promise<void>((ok) => { reached = ok; });
+  const sums = spyOn(crypto.subtle, "digest").mockImplementation((async (...x: Parameters<typeof digest>) => { reached(); await going; return digest(...x); }) as never);
+  try {
+    a.type("Hello");
+    const copying = a.after(3_000);
+    await made;
+    const away = a.w.forget();
+    on();
+    await Promise.all([copying, away]);
+    await a.settled();
+  } finally {
+    sums.mockRestore();
+  }
+  a.stop();
+  const b = panelOf(h, { tab: "s/t" });
+  expect([await b.w.connected(), b.doc.text, b.w.offer]).toEqual([undefined, "", undefined]);
+  b.stop();
+});
+
+test("saved while a later copy is on its way, and closed as soon as the file is written: that copy goes too", async () => {
+  const dir = home(), h = host(dir), a = panelOf(h, { tab: "s/t" }), ask = a.src.ask, there = () => readdirSync(join(dir, "kept"));
+  a.type("Hello");
+  await a.after(3_000);
+  const name = a.w.copy!;
+  let answer!: () => void;
+  const answered = new Promise<void>((ok) => { answer = ok; });
+  a.src.ask = async (m, b) => { const r = await ask(m, b); if (m.op === "kept-save") await answered; return r; };
+  a.type(" again");
+  // The engine has written the file and let the copy go; the later one gets there after that.
+  await h.store.saved(a.channel, name);
+  expect(there()).toEqual([]);
+  const copying = a.after(20_000);
+  for (let i = 0; i < 400 && there().length === 0; i++) await Bun.sleep(5);
+  a.w.written(name);
+  a.doc.saved = a.doc.text;
+  a.w.look();
+  a.stop();
+  answer();
+  await copying;
+  for (let i = 0; i < 100 && there().length > 0; i++) await Bun.sleep(5);
+  expect(there()).toEqual([]);
+});
+
+test("put away while its work is coming back: once it is back, its copy goes with it; work that couldn't come back keeps its copy", async () => {
+  for (const comes of [true, false]) {
+    const dir = home(), h = host(dir), a = panelOf(h, { tab: "s/t" });
+    a.type("Hello");
+    await a.after(3_000);
+    a.stop();
+    const b = panelOf(h, { tab: "s/t" }), restore = b.src.restore;
+    let on!: () => void, reached!: () => void;
+    const going = new Promise<void>((ok) => { on = ok; }), at = new Promise<void>((ok) => { reached = ok; });
+    b.src.restore = async (c) => { reached(); await going; return comes ? restore(c) : "the editor didn't answer"; };
+    const back = b.w.connected();
+    await at;
+    const away = b.w.forget();
+    on();
+    await Promise.all([back, away]);
+    b.stop();
+    expect(readdirSync(join(dir, "kept")).length).toBe(comes ? 0 : 1);
+  }
+});
+
 test("a panel closed as its work comes back starts no clock, and the work is still there", async () => {
   const h = host(home()), a = panelOf(h, { tab: "s/t" });
   a.type("Hello");

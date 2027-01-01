@@ -844,6 +844,9 @@ enum class StartError {
 }
 class StartException(val error: StartError) : Exception(error.name)
 class StartUnconfirmed : Exception()
+/** The message has left the line already: it was taken in, or taken back elsewhere. */
+class MessageNotWaiting : Exception("the message isn't waiting")
+
 /** An environment said why it didn't do it, in words for the person. */
 class EnvironmentRefused(val words: String) : Exception(words) {
     companion object { const val ARCHIVED_SESSION = "This session is archived. Restore it first." }

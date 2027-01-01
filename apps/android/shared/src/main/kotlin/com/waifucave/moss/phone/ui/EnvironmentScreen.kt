@@ -48,7 +48,7 @@ internal fun EnvironmentScreenRow(name: String? = null) {
 internal fun EnvironmentScreenHost(shown: MutableState<EnvironmentScreenModel?>, client: EngineClient, app: PhoneApp, appName: String, sampleCode: String?, switched: (PairedComputer) -> Unit, kept: OpenScreens? = null, content: @Composable () -> Unit) {
     val now by rememberUpdatedState(switched)
     var open by shown
-    val show: (String?) -> Unit = { name -> open = EnvironmentScreenModel(name, client) { now(it) } }
+    val show: (String?) -> Unit = { name -> open = EnvironmentScreenModel(name, client, app) { now(it) } }
     // It stood open as Android let go of the window.
     remember(kept) { kept?.environment?.let { if (open == null) show(it.ifEmpty { null }) } }
     open?.let { one -> Stands(kept, one.name, put = { environment = one.name.orEmpty() }, gone = { environment = null }) }

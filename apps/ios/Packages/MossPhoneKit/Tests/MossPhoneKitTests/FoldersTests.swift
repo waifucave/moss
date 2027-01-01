@@ -10,6 +10,11 @@ import XCTest
         return m
     }
 
+    func testTheNameOfAnAbsoluteFolderStaysWhole() {
+        XCTAssertEqual(FoldersModel.words("/tmp/notes"), "/tmp/notes")
+        XCTAssertEqual(FoldersModel.words("home/Studio/notes"), "notes")
+    }
+
     func testAFolderIsGivenAndTakenBack() async throws {
         let c = FakeEngineClient(scenario: .chatVersions), m = try await folders("chat1", c)
         XCTAssertEqual(m.given, [])

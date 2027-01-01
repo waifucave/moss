@@ -37,6 +37,7 @@ struct NoticesSheet: View {
     var body: some View {
         NavigationStack {
             PhoneList {
+                if let why = model.dismissalError, !model.notices.isEmpty { Text(verbatim: why).font(.footnote) }
                 if letters.isAccessibilitySize, !model.notices.isEmpty { dismissAll }
                 ForEach(model.notices) { n in
                     VStack(alignment: .leading, spacing: 6) {

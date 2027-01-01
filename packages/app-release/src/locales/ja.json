@@ -178,6 +178,7 @@
     "moss.card.w.riskGitRuns": "gitが実行するコマンドが変更される可能性があります。",
     "moss.card.w.riskWritesOutside": "プロジェクトの外のファイルが変更される可能性があります。",
     "moss.card.w.riskUnclear": "何をするコマンドなのかはっきりしません。",
+    "moss.card.w.riskUnreadable": "ここでは読めない内容を実行します。",
     "moss.card.w.reviewerSilent": "安全性チェックから応答がありませんでした。",
     "moss.card.w.id": "ID",
     "moss.card.w.inTechnicalWords": "技術的な内容",

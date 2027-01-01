@@ -90,7 +90,7 @@
 "A conversation stays on one connection (WebSocket) and sends only what is new, which makes work with many steps faster. If answers from this provider stall or fail, turn it off: each step is then a request of its own. A classic deployment (with an API version) never uses one." = "会話はひとつの接続（WebSocket）を使い続け、新しい内容だけを送ります。手順の多い作業が速くなります。このプロバイダーの返答が止まったり失敗したりするときは、オフにしてください。各手順が個別のリクエストになります。従来のデプロイ（APIバージョンを入力したもの）では使われません。";
 "A copy of another routine" = "他のルーチンのコピー";
 "A copy of it" = "ボットのコピー";
-"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. When it isn't sure, the chat model decides." = "判断モデルは「安全」か、決められたリスクのどれか1つを選びます。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。確信が持てないときは、チャットモデルが判断します。";
+"A decision model picks safe or one named risk. It is asked when the provider of the command safety check has one and is connected with an API key. Without one, or when it isn't sure, the chat model decides." = "判断モデルは「安全」か、決められたリスクのどれか1つを選びます。コマンドの安全性チェックのプロバイダーに判断モデルがあり、APIキーで接続しているときに使います。判断モデルがないときや確信が持てないときは、チャットモデルが判断します。";
 "A folder and a branch of its own, from the last commit." = "最新のコミットから専用のフォルダとブランチを作ります。";
 "A message" = "メッセージ";
 "A message can carry {0} files." = "1通に添付できるファイルは{0}個までです。";
@@ -1545,6 +1545,7 @@
 "It needs 3 GB of free space, and there is %lld." = "3 GBの空き容量が必要ですが、残りは%1$lldです。";
 "It reached its spending limit and stopped. Send a message to go on." = "利用額が上限に達したため停止しました。続けるにはメッセージを送信してください。";
 "It runs commands before it is read, which a skill here doesn't." = "読み込み前にコマンドを実行しますが、MOSSのスキルでは実行されません。";
+"It runs text that can't be read here." = "ここでは読めない内容を実行します。";
 "It sets a routine without being asked, for what is worth watching or doing again. Off: it sets one only when you ask, and those it made with no message from you wait." = "見守る価値があることや繰り返す価値があることを、頼まれなくてもルーチンに設定します。オフにすると、頼まれたときだけ設定し、会話中以外に自分で作ったルーチンは一時停止します。";
 "It stopped after too many steps. Send a message to go on." = "手順が多くなりすぎたため停止しました。続けるにはメッセージを送信してください。";
 "It waits for a connection that isn't paid by the amount." = "従量制ではない接続になるまで待っています。";

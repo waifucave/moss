@@ -27,6 +27,7 @@ BETWEEN = 2.0
 # The only tests that may be skipped, each with why: a row for one app in a class that both apps build. Any other skipped test fails its part, except those
 # of ONLY_ON, on the other kind of device.
 SKIPS = {
+    "MOSSUITests/RestUITests/testTheListsMenuComesToRest": "the list of sessions: MOSS Code has it",
     "MOSSUITests/RestUITests/testTheList": "the list of sessions: MOSS Code has it",
     "MOSSUITests/RestUITests/testAnOpenOne": "an open session: MOSS Code has it",
     "MOSSCodeUITests/RestUITests/testWhatTheFacesCost": "a bot's face: MOSS has it",

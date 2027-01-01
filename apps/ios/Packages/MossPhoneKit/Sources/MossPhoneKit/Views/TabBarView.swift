@@ -40,7 +40,7 @@ struct ShardCreator: View {
                 } else if changedElsewhere {
                     Button("Load the newer shard") { reset(model.shardDesign) }.buttonStyle(.bordered)
                 } else if failed {
-                    Text("Couldn’t save the shard. Try again.").foregroundStyle(Theme.subtle)
+                    Text(verbatim: model.shardRefusal ?? phoneText("Couldn’t save the shard. Try again.")).foregroundStyle(Theme.subtle)
                         .accessibilityIdentifier("shard-error")
                 }
                 shuffleRow

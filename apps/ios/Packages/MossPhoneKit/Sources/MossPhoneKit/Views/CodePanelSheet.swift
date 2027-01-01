@@ -116,10 +116,25 @@ struct SessionOptionsList: View {
     @State private var refused = false
     @State private var refusal: String?
 
+    @State private var optionsRead = 0
+
     private func set(_ change: SessionOption) {
         Task {
-            do { try await model.setOption(session: session, change) } catch { refusal = (error as? EnvironmentRefused)?.words; refused = true }
-            if let now = try? await model.options(session: session) { options = now }
+            do {
+                try await model.setOption(session: session, change)
+                // The change was acknowledged. A failed refresh must not put the old switch back.
+                switch change {
+                case .awake(let on): options?.awake = on
+                case .connector(let id, let on):
+                    if let index = options?.connectors.firstIndex(where: { $0.id == id }) { options?.connectors[index].on = on }
+                }
+            } catch {
+                refusal = (error as? EnvironmentRefused)?.words
+                refused = true
+            }
+            optionsRead += 1
+            let read = optionsRead
+            if let now = try? await model.options(session: session), read == optionsRead { options = now }
         }
     }
 
@@ -185,6 +200,7 @@ private struct SessionPatch: View {
     @Environment(\.codeAppearance) private var codeAppearance
     @State private var updating = false
     @State private var failed = false
+    @State private var why: String?
 
     var body: some View {
         ScrollView {
@@ -232,7 +248,7 @@ private struct SessionPatch: View {
                         do {
                             try await model.repository.repositoryAction(session, .seen(path: file.path, mark: mark, seen: !was))
                             seen = !was; changed()
-                        } catch { failed = true }
+                        } catch { why = (error as? EnvironmentRefused)?.words; failed = true }
                     }
                 }.disabled(updating)
             }
@@ -243,7 +259,7 @@ private struct SessionPatch: View {
                 } label: { Label(phoneText("Open file"), moss: .file) }
             }
         }
-        .alert("Couldn’t mark these changes", isPresented: $failed) { Button("OK") {} }
+        .alert("Couldn’t mark these changes", isPresented: $failed) { Button("OK") {} } message: { if let why { Text(why) } }
     }
 }
 

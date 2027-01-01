@@ -19,11 +19,12 @@ final class EnvironmentScreenModel: Identifiable {
     private(set) var name: String?
     private(set) var step: Step = .opening
     @ObservationIgnored let client: any EngineClient
+    @ObservationIgnored private let app: PhoneApp
     /// This phone is on another host now: the app shows that one.
     @ObservationIgnored private let switched: (PairedComputer) -> Void
 
-    init(name: String?, client: any EngineClient, switched: @escaping (PairedComputer) -> Void) {
-        self.name = name; self.client = client; self.switched = switched
+    init(name: String?, client: any EngineClient, app: PhoneApp = .moss, switched: @escaping (PairedComputer) -> Void) {
+        self.name = name; self.client = client; self.app = app; self.switched = switched
     }
 
     /// Goes on from where it is: the app redraws while the phone switches hosts, and then asks again.
@@ -62,7 +63,12 @@ final class EnvironmentScreenModel: Identifiable {
         }
         guard let host else { step = .unpaired; return }
         if !host.isActive {
-            guard let next = try? await client.selectHost(id: host.id) else { step = .failed; return }
+            let next: PairedComputer
+            do { next = try await client.selectHost(id: host.id) } catch {
+                // (That this phone can't use its own entry says nothing about the environment.)
+                step = error is EntryNotOpened ? .refused(await HostSwitch.words(for: error, to: host.id, client, app: app)) : .failed
+                return
+            }
             switched(next)
         }
         step = .displays(ScreenDisplaysModel(client: client))

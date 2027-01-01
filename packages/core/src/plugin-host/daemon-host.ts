@@ -843,6 +843,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
         if (typeof routine !== "string" || typeof type !== "string") throw new ContractError("invalid", "the routine and the trigger's type are strings");
         if (triggerOf(type)?.pluginId !== ctx.pluginId) throw new ContractError("refused", `${ctx.pluginId} adds no ${type} trigger`);
         if (wanted.get(type)?.has(routine) !== true) throw new ContractError("not_found", `the routine ${routine} doesn't use the ${type} trigger here`);
+        toldOf.set(`${type} ${routine}`, (toldOf.get(`${type} ${routine}`) ?? 0) + 1);
         tell(routine, triggerWords(words));
         return null;
       },
@@ -1027,13 +1028,18 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     });
   /** What a trigger says of itself for a routine as it is armed: in words, or why it couldn't be. */
   const told = new Set<(routine: string, said: TriggerSaid) => void>();
+  /** How often a trigger told of a routine by itself, by type and routine. */
+  const toldOf = new Map<string, number>();
   const tell = (routine: string, said: TriggerSaid): void => { for (const fn of told) fn(routine, said); };
   const arming = async (t: { pluginId: string; handler: string }, type: string, routine: string, request: Wanted): Promise<void> => {
+    const key = `${type} ${routine}`, before = toldOf.get(key);
     if (request.read) reads.delete(request.read);
     const watch = bindRead(t.pluginId, request.fields, request.bot);
     request.read = watch?.id;
     try {
-      tell(routine, triggerWords(await callTrigger(t, "arm", { routine, type, fields: request.fields, ...(watch && { watch }) })));
+      const words = triggerWords(await callTrigger(t, "arm", { routine, type, fields: request.fields, ...(watch && { watch }) }));
+      // What it told of the routine meanwhile (`routines.say`) is newer than the arming's own answer, and can be here before it.
+      if (toldOf.get(key) === before) tell(routine, words);
     } catch (err) {
       if (watch) reads.delete(watch.id);
       tell(routine, { why: (err as Error).message.slice(0, 300) });
@@ -1097,6 +1103,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       const read = wanted.get(type)?.get(routine)?.read;
       if (read) reads.delete(read);
       wanted.get(type)?.delete(routine);
+      toldOf.delete(`${type} ${routine}`);
       const t = triggerOf(type);
       if (t !== undefined && host.status(t.pluginId).state === "running") await callTrigger(t, "disarm", { routine, type });
     },

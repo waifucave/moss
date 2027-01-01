@@ -255,6 +255,7 @@ public actor FakeEngineClient: EngineClient {
     private var olderSettings = false
     private var nextSettingsRefusal: String?
     private var refuseSettingsList = false
+    private var refusedRead = false
     private var beforeSetting: (@Sendable () async -> Void)?
     func beforeNextSetting(_ act: @escaping @Sendable () async -> Void) { beforeSetting = act }
     private var statusLines: [String: String] = [:]               // by session id
@@ -1242,6 +1243,11 @@ public actor FakeEngineClient: EngineClient {
     private var hostHeld = false
     private var instructionsLost = ProcessInfo.processInfo.arguments.contains("-instructionsLost")
     public func holdHost(_ on: Bool) { hostHeld = on }
+    /// The next answer to this method is made at once and comes only when it is let go (nil).
+    private var lateAnswer: String?
+    private var answerHeld = false
+    public func lateAnswer(to method: String?) { lateAnswer = method; if method == nil { answerHeld = false } }
+    public func holdsAnswer() -> Bool { answerHeld }
     public func memory(bot: String) async throws -> [BotMemoryFile] {
         try await maybeFail()
         return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
@@ -1461,6 +1467,8 @@ public actor FakeEngineClient: EngineClient {
         for i in noticeList.indices where id == nil || noticeList[i].id == id { noticeList[i].seen = true }
     }
     public func noticesDismiss(id: String?) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-dismissRefused") { throw EnvironmentRefused(words: "That notice is still needed.") }
+        try await maybeFail()
         noticeCalls.append(("dismiss", id))
         noticeList.removeAll { id == nil || $0.id == id }
     }
@@ -1554,6 +1562,7 @@ public actor FakeEngineClient: EngineClient {
         return row
     }
     public func scheduleAction(_ row: CodeSchedule, _ action: ScheduleAction) async throws -> String? {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The routine is busy.") }
         let current = try await codeSchedule(row)
         switch action {
         case .pause(let paused): schedules[row.key]?.routine.state = paused ? "paused" : "active"
@@ -1582,6 +1591,7 @@ public actor FakeEngineClient: EngineClient {
         return ProjectPage(project: sampleProject, sessions: members, suggestions: [.init(title: "Review", text: "Check the latest changes.")])
     }
     public func editProject(_ original: ProjectInfo, to updated: ProjectInfo) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The project is finished.") }
         guard sampleProject.id == original.id else { throw SessionPanelUnavailable() }
         _ = try updated.patch(from: original)
         sampleProject = updated
@@ -1596,6 +1606,7 @@ public actor FakeEngineClient: EngineClient {
         emit(.sessionChanged(sessionList[i]))
     }
     public func tellMembers(_ id: String, words: String, message: String) async throws -> ProjectDelivery {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The project is finished.") }
         let members = try await codeProject(id).sessions.filter { $0.archived != true }
         return ProjectDelivery(told: members.count, missed: [])
     }
@@ -1606,6 +1617,7 @@ public actor FakeEngineClient: EngineClient {
         instructionEdits[(project ?? "") + "/" + (note ?? "")] ?? ""
     }
     public func saveInstructions(project: String?, note: String?, text: String?) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "The folder is read only.") }
         instructionEdits[(project ?? "") + "/" + (note ?? "")] = text
     }
     public func exportMessages(_ id: String) async throws -> [ChatMessage] { conversations[id] ?? [] }
@@ -1882,6 +1894,7 @@ public actor FakeEngineClient: EngineClient {
         return FolderMatches(hits: hits, next: nil, cut: false)
     }
     public func createFile(name: String, format: String) async throws -> CreatedFile {
+        if ProcessInfo.processInfo.arguments.contains("-workspaceRefused") { throw EnvironmentRefused(words: "That name is unavailable.") }
         guard scenario == .work else { throw SessionPanelUnavailable() }
         let file = (name.isEmpty ? "Untitled" : name) + "." + format
         let id = "p.Studio/" + file
@@ -1928,6 +1941,7 @@ public actor FakeEngineClient: EngineClient {
         return .saved(FileStamp(size: data.count, modified: sample.modified))
     }
     public func options(session: String) async throws -> SessionOptions {
+        if optionsBySession[session] != nil, ProcessInfo.processInfo.arguments.contains("-optionsAway") { throw Failure("offline") }
         try await maybeFail()
         return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true),
             .init(id: "walks", name: "Walks", on: true, pages: [.init(id: "walks_overview", name: "Weekly distance")])])
@@ -2057,6 +2071,7 @@ public actor FakeEngineClient: EngineClient {
     private var addedFolders: [String: [String]] = [:]
 
     public func messageBox(session: String) async throws -> MessageBox {
+        if addedFolders[session] != nil, ProcessInfo.processInfo.arguments.contains("-folderListAway") { throw Failure("offline") }
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
         box.sideChats = box.sideChats && row.sideOf == nil && (scenario != .branches || SampleData.backends.first { $0.id == row.backend }?.sideChats == true)
         box.waiting = waiting[session] ?? []
@@ -2081,7 +2096,7 @@ public actor FakeEngineClient: EngineClient {
         guard boxSays != nil else { throw MessageBoxNotOffered() }
         acts.append(act)
         func leaves(_ seq: Int64, _ mark: Delivery) throws -> MessageBox.Waiting {
-            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw Failure("that message isn't waiting any more") }
+            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw MessageNotWaiting() }
             let id = "\(session)#\(seq)"
             if mark == .takenBack { conversations[session]?.removeAll { $0.id == id } }
             else if let at = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[at].delivery = mark }
@@ -2935,6 +2950,18 @@ public actor FakeEngineClient: EngineClient {
         return try work(&state)
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
+        if lateAnswer == request.method {
+            lateAnswer = nil
+            let answer = try await host(request)
+            answerHeld = true
+            while answerHeld { try await Task.sleep(for: .milliseconds(20)) }
+            return answer
+        }
+        if !refusedRead, ProcessInfo.processInfo.arguments.contains("-listRefused"),
+           request.method == "tool.permissions" || (request.method == "plugin.auth.list" && request.params.contains("mistral")) {
+            refusedRead = true
+            throw SettingsRefused(words: "That list is busy.")
+        }
         if request.method == "settings.saveFile", ProcessInfo.processInfo.arguments.contains("-saveWhileTyping") { await waitForTyping() }
         while hostHeld { try await Task.sleep(for: .milliseconds(20)) }
         try await maybeFail()
@@ -3047,6 +3074,12 @@ public actor FakeEngineClient: EngineClient {
 
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
 
+    /// How often a page of settings read the list as one that is open.
+    public private(set) var settingsLooks = 0
+    public func settingsLook() async throws -> [SettingsComputerList] {
+        settingsLooks += 1
+        return try await settingsList(computer: nil)
+    }
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
         if scenario == .settingsWait { try await Task.sleep(for: .seconds(3600)) }
         if scenario == .settingsOff { throw Failure("off") }
@@ -3070,6 +3103,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     public func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry {
+        if id == ShardDesign.setting, ProcessInfo.processInfo.arguments.contains("-shardRefused") { throw SettingsRefused(words: "That design is unavailable.") }
         if let act = beforeSetting { beforeSetting = nil; await act() }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
@@ -3161,8 +3195,13 @@ public actor FakeEngineClient: EngineClient {
         }
     }
 
+    /// What this phone kept of the other environments can't be used.
+    public func setEntryTrouble(_ trouble: EntryTrouble?) { entryTrouble = trouble }
+    private var entryTrouble: EntryTrouble?
     public func selectHost(id: String) async throws -> PairedComputer {
+        if ProcessInfo.processInfo.arguments.contains("-choiceRefused") { throw Failure("unreachable") }
         guard hostRecords[id] != nil else { throw PairingError.unreachable }
+        if let entryTrouble { throw EntryNotOpened(trouble: entryTrouble) }
         if activeHostID == id, let paired { return paired }
         saveActiveToRecord()
         loadRecord(id)

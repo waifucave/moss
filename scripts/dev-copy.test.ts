@@ -214,6 +214,11 @@ describe("stopping the previous dev copy", () => {
     expect(r.leave.map((x) => [x.record.pid, x.why])).toEqual([[103, "its pid now belongs to another process (another start time)"], [104, "no longer running"]]);
     const other = pidsToStop([records[0]!], () => ({ started: "Fri 18 Dec 13:00:28 2026", command: "/t/dist/dev/moss-core-other daemon run" }));
     expect(other.stop).toEqual([]);
+    // The record written in another region's order than `ps` says it now.
+    const engine = "/t/dist/dev/moss-core daemon run";
+    expect(pidsToStop([records[0]!], () => ({ started: "Fri Dec 18 13:00:28 2026", command: engine })).stop).toEqual([records[0]!]);
+    expect(pidsToStop([{ ...records[0]!, started: "Fri Jan  1 02:21:33 2027" }], () => ({ started: "Fri  1 Jan 02:21:33 2027", command: engine })).stop).toHaveLength(1);
+    expect(pidsToStop([records[0]!], () => ({ started: "Fri Dec 18 13:00:29 2026", command: engine })).stop).toEqual([]);
   });
 
   test("a record it can't read names nothing", () => {

@@ -254,7 +254,7 @@ fun MossApp(
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {
         if (sample == null && paired == true && alert != null && alert.host != activeHost?.id) {
-            runCatching { client.selectHost(alert.host) }.onSuccess { applyHostChange(it, null, false) }
+            AlertDestination.host(alert, client, PhoneApp.moss)?.let { applyHostChange(it, null, false) }
         }
     }
     LaunchedEffect(client) {
@@ -296,6 +296,7 @@ fun MossApp(
     DaybreakHost(dark, Destination(PhoneApp.moss, client, activeHost, sample) {
         applyHostChange(it, null, keepSettings = false)
     }) {
+        AlertNote()
         if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
                 Connecting(loading = phoneText("Connecting to your environments"), retry = {
@@ -367,10 +368,14 @@ fun MossApp(
                     stack.add(MossDest.Home)
                     stack.add(MossDest.Conversation(bot))
                 }
-                LaunchedEffect(alert, hostID, bots.rows) {
+                LaunchedEffect(alert, hostID, bots.rows, bots.loaded, bots.connection) {
                     if (sample == null && alert != null && alert.host == hostID) {
                         if (alert.card != null) { looseCard = alert.card; bell = true; AlertDestination.route = null; return@LaunchedEffect }
-                        val row = bots.rows.firstOrNull { it.id == alert.bot } ?: return@LaunchedEffect
+                        val row = bots.rows.firstOrNull { it.id == alert.bot }
+                        if (row == null) {
+                            if (bots.loaded) AlertDestination.missing(alert, "That bot isn't there any more.") { client.bots().any { it.id == alert.bot } }
+                            return@LaunchedEffect
+                        }
                         openBot(row.bot)
                         AlertDestination.route = null
                     }
@@ -658,7 +663,7 @@ fun MossCodeApp(
     val alert = AlertDestination.route
     LaunchedEffect(alert, paired) {
         if (sample == null && paired == true && alert != null && alert.host != activeHost?.id) {
-            runCatching { client.selectHost(alert.host) }.onSuccess { applyHostChange(it, null, false) }
+            AlertDestination.host(alert, client, PhoneApp.code)?.let { applyHostChange(it, null, false) }
         }
     }
     LaunchedEffect(client) {
@@ -699,6 +704,7 @@ fun MossCodeApp(
     DaybreakHost(dark, Destination(PhoneApp.code, client, activeHost, sample) {
         applyHostChange(it, null, keepSettings = false)
     }) {
+        AlertNote()
         if (paired == null || (paired == false && pairing.restoring)) {
             CompositionLocalProvider(LocalNow provides sample?.now, LocalStill provides launch.still) {
                 Connecting(loading = phoneText("Connecting to your environments"), retry = {
@@ -852,7 +858,7 @@ fun MossCodeApp(
                         } finally { starting = false }
                     }
                 }
-                LaunchedEffect(alert, hostID, sessions.sessions) {
+                LaunchedEffect(alert, hostID, sessions.sessions, sessions.loaded, sessions.connection) {
                     if (sample == null && alert != null && alert.host == hostID) {
                         if (alert.card != null) {
                             if (stack.last() != CodeDest.NeedsYou) stack.add(CodeDest.NeedsYou)
@@ -861,7 +867,11 @@ fun MossCodeApp(
                         }
                         // A side chat opens over the session it stands beside.
                         val of = alert.session?.let(sessions.beside::sessionOf)
-                        val row = sessions.sessions.firstOrNull { it.id == (of ?: alert.session) } ?: return@LaunchedEffect
+                        val row = sessions.sessions.firstOrNull { it.id == (of ?: alert.session) }
+                        if (row == null) {
+                            if (sessions.loaded) AlertDestination.missing(alert, "That session isn't there any more.") { client.sessions().any { it.id == alert.session } }
+                            return@LaunchedEffect
+                        }
                         page = PhoneTab.Home
                         showEditor = false
                         stack.clear()

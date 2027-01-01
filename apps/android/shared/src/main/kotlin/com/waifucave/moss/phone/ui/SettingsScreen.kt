@@ -86,7 +86,8 @@ fun SettingsScreen(
     var choicePickerEntry by remember { mutableStateOf<SettingsEntry?>(null) }
     var addHostModel by remember { mutableStateOf<PairingModel?>(null) }
 
-    if (!settingsFollowed) LaunchedEffect(model) { model.run() }
+    DisposableEffect(model) { model.openPages++; onDispose { model.openPages-- } }
+    LaunchedEffect(model) { if (settingsFollowed) model.reloadSettings() else model.run() }
     var previewShard by remember { mutableStateOf(false) }
     if (previewShard) {
         ShardCreator(model) { previewShard = false }

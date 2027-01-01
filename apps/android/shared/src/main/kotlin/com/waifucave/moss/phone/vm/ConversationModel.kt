@@ -1101,15 +1101,17 @@ class ConversationModel(
             kept = kept.filter { it.id != "$sessionID#${m.seq}" }
             if (words.isNotEmpty()) draft = if (draft.isEmpty()) words else "$words\n$draft"
             errorText = if (m.images + m.files > 0) "Its words are back in the box. Add its files again." else null
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { errorText = NOT_WAITING }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = stillWaits(e) }
         readBox()
     }
     /** A waiting message goes now: into the running turn, or in its place where the agent takes none. */
     suspend fun sendNow(m: MessageBox.Waiting) {
         try { client.act(sessionID, BoxAct.SendNow(m.seq)); errorText = null }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { errorText = NOT_WAITING }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = stillWaits(e) }
         readBox()
     }
+    /** That it isn't waiting any more is said only where the environment says so: without the link nobody knows. */
+    private fun stillWaits(e: Exception) = if (e is MessageNotWaiting) NOT_WAITING else (e as? EnvironmentRefused)?.words ?: "That didn't work."
 
     /** One of MOSS's own commands, or a plugin's: it is no message. What is typed stays when it didn't work. */
     private suspend fun run(command: SlashCommand, rest: String): Boolean {
@@ -1147,8 +1149,8 @@ class ConversationModel(
             }
             done()
             return true
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            errorText = "/${command.name} didn't work."
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            errorText = (e as? EnvironmentRefused)?.words ?: "/${command.name} didn't work."
             return false
         }
     }
