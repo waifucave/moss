@@ -110,12 +110,21 @@ interface Lane { input: Input; device: Device; used: number; busy: number; shado
 /** `after`: the screen at rest, when the action itself had to wait for it. */
 interface Act { say: string; before?: Reading | undefined; after?: { reading: Reading; changed: boolean; still: boolean } }
 
+// On launch the iPad can give the whole form as groups, including a value with an id
+// but no label. Within the usual observation budget let the control roles arrive.
+function missingRoles(r: Reading): boolean {
+  return r.elements.some(e => e.kind === "group" && e.id && !e.name && e.value !== undefined) &&
+    r.elements.some(e => e.kind === "group" && e.name) &&
+    !r.elements.some(e => e.kind === "field" || e.kind === "password field" || e.kind === "text");
+}
+
 /** Follow the original control across a redraw. Never use another field's value to confirm a write. */
 function controlIn(r: Reading, original: Element, app: string): Element | undefined {
   // AX can omit the application label while presenting the keyboard. In a partial
   // tree require the same control identifier. Two different named apps never match.
   if (app !== r.app && ((app !== "" && r.app !== "") || !original.id)) return undefined;
-  const matches = r.elements.filter(e => e.kind === original.kind &&
+  const matches = r.elements.filter(e => (e.kind === original.kind ||
+    (original.kind === "group" && original.id && (e.kind === "field" || e.kind === "password field"))) &&
     (original.id !== undefined ? e.id === original.id : e.name === original.name));
   if (matches.length === 1) return matches[0];
   const sameSpot = matches.filter(e => e.at.x === original.at.x && e.at.y === original.at.y);
@@ -296,7 +305,7 @@ export class Simulators {
 
   /** Equal readings may both be the old screen. When an action has a known effect, look for that
    *  effect within the same observation budget. Only descriptions are requested, never another input. */
-  async #rest(d: Device, before?: Reading, ready?: (r: Reading) => boolean): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
+  async #rest(d: Device, before?: Reading, ready?: (r: Reading) => boolean, opening = false): Promise<{ reading: Reading; changed: boolean; still: boolean }> {
     const from = Date.now();
     const was = before === undefined ? undefined : sameKey(before);
     let last: { reading: Reading; key: string; since: number } | undefined;
@@ -309,7 +318,7 @@ export class Simulators {
         if (last?.key !== key) last = { reading, key, since: now };
         const changed = key !== was;
         const observed = ready ? ready(reading) : changed || now - from >= this.#pace.patience;
-        if (observed && now - last.since >= this.#pace.quiet) return { reading, changed, still: true };
+        if (observed && now - last.since >= this.#pace.quiet && !(opening && missingRoles(reading))) return { reading, changed, still: true };
       }
       if (now - from >= this.#pace.limit && n >= 4) {
         const final = reading ?? await this.#read(d);
@@ -427,7 +436,7 @@ export class Simulators {
     const how = a.hold !== undefined ? `Held for ${a.hold} s:` : (a.times ?? 1) > 1 ? `Tapped ${a.times} times:` : "Tapped";
     const say = `${how} ${element === undefined ? "" : `${called(element)} at `}${point.x},${point.y}`;
     if (element && (a.then !== undefined || a.do === "type")) {
-      if ((element.kind === "field" || element.kind === "password field") && !element.states.includes("focused")) {
+      if ((element.kind === "field" || element.kind === "password field" || (a.do === "type" && element.kind === "group" && element.id)) && !element.states.includes("focused")) {
         const focused = (r: Reading) => controlIn(r, element, reading.app)?.states.includes("focused") === true;
         const after = await this.#rest(d, reading, focused);
         if (!focused(after.reading) && a.do === "type") refuse("The field didn't take focus. No text was sent.");
@@ -741,7 +750,7 @@ export class Simulators {
         const act = await this.#act(d, a);
         const hub = this.#lanes.get(d.udid)?.shadowed === true ? "\nApple's Device Hub is open and may keep touches and keys from arriving. Stopping and starting this simulator here repairs that; it closes its apps." : "";
         if (a.then === undefined) return text(`${act.say}.${hub}`);
-        const { reading, changed, still } = act.after ?? await this.#rest(d, act.before);
+        const { reading, changed, still } = act.after ?? await this.#rest(d, act.before, undefined, a.do === "open");
         const note = `${act.say}.${act.before !== undefined && !changed ? " Nothing on the screen changed." : ""}${still ? "" : " The screen kept on changing; this is how it was last."}${hub}`;
         if (a.then === "picture") return [...text(note), ...await this.#picture(d, false)];
         return text(`${note}\n\n${this.#screen(d, reading, a)}`);

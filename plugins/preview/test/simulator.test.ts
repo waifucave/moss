@@ -62,7 +62,7 @@ function form() {
     if (line.type === "key" && line.code === "Backspace") { s.field = s.chosen ? "" : s.field.slice(0, -1); s.chosen = false; }
     return { ok: true };
   };
-  return { s, answer, afterInput, tree };
+  return { s, answer, afterInput, tree, pending };
 }
 
 function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pace?: Partial<Pace> } = {}) {
@@ -379,6 +379,45 @@ describe("the screen as text", () => {
 });
 
 describe("touching and typing", () => {
+  test("when a form first reports its rows as groups, opening it shows the controls and their roles", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    const groups = t.tree();
+    for (const e of groups.children as Node[]) if (e.role !== "AXCheckBox") e.role = "AXGroup";
+    t.pending.push({ ...t.tree(), label: "Home" }, groups, groups);
+    const opened = await t.use({ do: "open", ...one, value: "com.example.App", then: "read" });
+    expect(opened.text).toContain('text "Nobody yet"');
+    expect(opened.text).toContain('field id "name-field"');
+    expect(opened.text).toContain('button "Greet"');
+    expect(t.run.calls.filter(c => c.args[1] === "launch")).toHaveLength(1);
+  });
+
+  test("a field first reported as a group must take focus before typing", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0 } });
+    const groups = t.tree();
+    (groups.children as Node[])[1]!.role = "AXGroup";
+    t.pending.push(groups);
+    t.afterInput.set("tap", () => [groups, t.tree()]);
+    const typed = await t.use({ do: "type", ...one, name: "name-field", value: "Luna", then: "read" });
+    expect(typed.text).toContain('Typed 4 characters into field id "name-field".');
+    expect(typed.text).toContain('= "Luna"');
+    expect(t.s.lines.filter(l => l.type !== "describe_ui").map(l => l.type)).toEqual(["tap", "type"]);
+  });
+
+  test("a group that never gains focus receives no text and keeps its reported role", async () => {
+    const t = make({ pace: { quiet: 0, patience: 0, limit: 0 } });
+    const groups = t.tree();
+    for (const e of groups.children as Node[]) if (e.role !== "AXCheckBox") e.role = "AXGroup";
+    t.pending.push({ ...t.tree(), label: "Home" }, ...Array(5).fill(groups));
+    const opened = await t.use({ do: "open", ...one, value: "com.example.App", then: "read" });
+    expect(opened.text).toContain('group id "name-field"');
+    expect(opened.text).toContain('group "Greet"');
+    t.afterInput.set("tap", () => Array(4).fill(groups));
+    const typed = await t.use({ do: "type", name: "name-field", value: "Luna", then: "read" });
+    expect(typed.failed).toBe(true);
+    expect(typed.text).toContain("No text was sent");
+    expect(t.s.lines.filter(l => l.type !== "describe_ui").map(l => l.type)).toEqual(["tap"]);
+  });
+
   test("a field takes focus and finishes typing before the next button sees its value", async () => {
     const t = make({ pace: { quiet: 0, patience: 0 } });
     t.afterInput.set("tap", () => [t.tree(), t.tree()]);
