@@ -279,9 +279,28 @@ final class PhotoKeysUITests: XCTestCase {
     }
     func testPressedAtOnceBothGoAlongWithNumbersInTheBotsColour() { pressedAtOnce("light") }
     func testPressedAtOnceBothGoAlongWithNumbersInTheBotsColourInTheDark() { pressedAtOnce("dark") }
-    /// A photo is a third of the card wide.
-    private func threeInARow(_ when: String) {
-        holds("three in a row, " + when) { abs(self.photos.firstMatch.frame.width - self.card.frame.width / 3) < 8 }
+    /// Three in a row as they are seen: at a third and at two thirds of the card the ground shows as an upright line between two photos. With five in a row a photo is there. (What Apple's
+    /// picker says of a photo's place can be an older one.)
+    private func threeInARow(_ when: String, dark: Bool) {
+        let shot = XCUIScreen.main.screenshot().image.cgImage!, w = shot.width, h = shot.height, k = CGFloat(w) / screen.width, ground = dark ? 0 : 255
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let context = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(shot, in: CGRect(x: 0, y: 0, width: w, height: h))
+        func bare(_ x: Int, _ y: Int) -> Bool { (0..<3).allSatisfy { abs(Int(bytes[(y * w + x) * 4 + $0]) - ground) < 26 } }
+        let aside = Int(6 * k), place = card.frame
+        for part in 1...2 {
+            var longest = 0
+            for dx in -Int(2 * k)...Int(2 * k) {
+                let x = Int((place.minX + place.width * CGFloat(part) / 3) * k) + dx
+                var run = 0
+                for y in Int(place.minY * k)..<min(h, Int(place.maxY * k)) {
+                    run = bare(x, y) && !bare(x - aside, y) && !bare(x + aside, y) ? run + 1 : 0
+                    longest = max(longest, run)
+                }
+            }
+            print("IW THREE \(code ? "code" : "moss") \(when), line \(part): \(Int(CGFloat(longest) / k)) points")
+            XCTAssertGreaterThan(CGFloat(longest) / k, 25, "three in a row, \(when)")
+        }
     }
     func testPictures() throws {
         let given = ProcessInfo.processInfo.environment
@@ -305,16 +324,16 @@ final class PhotoKeysUITests: XCTestCase {
                 try shot(what)
                 for n in 0..<2 { press(n); holds("picked") { self.carried == n + 1 } }
                 try shot(what + "-picked")
-                threeInARow(what + ", picked")
+                threeInARow(what + ", picked, " + look, dark: look == "dark")
                 if what == "usual" { for n in 0..<2 { numberHasItsColour(n) } }
                 app.buttons["Show more photos"].tap()
                 try shot(what + "-up")
-                threeInARow(what + ", pulled up")
+                threeInARow(what + ", pulled up, " + look, dark: look == "dark")
                 XCTAssertLessThanOrEqual(field.frame.maxY, card.frame.minY + 1, "the message box keeps its room over them")
                 app.buttons["Show fewer photos"].tap()
                 standThree()
                 try shot(what + "-low")
-                threeInARow(what + ", lowered")
+                threeInARow(what + ", lowered, " + look, dark: look == "dark")
                 app.buttons["Search photos"].tap()
                 XCTAssertTrue(keys.waitForExistence(timeout: 10))
                 try shot(what + "-search")
