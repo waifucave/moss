@@ -8,7 +8,7 @@ import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type AppAccessAnswer
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { isOpenskyRow } from "../../src/approvals/opensky-rows";
 import { settingsTools } from "../../src/settings-list/bot-tools";
-import { APP_ROWS_MAX, PROXY_ADDRESS, PROXY_SIGN_IN, RELAY_ADDRESS, type BrowserProxyRow, type SettingsSources } from "../../src/settings-list/entries";
+import { PROXY_ADDRESS, PROXY_SIGN_IN, RELAY_ADDRESS, type BrowserProxyRow, type SettingsSources } from "../../src/settings-list/entries";
 import { SettingsList } from "../../src/settings-list/service";
 import { Settings, attachedPointerFrom, DEVICE_LOCAL_SETTINGS_KEYS, SYNCED_SETTINGS_KEYS } from "../../src/settings";
 
@@ -150,13 +150,13 @@ describe("the apps in the settings list", () => {
     await expect(w.list.set(w.app, { computer: "Studio", id: "opensky:com.example.new", value: "always" })).rejects.toThrow("There is no setting");
   });
 
-  test("the list holds the newest answers when there are more than it takes", async () => {
+  test("all ninety app answers remain available alongside the foreground control", async () => {
     const many = [rows()[0]!, ...Array.from({ length: 90 }, (_, i) => ({ row: `opensky:com.example.app${i}`, name: `App ${i}`, answer: "always" as const, at: i + 1 }))];
     const ids = (await world(many).shown()).map((e) => e.id);
-    expect(ids).toHaveLength(APP_ROWS_MAX + 1);
+    expect(ids).toHaveLength(many.length);
     expect(ids).toContain("opensky:foreground");
     expect(ids).toContain("opensky:com.example.app89");
-    expect(ids).not.toContain("opensky:com.example.app0");
+    expect(ids).toContain("opensky:com.example.app0");
   });
 
   test("an icon comes from the environment that owns the row; none from one that is off or older, and the row stays", async () => {

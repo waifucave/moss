@@ -83,6 +83,8 @@
     "moss.shell.nothingFound": "結果なし",
     "moss.shell.nothingIn": "{kind}にはありません",
     "moss.shell.stillLooking": "検索中",
+    "moss.shell.olderNotSearched": "古いメッセージの一部は検索されていません。",
+    "moss.shell.searchLimited": "結果の一部を表示しています。検索語を追加して絞り込んでください。",
     "moss.shell.notSearched": "{names}に接続できません。そこでの会話は検索結果に含まれない場合があります。",
     "moss.shell.fileGone": "そのファイルはもうありません。",
     "moss.shell.keyClose": "閉じる",

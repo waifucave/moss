@@ -162,6 +162,7 @@ jobs:
       mount: ${{ steps.areas.outputs.mount }}
       scripts: ${{ steps.areas.outputs.scripts }}
       scriptsmac: ${{ steps.areas.outputs.scriptsmac }}
+      screen_tests: ${{ steps.areas.outputs.screen_tests }}
       codegen: ${{ steps.areas.outputs.codegen }}
       swift: ${{ steps.areas.outputs.swift }}
       verify: ${{ steps.areas.outputs.verify }}
@@ -2204,6 +2205,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+
+      - name: Screen helper unit tests
+        if: needs.changes.outputs.screen_tests == 'true' && contains(matrix.parts, 'scripts')
+        timeout-minutes: 8
+        run: swift test --package-path native/screen/macos
 
       # The link job's macOS leg (link: moss-link built, the core's link tests over it).
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN

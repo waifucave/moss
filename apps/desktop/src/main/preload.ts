@@ -181,10 +181,12 @@ if (isRoot && location.pathname === "/menu.html") {
     window.addEventListener("drop", (event) => {
       if (!event.isTrusted) return;
       const paths: string[] = [];
-      for (const file of Array.from(event.dataTransfer?.files ?? []).slice(0, 64)) {
+      // One extra path lets main reject an oversized drop before issuing any grant.
+      for (const file of event.dataTransfer?.files ?? []) {
         try {
           const p = webUtils.getPathForFile(file);
           if (p !== "") paths.push(p);
+          if (paths.length > 64) break;
         } catch { /* not a file of the OS's */ }
       }
       if (paths.length > 0) ipcRenderer.send("moss:drop-files", { paths });

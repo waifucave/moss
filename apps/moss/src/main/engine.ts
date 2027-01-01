@@ -168,6 +168,12 @@ function sentIdentity(raw: unknown) {
 }
 const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string" && p !== "" ? { preview: `data:image/jpeg;base64,${p}` } : {});
 
+function boundedMessage(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const end = "\n\n" + windowText("moss.bots.report.shortened");
+  return text.slice(0, limit - end.length).replace(/[\uD800-\uDBFF]$/, "") + end;
+}
+
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown; file?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentIdentity(f.file), ...sentPreview(f.preview) }] : []) : [];
@@ -195,12 +201,12 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const shorten = e.code === "malformed_request" || e.code === "context_overflow";
     const retry = e.code === undefined || ["server", "network", "request_conflict", "process_death", "connection_closed", "protocol_decode"].includes(String(e.code));
     const detail = (e.code === "malformed_request" || e.code === "history_still_invalid") && typeof e.detail === "string" ? e.detail.slice(0, 300) : undefined;
-    return { id, from: "note", text: e.message.trim() ? e.message.slice(0, 500) : windowText("moss.bots.failure.unknown"), at, why: true, failed: true,
+    return { id, from: "note", text: e.message.trim() ? boundedMessage(e.message, 500) : windowText("moss.bots.failure.unknown"), at, why: true, failed: true,
       ...(typeof e.code === "string" ? { failureCode: e.code } : {}),
       ...(detail ? { failureDetail: detail } : {}), ...(shorten ? { recovery: "shorten" } : retry ? {} : { recovery: "none" }) };
   }
   // The runtime's own warning: that the conversation can't be saved any more, for one.
-  if (e.type === "continuity_warning" && e.warning === "runtime_notice" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "note", text: saidWords(e.text.trim()).slice(0, 2_000), at };
+  if (e.type === "continuity_warning" && e.warning === "runtime_notice" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "note", text: boundedMessage(saidWords(e.text.trim()), 2_000), at };
   if (e.type === "continuity_warning" && e.warning === "project_rules_unfinished" && typeof e.text === "string") return { id, from: "note", text: toldWords(toldFrom(e.told), e.text), at };
   const told = toldFrom(e.told), keyed = told === undefined ? {} : { told };
   // No internet: the model MOSS runs itself answered, or the message waits. The window says these by their kind (`noticeText`), so they go as they came.
@@ -209,7 +215,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: windowText("moss.bots.engine.errorTurn"), at, failed: true };
   // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
   // Never a tool call. The sender's name is the engine's own word for it, shortened; a text can be empty (the card still says it).
-  const body = typeof e.text === "string" ? e.text.slice(0, 20_000) : "";
+  const body = typeof e.text === "string" ? boundedMessage(e.text, 20_000) : "";
   if (e.type === "agent_finished") {
     const who = agentName(e.backend);
     const end = AGENT_ENDS[typeof e.stopReason === "string" ? e.stopReason : ""] ?? AGENT_ENDS.ended!;
@@ -249,7 +255,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
       // An older engine still sends the person two that only its bot needs.
       if (label === "Plugin stopped" || label.startsWith("Earlier on ")) return undefined;
     }
-    return { id, from: "note", text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
+    return { id, from: "note", text: boundedMessage(label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said, 2_200), at };
   }
   return undefined;
 }

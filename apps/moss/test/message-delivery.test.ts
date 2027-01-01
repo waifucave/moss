@@ -37,6 +37,17 @@ test("sent documents and photos carry their own Library ids, even without thumbn
   ]);
 });
 
+test("long reports and notes keep their bounds and say what is shown", () => {
+  const text = "🌱".repeat(50_000);
+  for (const [type, bound] of [["agent_finished", 20_000], ["plugin_message", 20_000], ["note", 2_200], ["agent_error", 500]] as const) {
+    const shown = messageOf(ev(type, 50_000, { text, message: text }))!.text;
+    expect(shown.length).toBeLessThanOrEqual(bound);
+    expect(shown.endsWith("Only the beginning is shown.")).toBe(true);
+    expect(shown).toBe(shown.toWellFormed());
+  }
+  expect(messageOf(ev("agent_message", 1, { text: text.slice(0, 20_000) }))!.text).toBe(text.slice(0, 20_000));
+});
+
 describe("the mark on each message event", () => {
   for (const k of KINDS) {
     test(`${k.type}: queued reads queued, with its seq; other dispositions and none read nothing`, () => {

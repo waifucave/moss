@@ -339,12 +339,12 @@ describe("this environment's list", () => {
     }
   }, 30_000);
 
-  test("a list longer than its record is whole for this environment's own apps and phones: a bot's face, the last of it, is there", async () => {
+  for (const [pluginCount, botCount] of [[30, 3], [40, 12]] as const) test(`bot faces survive both list bounds with ${pluginCount} plugins and ${botCount} bots`, async () => {
     const home = mkdtempSync(join(tmpdir(), "settings-long-"));
     const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
     void registry.setLevel("Studio", "ask-risky");
-    const plugins = Array.from({ length: 30 }, (_, i) => ({ id: `test/p${i}`, enabled: true, state: "running", name: `P${i}`, manifest: { settings: { f0: { type: "string", title: "F" } } } }));
-    const bots = Array.from({ length: 3 }, (_, i) => ({ id: `bot${i}`, name: `Bot ${i}`, mainSession: `s${i}`, instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }));
+    const plugins = Array.from({ length: pluginCount }, (_, i) => ({ id: `test/p${i}`, enabled: true, state: "running", name: `P${i}`, manifest: { settings: { f0: { type: "string", title: "F" } } } }));
+    const bots = Array.from({ length: botCount }, (_, i) => ({ id: `bot${i}`, name: `Bot ${i}`, mainSession: `s${i}`, instructionsBytes: 0, madeBy: { kind: "user" }, createdAt: 1 }));
     const said: string[] = [];
     const dispatch = async (method: string) => {
       switch (method) {
@@ -363,13 +363,39 @@ describe("this environment's list", () => {
       for (const caller of [app, phone]) {
         const [here] = await wire.list.list(caller, "Studio");
         expect(new TextEncoder().encode(JSON.stringify(here!.entries)).length).toBeGreaterThan(SETTINGS_RECORD_MAX_BYTES);
+        expect(here!.entries.length).toBeLessThanOrEqual(512);
+        expect(here!.entries.some(e => e.id === "settings.partial")).toBe(pluginCount === 40);
+        if (pluginCount === 30) expect(here!.entries.filter(e => e.id.startsWith("plugin:test/"))).toHaveLength(300);
         for (const b of bots) expect(here!.entries.some((e) => e.section === `bot:${b.id}` && e.id.endsWith(".shape"))).toBe(true);
       }
       const record = (await wire.list.recordSource().read(SELF))!;
       expect(new TextEncoder().encode(record).length).toBeLessThanOrEqual(SETTINGS_RECORD_MAX_BYTES);
-      expect(recordEntries(record).length).toBeGreaterThan(50);
+      const peer = world();
+      await peer.list.recordSource().apply(BETA, record, { writer: BETA, via: BETA });
+      const remote = (await peer.list.list(phone, "Beta"))[0]!.entries;
+      expect(remote.length).toBeGreaterThan(50);
+      expect(remote[0]).toMatchObject({ id: "settings.partial", change: "no" });
+      for (const b of bots) expect(remote.some(e => e.id === `bot:${b.id}.shape`)).toBe(true);
       expect(said.some((l) => l.includes("for the other environments"))).toBe(true);
     } finally { wire.stop(); rmSync(home, { recursive: true, force: true }); }
+  });
+
+  test("a local change beyond the synced subset still refreshes the window", async () => {
+    const w = world();
+    let changed = false;
+    w.sources.pluginsWithSettings = () => Array.from({ length: 100 }, (_, i) => `test/p${i}`);
+    const call = w.sources.call;
+    w.sources.call = async (method, p) => method !== "plugin.settings.get" ? call(method, p) : {
+      settings: [{ key: "words", scope: "account", type: "string", title: "Words", value: (changed && (p as { id: string }).id === "test/p99" ? "b" : "a").repeat(1_000), required: false, set: true }],
+    };
+    const before = await w.list.list(app, "Studio");
+    expect(before[0]!.entries.some(e => e.id === "settings.partial")).toBe(false);
+    const id = "plugin:test/p99.words";
+    expect(recordEntries((await w.list.recordSource().read(SELF))!).some(e => e.id === id)).toBe(false);
+    w.events.length = 0;
+    changed = true;
+    await w.list.refresh();
+    expect(w.events.at(-1)?.ids).toContain(id);
   });
 
   test("a change outside the event stream is checked before returning the record", async () => {
@@ -380,6 +406,30 @@ describe("this environment's list", () => {
     expect(changed!.entries.find((e) => e.id === "computers.mode")?.value).toBe("by-folder");
     // The mode is read at every look; what tells of its own changes is not asked again for it.
     expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(1);
+  });
+
+  test("all themes, languages and tool groups are available past the inline choice limit", async () => {
+    const w = world();
+    w.sources.appearance = () => Array.from({ length: 40 }, (_, i) => ({
+      pluginId: `test/p${i}`, name: `Theme ${i}`, themes: [{ id: "day" }, { id: "night" }], locales: [{ lang: `aa-x-${i}` }, { lang: `ab-x-${i}` }],
+    }));
+    w.sources.toolRows = () => Array.from({ length: 80 }, (_, i) => ({ pluginId: `test/p${i}`, server: `p${i}`, name: `Tools ${i}`, tools: [] }));
+    const entries = (await w.list.list(app, "Studio"))[0]!.entries;
+    expect(entries.some(e => e.id === "tools:test/p79")).toBe(true);
+    for (const [id, last] of [["ui.theme", "test/p39#night"], ["ui.language", "ab-x-39"]] as const) {
+      expect(entries.find(e => e.id === id)?.choicesFrom).toBe(id);
+      expect((await w.list.choicesHere(id)).at(-1)?.value).toBe(last);
+      await w.list.set(app, { computer: "Studio", id, value: last });
+      expect((await refusal(w.list.set(app, { computer: "Studio", id, value: "unknown" }))).code).toBe("invalid");
+    }
+  });
+
+  test("a choice list beyond the answer limit explains why it cannot be loaded", async () => {
+    const w = world();
+    w.sources.appearance = () => Array.from({ length: 101 }, (_, i) => ({
+      pluginId: `test/p${i}`, name: `Theme ${i}`, themes: Array.from({ length: 100 }, (_, j) => ({ id: `tone-${j}` })), locales: [],
+    }));
+    await expect(w.list.choicesHere("ui.theme")).rejects.toThrow("This list has more than 10,000 choices. Disable some plugins to shorten it.");
   });
 
   test("a refresh needs only appearance choices, the default model and stored permissions", async () => {

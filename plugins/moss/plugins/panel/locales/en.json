@@ -97,6 +97,7 @@
     "moss.panel.copyBranch": "Copy branch name",
     "moss.panel.copied": "Copied",
     "moss.panel.findBranch": "Find or name a branch",
+    "moss.panel.filterMore": "Only some matches are shown. Type more to narrow the results.",
     "moss.panel.newBranch": "New branch {name}",
     "moss.panel.branchElsewhere": "Open in another folder",
     "moss.panel.branchRemote": "On the remote",

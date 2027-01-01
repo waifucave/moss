@@ -160,7 +160,7 @@ describe("the session column", () => {
 
   test("the branch and repository from the session's row; its menu switches, makes a new one, and says why git won't", async () => {
     const { of, say } = mount(column, [{ ...CODE, branch: "fix", repository: "acme/moss" }], {
-      "session.branches": () => ({ current: "fix", branches: [{ name: "fix" }, { name: "main" }, { name: "docs", elsewhere: true }, { name: "shared", remote: true }] }),
+      "session.branches": () => ({ current: "fix", branches: [{ name: "fix" }, { name: "main" }, { name: "docs", elsewhere: true }, { name: "shared", remote: true }, ...Array.from({ length: 200 }, (_, i) => ({ name: `topic-${i}` }))] }),
       "session.switchBranch": ({ branch }) => { if (branch === "main") throw new Error("Changes you haven't committed don't fit main: a.ts. Nothing changed. Commit them first."); return { branch }; },
     });
     await act(() => settle());
@@ -168,6 +168,11 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: "Branch fix" }));
     await act(() => settle());
     expect(screen.getByRole("button", { name: "docs Open in another folder" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText(/Only some matches/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "topic-199" } });
+    expect(screen.getByRole("button", { name: "topic-199" })).toBeTruthy();
+    expect(screen.queryByText(/Only some matches/)).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Find or name a branch" }), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "main" }));
     await act(() => settle());
     expect(screen.getByRole("alert").textContent).toContain("Nothing changed. Commit them first.");
