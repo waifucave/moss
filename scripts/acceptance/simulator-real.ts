@@ -173,7 +173,9 @@ async function courseOfEvents(udid: string, from: number): Promise<void> {
   const reads = sent.filter((s) => s.at >= from && s.line.includes('"describe_ui"')).map((s) => new Date(s.at).toISOString().slice(11, 23));
   row(`course screens asked for at ${reads.join(", ")}`);
   const got = await sh(["/usr/bin/xcrun", "simctl", "spawn", udid, "log", "show", "--last", `${Math.ceil((Date.now() - from) / 60_000) + 1}m`, "--style", "compact", "--predicate", 'process == "Sample" AND (eventMessage BEGINSWITH "TOUCH began" OR eventMessage BEGINSWITH "TOUCH ended" OR eventMessage BEGINSWITH "TEXT")'], 60_000);
-  for (const l of got.out.split("\n")) { const i = l.search(/(TOUCH|TEXT) /); if (i > 0) row(`course ${l.slice(11, 23)} app ${l.slice(i)}`); }
+  // The runner's clock and the log's are both on UTC.
+  const since = new Date(from).toISOString().slice(11, 23);
+  for (const l of got.out.split("\n")) { const i = l.search(/(TOUCH|TEXT) /); if (i > 0 && l.slice(11, 23) >= since) row(`course ${l.slice(11, 23)} app ${l.slice(i)}`); }
 }
 
 // Sample has one field. Compare its entire value, independently of its label, position and focus.
