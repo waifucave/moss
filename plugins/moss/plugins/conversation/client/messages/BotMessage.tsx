@@ -61,7 +61,7 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
         <div className="cl-conv-bot__actions">
           {onSendOn !== undefined && item.text.trim() !== "" && <SendOn text={() => item.text} send={onSendOn} onNote={setNote} />}
           <CopyButton text={item.text} label={S.copyMessage} onCopy={ctx.actions.onCopy} />
-          {onBranch !== undefined && canBranch(ctx.branchable, item.seq) && (
+          {onBranch !== undefined && canBranch(ctx.branchable, item) && (
             <button type="button" className="cl-conv-action" data-beside="branch" aria-label={S.branch} title={S.branch} onClick={() => onBranch(item.seq!)}><IconBranch /></button>
           )}
           {onPin !== undefined && item.seq !== undefined && item.text.trim() !== "" && <Pin seq={item.seq} on={ctx.pinned?.has(item.seq) === true} pin={onPin} onNote={setNote} />}

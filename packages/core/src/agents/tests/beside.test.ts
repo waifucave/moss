@@ -50,8 +50,11 @@ function make(o: WorldOptions = {}, more: { projects?: () => string; own?: () =>
     return sessionId;
   };
   const answers = (id: string) => host.history(id).flatMap((r) => (r.type === "driver" && (r.event.type === "agent_text" || r.event.type === "agent_text_end") ? [{ seq: r.seq, text: String(r.event["text"]) }] : []));
+  /** The replies where a person presses them: as the window has them. A reply that takes a moment is written in pieces first
+   *  (`answers` has those too), and a piece is no place to go on from. */
+  const pressable = (id: string) => projectRecords(host.history(id), { kind: "coding" } as never).flatMap((e) => (e.type === "assistant_message" ? [{ seq: e.seq, text: String(e["text"]) }] : []));
   const refusal = (p: Promise<unknown>) => p.then(() => "done", (e: Error) => e.message);
-  return { w, host, besides, say, idle, start, answers, refusal, turns };
+  return { w, host, besides, say, idle, start, answers, pressable, refusal, turns };
 }
 
 describe("what an agent can do beside a session", () => {
@@ -182,9 +185,9 @@ describe("going on from an answer in a new session", () => {
     t.host.organize(id, { title: "The table" });
     t.host.organize(id, { pinned: true });
     const all = t.host.history(id).length, sid = readAgentRecord(t.w.mossHome, id)!.agentSessionId!;
-    const made = await t.besides.branch(id, { seq: t.answers(id)[1]!.seq, place: "folder" });
+    const made = await t.besides.branch(id, { seq: t.pressable(id)[1]!.seq, place: "folder" });
     const asked = (of: string) => t.host.history(of).flatMap((r) => (r.type === "input" && r.input.from === "user" ? [r.input.text] : []));
-    expect([asked(made.id), t.answers(made.id).map((a) => a.text), t.turns(made.id)]).toEqual([["one", "two"], ["Same words.", "Same words."], 2]);
+    expect([asked(made.id), t.pressable(made.id).map((a) => a.text), t.turns(made.id)]).toEqual([["one", "two"], ["Same words.", "Same words."], 2]);
     expect(t.host.get(made.id)).toMatchObject({ title: "The table (branch)", root: "home/Studio/project1", status: "idle" });
     expect([t.host.get(made.id)!.sideOf, t.host.get(made.id)!.pinned, t.host.get(made.id)!.level]).toEqual([undefined, undefined, t.host.get(id)!.level]);
     // Which one it goes on from is kept with it, goes along when it is moved, and is that one's alone: a side chat of it says only whose it is.
@@ -246,7 +249,7 @@ describe("going on from an answer in a new session", () => {
     await t.say(id, "two");
     process.kill(Number(t.w.report("started")[0]!["pid"]), "SIGUSR2");
     await t.idle(id, 2);
-    const first = t.answers(id).filter((a) => a.text === "First.").at(-1)!;
+    const first = t.pressable(id)[0]!;
     const made = await t.besides.branch(id, { seq: first.seq, place: "folder" });
     const inputs = (h: DurableSessionHost) => h.history(made.id).flatMap((r) => (r.type === "input" ? [r.input.from === "user" ? r.input.text : r.input.from] : []));
     await Bun.sleep(200);
@@ -261,13 +264,30 @@ describe("going on from an answer in a new session", () => {
     const id = await t.start("one");
     await t.say(id, "two");
     await t.idle(id, 2);
-    expect(await t.refusal(t.besides.branch(id, { seq: t.answers(id)[0]!.seq, place: "folder" }))).toContain("only go on from its last answer");
+    expect(await t.refusal(t.besides.branch(id, { seq: t.pressable(id)[0]!.seq, place: "folder" }))).toContain("only go on from its last answer");
     expect(await t.refusal(t.besides.branch(id, { place: "worktree" }))).toContain("same folder only");
-    const made = await t.besides.branch(id, { seq: t.answers(id)[1]!.seq, place: "folder" });
+    const made = await t.besides.branch(id, { seq: t.pressable(id)[1]!.seq, place: "folder" });
     await t.say(made.id, "three");
     await t.idle(made.id, 3);
     const began = t.w.report("session").at(-1)!;
     expect([began["how"], pointOf(began)]).toEqual(["fork", undefined]);
+  });
+
+  // What the window and the phones offer rests on this: a reply the turn went on after is no place to go on from, though
+  // a message written meanwhile stands under it.
+  test("a turn that took a message and went on is gone on from by its last words alone", async () => {
+    const t = make({ script: [[{ say: "Half" }, { wait: true }, { say: " done." }, { tool: { kind: "read", title: "Read a.txt", ask: false } }, { say: "More." }]], says: { steering: true } });
+    const id = await t.start("");
+    await t.say(id, "one");
+    await waitFor(() => t.answers(id)[0], "the first words");
+    await t.say(id, "two");
+    await waitFor(() => t.w.report("steer")[0], "the message taken into the turn");
+    process.kill(Number(t.w.report("started")[0]!["pid"]), "SIGUSR2");
+    await t.idle(id, 1);
+    const [first, last] = t.pressable(id);
+    expect([first?.text, last?.text, t.turns(id)]).toEqual(["Half done.", "More.", 1]);
+    expect(await t.refusal(t.besides.branch(id, { seq: first!.seq, place: "folder" }))).toContain("from the end of an answer");
+    expect(await t.refusal(t.besides.branch(id, { seq: last!.seq, place: "folder" }))).toBe("done");
   });
 
   test("it is refused where there is no finished answer", async () => {
@@ -348,7 +368,7 @@ describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
     const id = await t.start("Remember the word quince.", { backend: MOSS_CODE_ID, model: MODEL });
     await t.say(id, "Remember the word medlar.");
     await t.idle(id, 2);
-    const made = await t.besides.branch(id, { seq: t.answers(id)[0]!.seq, place: "folder" });
+    const made = await t.besides.branch(id, { seq: t.pressable(id)[0]!.seq, place: "folder" });
     const sid = t.sid(made.id);
     expect([t.said(sid).includes("quince"), t.said(sid).includes("medlar")]).toEqual([true, false]);
     await t.say(made.id, "Go on.");

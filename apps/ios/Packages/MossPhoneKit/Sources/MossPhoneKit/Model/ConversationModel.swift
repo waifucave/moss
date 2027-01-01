@@ -1026,7 +1026,7 @@ public final class ConversationModel {
     }
     func canBranch(_ m: ChatMessage) -> Bool {
         guard let from = branches else { return false }
-        return Branches.can(m, in: messages, running: isRunning, from: from) { seq(of: $0.id) }
+        return Branches.can(m, in: held, running: isRunning, from: from) { seq(of: $0.id) }
     }
     /// A side chat can be begun beside this session, and shown from here.
     var asksBeside: Bool {

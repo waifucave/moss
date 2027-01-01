@@ -823,7 +823,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; r.waiting = nil; return r }
             for id in ["c2", "c3", "c5", "c6"] {
-                conversations[id] = SampleData.sessionMessages(for: "c2").enumerated().map { i, m in var m = m; m.id = "\(id)#\(i * 3 + 1)"; return m }
+                conversations[id] = SampleData.sessionMessages(for: "c2").enumerated().flatMap { i, m -> [ChatMessage] in
+                    var m = m; m.id = "\(id)#\(i * 3 + 1)"
+                    // Its turn begins behind the person's message, as an environment says it.
+                    return m.role == .user ? [m, .quiet(.began, id: "\(id)#\(i * 3 + 2)", at: m.at)] : [m]
+                }
             }
             conversations["c4"] = []
         case .codePlan:

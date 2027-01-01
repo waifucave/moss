@@ -24,14 +24,18 @@ enum Branches {
     /// There is a choice where the session has a branch and its agent copies the conversation up to any answer.
     static func places(_ row: SessionRow, from: BranchesFrom) -> [BranchPlace] { row.branch != nil && from == .answer ? [.folder, .worktree] : [.folder] }
 
-    /// A running turn's own replies aren't finished; an agent that copies its conversation only as it stands goes on from the last one, once
+    /// A new session goes on from the last words of a turn that has ended: the engine refuses every other reply. `messages` is all that is
+    /// held, with the line that says a turn began. An agent that copies its conversation only as it stands goes on from the last reply, once
     /// it is at rest.
     static func can(_ m: ChatMessage, in messages: [ChatMessage], running: Bool, from: BranchesFrom, seq: (ChatMessage) -> Int64?) -> Bool {
-        func said(_ m: ChatMessage) -> Bool { m.role == .agent || m.role == .bot }
-        guard said(m), !m.text.isEmpty, let at = seq(m) else { return false }
+        // (Another agent's report, and the block of one it opened, wear the reply's role and are not its words.)
+        func said(_ m: ChatMessage) -> Bool { (m.role == .agent || m.role == .bot) && m.title == nil && m.opened == nil && !m.text.isEmpty }
+        guard said(m), seq(m) != nil, let place = messages.firstIndex(where: { $0.id == m.id }) else { return false }
         if from == .end { return !running && messages.last(where: said)?.id == m.id }
-        guard running else { return true }
-        return messages.last { $0.role == .user }.flatMap(seq).map { at < $0 } ?? false
+        let after = messages[(place + 1)...]
+        let next = after.firstIndex { $0.quiet == .began }
+        if after[..<(next ?? after.endIndex)].contains(where: said) { return false }
+        return !running || next != nil
     }
 }
 

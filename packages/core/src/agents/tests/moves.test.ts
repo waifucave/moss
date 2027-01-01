@@ -334,7 +334,7 @@ describe("beside a session another environment keeps", () => {
     const as = (device: string) => ({ caller: { kind: "user", client: "ios", device } }) as never;
     const { id: side } = await w.starts["session.sideChat"]!({ id }, as("paired")) as { id: string };
     expect([w.host.get(side)!.sideOf, w.host.get(side)!.level]).toEqual([id, "read-only"]);
-    const said = w.host.history(id).find((r) => r.type === "driver" && r.event["text"] === "Here.")!.seq;
+    const said = w.host.history(id).findLast((r) => r.type === "driver" && r.event["text"] === "Here.")!.seq;
     for (const from of [{}, { seq: said }]) {
       const { id: branch } = await w.starts["session.branch"]!({ id, place: "folder", ...from }, as("paired")) as { id: string };
       expect([w.host.get(branch)!.branchOf, w.host.get(branch)!.sideOf, w.host.get(branch)!.root]).toEqual([id, undefined, w.host.get(id)!.root]);
