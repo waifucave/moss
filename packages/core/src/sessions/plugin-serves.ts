@@ -1,7 +1,8 @@
-// Whether a session has a plugin: one rule for whom a plugin adds to its lists (`session.contacts`), what it may hand in (`conversation.send`) and
+// Whether a session has a plugin: one rule for whom a plugin adds to its lists (`session.contacts`), what it may hand in (`conversation.send`, `note`) and
 // which sessions it hears of (`sessions.names`). The person turns a plugin off for one session, or keeps it to bots or to agents (its scope); its
 // maker may keep it to some agent backends (`onlyBackends`).
 import { topPluginIdOf, type SessionKind } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 
@@ -27,4 +28,10 @@ export function servedSession(host: ServedHost, id: string): ServedSession | und
 export function withoutPlugin(registry: Pick<PluginRegistry, "get">, plugin: string, s: ServedSession): "off" | "not-for" | undefined {
   if (s.off?.some((p) => p === plugin || p === topPluginIdOf(plugin)) === true) return "off";
   return partsServe(registry, plugin, s) ? undefined : "not-for";
+}
+
+/** Refuses what a plugin hands a session that doesn't have it, in one line for its maker. `said`: the session as the plugin named it. */
+export function refuseWithoutPlugin(registry: Pick<PluginRegistry, "get">, plugin: string, s: ServedSession | undefined, said: string): void {
+  const why = s === undefined ? "not-for" : withoutPlugin(registry, plugin, s);
+  if (why !== undefined) throw new ContractError("refused", why === "off" ? `${said} has ${plugin} turned off, so nothing was sent` : `${said} doesn't have ${plugin} (its scope or its onlyBackends leaves it out), so nothing was sent`);
 }

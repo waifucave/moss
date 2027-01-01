@@ -17,17 +17,17 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
   const emitted: unknown[] = [];
   const outputs = new Set<(o: { terminalId: string; data: string; exited?: { code: number | null } }) => void>();
   const subscribers = new Set<(r: unknown) => void>();
-  const viewWatchers = new Set<(v: unknown) => void>(), botWatchers = new Set<(e: unknown) => void>(), pluginWatchers = new Set<(c: RegistryChange) => void>(), gone = new Set<string>();
+  const viewWatchers = new Set<(v: unknown) => void>(), botWatchers = new Set<(e: unknown) => void>(), gateWatchers = new Set<() => void>(), pluginWatchers = new Set<(c: RegistryChange) => void>(), gone = new Set<string>();
   const closed: string[] = [];
   const opened: unknown[] = [];
   const grepped: unknown[] = [];
   // s_1 is a side thread (a bot's, so `conversation.*` reads it), s_2 the bot's main conversation, s_code a code session.
-  const sessions: { id: string; kind: string; bot?: string; title?: string; status?: string; backend?: string; archived?: boolean; private?: true }[] = [{ id: "s_1", kind: "side-thread" }, { id: "s_2", kind: "bot", bot: "luna" }, { id: "s_code", kind: "coding" }], far = { id: "s_far", kind: "coding", computer: "Laptop" };
+  const sessions: { id: string; kind: string; bot?: string; title?: string; status?: string; backend?: string; archived?: boolean; private?: true; updatedAt?: number }[] = [{ id: "s_1", kind: "side-thread" }, { id: "s_2", kind: "bot", bot: "luna" }, { id: "s_code", kind: "coding" }], far = { id: "s_far", kind: "coding", computer: "Laptop" };
   const services: AreaServices = {
     ...(o.whole === undefined ? {} : { whole: o.whole }),
     bots: () => o.running === false ? undefined : ({
       host: {
-        list: () => sessions, get: (id: string) => sessions.find((s) => s.id === id) ?? (id === far.id ? far : undefined), runsElsewhere: (id: string) => id === far.id,
+        list: () => sessions, get: (id: string) => sessions.find((s) => s.id === id) ?? (id === far.id ? far : undefined), runsElsewhere: (id: string) => id === far.id, runsNowHere: (id: string) => id !== far.id && !gone.has(id),
         callerOf: (id: string) => { const bot = sessions.find((s) => s.id === id)?.bot; return bot === undefined ? {} : { bot }; }, pluginsOff: (id: string) => o.off?.[id] ?? [],
         deliver: async (id: string, input: unknown) => (delivered.push({ id, input }), { seq: 1 }),
         history: (_id: string, q: { afterSeq: number; limit: number }) => o.historyThrows ? (() => { throw new Error("the log is unreadable"); })() : (o.records ?? []).filter((r) => (r as { seq: number }).seq > q.afterSeq).slice(0, q.limit),
@@ -38,6 +38,7 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
         onTransient: (_id: string, fn: (e: { type: string }) => void) => { if (o.transientThrows) throw new Error("no transients"); for (const e of o.transients ?? []) fn(e); return () => {}; },
       },
       bots: { has: (id: string) => id === "luna" && !gone.has(id), mainSession: () => "s_2", list: () => [{ id: "luna" }], get: (id: string) => (id === "luna" ? { id: "luna", name: { en: "Luna", ja: "ルナ" } } : undefined), onEvent: (fn: (e: unknown) => void) => (botWatchers.add(fn), () => botWatchers.delete(fn)) },
+      gate: { watch: (fn: () => void) => (gateWatchers.add(fn), () => gateWatchers.delete(fn)) },
     }) as never,
     node: () => ({
       registry: { self: () => ({ name: "Studio" }), list: () => [{ name: "Studio" }], get: (n: string) => (n === "Studio" ? { name: "Studio" } : undefined), watch: () => () => {} },
@@ -72,7 +73,7 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
   const router = createApiRouter({ registry: { get: (id: string) => (id === "tarot" || id === "other" ? record(id, granted) : undefined) }, handlers: [parts.handlers] });
   const call = (path: string, args: unknown[], over: Partial<{ pluginId: string; process: "shared" | "ui"; caller: Caller; session: string }> = {}) =>
     router({ pluginId: over.pluginId ?? "tarot", process: over.process ?? "shared", path, args, caller: over.caller ?? { kind: "plugin", pluginId: "tarot" }, ...(over.session ? { session: over.session } : {}) });
-  return { o, sessions, gone, viewWatchers, botWatchers, pluginWatchers, call, delivered, treeCalls, written, emitted, outputs, subscribers, closed, opened, grepped, forget: parts.forget };
+  return { o, sessions, gone, viewWatchers, botWatchers, gateWatchers, pluginWatchers, call, delivered, treeCalls, written, emitted, outputs, subscribers, closed, opened, grepped, forget: parts.forget };
 }
 
 const failure = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as ContractError);
@@ -137,8 +138,14 @@ describe("the API's areas", () => {
     expect(await failure(w.call("conversation.send", ["s_far", "hi"]))).toMatchObject({ code: "refused", message: expect.stringContaining("lives on Laptop") });
   });
 
-  test("a message for a session or a bot that doesn't have the plugin is refused in a line, whether the person turned it off there or its scope or `onlyBackends` leaves it out", async () => {
-    const why = async (o: Parameters<typeof world>[0], to: string) => { const w = world(o), e = await failure(w.call("conversation.send", [to, "hi"])); return [e?.code, e?.message, w.delivered.length]; };
+  test("a message or a note for a session or a bot that doesn't have the plugin is refused in a line, whether the person turned it off there or its scope or `onlyBackends` leaves it out", async () => {
+    const why = async (o: Parameters<typeof world>[0], to: string) => {
+      const w = world(o), e = await failure(w.call("conversation.send", [to, "hi"])), sent = w.delivered.length;
+      // A note goes by the same rule (to a session by its id; a bot's conversation here is s_2).
+      const note = await failure(w.call("conversation.note", [to === "luna" ? "s_2" : to, { text: "hi" }]));
+      expect([note?.code, note?.message.replace("s_2", "luna"), w.delivered.length - sent]).toEqual([e?.code, e?.message, sent]);
+      return [e?.code, e?.message, sent];
+    };
     expect(await why({ off: { s_code: ["tarot"] } }, "s_code")).toEqual(["refused", "s_code has tarot turned off, so nothing was sent", 0]);
     expect(await why({ off: { s_code: ["other"] } }, "s_code")).toEqual([undefined, undefined, 1]);
     const left = (to: string) => ["refused", `${to} doesn't have tarot (its scope or its onlyBackends leaves it out), so nothing was sent`, 0];
@@ -149,15 +156,18 @@ describe("the API's areas", () => {
     expect(await why({ manifest: { onlyBackends: ["claude-code"] } }, "luna")).toEqual([undefined, undefined, 1]);
   });
 
-  test("`sessions.names`: the sessions that have the plugin, by id, kind, name and state alone; each one that begins or ends is heard once", async () => {
+  test("`sessions.names`: the sessions that have the plugin, by id, kind, name, bot, state and when it was used alone; each one that begins or ends is heard once", async () => {
     const w = world({ granted: ["sessions.names"], off: {} });
-    Object.assign(w.sessions[0]!, { status: "prompting", title: "Read\nthe news", model: "x/y" });
+    for (const [i, v] of w.sessions.entries()) v.updatedAt = 100 + i;
+    Object.assign(w.sessions[0]!, { status: "prompting", bot: "luna", title: "Read\nthe news", model: "x/y" });
     Object.assign(w.sessions[1]!, { status: "idle" });
     Object.assign(w.sessions[2]!, { status: "stopped", title: "Fix the build" });
-    w.sessions.push({ id: "s_secret", kind: "coding", status: "idle", private: true }, { id: "s_kept", kind: "coding", status: "idle", archived: true }, { id: "s_new", kind: "coding", status: "ready" });
+    w.sessions.push({ id: "s_secret", kind: "coding", status: "idle", private: true }, { id: "s_kept", kind: "coding", status: "idle", archived: true, updatedAt: 103 }, { id: "s_new", kind: "agent", bot: "luna", status: "ready", updatedAt: 104 });
     expect(await w.call("sessions.names", [])).toEqual([
-      { id: "s_1", kind: "side-thread", name: "Read the news", state: "working" }, { id: "s_2", kind: "bot", name: "Luna", state: "idle" }, { id: "s_code", kind: "coding", name: "Fix the build", state: "ended" },
-      { id: "s_kept", kind: "coding", state: "ended" }, { id: "s_new", kind: "coding", state: "idle" },
+      { id: "s_1", kind: "side-thread", name: "Read the news", bot: "luna", state: "working", usedAt: 100 }, { id: "s_2", kind: "bot", name: "Luna", bot: "luna", state: "idle", usedAt: 101 },
+      { id: "s_code", kind: "coding", name: "Fix the build", state: "ended", usedAt: 102 }, { id: "s_kept", kind: "coding", state: "ended", usedAt: 103 },
+      // An agent a bot started is somebody of its own.
+      { id: "s_new", kind: "agent", state: "idle", usedAt: 104 },
     ]);
     const news: unknown[] = [], said = () => news.splice(0).map((n) => { const { event, session } = n as { event: string; session: { id: string; state: string } }; return `${event} ${session.id} ${session.state}`; });
     const stop = (await w.call("sessions.watchNames", [(n: unknown) => news.push(n)])) as () => void;
@@ -179,7 +189,7 @@ describe("the API's areas", () => {
     for (const fn of w.pluginWatchers) fn({ type: "plugin", id: "tarot", state: "running" });
     expect(said()).toEqual(["ended s_1 ended", "began s_code idle"]);
     stop();
-    expect([w.viewWatchers.size, w.botWatchers.size, w.pluginWatchers.size]).toEqual([0, 0, 0]);
+    expect([w.viewWatchers.size, w.botWatchers.size, w.gateWatchers.size, w.pluginWatchers.size]).toEqual([0, 0, 0, 0]);
     // It opens none of the reads, and `sessions.read` doesn't open it.
     expect((await failure(w.call("sessions.list", [])))?.message).toContain("sessions.read");
     expect((await failure(world({ granted: ["sessions.read"] }).call("sessions.names", [])))?.message).toContain("sessions.names");

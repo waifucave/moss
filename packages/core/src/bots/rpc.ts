@@ -112,6 +112,8 @@ export interface SessionsMethodsDeps {
   questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled" | "isPlan" | "settlePlan">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
+  /** Refuses what a plugin posts into a session that doesn't have it (`refuseWithoutPlugin`), as `conversation.send` and `note` do. */
+  mayPost?(pluginId: string, session: string): void;
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
    *  it): `session.stageFile` and `session.composerOffers` from a phone's connection are refused unless this says yes. */
   phoneMay?: PhoneMay;
@@ -684,6 +686,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (ctx.caller.kind !== "plugin") throw new MethodError(ERR.INVALID_REQUEST, "session.post is a plugin's (conversation.post)");
       const pluginId = ctx.caller.pluginId;
       reachable(id);
+      deps.mayPost?.(pluginId, id);
       const { seq } = kind === "note"
         ? await host.deliver(id, { from: "note", label: (label ?? pluginId).slice(0, 120), text, by: { kind: "plugin", pluginId } })
         : await host.deliver(id, { from: "plugin", pluginId, text });

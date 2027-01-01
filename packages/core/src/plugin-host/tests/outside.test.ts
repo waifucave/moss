@@ -347,6 +347,27 @@ console.log(JSON.stringify([keep(${JSON.stringify(join(named, "out"))}), keep(${
     expect(["package.js", "optional.js", "typed.ts", "starts.js"].map(ran)).toEqual([["package.js", "dep", ""], ["optional.js", "without", ""], ["typed.ts", "typed", ""], ["starts.js", "started dep", ""]]);
   }, 60_000);
 
+  test("a host half with one line of code starts with nothing in the log but the engine's own line of its start", async () => {
+    const home = temp("cf-out-"), userHome = temp("cf-out-user-"), root = join(home, "plugins", "empty"), lines: string[] = [];
+    plugin(home, "empty", {});
+    writeFileSync(join(root, "host", "index.js"), "export const ping = async () => \"pong\";\n");
+    const broker = new FakeApprovalBroker({ clock: new FakeClock() }), secrets = new MemorySecretStore();
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets, settleMs: 50 });
+    const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, userHome, log: (l) => lines.push(l) });
+    try {
+      const { card } = await opened.registry.installed("empty", "app");
+      const shown = broker.cards().find((c) => c.id === card)!;
+      await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() } }, { role: "app" });
+      await until(() => opened.registry.get("empty")?.state !== "found", "empty OK'd");
+      expect(await ph.host.invoke<string>({ pluginId: "empty", handler: "ping", args: null, caller: USER })).toBe("pong");
+      expect(lines.filter((l) => l.startsWith("[plugin-host own:empty]"))).toEqual([]);
+      expect(lines.some((l) => l.startsWith("[plugin-host] own:empty runs in process "))).toBe(true);
+    } finally {
+      await ph.close();
+      opened.close();
+    }
+  }, 60_000);
+
   test("named: its folder read and its program run outside the fence; not named: refused; the folder dropped, out of its fence", async () => {
     const home = temp("cf-out-");
     const userHome = temp("cf-out-user-");

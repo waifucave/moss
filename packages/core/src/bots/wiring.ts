@@ -48,6 +48,7 @@ import { WebhookIngress, type WebhookIngressOptions } from "../routines/webhooks
 import { readUiSettings } from "../plugin-host/ui-settings";
 import { workshopToolDefs, type PluginWorkshop } from "../registry/workshop";
 import type { PluginContacts } from "../sessions/plugin-contacts";
+import { refuseWithoutPlugin, servedSession } from "../sessions/plugin-serves";
 import { appScreenshotToolDef, type AppScreenshotDeps } from "./app-screenshot";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -723,6 +724,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         questions,
         ...(o.connectorTasks === undefined ? {} : { connectorQuestion: (session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }) => o.connectorTasks!.answer(session, callId, given) }),
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
+        mayPost: (pluginId: string, session: string) => refuseWithoutPlugin(o.registry, pluginId, servedSession(host, session), session),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
         ...(deps.there === undefined ? {} : { there: deps.there }), ...(deps.sentThere === undefined ? {} : { sentThere: deps.sentThere }),

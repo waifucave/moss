@@ -220,7 +220,7 @@ describe.skipIf(process.platform === "win32")("Letters, a plugin that keeps an i
 
       // It knows which sessions there are, by name alone, and hears one begin and end. One the person turned it off for is over for it, and is sent nothing.
       const heard = () => readFileSync(join(letters, "sessions.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { now?: unknown[]; event?: string; session?: { id: string } });
-      expect(heard()[0]!.now).toEqual(expect.arrayContaining([{ id: alpha, kind: "bot", name: "Alpha", state: "idle" }, { id: work, kind: "coding", name: "Work", state: "idle" }]));
+      expect(heard()[0]!.now).toEqual(expect.arrayContaining([{ id: alpha, kind: "bot", name: "Alpha", bot: "alpha", state: "idle", usedAt: expect.any(Number) }, { id: work, kind: "coding", name: "Work", state: "idle", usedAt: expect.any(Number) }]));
       const extra = "c_extra001";
       b.host.open({ id: extra, kind: "coding", computer: "Studio", title: "Extra" }, new FakeSessionDriver());
       const news = (id: string) => heard().filter((n) => n.session?.id === id).map((n) => n.event);

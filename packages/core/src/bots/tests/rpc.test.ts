@@ -267,6 +267,13 @@ describe("the sessions area's methods", () => {
     // Both are the bot's to read, who says what matters of them itself (the owner, 2026-12-27).
     expect(events.filter((e) => e.type === "note" || e.type === "plugin_message")).toEqual([]);
     expect((await fails(M.sessionPost, { id: "b_alpha", kind: "note", text: "x" }, theUser)).code).toBe(ERR.INVALID_REQUEST);
+    // A session the person turned the plugin off for takes neither.
+    const off = (aPlugin as { pluginId: string }).pluginId;
+    b.host.open({ id: "c_off00001", kind: "coding", computer: "Studio", title: "Work" }, new FakeSessionDriver());
+    b.host.setOwn("c_off00001", { plugin: { id: off, on: false } });
+    const post = b.side.methods({ localDevice: "studio" })[M.sessionPost.name]!;
+    for (const kind of ["note", "message"] as const) await expect((async () => post({ id: "c_off00001", kind, text: "x" }, { caller: aPlugin }))()).rejects.toThrow(`c_off00001 has ${off} turned off, so nothing was sent`);
+    expect(b.host.history("c_off00001").filter((r) => r.type === "input")).toEqual([]);
     await b.shutdown();
   });
 
