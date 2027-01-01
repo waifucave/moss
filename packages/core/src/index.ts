@@ -66,6 +66,7 @@ export { waitAtGate, windowsMarks } from "./fence/win-marks";
 export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";
+export { runOneCopy, oneCopyPipe, ONE_COPY_USAGE } from "./update/one-copy";
 export { ENGINE_BUILD } from "./engine-build";
 export { runErase, ERASE_USAGE } from "./deletion/erase-command";
 export { dropMossOsItems } from "./deletion/erase-home";
