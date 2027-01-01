@@ -1832,7 +1832,7 @@ class CoreEngineClient(
         val calledAt = System.currentTimeMillis()
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
         val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null, request.chat)
-        ReadBack.afterUncertain(
+        ReadBack.starting(
             { if (request.worktree != null) {
                 try { calls.startWorktree(request) } catch (e: EngineRpcError) { throw EnvironmentRefused(visibleText(e.words, true)) }
             } else (request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start)).let { m -> m.note?.let { throw StartedElsewhere(m.session, visibleText(it, true)) } ?: m.session } },
@@ -1840,17 +1840,9 @@ class CoreEngineClient(
         ) { ReadBack.startedSession(before, c.sessions().map(Typed::session), request, calledAt) }
             .also { synchronized(this) { sessionKinds[it] = "coding" } }
     } catch (e: CoreException.Rpc) {
-        val w = e.computersWords.lowercase()
-        throw when {
-            "not installed" in w || "isn't installed" in w -> StartException(StartError.notInstalled)
-            // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
-            treeName != null && request.computer != treeName && w.isNotBlank() -> EnvironmentRefused(e.computersWords)
-            "install" in w -> StartException(StartError.notInstalled)
-            // Only an environment older than chats asks for a folder here; every other no is told in its own way below.
-            request.chat -> if (e.code == -32602L) StartException(StartError.folderRefused) else e
-            "folder" in w || "fence" in w || "home" in w || "root" in w -> StartException(StartError.folderRefused)
-            else -> e
-        }
+        if (e.code != -32603L && e.code != -32700L && e.computersWords.isNotBlank())
+            throw EnvironmentRefused(visibleText(e.computersWords, true))
+        throw e
     } }
 
     // The composer

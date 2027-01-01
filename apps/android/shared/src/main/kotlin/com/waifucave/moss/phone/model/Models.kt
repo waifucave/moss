@@ -841,6 +841,7 @@ enum class StartError {
     notInstalled,
 }
 class StartException(val error: StartError) : Exception(error.name)
+class StartUnconfirmed : Exception()
 /** An environment said why it didn't do it, in words for the person. */
 class EnvironmentRefused(val words: String) : Exception(words) {
     companion object { const val ARCHIVED_SESSION = "This session is archived. Restore it first." }

@@ -95,10 +95,15 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     /** Gives the new one its level, before its first words go. False: it is there without it, and `errorText` says so. */
     suspend fun applyLevel(id: String): Boolean {
         val level = permission ?: return true
+        var why: String? = null
         val applied = try { !client.setSessionLevel(id, level.id, level.needsConfirmation).appliesWhenTurnEnds }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+            catch (e: CancellationException) { throw e }
+            catch (e: EnvironmentRefused) { why = e.words; false }
+            catch (e: com.waifucave.moss.phone.client.LevelNotOffered) { why = phoneText(PermissionLevel.UPDATE_LINE); false }
+            catch (_: Exception) { false }
         if (applied) permission = null
-        else errorText = "The ${if (chat) "chat" else "session"} was created but the level couldn’t be applied. Your message hasn’t been sent."
+        else errorText = why?.let { it + " " + phoneText("The session was created, but its permission mode couldn’t be set. Your message wasn’t sent.") }
+            ?: "The ${if (chat) "chat" else "session"} was created but the level couldn’t be applied. Your message hasn’t been sent."
         return applied
     }
     /** The person goes on without the level, or without sending. */
@@ -227,9 +232,15 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
                 projectName = if (creatingProject) projectName.trim() else null, chat = chat, worktree = worktree.takeUnless { chat }))
             errorText = null
             return id
+        } catch (e: StartUnconfirmed) {
+            errorText = when {
+                creatingProject -> phoneText("Your environment didn't answer, so the project may have started. Check Projects before trying again.")
+                chat -> phoneText("Your environment didn't answer, so the chat may have started. Check your chats before trying again.")
+                else -> phoneText("Your environment didn't answer, so the session may have started. Check your sessions before trying again.")
+            }
         } catch (e: StartException) {
             errorText = when (e.error) {
-                StartError.folderRefused -> if (chat) "Update MOSS on your environment to begin a chat from here." else "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
+                StartError.folderRefused -> if (chat) phoneText("That didn't work.") else "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
                 StartError.notInstalled -> "That agent isn't installed on $place."
             }
         } catch (e: EnvironmentRefused) { errorText = e.words

@@ -73,6 +73,24 @@ class ChatRowsTest {
         assertTrue(m.chat); assertFalse(places.chatLast)
     }
 
+    @Test fun aChatStartWithoutAnAnswerAndARefusedLevelKeepTheFirstWords() = runTest {
+        val engine = FakeEngineClient(FakeEngineClient.Scenario.chats)
+        val client = object : EngineClient by engine {
+            override suspend fun startSession(request: StartRequest): String = throw StartUnconfirmed()
+            override suspend fun setSessionLevel(session: String, level: String, confirmed: Boolean): LevelChange =
+                throw EnvironmentRefused("That level is unavailable.")
+        }
+        val m = NewSessionModel(client, "Studio", places = MemoryBarStore(chatLast = true))
+        m.load()
+        m.prompt = "Read the notes"
+        assertNull(m.start())
+        assertTrue(m.errorText.orEmpty().contains("chat may have started"))
+        m.permission = PermissionLevel.Ask
+        assertFalse(m.applyLevel("c2"))
+        assertTrue(m.errorText.orEmpty().contains("That level is unavailable."))
+        assertEquals("Read the notes", m.prompt)
+    }
+
     @Test fun theLevelIsGivenBeforeTheFirstWordsGo() = runTest {
         val c = FakeEngineClient(FakeEngineClient.Scenario.chats)
         val m = NewSessionModel(c, "Studio", places = MemoryBarStore(chatLast = true))

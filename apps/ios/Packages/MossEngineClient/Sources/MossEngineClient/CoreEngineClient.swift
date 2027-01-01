@@ -2623,10 +2623,9 @@ public actor CoreEngineClient: EngineClient {
         let before: Set<String>? = (try? await c.sessions()).map { Set($0.map(\.id)) }
         let at = now()
         do { return try await c.startSession(r) } catch LinkError.rpc(let code, let words, let data) {
-            if words.localizedCaseInsensitiveContains("not installed") { throw StartError.notInstalled }
-            // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
-            if let here = computer?.name, r.computer != here, !words.isEmpty { throw EnvironmentRefused(words: words) }
-            if code == -32602 { throw StartError.folderRefused }
+            // The same code covers different fields. A refusal of a model or effort says nothing about folders.
+            if code != -32603, code != -32700, !words.isEmpty { throw EnvironmentRefused(words: words) }
+            if code == -32602, !r.chat { throw StartError.folderRefused }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
         } catch LinkError.timeout {
             // It may have reached the computer: read back by folder, agent and time before anything else is started. With no

@@ -313,8 +313,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions { BackendOptions(backend: backend, models: []) }
     func recentStart() async throws -> RecentStart { RecentStart() }
     var startTimesOut = false, starts = 0
+    var startRefusal: LinkError?
     func startSession(_ request: StartRequest) async throws -> String {
         lock.withLock { starts += 1 }
+        if let startRefusal { throw startRefusal }
         if startTimesOut { throw LinkError.timeout("no answer") }
         return "c1"
     }
@@ -1482,6 +1484,17 @@ final class ClientTests: XCTestCase {
         let made = try await [first.id, second.id]
         XCTAssertEqual(made, ["gamma", "gamma"])
         XCTAssertEqual(conn.creates, 1, "one make only")
+    }
+
+    func testARefusedChatStartSaysWhichChoiceWasRefused() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let request = StartRequest(backend: "moss-code", computer: "Studio", root: "", chat: true)
+        for code: Int64 in [-32602, -32001] {
+            conn.startRefusal = .rpc(code: code, words: "Choose an available model.", dataJSON: nil)
+            do { _ = try await c.startSession(request); XCTFail("the choice was refused") }
+            catch let refusal as EnvironmentRefused { XCTAssertEqual(refusal.words, "Choose an available model.") }
+        }
     }
 
     func testASecondStartWhileTheFirstStillLooksEndsWellToo() async throws {
