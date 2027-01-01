@@ -12,7 +12,7 @@ import { filesApiRoutes } from "../../src/computers/api";
 import { grantFiles, PluginGrants } from "../../src/fence/plugin-grants";
 import { inUseSaid, InUse, whileHeld, type HeldIo } from "../../src/files-pieced/held";
 import { PiecedWrites } from "../../src/files-pieced/pieced";
-import { renameRetryDelays } from "../../src/platform/rename-retry";
+import { isTransientRenameError, renameRetryDelays } from "../../src/platform/rename-retry";
 import { LocalHolder } from "../../src/tree/holder";
 import type { CoreTree } from "../../src/tree/tree";
 import { holdOpen } from "./held-open";
@@ -136,6 +136,13 @@ describe("a save over a picked file that is open elsewhere (the system's answers
     expect((inUseSaid(new InUse("EBUSY", [], false, undefined), "a.txt", "Studio") as Error).message).toContain("a.txt is open in another program on Studio");
   });
 
+  test("the system's error ends with the wait: what is said of a file in use is no error that a caller waits for again", async () => {
+    const io: Partial<HeldIo> = { platform: "win32", waits: [1], look: async () => {}, holders: () => [{ pid: 4242, text: "EXCEL.EXE (pid 4242)" }], pause: async () => {}, log: () => {} };
+    const e = await whileHeld("/x/a.txt", async () => { throw fault("EPERM"); }, { doing: "writing", io }).catch((r: unknown) => r);
+    expect(e).toBeInstanceOf(InUse);
+    expect([isTransientRenameError(e), (e as InUse).errno]).toEqual([false, "EPERM"]);
+  });
+
   test("elsewhere than on Windows these codes are about rights: refused at once, nobody asked", async () => {
     const s = system("EPERM", () => true, { look: "EBUSY" });
     const p = picked({ ...s.io, platform: "linux" });
@@ -184,8 +191,9 @@ describe("a save over a file a second process has open (Windows' own answers)", 
     expect((await p.save("NEW"))?.message).toBe("Key-list.xlsx is read-only on Studio, so it wasn't written over. Save it under another name.");
     chmodSync(p.file, 0o666);
     // The file, and what its folder allows on the files in it: both are needed for Windows to refuse the replacing.
-    const dir = join(p.home, "Documents"), me = `*${spawnSync("whoami", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }).stdout.trim().split(",").at(-1)!.replaceAll('"', "")}`;
-    const acl = (...a: string[]) => { const r = spawnSync("icacls", a, { encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stdout + r.stderr); };
+    const sys = (name: string) => join(process.env.SystemRoot ?? "C:\\Windows", "System32", name);
+    const dir = join(p.home, "Documents"), me = `*${spawnSync(sys("whoami.exe"), ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" }).stdout.trim().split(",").at(-1)!.replaceAll('"', "")}`;
+    const acl = (...a: string[]) => { const r = spawnSync(sys("icacls.exe"), a, { encoding: "utf8" }); if (r.status !== 0) throw new Error(r.stdout + r.stderr); };
     acl(p.file, "/deny", `${me}:(W,D)`);
     acl(dir, "/deny", `${me}:(DC)`);
     try {

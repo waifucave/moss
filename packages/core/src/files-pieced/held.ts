@@ -39,8 +39,9 @@ export const heldIo: HeldIo = {
 
 /** The file stayed open for the whole wait. `programs` has every other program Windows named (none: it named nobody); `own`: MOSS alone has it open. */
 export class InUse extends Error {
-  constructor(readonly code: string, readonly programs: readonly FileHolder[], readonly own: boolean, cause: unknown) {
-    super(`the file is open (${code}): ${own ? "this engine" : holdersText(programs)}`, { cause });
+  /** `errno`: what the system answered. (Not `code`: this is no system's error any more, and nothing tries the step again for it.) */
+  constructor(readonly errno: string, readonly programs: readonly FileHolder[], readonly own: boolean, cause: unknown) {
+    super(`the file is open (${errno}): ${own ? "this engine" : holdersText(programs)}`, { cause });
     this.name = "InUse";
   }
 }
@@ -100,7 +101,7 @@ export async function whileHeld<T>(path: string, step: () => Promise<T>, o: Held
 /** An `InUse` in the person's words, for the file `name` on `computer`; any other error as it is. */
 export function inUseSaid(e: unknown, name: string, computer: string): unknown {
   if (!(e instanceof InUse)) return e;
-  const detail = { reason: "in-use", computer, errno: e.code };
+  const detail = { reason: "in-use", computer, errno: e.errno };
   if (e.own) return new ContractError("refused", `${name} is still being read by MOSS on ${computer}, so it wasn't saved. Save again in a moment.`, detail);
   const by = [...new Set(e.programs.map((h) => h.name ?? h.text))].join(", ");
   return new ContractError("refused", by === ""

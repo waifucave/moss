@@ -338,7 +338,7 @@ const NEVER: AnswerLedger = { claim: () => false };
 /** A file that stayed open elsewhere for the whole wait, as the tree says it of the path `shown`; any other error as it is. */
 function inUseError(e: unknown, shown: string): unknown {
   if (!(e instanceof InUse)) return e;
-  const errno = e.code;
+  const { errno } = e;
   // This engine itself (a read of the file still running here): there is no other program for the person to close.
   if (e.own) return new ContractError("refused", `${shown} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment`, { errno });
   if (e.programs.length === 0) return new ContractError("refused", `${shown} is open in another program in this environment, so it can't be replaced now; close it there and try again`, { errno });
