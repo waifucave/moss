@@ -168,7 +168,7 @@ final class PressesCodeUITests: XCTestCase {
         it.says("It is writing its last files.")
         it.press("Stop clone")
         let over = it.app.buttons["Stop clone"].waitForNonExistence(timeout: 15)
-        XCTAssertTrue(over, "on screen: " + (it.app.staticTexts.allElementsBoundByIndex.suffix(12) + it.app.buttons.allElementsBoundByIndex.suffix(8)).map(\.label).joined(separator: " | "))
+        XCTAssertTrue(over, over ? "" : "it stands at \(it.app.buttons["Stop clone"].frame), the search field at \(it.app.searchFields.firstMatch.frame), on screen: " + it.app.staticTexts.allElementsBoundByIndex.suffix(12).map(\.label).joined(separator: " | "))
         XCTAssertTrue(shop.waitForExistence(timeout: 15))
     }
 
