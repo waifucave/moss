@@ -2,7 +2,7 @@
 
 # Winter relay infrastructure (SP2b Task 6)
 
-Two Oracle Always-Free `iroh-relay` VMs in Frankfurt (`relay-1`/`relay-2.yanlinglabs.com`), the
+Two Oracle Always-Free `iroh-relay` VMs in Frankfurt (`relay-1`/`relay-2` under the domain in `RELAY_ZONE`), the
 production signed relay config the app bundles, and the tooling to provision/verify/bench/upgrade
 them. Everything here is designed to run at **$0** within Oracle's Always-Free tier limits
 (`VM.Standard.E2.1.Micro` x2, one VCN, Always-Free egress).
@@ -20,7 +20,7 @@ them. Everything here is designed to run at **$0** within Oracle's Always-Free t
   `/^[0-9a-f]+$/i.test(raw) && raw.length % 2 === 0 ? Buffer.from(raw, "hex").toString("utf8") : raw`.
 
 - **Cloudflare API token** in the login Keychain, service `com.norma.cf`, account `api-token`
-  (DNS-edit scope on zone `yanlinglabs.com`). **Not present as of this task's run** — `provision.ts`
+  (DNS-edit scope on the zone in `RELAY_ZONE`). **Not present as of this task's run** — `provision.ts`
   reads it lazily (only right before the DNS step) and throws a clean, actionable error if it's
   missing; add it with `security add-generic-password -s com.norma.cf -a api-token -w <token>`.
 
@@ -136,10 +136,10 @@ changes needed, just re-run once Oracle's provisioning catches up):
 3. Forced-relay E2E, both directions:
    ```sh
    WINTER_RELAY_E2E=1 swift test --filter IrohRelayE2ETests   # relay-1 (default)
-   WINTER_RELAY_E2E=1 WINTER_RELAY_E2E_URL="https://relay-2.yanlinglabs.com./" swift test --filter IrohRelayE2ETests
+   WINTER_RELAY_E2E=1 WINTER_RELAY_E2E_URL="https://relay-2.example.com./" swift test --filter IrohRelayE2ETests
    ```
    Paste both runs' results below once executed.
-4. `bun infra/relay/bench.ts --url https://relay-1.yanlinglabs.com./ --ssh-host ubuntu@relay-1.yanlinglabs.com`
+4. `bun infra/relay/bench.ts --url https://relay-1.example.com./ --ssh-host ubuntu@relay-1.example.com`
    (and again for relay-2) — paste results below.
 5. Execute `upgrade-drill.md` once against `norma-relay-2` (same-version reinstall counts).
 

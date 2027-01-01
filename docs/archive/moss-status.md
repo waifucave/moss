@@ -212,7 +212,7 @@ Rulings R1–R14, from the controller's cross-lane relays (final unless the owne
 
 ## Questions for the owner
 1. **G, Alpha's assets (spec §14.2 item 26):** the real Live2D model, the portrait and their licence. The PRs ship placeholders made by code.
-2. **A-M2, the MCP OAuth client document (outward-facing):** MOSS needs its own client document on a waifucave host instead of the previous app's, on `yanlinglabs.com`. Ask when A-M2 starts.
+2. **A-M2, the MCP OAuth client document (outward-facing):** MOSS needs its own client document on a waifucave host instead of the previous app's, on the older organisation's domain. Ask when A-M2 starts.
 3. **Next batch, from lane M's packaging:** a project email for the deb and rpm Maintainer field (`waifucave` for now), and whether the Homebrew cask's `zap` removes `~/.moss` (the bots, history and keys). The recommendation is no, and that's the current default.
 4. **Next batch:** whether user-facing strings may say "Live2D", a trademark. The interim choice is a neutral label such as "2D model", with "Live2D Cubism" only where it names the file format.
 5. **A live-gate addition:** `verify:runtime-state`'s negative leg on a Mac with SIP on, since CI's runners have SIP off.
@@ -236,7 +236,7 @@ Answered since: J's mounts (items 88 and 89); L's edit 1 and the patched Electro
 * For lanes C and M (from H's review): the link sidecar is a second executable that holds the device key, so it needs the fence and secret hiding (S8) and signing and notarisation.
 * For lane D (from I): the forwarder's pull model (`next`, `ack`, `drop`), the routine key passed to `register`, `receivedAt` for missed runs, and dropping repeats by delivery `id`.
 * For lane H (from I): account tokens signed ES256 or EdDSA, checked against a JWKS (`iss`, `aud`, `sub`, `dev`, `iat`, `exp`). Revoking a device also calls the forwarder's and push's device DELETEs.
-* For lane I (from C0's review): the iOS kit tag's `Package.swift` still downloads the Iroh xcframework from the old `yanlingLabs` repo's releases, relying on GitHub's redirect. Fix it at the next kit tag.
+* For lane I (from C0's review): the iOS kit tag's `Package.swift` still downloads the Iroh xcframework from the old repository's releases, relying on GitHub's redirect. Fix it at the next kit tag.
 * For lane M (from L's review): Task Scheduler XML, launchd `ThrottleInterval`, `SMAppService`, the AppArmor profile and the server package's dependencies.
 * For lanes E and C (from L): the Windows logon task must run `moss-core supervise`, because Task Scheduler never restarted a crashed daemon. The pair's details are in §5 of the S7 report.
 * For lanes B, E and G: the avatar's speech feed. G sends the frame shape; B pins it in the `avatar` spot; E checks it crosses layers.

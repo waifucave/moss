@@ -27,8 +27,8 @@ phone/Mac mid-pairing over the untouched relay is unaffected the whole time.
    directly -- a partial `scp` mid-write must never be what `systemctl restart` picks up):
 
    ```sh
-   scp /tmp/iroh-relay-new.tar.gz ubuntu@relay-2.yanlinglabs.com:/tmp/
-   ssh ubuntu@relay-2.yanlinglabs.com
+   scp /tmp/iroh-relay-new.tar.gz ubuntu@relay-2.example.com:/tmp/
+   ssh ubuntu@relay-2.example.com
    tar xzf /tmp/iroh-relay-new.tar.gz -C /tmp
    sha256sum /tmp/iroh-relay   # compare against the value from step 1
    sudo mv /usr/local/bin/iroh-relay /usr/local/bin/iroh-relay.prev   # rollback copy
@@ -47,7 +47,7 @@ phone/Mac mid-pairing over the untouched relay is unaffected the whole time.
 4. **Health-check** from your Mac:
 
    ```sh
-   bun infra/relay/health-check.ts relay-2.yanlinglabs.com
+   bun infra/relay/health-check.ts relay-2.example.com
    ```
 
 5. **Rollback** (only if step 4 fails): the pre-swap binary is still at
@@ -77,10 +77,10 @@ version bump is required for the drill itself) and paste the real, timestamped t
 ```
 $ date -u
 <pending>
-$ ssh ubuntu@relay-2.yanlinglabs.com sha256sum /usr/local/bin/iroh-relay
+$ ssh ubuntu@relay-2.example.com sha256sum /usr/local/bin/iroh-relay
 <pending>
 $ sudo systemctl stop iroh-relay && sudo systemctl start iroh-relay
 <pending>
-$ bun infra/relay/health-check.ts relay-2.yanlinglabs.com
+$ bun infra/relay/health-check.ts relay-2.example.com
 <pending>
 ```

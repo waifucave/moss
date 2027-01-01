@@ -2,7 +2,7 @@
 // MOSS leg.
 //
 // WHY A PATH IS ALWAYS PASSED. The SDK's own `resolveRuntimeExecutable` falls back to the
-// platform package `@yanlinglabs/winter-agent-sdk-darwin-arm64`, which is `private` and NOT on npm
+// platform package `winter-agent-sdk-darwin-arm64`, which is `private` and NOT on npm
 // (`bun install` skips it with a 404 warning — Task 1's install output). And even if it were
 // published, a compiled `$bunfs` daemon cannot `createRequire` its way to a file that only exists
 // in a real `node_modules`. So the host ALWAYS passes `Options.pathToClaudeCodeExecutable`, and
@@ -14,7 +14,7 @@
 // rather than dropping `winter` next to `moss-core` itself.
 //
 // P9a-9: the ladder gains a FIFTH, LAST rung — the installed npm platform package
-// (`@yanlinglabs/winter-agent-sdk-darwin-arm64`, published starting with the v0.0.5 tag; see
+// (`winter-agent-sdk-darwin-arm64`, published starting with the v0.0.5 tag; see
 // `resolvePlatformPackageWinter` below) — after `<home>/runtimes/bin/winter`. A dev daemon that
 // has simply run `bun install` on darwin-arm64 now needs no `dist/winter` at all; the signed
 // `dist/winter` (`build:winter --sign`) stays the STABLE-identity option for anyone who wants a
@@ -24,7 +24,7 @@
 // P9a fix wave, C1: the platform package arrives as an OPTIONAL DEPENDENCY OF THE WRAPPER
 // (`@waifucave/clover-agent-sdk`), not as a dependency of `packages/core` itself. Bun's isolated
 // linker nests such a package under the WRAPPER's own store entry
-// (`node_modules/.bun/@yanlinglabs+clover-sdk@<ver>/node_modules/@yanlinglabs/<platform-pkg>`)
+// (`node_modules/.bun/<wrapper>@<ver>/node_modules/<platform-pkg>`)
 // and links it only into the wrapper's own `node_modules` — never hoisted to `packages/core`'s own
 // `node_modules`, never to the workspace root. A single `createRequire(import.meta.url).resolve(...)`
 // rooted at THIS module walks straight past it (measured the same way on the retired official
@@ -92,10 +92,10 @@ export class WinterExecutableUnavailable extends Error {
   constructor(readonly tried: string[], opts?: { triedPlatformPackage?: boolean; detail?: string }) {
     super(
       `winter runtime executable not found (tried: ${tried.join(", ") || "nothing configured"}` +
-        `${opts?.triedPlatformPackage ? ", nor the installed platform package (@yanlinglabs/winter-agent-sdk-darwin-arm64)" : ""})` +
+        `${opts?.triedPlatformPackage ? `, nor the installed platform package (${MOSS_PLATFORM_PACKAGE})` : ""})` +
         `${opts?.detail ? `: ${opts.detail}` : ""}; ` +
         `set settings.runtimes.winterExecutable or MOSS_RUNTIME_EXECUTABLE, run \`bun run build:winter\`, or install the optional ` +
-        `@yanlinglabs/winter-agent-sdk-darwin-arm64 platform package (\`bun install\`)`,
+        `${MOSS_PLATFORM_PACKAGE} platform package (\`bun install\`)`,
     );
     this.name = "WinterExecutableUnavailable";
   }

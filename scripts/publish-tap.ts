@@ -57,11 +57,11 @@ export function caskProblems(repoPath: string, text: string, version: string): s
 const TEMPLATE_SLOT_RE = /\{\{[a-z0-9_]+\}\}/;
 
 /** Fix wave M3 (whole-branch review, Major): the first still-unfilled template slot in `content`,
- *  or `undefined` once every slot has been replaced. `packaging/norma-deprecated.rb` ships in this
- *  repo with `{{version}}`/`{{sha256}}` literally in place — a `--dry-run` or `--publish` before the
- *  controller hand-fills them must never treat that text as ready-to-ship cask content. */
+ *  or `undefined` once every slot has been replaced. A cask with
+ *  `{{version}}`/`{{sha256}}` still in place is not finished — a `--dry-run` or `--publish` before they
+ *  are filled must never treat that text as ready-to-ship cask content. */
 export function findUnfilledTemplateSlot(content: string): string | undefined {
-  // Ruby comment lines are skipped: packaging/norma-deprecated.rb's own header comments SPELL the
+  // Ruby comment lines are skipped: a cask's own header comments may SPELL the
   // slot names (`{{version}}`, `{{sha256}}`, "no `{{token}}`-substitution pass") as instructions to
   // the controller — only a placeholder in a live stanza is an unfilled slot (found at the first
   // real --publish, 2026-09-13: the filled template was refused on its comments alone).

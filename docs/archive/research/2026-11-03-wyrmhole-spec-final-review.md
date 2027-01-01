@@ -283,7 +283,7 @@ What follows is not placed anywhere:
 8. **Installed Claude-format plugins** (`<name>@<marketplace>`, `docs/claude/runtime-home.md`). Place them at "skills and agents are wrapped as plugins": unpack them, or keep them off until Claude-format plugins return.
 9. **The hardware broker:** the battery charge limit through the app's XPC helper (`packages/core/src/peripheral/`). Place it at "Later, as plugins: the phone's computer-use mirror", or retire it.
 10. **Internal job roles** (`reviewer.model`, `titles.model`, `pins.dream`, `pins.cleaner`). Place them at "the safety reviewer behind" (B8).
-11. **The provider conformance suite** (`@yanlinglabs/winter-provider-conformance`). Place it at "prints a folder's class, contributions", as the test kit for model plugins.
+11. **The provider conformance suite** (`winter-provider-conformance`). Place it at "prints a folder's class, contributions", as the test kit for model plugins.
 12. **Smaller features:**
     - the subagent stall watchdog (§9.3)
     - switching model mid-session (§6.3)

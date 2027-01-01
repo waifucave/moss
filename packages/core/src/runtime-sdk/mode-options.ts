@@ -599,7 +599,7 @@ export function controlPlaneDenyRules(home: string): string[] {
   // root and claude points the model at its own large tool outputs there, so only the generated config
   // files and `backups/` are read-denied (`readTargets` below), as for a run folder. As of 10b the prefix
   // is IMPORTED from the router's own
-  // `RESUME_STAGING_PREFIX` (`@yanlinglabs/winter-runtime-sdk`, exported since 0.0.4) rather than
+  // `RESUME_STAGING_PREFIX` (`winter-runtime-sdk`, exported since 0.0.4) rather than
   // hand-rolled here — this is the same literal `isResumeStagingRoot`/`resumeStagingRoot` build
   // staging roots FROM, so a future rename on the router's side fails this rule at compile/test time
   // instead of silently drifting. `runtime-state/recovery.ts`'s step 8 scan still repeats its OWN

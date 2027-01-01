@@ -14,7 +14,7 @@ import { buildPwdCaptureScript } from "../../../../../winter-agent-sdk/packages/
 import { buildHostSandboxRunInputs } from "../../../../../winter-agent-sdk/packages/runtime/src/tools/sandbox-run-inputs";
 import { applyMandatoryFloorToSpawnOptions } from "../../../../../winter-agent-sdk/packages/sdk/src/mandatory-floor";
 import { HOST_CODE_PROCESS_SUBTYPES as ops,type HostCodeProcessStartReply,type HostCodeProcessPollReply } from "../../../../../winter-agent-sdk/packages/sdk/src/host-code-process";
-import type { Options,SpawnClaudeCodeProcess } from "@yanlinglabs/winter-agent-sdk";
+import type { Options,SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 
 const bundle=process.argv[2];assert(bundle?.startsWith("/"),"explicit output-only fixture bundle required");
 const constructorMode=process.argv[3]==="--constructor";
@@ -43,7 +43,7 @@ if(constructorMode){
   const {mock}=await import("bun:test");
   // Bun's package resolution may use its canonical cache module identity;
   // patch the exact ESM path Core resolves, not Node's distinct cache alias.
-  const clientPath=resolvePackage("@yanlinglabs/winter-agent-sdk"),serverPath=resolvePackage("@yanlinglabs/winter-agent-runtime");
+  const clientPath=resolvePackage("@waifucave/clover-agent-sdk"),serverPath=resolvePackage("@waifucave/clover-agent-runtime");
   // Capture base exports through a separate fixture module identity before
   // Core's canonical bindings load. Adding exports to an already loaded ESM
   // namespace does not make those capabilities available to its consumers.
@@ -56,7 +56,7 @@ const {registerHostStorageFences}=await import("../../../../packages/core/src/ru
 const unregister=registerHostStorageFences(home,{coordinationDir:coord,coworkStorageActive:true});
 if(constructorMode){
   const {createWinterRuntimeSdk}=await import("../../../../packages/core/src/runtime-sdk/create");
-  const {createInMemoryRuntimeDirectoryStore}=await import(resolvePackage("@yanlinglabs/winter-runtime-sdk"));
+  const {createInMemoryRuntimeDirectoryStore}=await import("../../../../packages/core/src/runtime-sdk/host/seams/directory-store");
   const {FileSecretStore}=await import("../../../../packages/core/src/auth/secret-store");
   runtimeHandle=await createWinterRuntimeSdk({home,settings:()=>null,secrets:new FileSecretStore(join(root,"test-secrets")),directoryStore:createInMemoryRuntimeDirectoryStore(),capabilities:[],hostOutputTransportFactory:factory});
 }

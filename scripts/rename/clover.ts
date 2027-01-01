@@ -79,8 +79,6 @@ export const CLOVER_EXEMPT_PATHS: readonly string[] = [
   // round-trip tests assert byte for byte (`RoundTripTests.swift`).
   "packages/protocol/generated/",
   "packages/protocol/scripts/generate.ts",
-  // The deprecated Norma cask points Norma's users at Winter.
-  "packaging/norma-deprecated.rb",
   // D-M3: carrying Winter's routines and `_assistant` memories over to Alpha (spec §12); Winter is what it reads.
   "packages/core/src/routines/migrate-winter.ts",
   "packages/core/src/routines/tests/migrate-winter.test.ts",
@@ -102,8 +100,8 @@ export const CLOVER_ALLOWLIST: readonly AllowlistEntry[] = [
   // ── The agent SDK: renamed to `@waifucave/clover-*` in A-M1; what is left is Winter's own ──────────
   {
     id: "sdk-packages",
-    regex: /@yanlinglabs\\?[/+]winter-(?:agent-sdk-darwin-[a-z0-9]+|runtime-sdk|for-chrome)(?![a-z0-9-])(?:@[0-9][0-9a-z.+-]*)?|(?<=["'])winter-agent-sdk(?=["'])|\bwinter-agent-sdk-darwin-[a-z0-9]+\b/g,
-    why: "Winter's own npm packages, which stay Winter's: the coding agent binary core installs (`@yanlinglabs/winter-agent-sdk-darwin-arm64`, lane K's), the archived router, and Winter for Chrome's package. The SDK itself is `@waifucave/clover-*` since A-M1: CLOVER_EXPLICIT_TOKEN_MAP renames its imports",
+    regex: /@yanlinglabs\\?[/+]winter-(?:agent-sdk-darwin-[a-z0-9]+|runtime-sdk)(?![a-z0-9-])(?:@[0-9][0-9a-z.+-]*)?|(?<=["'])winter-agent-sdk(?=["'])|\bwinter-agent-sdk-darwin-[a-z0-9]+\b/g,
+    why: "Winter's own npm packages, which stay Winter's: the coding agent binary core installs (`@yanlinglabs/winter-agent-sdk-darwin-arm64`, lane K's) and the archived router. The SDK itself is `@waifucave/clover-*` since A-M1: CLOVER_EXPLICIT_TOKEN_MAP renames its imports",
   },
   {
     id: "sdk-package-names",

@@ -25,7 +25,7 @@ until they agree; keep the lines' exact format.
 
 | Piece | Where | Identity |
 | --- | --- | --- |
-| Extension | Chrome Web Store ("Winter for Chrome") and Edge Add-ons ("Winter for Edge", the same build under another name), publisher yanlingLabs; the dev build unpacked | The store ids (`ExtensionIds.dist`), each assigned by its store at the first upload. Dev: `jikdcokcpbacalfeipkognejnlnobbbf`, fixed by the dev manifest's `key` (`extensions/winter-for-chrome/keys/dev.pub`, a public key) |
+| Extension | Chrome Web Store ("Winter for Chrome") and Edge Add-ons ("Winter for Edge", the same build under another name), publisher waifucave; the dev build unpacked | The store ids (`ExtensionIds.dist`), each assigned by its store at the first upload. Dev: `jikdcokcpbacalfeipkognejnlnobbbf`, fixed by the dev manifest's `key` (`extensions/winter-for-chrome/keys/dev.pub`, a public key) |
 | Native host | `Winter Computer Use.app/Contents/MacOS/winter-browser-host` (the dist helper inside Winter.app, and the dev helper `bun run dev:helper` builds) | codesign identifier `com.winter.browserhost` / `com.winter.browserhost.dev`, Winter's team, hardened runtime, no entitlements, a **stated** designated requirement: `identifier "<id>" and anchor apple generic and certificate leaf[subject.OU] = "37N77U9RSZ"` |
 | Native-messaging host name | the host manifests (§8) | `com.winter.browser` (dist), `com.winter.browser.dev` (dev) |
 | Daemon endpoint | `<home>/run/browser.sock`, mode `0600`, created by the daemon at boot (a stale file unlinked first) | `winter-core` (dist) / `com.winter.core.dev` (dev), Winter's team |

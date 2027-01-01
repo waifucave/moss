@@ -789,7 +789,7 @@ test("anti-wiring: no src file imports the channel, it has no barrel export, nei
   expect(own).not.toMatch(/implements\s+CoworkGuestFile(Frame|Authority)Port|:\s*CoworkGuestFile(Frame|Authority)Port\s*=\s*\{|class\s+\w+[^{]*CoworkGuestFile(Frame|Authority)Port|\bsend\s*\([^)]*\)\s*(:[^{\n]*)?\{|\bcheck\s*\([^)]*\)\s*(:[^{\n]*)?\{/);
   // The only import is the existing error type: no authority, repository, filesystem, process, protocol or SDK module.
   expect([...own.matchAll(/from "([^"]+)"/g)].map(match => match[1]!)).toEqual(["./types"]);
-  for (const forbidden of ["@yanlinglabs", "node:", "require(", "import(", "Bun.", "process.", "homeIdentity", "readFileSync", "openat", "fetch("]) expect(`${forbidden}:${own.includes(forbidden)}`).toBe(`${forbidden}:false`);
+  for (const forbidden of ["@waifucave", "node:", "require(", "import(", "Bun.", "process.", "homeIdentity", "readFileSync", "openat", "fetch("]) expect(`${forbidden}:${own.includes(forbidden)}`).toBe(`${forbidden}:false`);
   // No new error code: every code the module throws already exists.
   const types = readFileSync(join(packages, "core", "src", "cowork", "types.ts"), "utf8");
   for (const code of new Set([...own.matchAll(/CoworkError\("([a-z_]+)"/g)].map(match => match[1]!).concat([...own.matchAll(/"(file_[a-z_]+|authority_denied|invalid_request|stale_file|response_too_large)"/g)].map(match => match[1]!))))

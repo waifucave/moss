@@ -176,11 +176,11 @@ export async function stageRuntimes(opts: StageRuntimesOpts): Promise<StageRunti
     } else if (opts.winterSource === "platform-package") {
       throw new Error(
         "stage-runtimes: winterSource=platform-package was requested explicitly but the optional " +
-          "@yanlinglabs/winter-agent-sdk-darwin-arm64 platform package is not installed (`bun install`)",
+          "winter-agent-sdk-darwin-arm64 platform package is not installed (`bun install`)",
       );
     } else {
       console.log(
-        "WARNING: stage-runtimes: the @yanlinglabs/winter-agent-sdk-darwin-arm64 platform package is not installed " +
+        "WARNING: stage-runtimes: the winter-agent-sdk-darwin-arm64 platform package is not installed " +
           "(dated 2026-09-12, P9a-8) — falling BACK to building winter from the pinned-tag SDK checkout. This is the " +
           "WEAKER row-16 path (row16ProvenanceCheck, never the strong checksum-equality row16IdentityCheck). Run " +
           "`bun install` once the platform package is published, or pass --moss-source platform-package to fail loudly instead.",

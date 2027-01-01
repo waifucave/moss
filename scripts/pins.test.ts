@@ -85,8 +85,10 @@ describe("packages/core/package.json's SDK pins agree with versions.ts's REQUIRE
   // A-M1 (spec §3.3): the router is archived, and what the daemon still needs of it lives in core
   // (`runtime-sdk/host/`). Its pin names the release that code came from; no package installs it.
   test("winter-runtime-sdk (the router) is no longer a daemon dependency", () => {
-    expect(CORE_PACKAGE_JSON.dependencies?.["@yanlinglabs/winter-runtime-sdk"]).toBeUndefined();
-    expect(BUN_LOCK.packages?.["@yanlinglabs/winter-runtime-sdk"]).toBeUndefined();
+    const routers = (from: object | undefined) => Object.keys(from ?? {}).filter((name) => name.endsWith("/winter-runtime-sdk"));
+    expect(routers(CORE_PACKAGE_JSON.dependencies)).toEqual([]);
+    expect(Object.keys(BUN_LOCK.packages ?? {}).length).toBeGreaterThan(0);
+    expect(routers(BUN_LOCK.packages)).toEqual([]);
     expect(REQUIRED_WINTER_RUNTIME_SDK).toBe("0.0.16");
   });
 

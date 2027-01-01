@@ -62,7 +62,7 @@
     "savedImageArchiveSha256": "85e8c23e31fc1f58c17a445379d23693924d4b70e1b0774812001dcfb19bef19"
   },
   "builderSource": {
-    "repository": "yanlingLabs/winter",
+    "repository": "waifucave/moss",
     "commit": "9a588735402ce12a00a1a0cbe47d8a35efff9279",
     "directory": "spikes/cowork-hvf/kernel",
     "note": "These files live on the hvf fixture lineage (PR #19), not on the integration branch; where they end up is decision D7. They are pinned by digest so a copy can be verified.",

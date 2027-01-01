@@ -61,7 +61,7 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
  * measure the binary itself run it. It stays the last published build of
- * `@yanlinglabs/winter-agent-sdk-darwin-arm64`, at this version (core's own optional dependency), until K
+ * `winter-agent-sdk-darwin-arm64`, at this version (core's own optional dependency), until K
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
@@ -388,7 +388,7 @@ export const CODING_AGENT_BINARY_VERSION = "0.0.55";
  *  behavioural change), so the fixed build published as v0.0.22 instead — v0.0.21 was never
  *  published and this pin skips straight to it. */
 /** A-M1: NO ROUTER PACKAGE IS INSTALLED ANY MORE (spec §3.3). This names the router release whose code
- *  `runtime-sdk/host/` holds (`yanlingLabs/winter-runtime-sdk` @ c542420), for `versions.get`'s `pins`
+ *  `runtime-sdk/host/` holds (`winter-runtime-sdk` @ c542420), for `versions.get`'s `pins`
  *  and the staged bundle record, which still carry the field. The history below is that release's.
  *
  *  Bumped to 0.0.16 (2026-10-03): a clean-room rewrite of the frontmatter reader, the rule-path escape,

@@ -42,14 +42,14 @@ day; notes marked "Later status (2026-10-15)" and the
   retained-data checks passed. Root audited all 20 park/resume epochs and 296
   replacement sequences. This proves the restricted PL011-earlycon/RNG/balloon
   fixture, not asynchronous block/fs/network/vsock coordination or encrypted
-  storage. See the [frozen evidence](https://github.com/yanlingLabs/winter/blob/b4088811/spikes/cowork-hvf/results/2026-10-11-linux-active-reclaim.json).
+  storage. See the [frozen evidence](https://github.com/waifucave/moss/blob/b4088811/spikes/cowork-hvf/results/2026-10-11-linux-active-reclaim.json).
 - The subsequent guarded RAW disk fixture also returned RAM during direct reads,
   writes and flushes. Root audited all epochs, mapping replacements, completion
   receipts and final disk words. Outstanding pins were observed during explicit
   post-I/O holds, not a proven blocked OS syscall. The separately built crypto
   kernel and cryptsetup toolset have not booted; neither encryption nor other
-  asynchronous devices are covered by this result. See the [RAW evidence](https://github.com/yanlingLabs/winter/blob/159df65c/spikes/cowork-hvf/results/2026-10-12-raw-block-root-audit.json)
-  and [scope and reproduction](https://github.com/yanlingLabs/winter/blob/159df65c/spikes/cowork-hvf/README.md).
+  asynchronous devices are covered by this result. See the [RAW evidence](https://github.com/waifucave/moss/blob/159df65c/spikes/cowork-hvf/results/2026-10-12-raw-block-root-audit.json)
+  and [scope and reproduction](https://github.com/waifucave/moss/blob/159df65c/spikes/cowork-hvf/README.md).
 - The runtime SDK guest-transport PR is merged. The agent SDK's explicit text
   Read/Write/Edit routes use a protected file-helper binding; the exact C worker
   passed its Linux CI compartment checks, including conditional writes and symlink
@@ -96,7 +96,7 @@ day; notes marked "Later status (2026-10-15)" and the
   the driver and still return a full write. The unconsumed host-sent suffix is
   explicit. This prompted the generic non-console port below for asynchronous
   runtime data traffic; the console evidence itself does not cover its new control
-  queues. See [recorded results](https://github.com/yanlingLabs/winter/blob/18fafff1/docs/research/2026-10-12-cowork-stream-results.md).
+  queues. See [recorded results](https://github.com/waifucave/moss/blob/18fafff1/docs/research/2026-10-12-cowork-stream-results.md).
 - The generic non-console port now has independently accepted Linux evidence:
   real guest EAGAIN during a six-second sink stall while heartbeats and both disk
   threads continue; active footprint drops of 246.906/247.953/252.031 MiB with
@@ -106,7 +106,7 @@ day; notes marked "Later status (2026-10-15)" and the
   reconstruction is separate. A second guest-close run acknowledges control while
   stalled and exits 77 with effects uncertain. That run exposed the telemetry
   defect corrected below; no live MMIO reset/host disconnect or full resource gate is claimed.
-  See the [frozen audit](https://github.com/yanlingLabs/winter/blob/86e9cfb7/docs/research/2026-10-12-cowork-generic-fixture-independent-postrun-review.md).
+  See the [frozen audit](https://github.com/waifucave/moss/blob/86e9cfb7/docs/research/2026-10-12-cowork-generic-fixture-independent-postrun-review.md).
 - The separate sampler-channel correction has a clean passing live aggregate at
   build `477d204b`, with zero malformed or reconstructed telemetry. Independent
   audit and root replay verified all 1,568 request lifecycles, captured bytes and
@@ -114,7 +114,7 @@ day; notes marked "Later status (2026-10-15)" and the
   footprint drops were 246.922/247.875/245.953 MiB. The earlier failed evidence
   remains unchanged. This still covers one RAW disk and the generic port, not
   the forthcoming two-volume production profile. See the
-  [clean sampler audit](https://github.com/yanlingLabs/winter/blob/b8584b16/docs/research/2026-10-12-cowork-sampler-independent-postrun-review.md).
+  [clean sampler audit](https://github.com/waifucave/moss/blob/b8584b16/docs/research/2026-10-12-cowork-sampler-independent-postrun-review.md).
 - The actual Winter runtime now cross-builds to Linux ARM64 using an explicit,
   version/hash-pinned Bun base and a private verified copy for compilation.
   SDK PR #4 (`c4227c45`) has designated source acceptance and all 12 CI checks
@@ -231,24 +231,24 @@ after them.
 
 | PR | Merged | Summary |
 | --- | --- | --- |
-| [#29](https://github.com/yanlingLabs/winter/pull/29) | 2026-10-12 | Compose Cowork guest queries with host approvals and projection: a guest-only query builder on canonical conversation identity with a one-use launch snapshot, composed with the approval bridge, permission gate, projector and SQLite checkpoints. |
-| [#30](https://github.com/yanlingLabs/winter/pull/30) | 2026-10-13 | Record Cowork bypass parity and the required guest isolation checks. Documentation only; no code changed. |
-| [#31](https://github.com/yanlingLabs/winter/pull/31) | 2026-10-13 | Plan current workspace context from canonical records: a parent-only planner that returns bounded facts and the required instruction scopes, not instruction bytes. |
-| [#32](https://github.com/yanlingLabs/winter/pull/32) | 2026-10-13 | Resolve current parent guidance from canonical host records: a parent-only resolver over the planner and an injected protected guidance reader. |
-| [#33](https://github.com/yanlingLabs/winter/pull/33) | 2026-10-13 | Preserve consistent repeated guidance imports, while still refusing cycles, invalid lineage, out-of-scope paths and contradictory repeated text. |
-| [#34](https://github.com/yanlingLabs/winter/pull/34) | 2026-10-13 | Validate and map structured instruction snapshots onto the canonical workspace alias for the parent reader. |
-| [#35](https://github.com/yanlingLabs/winter/pull/35) | 2026-10-14 | Adapt the SDK parent current-context callback to the Core resolver, with no cached fallback. |
-| [#36](https://github.com/yanlingLabs/winter/pull/36) | 2026-10-15 | Persist guidance, schedules and workspace notifications: guidance get/update/provenance with revision and digest checks, durable host schedules, revision-only workspace events through a durable outbox, local watch leases; migrations 12, 13, 14. |
-| [#37](https://github.com/yanlingLabs/winter/pull/37) | 2026-10-15 | `winter workspace instructions update` can read the new guidance from `--stdin` or `--content-file`. |
-| [#38](https://github.com/yanlingLabs/winter/pull/38) | 2026-10-15 | Read workspace outputs through bounded local APIs (`workspace.output.list`, `workspace.file.stat`, `workspace.file.read`, `workspace.file.readRange`); schema 15. |
-| [#39](https://github.com/yanlingLabs/winter/pull/39) | 2026-10-15 | Mac shared-guidance editor and schedules view in the workspace screen. |
+| [#29](https://github.com/waifucave/moss/pull/29) | 2026-10-12 | Compose Cowork guest queries with host approvals and projection: a guest-only query builder on canonical conversation identity with a one-use launch snapshot, composed with the approval bridge, permission gate, projector and SQLite checkpoints. |
+| [#30](https://github.com/waifucave/moss/pull/30) | 2026-10-13 | Record Cowork bypass parity and the required guest isolation checks. Documentation only; no code changed. |
+| [#31](https://github.com/waifucave/moss/pull/31) | 2026-10-13 | Plan current workspace context from canonical records: a parent-only planner that returns bounded facts and the required instruction scopes, not instruction bytes. |
+| [#32](https://github.com/waifucave/moss/pull/32) | 2026-10-13 | Resolve current parent guidance from canonical host records: a parent-only resolver over the planner and an injected protected guidance reader. |
+| [#33](https://github.com/waifucave/moss/pull/33) | 2026-10-13 | Preserve consistent repeated guidance imports, while still refusing cycles, invalid lineage, out-of-scope paths and contradictory repeated text. |
+| [#34](https://github.com/waifucave/moss/pull/34) | 2026-10-13 | Validate and map structured instruction snapshots onto the canonical workspace alias for the parent reader. |
+| [#35](https://github.com/waifucave/moss/pull/35) | 2026-10-14 | Adapt the SDK parent current-context callback to the Core resolver, with no cached fallback. |
+| [#36](https://github.com/waifucave/moss/pull/36) | 2026-10-15 | Persist guidance, schedules and workspace notifications: guidance get/update/provenance with revision and digest checks, durable host schedules, revision-only workspace events through a durable outbox, local watch leases; migrations 12, 13, 14. |
+| [#37](https://github.com/waifucave/moss/pull/37) | 2026-10-15 | `winter workspace instructions update` can read the new guidance from `--stdin` or `--content-file`. |
+| [#38](https://github.com/waifucave/moss/pull/38) | 2026-10-15 | Read workspace outputs through bounded local APIs (`workspace.output.list`, `workspace.file.stat`, `workspace.file.read`, `workspace.file.readRange`); schema 15. |
+| [#39](https://github.com/waifucave/moss/pull/39) | 2026-10-15 | Mac shared-guidance editor and schedules view in the workspace screen. |
 
 Winter PRs #23, #24, #26 and #27 (messaging scope, format-once preparation, volume
 journal recovery, durable Mac folder grants) merged into the same branch on
 2026-10-12, before the numbered list above.
 
 **Reader-only hosted run.** One hosted ARM run of the reader-only native check
-succeeded on 2026-10-15: `yanlingLabs/winter-runtime-sdk` Actions run 38727104090,
+succeeded on 2026-10-15: `winter-runtime-sdk` Actions run 38727104090,
 workflow `reader-native-reviewed`, branch `cowork/reader-hosted-dependency-probe`,
 head `2f7bd17c`, attempt 1. Its dependency probe returned the healthy record that
 was recorded as the expectation before the run, with no outside canary visible, and
