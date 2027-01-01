@@ -131,7 +131,8 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
         // With each process of it that has to do with sound: a filter hears only those there were when it was made, and a browser starts the one that plays when
         // it first plays.
         let wanted = programs.union(SoundingNow.clients().filter { here.app(of: $0)?.id == id })
-        if wanted == heard, running != nil { return }
+        // One that only went needs no other filter.
+        if running != nil, wanted.isSubset(of: heard) { heard = wanted; return }
         var known = false
         try begin { d, content in
             let apps = content.applications.filter { wanted.contains($0.processID) }
