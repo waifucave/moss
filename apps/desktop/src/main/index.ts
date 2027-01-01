@@ -4382,11 +4382,12 @@ function setSurfaceMode(s: Surface, mode: PutAway, how: string): void {
 
 /** A surface's part says whether it rests off the screen. The person who turns that off wants to see it, also when they had put it away before. */
 function restSurface(s: Surface, rests: boolean): void {
-  const turnedOff = s.rests && !rests;
+  const turnedOff = s.rests && !rests, shown = () => surfaceShown(frontRule(s), surfaceWants(s), mainState(), modeOf(s)), was = shown();
   s.rests = rests;
   if (turnedOff && modeOf(s) !== "auto") setSurfaceMode(s, "auto", "by its setting");
   else applyVisibility(s);
   refreshTray();
+  if (rests && was && !shown()) log(`surface: ${s.id} put away by its setting`);
 }
 
 /** The first version's `pillHidden` switch, applied once to the surfaces that have a tray toggle (the pill's, today), then cleared. */
