@@ -7,6 +7,7 @@
 // close, tap, swipe, key, type.
 import type { HostPluginApi, McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { Input } from "./input";
+import { KeyRepeat, repeats } from "./key-repeat";
 import { cutShort, Simulators, type Pace } from "./simulator";
 import { serveSimulator } from "./tools";
 import { devicePoint, framePoint, type DevicePoint } from "../shared/geometry";
@@ -20,6 +21,7 @@ export interface PreviewHostApi {
   outside: { run(program: string, args?: readonly string[], opts?: { timeoutMs?: number }): Promise<Run> } & SpawnOutside;
   ui?: { send(event: string, data?: unknown): void };
   streams: { open(name: string, options?: { meta?: Record<string, unknown> }): Promise<WritableStream<Uint8Array>> };
+  storage?: { readonly dataFolder?: string };
   downloads: { status(name: string): Promise<{ state: "absent" | "fetching" | "ready" | "failed"; size: number; got?: number; error?: string }>; fetch(name: string): Promise<{ base: string }> };
 }
 
@@ -76,9 +78,14 @@ export class PreviewHost {
 
   /** The agents' side: the `Simulator` tool. */
   readonly simulators: Simulators;
+  /** One press of a key is one press, for the agents' keys and the person's. */
+  readonly keyRepeat: KeyRepeat;
+  /** The person's key that waits for it: what they do next comes after it. */
+  #keyWaits: Promise<void> | undefined;
 
-  constructor(api: PreviewHostApi, deps: { startStream?: StartStream; graceMs?: number; pace?: Partial<Pace> } = {}) {
+  constructor(api: PreviewHostApi, deps: { startStream?: StartStream; graceMs?: number; pace?: Partial<Pace>; keyRestMs?: number } = {}) {
     this.#api = api;
+    this.keyRepeat = new KeyRepeat((program, args, opts) => api.outside.run(program, args, opts), api.storage?.dataFolder, deps.keyRestMs);
     this.simulators = new Simulators(api, this, deps.pace);
     this.#graceMs = deps.graceMs ?? 30_000;
     this.#startStream = deps.startStream ?? makeStartStream(api.outside);
@@ -127,6 +134,7 @@ export class PreviewHost {
         }
       }
       for (const d of out) if (d.state === "Shutdown") this.#stopped(d.udid);
+      this.keyRepeat.running(out.filter((d) => d.state === "Booted").map((d) => d.udid));
       this.#known = out;
       const selected = out.find((d) => d.udid === preferred) ?? out.find((d) => d.state === "Booted");
       if (selected) await this.#measure(selected);
@@ -248,12 +256,14 @@ export class PreviewHost {
 
   #stopped(udid: string) {
     this.#forget(udid);
+    this.keyRepeat.gone(udid);
     this.simulators.gone(udid);
   }
 
   async #shutdown(udid: string): Promise<Done> {
     this.#boots.delete(udid);
     if (this.#session?.udid === udid) await this.#close();
+    await this.keyRepeat.back(udid);
     const result = await this.#simctl(["shutdown", udid]);
     if (result.ok) this.#stopped(udid);
     return result;
@@ -276,7 +286,7 @@ export class PreviewHost {
   }
 
   async dispose() {
-    await this.simulators.stop();
+    await Promise.all([this.simulators.stop(), this.keyRepeat.stop()]);
     return this.#serial(async () => {
       this.#boots.clear();
       await this.#close();
@@ -490,6 +500,15 @@ export class PreviewHost {
     return run;
   }
 
+  /** The person's key, pressed once however late the simulator sees its release. One that doesn't take the setting gets the key all the same: they see what it did. */
+  async #single(udid: string, press: () => Promise<Done>): Promise<Done> {
+    const wait: Promise<void> = Promise.all([this.#keyWaits, this.keyRepeat.off(udid).catch(() => undefined)]).then(() => undefined);
+    this.#keyWaits = wait;
+    await wait;
+    if (this.#keyWaits === wait) this.#keyWaits = undefined;
+    try { return await press(); } finally { this.keyRepeat.rest(udid); }
+  }
+
   #input(udid: string) {
     return this.#session?.udid === udid ? this.#session.input : undefined;
   }
@@ -499,6 +518,7 @@ export class PreviewHost {
     const frame = this.#frame(a.udid, a.frameWidth, a.frameHeight);
     const x = num(a.x), y = num(a.y);
     if (typeof frame === "string" || x === undefined || y === undefined) return refuse("A touch needs a point");
+    if (this.#keyWaits !== undefined) await this.#keyWaits;
     const point = await this.#toPoint(frame.udid, x, y, frame.w, frame.h);
     return this.#input(frame.udid)?.send({ type: "touch1-" + a.phase, ...point }) ?? refuse("Simulator input is reconnecting.");
   }
@@ -508,6 +528,7 @@ export class PreviewHost {
     const frame = this.#frame(p.udid, p.frameWidth, p.frameHeight);
     const x = num(p.x), y = num(p.y);
     if (typeof frame === "string" || x === undefined || y === undefined) return refuse(typeof frame === "string" ? frame : "a tap needs a point");
+    if (this.#keyWaits !== undefined) await this.#keyWaits;
     if (!this.#input(frame.udid) && (await this.#tool()).kind !== "ready") return refuse(NEEDS_TOOL);
     const pt = await this.#toPoint(frame.udid, x, y, frame.w, frame.h);
     return this.#input(frame.udid)?.send({ type: "tap", ...pt }) ?? this.#tooled(frame.udid, () => ["tap", "--udid", frame.udid, "--x", String(pt.x), "--y", String(pt.y), "--width", String(pt.width), "--height", String(pt.height)]);
@@ -518,6 +539,7 @@ export class PreviewHost {
     const frame = this.#frame(p.udid, p.frameWidth, p.frameHeight);
     const [fx, fy, tx, ty] = [num(p.fromX), num(p.fromY), num(p.toX), num(p.toY)];
     if (typeof frame === "string" || fx === undefined || fy === undefined || tx === undefined || ty === undefined) return refuse(typeof frame === "string" ? frame : "a swipe needs two points");
+    if (this.#keyWaits !== undefined) await this.#keyWaits;
     const from = await this.#toPoint(frame.udid, fx, fy, frame.w, frame.h);
     const to = await this.#toPoint(frame.udid, tx, ty, frame.w, frame.h);
     return this.#input(frame.udid)?.send({ type: "swipe", startX: from.x, startY: from.y, endX: to.x, endY: to.y, width: from.width, height: from.height }) ?? this.#tooled(frame.udid, () => ["swipe", "--udid", frame.udid, "--start-x", String(from.x), "--start-y", String(from.y), "--end-x", String(to.x), "--end-y", String(to.y), "--width", String(from.width), "--height", String(from.height)]);
@@ -529,7 +551,7 @@ export class PreviewHost {
     if (udid === undefined) return refuse("that isn't a simulator's id");
     const code = isObject(a) && typeof a.code === "string" && (KEY_CODES as readonly string[]).includes(a.code) ? a.code : undefined;
     if (code === undefined) return refuse("that key isn't sent");
-    return this.#input(udid)?.send({ type: "key", code }) ?? this.#tooled(udid, () => ["key", "--udid", udid, "--code", code]);
+    return this.#single(udid, () => this.#input(udid)?.send({ type: "key", code }) ?? this.#tooled(udid, () => ["key", "--udid", udid, "--code", code]));
   }
 
   async type(a: unknown): Promise<Done> {
@@ -540,7 +562,10 @@ export class PreviewHost {
     if (text.length > TYPE_MAX) return refuse(`the tool types at most ${TYPE_MAX} characters at a time`);
     // US-ASCII only: tab, new line and the printable characters.
     if (!/^[\t\n\x20-\x7e]+$/.test(text)) return refuse("the tool types plain US-ASCII text only");
-    return this.#input(udid)?.send({ type: "type", text }) ?? this.#tooled(udid, () => ["type", "--udid", udid, `--text=${text}`]);
+    const press = () => this.#input(udid)?.send({ type: "type", text }) ?? this.#tooled(udid, () => ["type", "--udid", udid, `--text=${text}`]);
+    if (repeats(text)) return this.#single(udid, press);
+    if (this.#keyWaits !== undefined) await this.#keyWaits;
+    return press();
   }
 
   #frame(udid: unknown, w: unknown, h: unknown): { udid: string; w: number; h: number } | string {

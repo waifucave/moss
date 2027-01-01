@@ -114,7 +114,8 @@ export async function previewHardwareUnit(): Promise<void> {
       const code = await tool.exited;
       clearTimeout(limit);
       if (code !== 0) {
-        failures.push(`${family} ended with ${code}`);
+        // The phone's or tablet's own minutes are over: the last row above says how far it came, and no FAIL line may be there.
+        failures.push(tool.signalCode === "SIGKILL" ? `${family} was ended after its ${minutes} minutes` : `${family} ended with ${code}`);
         // A killed child can't dispose its own simulator. Leave the failure recorded and free the runner.
         if (tool.signalCode === "SIGKILL") await simctl("shutdown", device.udid).catch(() => undefined);
       }
