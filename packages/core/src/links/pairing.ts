@@ -226,6 +226,7 @@ export interface PairingServiceOptions {
     stayFor(device: string, says: unknown, left: unknown): { gen: number; after: string[]; named: boolean };
     opens(device: string, stay: { gen: number; after: string[] }, mine?: number): void;
     paired(device: string): Promise<void>;
+    replacesPhone(old: string, now: string): Promise<void>;
     wasRemoved(id: string): boolean; outsAbout(id: string): unknown[];
   } | undefined;
   /** Whether the account says that `id` was removed, for one this device never had. */
@@ -645,7 +646,7 @@ export class PairingService {
     if (conn.alpn === ALPN_PHONE_APP) {
       await this.#parentWritten(first?.[0], conn);
       const intro = await phoneIntroduction(this.#o.registry, conn.peerKey, first);
-      if (!intro || [...this.#pending.values()].some((p) => p.companion?.parent === intro.parent)) {
+      if (!intro || [...this.#pending.values()].some((p) => p.companion?.parent === intro.parent && p.status !== "paired")) {
         this.#say("a phone's other app asked to join and was turned away: it doesn't come from an app paired here, or one is joining already");
         conn.close(CLOSE_PROTOCOL, "phone app not authorized");
         return;
@@ -842,11 +843,12 @@ export class PairingService {
       p.peerConfirm = { pairSig: own(c.pairSig), ...(c.admit instanceof Uint8Array ? { admit: own(c.admit) } : {}) };
       if (p.companion && p.status === "words" && this.#pending.get(p.id) === p) {
         const parent = this.#o.registry.get(p.companion.parent);
-        if (!parent || parent.revokedAt !== undefined || !this.#o.registry.pairWith(parent.id)) {
+        const { replaces } = p.companion;
+        if (!parent || parent.revokedAt !== undefined || !this.#o.registry.pairWith(parent.id) || (replaces !== undefined && !this.#o.registry.isOtherApp(parent.id, replaces, p.companion.app))) {
           this.abort(p.id, "the phone was removed");
           return;
         }
-        p.proof = { via: "code", phoneParent: parent.id };
+        p.proof = { via: "code", phoneParent: parent.id, ...(replaces === undefined ? {} : { replaces }) };
         try {
           await this.#confirm(p);
         } catch {
@@ -1046,6 +1048,7 @@ export class PairingService {
       // Said to be paired, here and to the other device, once the drive holds all of it.
       await this.#o.registry.kept();
       if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
+      if (p.companion?.replaces !== undefined) await this.#takesPlace(p.companion.replaces, peer.record.id);
       if (movedFrom) {
         if (movedFrom.id !== p.group) await this.#discardOldKey(movedFrom.id);
         if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
@@ -1088,6 +1091,21 @@ export class PairingService {
       throw new ContractError("failed", why);
     });
     return p.done;
+  }
+
+  /** The new key of a phone's app is in and written down: the one it had goes out, for every member, and the phone's first app goes on with the new one.
+   *  Could that not be done, the new one doesn't come in either, and the earlier one stays (the caller undoes it). */
+  async #takesPlace(old: string, now: string): Promise<void> {
+    const group = this.#o.oneGroup?.();
+    try {
+      if (group) await group.replacesPhone(old, now);
+      else await this.#o.registry.revokeAlone(old, "the app was paired again");
+      await this.#o.registry.kept();
+    } catch (e) {
+      // Out already, only the drive is slow to take it: the new one stays.
+      if (this.#o.registry.get(old)?.revokedAt === undefined) throw e;
+      (this.#o.log ?? ((l: string) => console.error(l)))("[pairing] a phone's app was paired again, and the drive hasn't taken that its earlier key is out");
+    }
   }
 
   /** Undoes a join made for a device removed meanwhile: a join the service took is left there (a failed leave is logged,
