@@ -209,6 +209,12 @@ class SessionChangeUiTest {
         compose.onNodeWithText("That name is unavailable.").assertExists()
         compose.onNodeWithTag("new-file-name").assertTextContains("Notes")
     }
+}
+
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [35])
+class SessionRenameUiTest {
+    @get:org.junit.Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun aRefusedRenameShowsTheEnvironmentsWords() {
         val engine = FakeEngineClient()
