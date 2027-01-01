@@ -28,7 +28,7 @@ enum SoundRun {
         let ear = Ear()
         v.onSound = { ear.take(n: $0, $1) }
         v.resetStream()
-        // Few pictures, and below a browser that draws without the graphics card: a runner's virtual one stops the whole machine when it has much to do.
+        // Few pictures: only the sound is looked at here.
         v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 500, "fps": 5])
         v.require("started", seconds: 20, phase: "sound")
         func want(_ list: [[String: Any]]) { v.send(["op": "sounds", "list": list]) }
@@ -101,7 +101,7 @@ enum SoundRun {
             for time in 0..<2 {
                 let all = 20 + time * 2, one = all + 1
                 want([["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.github.Electron"]])
-                open(URL(fileURLWithPath: path), [page.path, "--disable-gpu", "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
+                open(URL(fileURLWithPath: path), [page.path, "--use-mock-keychain", "--user-data-dir=\(page.path)/data\(time)"])
                 let t = bothHear("browser", all: all, one: one)
                 // And it stays so, also over the capture that is begun a second later.
                 let later = ear.hears(one, after: 2.5)
@@ -114,28 +114,8 @@ enum SoundRun {
             }
             check("only_a_browser", good && listed.contains("Electron"), "\(tries); listed \(listed)")
         }
-        // An app that another program started itself, and not macOS: how it is then is macOS's affair, and only said here.
-        var began: [String] = []
-        for time in 0..<2 {
-            end("com.example.second-tone")
-            usleep(1_500_000)
-            let child = Process(), all = 40 + time * 2, one = all + 1
-            child.executableURL = Fixture.program(second)
-            child.arguments = ["tone", "1000", me]
-            child.standardOutput = FileHandle.nullDevice
-            child.standardError = FileHandle.nullDevice
-            // Once it is asked for before it is there, once after.
-            let wanted: [[String: Any]] = [["n": all, "kbps": 96, "from": "all"], ["n": one, "kbps": 96, "from": "app", "app": "com.example.second-tone"]]
-            if time == 0 { want(wanted) }
-            try? child.run()
-            if time == 1 { usleep(1_500_000); want(wanted) }
-            began.append(bothHear("second", all: all, one: one).words)
-            row("started_by_another_\(time)", began[time])
-            child.terminate()
-        }
-        row("an_app_started_by_another_program", "\(began)")
         want([])
-        let none = ear.hears(9, after: 1.5).union(ear.last(12))
+        let none = ear.hears(9, after: 1.5).union(ear.last(21))
         check("none", none.isEmpty, "\(none.sorted())")
         // macOS's own question for a permission would be a window of one of these.
         row("questions_on_the_screen", questions())
