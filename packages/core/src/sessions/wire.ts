@@ -427,6 +427,27 @@ function approvedRunNote(event: Record<string, unknown>, envelope: Pick<WireEven
   };
 }
 
+/** Keep the agent's instructions in the log. Project the outcome even for sessions saved before this version. */
+function noticeForPerson(label: string, text: string): { label: string; text: string } {
+  if (label === "Connected") {
+    const connected = /^The user connected (.+?)\. Its tools are there now:/s.exec(text);
+    if (connected) return { label, text: connected[1]! };
+    const blocked = /^The user wants (.+?), but macOS doesn't allow it yet\./s.exec(text);
+    if (blocked) return { label: "Not connected", text: `Allow ${blocked[1]} for MOSS Connect in System Settings › Privacy & Security.` };
+    const setup = /^The user said yes to setting up (.+?), on another device\./s.exec(text);
+    if (setup) {
+      const where = /Only the sign-in at the end is made on (.+?), on the same page/.exec(text);
+      return { label: "Finish setup", text: `Open Settings › Plugins › ${setup[1]} in MOSS.${where ? ` Sign in on ${where[1]}.` : ""}` };
+    }
+  }
+  if (label.startsWith("Moved to ") && text.startsWith("This session moved from ")) {
+    const facts = text.split("\nYour note to yourself:")[0]!.split("\nCheck quickly now")[0]!;
+    const folder = facts.indexOf("\nIts folder is now ");
+    if (folder >= 0) return { label, text: facts.slice(folder + 1).replace("Your scratch folder", "The scratch folder").replace("the user sent you", "you sent") };
+  }
+  return { label, text };
+}
+
 /** The event an input record (not one put back in line) is first shown as. */
 function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope: Pick<WireEvent, "seq" | "sessionId" | "ts">, threadId: string, opts: ProjectOptions): WireEvent | undefined {
   const input = record.input;
@@ -474,7 +495,9 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
       return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text,
         ...(opts.kind === "coding" && input.by.kind === "core" && input.task && input.task.length <= 256 ? { taskId: input.task } : {}) };
     case "notice":
-      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text, ...(input.approval === undefined ? {} : { approval: input.approval }) };
+      return { type: "note", ...envelope, from: { kind: "core" },
+        ...(opts.botsOwn || input.approval ? { label: input.label, text: input.text } : noticeForPerson(input.label, input.text)),
+        ...(input.approval === undefined ? {} : { approval: input.approval }) };
     case "task":
       return {
         type: "note", ...envelope, from: { kind: "core" }, label: input.label ?? (input.status === "event" ? "Background task event" : `Background task ${input.status}`), text: input.text,

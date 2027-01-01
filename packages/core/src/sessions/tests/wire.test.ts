@@ -10,6 +10,8 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { SessionRecord } from "../../contracts/session-host";
 import { crashNoticeText } from "../../plugin-host/crash-notice";
 import { PACKING_LABEL, packingWords } from "../../agents/move-list";
+import { arrivedWords } from "../../agents/moves";
+import { connectedText, setUpAwayText } from "../../registry/suggest";
 import { HANDBACK_LABEL, pageOpenedText, tabClosedWhileHeldText, tabGivenBackText, tabTakenText } from "../../browser/handback";
 import { SCREEN_LABEL, screenGivenBackText, screenTakenText } from "../../screen/bot-screen";
 import { DurableSessionHost } from "../durable-host";
@@ -245,6 +247,23 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     for (const kind of ["bot", "coding"] as const) expect(projectRecord(record({ from: "notice", label: "App access", text: "The person lets you use Notes." }), { kind })).toBeUndefined();
     const refused: SessionRecord = { type: "driver", seq: 5, sessionId: "b_alpha", ts: 1, event: { type: "agent_start_refused", backend: "codex", reason: "The person declined it." } };
     expect(projectRecord(refused, { kind: "bot" })).toBeUndefined();
+  });
+
+  test("coding notices show the outcome and moved files while the agent keeps its instructions", () => {
+    const moved = arrivedWords({ from: "Studio", to: "Laptop", root: "/old" }, { outside: [{ path: "/notes", rel: "notes" }] }, { path: "/new", files: "/files" }, []);
+    for (const [label, text, shown, fact] of [
+      ["Connected", connectedText("Notes", "connected"), "Connected", "Notes"],
+      ["Connected", connectedText("Notes", "not-allowed"), "Not connected", "Privacy & Security"],
+      ["Connected", setUpAwayText("Notes", "Studio", true), "Finish setup", "Sign in on Studio"],
+      ["Moved to Laptop", moved, "Moved to Laptop", "/notes -> /files/notes"],
+    ] as const) {
+      const saved = { type: "input", disposition: "note", seq: 50_000, sessionId: "c_1", ts: 1, input: { from: "notice", label, text } } as SessionRecord;
+      const event = projectRecord(saved, { kind: "coding" });
+      expect(event?.label).toBe(shown);
+      expect(event?.text).toContain(fact);
+      expect(event?.text).not.toMatch(/Glossary|say what|tell them|you run|check quickly/i);
+      expect(projectRecord(saved, { kind: "coding", botsOwn: true })).toMatchObject({ label, text });
+    }
   });
 
   test("what is said to the agent alone after the person took or gave back a screen or a tab, opened a page, worked on the project or moves the session is in no conversation", () => {
