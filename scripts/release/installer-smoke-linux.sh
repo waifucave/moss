@@ -55,10 +55,10 @@ if [ "$kind" = deb-login ]; then
 fi
 
 if [ "$kind" = deb ]; then
-  arch=amd64
+  arch=amd64; [ "$(uname -m)" = aarch64 ] && arch=arm64
   code="$dist/moss-code_${version}_${arch}.deb"; moss="$dist/moss_${version}_${arch}.deb"
 else
-  arch=x86_64
+  arch="$(uname -m)"
   code="$dist/moss-code-${version}.${arch}.rpm"; moss="$dist/moss-${version}.${arch}.rpm"
 fi
 [ -f "$code" ] && [ -f "$moss" ] || { echo "installer-smoke: the packages are not in $dist"; ls "$dist"; exit 1; }

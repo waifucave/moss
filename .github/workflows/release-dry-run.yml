@@ -111,3 +111,36 @@ jobs:
         run: |
           team=$(bun -e 'import { MOSS_TEAM_ID } from "./packages/core/src/auth/app-token-acl"; console.log(MOSS_TEAM_ID)')
           MOSS_MAC_IDENTITY="Developer ID Application: dry run ($team)" bun scripts/release/build.ts --os mac --channel "$CHANNEL" --sign --dry-run | cut -c1-260
+
+  # The arm64 packages installed and started (the installer smoke has x64's): the deb on Ubuntu, the rpm in a Fedora container.
+  arm64:
+    name: dry run · linux arm64 (${{ matrix.kind }}, start, socket, remove)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [deb, rpm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-linux-arm64-${{ env.CHANNEL }}
+          path: ${{ runner.temp }}/dist
+      - name: Install both, start each headless, read the version over the socket, quit, remove, list what is left
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          version=$(jq -r .version apps/desktop/package.json)
+          if [ "$KIND" = deb ]; then
+            bash scripts/release/installer-smoke-linux.sh deb "$RUNNER_TEMP/dist" "$version"
+          else
+            # As the installer smoke's rpm job: a container has no user namespaces for Chromium.
+            docker run --rm -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e SMOKE_NO_SANDBOX=1 \
+              -v "$RUNNER_TEMP/dist:/pkg:ro" -v "$PWD/scripts/release:/rel:ro" fedora:42 \
+              bash /rel/installer-smoke-linux.sh rpm /pkg "$version"
+          fi

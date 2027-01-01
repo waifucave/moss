@@ -1,6 +1,6 @@
 # What the phone beta still needs
 
-As of 2026-12-30, version 0.124.0: the first public beta of MOSS and MOSS Code for iPhone, iPad and Android. The apps, their demo, the privacy page and the
+Written 2026-12-30, for the version after 0.124.0 (1.111.1): the first public beta of MOSS and MOSS Code for iPhone, iPad and Android. The apps, their demo, the privacy page and the
 release scripts are written. Nothing has been signed, sent to a shop or put on the website. The steps themselves are in
 [release-by-hand.md](release-by-hand.md), under "The phones"; this page says who has to do what before them.
 
@@ -32,10 +32,10 @@ The times are estimates of the owner's own work, not of the waiting. Nobody can 
 | 4 | **Register and create.** Both app identifiers with Associated Domains, then both apps in App Store Connect. Confirm that `phones.appleTeamId` in `services/site/site.json` is the team that signs | The names in [phone-beta-texts.md](phone-beta-texts.md) | 30 min |
 | 5 | **Ask Apple** whether the demo and a film are enough, then **record the film** | A test computer, a phone, the scenes in [phone-film.md](phone-film.md) | 15 min to ask, 2 h to film |
 | 6 | **Fill in the forms:** App Privacy, age, encryption. For some countries, France among them, Apple may want papers for the encryption | The answers in [phone-beta-texts.md](phone-beta-texts.md) | 1 h, more with papers |
-| 7 | **Make the one Android key** for both apps, and keep it and its password in two safe places: without it no installed app can ever be updated. Put its fingerprint, which is public, into `phones.androidSha256`. Check whether developer verification applies in the beta's countries | `keytool`, a password manager, a second safe place | 45 min |
+| 7 | **Make the one Android key** for both apps, and keep it and its password in two safe places: without it no installed app can ever be updated. Its fingerprint, which is public, goes on the site with step 10. Check whether developer verification applies in the beta's countries | `keytool`, a password manager, a second safe place | 45 min |
 | 8 | **Try it on real devices:** pair an iPhone, an iPad and an Android phone, send a message, answer a card, save a key a bot asks for | Three devices, a computer with MOSS | 1 h |
 | 9 | **Send and sign.** Run `apps/ios/Scripts/release.sh --check`, then without it, and type the yes. Sign the Android files with `sign-release.sh` and attach them to the release | A Mac with Xcode 27, signed in; the Android key; the run of `android-release.yml` with `key` at `none` | 2 h, much of it the Mac's |
-| 10 | **Open it.** The internal test group, a look at the build, then the public group and its review. Put the links into `site.json`, set `phones.state` to `released` and deploy the site | The beta's notes and the reviewer's steps in [phone-beta-texts.md](phone-beta-texts.md) | 1 h |
+| 10 | **Open it.** The internal test group, a look at the build, then the public group and its review. Put the links, the fingerprint and the sizes on the site with `say-released.ts --phones` ([how](release-by-hand.md#the-day-of-the-beta)) and deploy it | The beta's notes and the reviewer's steps in [phone-beta-texts.md](phone-beta-texts.md) | 1 h |
 
 **The support address.** For TestFlight, Apple asks for a feedback address, which testers see and write to: an email address is enough. For the App Store, later, each app needs a Support URL. That
 is the address of a web page, not an email address. The page has to be online and lead to real contact details: the postal address, email address or telephone number the law asks
