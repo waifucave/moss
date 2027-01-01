@@ -7,12 +7,14 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { processStartTime } from "../platform/win-acl";
 import { uptime } from "node:os";
-import { join, dirname, sep } from "node:path";
+import { basename, join, dirname, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { ContractError } from "../contracts/common";
 import { machineName } from "../platform/machine-name";
 import { replaceUnchanged, revision } from "../files-pieced/revision";
+import { inUseSaid, whileHeld, type HeldIo } from "../files-pieced/held";
 interface Grants {
+  environment?(): string;
   resolve(plugin: string, ref: string, access: "read" | "write"): { path: string; grant: { path: string; kind: string } };
 }
 
@@ -22,7 +24,9 @@ interface Grants {
 // NTFS logs renames in order. Flush each published file before the next step.
 async function flushName(path: string, remaining?: string) {
   const windows = process.platform === "win32";
-  const file = await open(windows ? remaining ?? path : dirname(path), windows ? "r+" : "r");
+  const flushed = windows ? remaining ?? path : dirname(path);
+  // A file just put in its place is looked at by others at once: that is no failed save.
+  const file = await whileHeld(flushed, () => open(flushed, windows ? "r+" : "r"), { doing: "folder save: flushing" });
   try {
     await file.sync();
   } catch (e) {
@@ -160,9 +164,13 @@ async function busy(path: string) {
 }
 
 const digest = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+/** Closed again when it answers: a stream closes its file a moment after its end, and on Windows an open file can't be replaced. */
 async function fileHash(path: string) {
-  const h = createHash("sha256");
-  for await (const bytes of createReadStream(path)) h.update(bytes);
+  const h = createHash("sha256"), file = await open(path, "r");
+  try {
+    const piece = Buffer.allocUnsafe(1024 ** 2);
+    for (let n: number; (n = (await file.read(piece, 0, piece.length, null)).bytesRead) > 0;) h.update(piece.subarray(0, n));
+  } finally { await file.close(); }
   return h.digest("hex");
 }
 
@@ -220,7 +228,7 @@ async function recordAt(path: string, id: string, hash: string): Promise<RecordS
 export class FolderSaves {
   private readonly held = new Map<string, Save>();
   private readonly pending = new Set<{ plugin: string; stopped: boolean }>();
-  constructor(private readonly grants: Grants) {}
+  constructor(private readonly grants: Grants, private readonly io: Partial<HeldIo> = {}) {}
 
   private folder(plugin: string, token: string, read = false): string {
     if (token.includes("/")) throw refused();
@@ -329,18 +337,22 @@ export class FolderSaves {
         if (!expected || !(await lstat(file)).isFile()) throw refused();
         if (await fileHash(file) !== expected) throw conflict();
       }
-      await replaceUnchanged(file, before, async () => {
-        if (await revision(journal) !== id || await heldId(s.path) !== s.id) throw conflict();
-        if (this.target(plugin, token, s.root, name) !== file) throw refused();
+      await replaceUnchanged(file, before, async (still) => {
+        const ours = async () => {
+          if (await revision(journal) !== id || await heldId(s.path) !== s.id) throw conflict();
+          if (this.target(plugin, token, s.root, name) !== file) throw refused();
+        };
+        await ours();
+        const waiting = (doing: string) => ({ doing, io: this.io, again: async () => { await ours(); await still(); } });
         if (preserve) {
           const saved = this.target(plugin, token, s.root, s.journal.slice(0, -5) + "-" + randomUUID() + ".ignored");
-          await saveIO.rename(journal, saved);
+          await whileHeld(journal, () => saveIO.rename(journal, saved), waiting("folder save: renaming"));
           await saveIO.flushMember(s.root, saved);
         } else {
-          await unlink(file);
+          await whileHeld(file, () => unlink(file), waiting("folder save: removing"));
           await saveIO.flushMember(s.root, file, finish ? s.path : journal);
         }
-      });
+      }).catch((e: unknown) => { throw inUseSaid(e, basename(file), this.grants.environment?.() ?? "this environment"); });
       return {};
     });
   }

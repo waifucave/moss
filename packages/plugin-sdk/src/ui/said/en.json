@@ -670,6 +670,7 @@
     "moss.kit.said.thisEnvironmentRefused": "this environment refused {a}",
     "moss.kit.said.isStillBeingReadByMoss": "{a} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment",
     "moss.kit.said.isOpenInAnotherProgramIn": "{a} is open in another program in this environment ({b}), so it can't be replaced now; close it there and try again",
+    "moss.kit.said.isOpenInAnotherProgram": "{a} is open in another program in this environment, so it can't be replaced now; close it there and try again",
     "moss.kit.said.isntALink": "{a} isn't a link",
     "moss.kit.said.thisEnvironmentDoesntRun": "this environment doesn't run {a}",
     "moss.kit.said.leadsOutOfItsFolder": "{a} leads out of its folder",
@@ -1270,6 +1271,9 @@
     "moss.kit.said.noPriceKnown": "No price is known.",
     "moss.kit.said.conversationNotSaved": "This conversation is no longer being saved: {why}. The session goes on, but what is said until a write succeeds again will be missing when it is resumed.",
     "moss.kit.said.readOnlyFile": "{name} is read-only on {environment}, so it wasn't written over. Save it under another name.",
-    "moss.kit.said.unwritableFile": "{name} can't be written on {environment}: the system doesn't allow it there. Save it under another name or in another folder."
+    "moss.kit.said.unwritableFile": "{name} can't be written on {environment}: the system doesn't allow it there. Save it under another name or in another folder.",
+    "moss.kit.said.inUse": "{name} is open in another program on {environment}, so it wasn't saved. Close it there and save again.",
+    "moss.kit.said.inUseBy": "{name} is open in another program on {environment} ({program}), so it wasn't saved. Close it there and save again.",
+    "moss.kit.said.inUseHere": "{name} is still being read by MOSS on {environment}, so it wasn't saved. Save again in a moment."
   }
 }

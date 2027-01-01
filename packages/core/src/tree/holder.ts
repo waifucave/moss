@@ -55,7 +55,9 @@ import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
 import { atOps, type AtOps } from "./at";
 import { checkSegment, foldName, foldPath, hostOs, mayBeShortName } from "./names";
-import { holdersOf, holdersText, type FileHolder } from "./holders-of";
+import { holdersText, type FileHolder } from "./holders-of";
+import { InUse, whileHeld, type HeldIo } from "../files-pieced/held";
+import { isTransientRenameError } from "../platform/rename-retry";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
@@ -333,8 +335,15 @@ interface Resolved {
 const NO_DEVICES: AnswerDevices = { get: () => undefined, verifyAnswer: async () => false };
 const NEVER: AnswerLedger = { claim: () => false };
 
-/** The waits (ms) between the tries of a replacing rename on Windows that the OS refuses with a sharing error: 1.575 s. */
-const RENAME_WAITS: readonly number[] = [25, 50, 100, 200, 400, 800];
+/** A file that stayed open elsewhere for the whole wait, as the tree says it of the path `shown`; any other error as it is. */
+function inUseError(e: unknown, shown: string): unknown {
+  if (!(e instanceof InUse)) return e;
+  const { errno } = e;
+  // This engine itself (a read of the file still running here): there is no other program for the person to close.
+  if (e.own) return new ContractError("refused", `${shown} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment`, { errno });
+  if (e.programs.length === 0) return new ContractError("refused", `${shown} is open in another program in this environment, so it can't be replaced now; close it there and try again`, { errno });
+  return new ContractError("refused", `${shown} is open in another program in this environment (${holdersText(e.programs)}), so it can't be replaced now; close it there and try again`, { errno });
+}
 
 /** A Node error as the contract's typed failure. */
 export function diskError(err: unknown, what: string): ContractError {
@@ -822,7 +831,7 @@ export class LocalHolder implements Holder {
     try {
       // Truncated only once the open file is checked (a hard link to a fenced item is refused untouched).
       const flags = was === undefined ? FS.O_WRONLY | FS.O_CREAT : was.absent === true ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : was.sha256 === undefined ? FS.O_WRONLY : FS.O_RDWR;
-      const fh = await this.#openChecked(r, flags, call, "write", path).catch((e: unknown) => {
+      const fh = await this.#openChecked(r, flags, call, "write", path, undefined, undefined, undefined, true).catch((e: unknown) => {
         throw was !== undefined && isContractError(e, was.absent === true ? "conflict" : "not_found") ? changedSinceRead(path) : e;
       });
       try {
@@ -973,7 +982,7 @@ export class LocalHolder implements Holder {
         }
         await this.#mkdirs(f.r.root, dirname(f.r.real), f.path);
         if (f.was === null) await journal.begins(i);
-        const fh = await this.#openChecked(f.r, f.was === null ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : FS.O_RDWR, call, "write", f.path).catch(async (e: unknown) => {
+        const fh = await this.#openChecked(f.r, f.was === null ? FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL : FS.O_RDWR, call, "write", f.path, undefined, undefined, undefined, true).catch(async (e: unknown) => {
           // A file that is there now is somebody else's, whatever it holds.
           if (f.was === null && isContractError(e, "conflict")) { await journal.leaves(i); throw changedSinceRead(f.path); }
           throw f.was !== null && isContractError(e, "not_found") ? changedSinceRead(f.path) : e;
@@ -1398,7 +1407,9 @@ export class LocalHolder implements Holder {
     }
     await this.#mkdirs(dst.root, dirname(dst.real), to);
     try {
-      const rename = () => this.#rename(src, dst, from, call.replace === true && dst.exists && !sameName ? to : undefined);
+      // A new name too: the file just written beside it is what a scanner looks at then.
+      const replacing = call.replace === true && !sameName && (src.st?.isFile() === true || dst.exists) ? to : undefined;
+      const rename = (still?: () => Promise<void>) => this.#rename(src, dst, from, replacing, still);
       if (call.was !== undefined) await replaceUnchanged(dst.real, call.was, rename);
       else {
         const end = writing(dst.real);
@@ -1413,16 +1424,15 @@ export class LocalHolder implements Holder {
     }
   }
 
-  /** The rename itself. On Windows a replacing one that the OS refuses with a sharing error (EPERM, EACCES, EBUSY: another
-   *  program has the target or the new file open, often a scanner for a moment) is tried again after a short wait
-   *  (`RENAME_WAITS`, about 1.6 s in all); only this one call is repeated, never the judging or the fence before it. Still
-   *  refused, it says the file is open in another program. Never a copy over the target: that would write the target in
-   *  place, and a stop part way would leave it half written. `replacing` is the target's tree path for such a rename. */
-  async #rename(src: Resolved, dst: Resolved, from: string, replacing?: string): Promise<void> {
+  /** The rename itself. On Windows one that puts a file in its place waits while the target or the new file is open elsewhere, often in a
+   *  scanner for a moment (`files-pieced/held.ts`); only this one call is repeated, never the judging or the fence before it. Still
+   *  refused, it says the file is open in another program. `replacing` is the target's tree path for such a rename; `still` refuses a
+   *  target that was written during the wait. */
+  async #rename(src: Resolved, dst: Resolved, from: string, replacing?: string, still?: () => Promise<void>): Promise<void> {
     const at = this.#at();
     try {
       if (at) at.rename(src.root, this.#rel(src.root, src.real), dst.root, this.#rel(dst.root, dst.real), from);
-      else if (replacing !== undefined && this.os === "windows") await this.#renameOver(src.real, dst.real, replacing);
+      else if (replacing !== undefined && this.os === "windows") await this.#renameOver(src.real, dst.real, replacing, src.st?.isFile() === true, still);
       else await fsp.rename(src.real, dst.real);
     } catch (e) {
       // Only another disk is copied over (a folder not empty, replaced, is the OS's refusal as it stands).
@@ -1441,33 +1451,20 @@ export class LocalHolder implements Holder {
     }
   }
 
-  async #renameOver(from: string, to: string, shown: string): Promise<void> {
-    const waits = this.#o.renameWaits ?? RENAME_WAITS;
-    for (let i = 0; ; i++) {
-      try {
-        await fsp.rename(from, to);
-        return;
-      } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code ?? "";
-        if (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") throw e;
-        const ask = this.#o.holdersOf ?? holdersOf;
-        // The first refusal leaves a line too, so a rename that a retry then got through still shows in the engine log.
-        if (i === 0) console.error(`tree: replacing ${to} was refused (${code}) at the first try; trying again ${waits.length} times; held by ${holdersText(ask(to))}`);
-        if (i >= waits.length) {
-          // A line for the engine log, for whoever reads it to see what held the file. The person's sentence says "open in another
-          // program" only when Windows named a holder: EPERM and EACCES also come from a read-only file or an access list.
-          const found = ask(to);
-          console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holdersText(found)}`);
-          if (found === null || found.length === 0) throw new ContractError("refused", `this environment refused ${shown}`, { errno: code });
-          // This engine itself (a read of the file still running here, or a handle it hasn't let go of yet): there is no other
-          // program for the person to close; the same retry, a moment later, gets through.
-          const others = found.filter((h) => h.pid !== process.pid);
-          if (others.length === 0) throw new ContractError("refused", `${shown} is still being read by MOSS in this environment, so it can't be replaced yet; try again in a moment`, { errno: code });
-          throw new ContractError("refused", `${shown} is open in another program in this environment (${holdersText(others)}), so it can't be replaced now; close it there and try again`, { errno: code });
-        }
-        await new Promise((r) => setTimeout(r, waits[i]));
-      }
-    }
+  /** How a write here waits for a file that is open elsewhere (`files-pieced/held.ts`). */
+  #heldIo(): Partial<HeldIo> {
+    return { platform: this.os === "windows" ? "win32" : "linux", ...(this.#o.renameWaits ? { waits: this.#o.renameWaits } : {}), ...(this.#o.holdersOf ? { holders: this.#o.holdersOf } : {}) };
+  }
+
+  async #renameOver(from: string, to: string, shown: string, file: boolean, still?: () => Promise<void>): Promise<void> {
+    // (A folder isn't opened for writing: whether one may be replaced only the rename says.)
+    const io = { ...this.#heldIo(), ...(file ? {} : { look: async () => {} }) };
+    await whileHeld(to, () => fsp.rename(from, to), { doing: "tree: replacing", from, io, ...(still ? { again: still } : {}) })
+      .catch((e: unknown) => {
+        // (A read-only file or an access list, not a file that is open: said of the file itself, never of the new one beside it.)
+        if (this.os === "windows" && isTransientRenameError(e)) throw new ContractError("refused", `this environment refused ${shown}`, { errno: (e as NodeJS.ErrnoException).code });
+        throw inUseError(e, shown);
+      });
   }
 
   async readlink(path: string, call: HolderCall): Promise<string> {
@@ -1829,15 +1826,17 @@ export class LocalHolder implements Holder {
 
   /** `fenced`: the real path this same call fenced for this same `op` just before, with nothing awaited between that waits
    *  on a person (`#fencedJustNow`). When the opened file's real path is exactly it, the fence was just asked this very
-   *  question and isn't asked it again; any other real path (a link swapped in, another spelling) is fenced here as always. */
-  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string, laps?: Laps, fenced?: string, seen?: Opened): Promise<fsp.FileHandle> {
+   *  question and isn't asked it again; any other real path (a link swapped in, another spelling) is fenced here as always.
+   *  `waits`: a file that is open elsewhere is waited for, as one that is replaced is. */
+  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string, laps?: Laps, fenced?: string, seen?: Opened, waits = false): Promise<fsp.FileHandle> {
     const nofollow = this.os === "windows" ? 0 : FS.O_NOFOLLOW ?? 0;
     let fh: fsp.FileHandle;
     let t = laps === undefined ? 0 : performance.now();
     try {
-      fh = await fsp.open(r.real, flags | nofollow, 0o644);
+      const opening = () => fsp.open(r.real, flags | nofollow, 0o644);
+      fh = waits ? await whileHeld(r.real, opening, { doing: "tree: writing", io: this.#heldIo() }) : await opening();
     } catch (e) {
-      throw diskError(e, path);
+      throw diskError(inUseError(e, path), path);
     }
     if (laps !== undefined) t = laps.part("oOpen", t);
     try {
@@ -2486,7 +2485,7 @@ export class LocalHolder implements Holder {
   async #statOf(treePath: string, real: string, st: Stats): Promise<FileStat> {
     const type = st.isFile() ? "file" : st.isDirectory() ? "dir" : st.isSymbolicLink() ? "symlink" : "other";
     let executable = false;
-    if (type === "file") executable = this.os === "windows" ? await windowsExecutable(real, st.nlink > 1) : (st.mode & 0o111) !== 0;
+    if (type === "file") executable = this.os === "windows" ? await windowsExecutable(real, st) : (st.mode & 0o111) !== 0;
     const out: FileStat = { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable };
     const key = this.#fileIdKey ?? (await this.#keyFromStore());
     if (key === undefined) return out;
@@ -2533,19 +2532,31 @@ export function isText(bytes: Uint8Array, cutStart = false, cutEnd = false): boo
 
 const WINDOWS_EXEC = /\.(exe|com|bat|cmd|ps1)$/i;
 
+/** What the first bytes of files said, by path: kept while the file is the same one, unchanged. */
+const shebangs = new Map<string, { of: string; script: boolean }>();
+const SHEBANGS_MAX = 20_000;
+
 /** Windows keeps no x bit. A file counts as executable by its extension, or by a `#!` line, as Git for Windows reads
  *  a script. A file with other names (hard links) is judged by its extension alone, so not even two of its bytes are
- *  read through this name (check 2's N1). */
-async function windowsExecutable(real: string, linked = false): Promise<boolean> {
+ *  read through this name (check 2's N1). A file is opened for it once, not at every look at its folder: on Windows nobody
+ *  can replace a file while it is open, so each opening is a moment in which a person's own save of it would fail. */
+async function windowsExecutable(real: string, st: Stats): Promise<boolean> {
   if (WINDOWS_EXEC.test(real)) return true;
-  if (linked) return false;
+  if (st.nlink > 1) return false;
+  const of = `${st.ino}/${st.mtimeMs}/${st.size}`, known = shebangs.get(real);
+  if (known?.of === of) return known.script;
+  if (st.size < 2) return false;
   const fh = await fsp.open(real, FS.O_RDONLY).catch(() => null);
   if (!fh) return false;
+  let script: boolean;
   try {
     const b = new Uint8Array(2);
     const { bytesRead } = await fh.read(b, 0, 2, 0);
-    return bytesRead === 2 && b[0] === 0x23 && b[1] === 0x21;
+    script = bytesRead === 2 && b[0] === 0x23 && b[1] === 0x21;
   } finally {
     await fh.close();
   }
+  if (shebangs.size >= SHEBANGS_MAX) shebangs.clear();
+  shebangs.set(real, { of, script });
+  return script;
 }
