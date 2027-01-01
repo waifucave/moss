@@ -943,6 +943,7 @@ export class MossEngine {
   async attach(client: EngineClient): Promise<void> {
     this.pluginBatch = undefined;
     this.client = client;
+    this.orderSends = 0;
     // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
     const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
     const opening = ++this.opening;
@@ -1683,14 +1684,14 @@ export class MossEngine {
       if (client === this.client) return;
       return windowText("moss.bots.engine.disconnected");
     } catch (err) {
-      if (this.order === order) {
+      if (client === this.client && this.order === order) {
         this.order = previous;
         this.changed();
         this.heardOrder = false;
         void this.loadOrder().then(() => this.changed());
       }
       return this.changeReason(err, windowText("moss.bots.engine.orderFailed"));
-    } finally { this.orderSends--; }
+    } finally { if (client === this.client) this.orderSends--; }
   }
 
   private async loadOrder(): Promise<void> {

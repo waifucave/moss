@@ -235,3 +235,23 @@ test("Repair sign-in reads a provider again even when its row is present", async
   await click(r.getByText("Repair sign-in"));
   expect(reads).toBe(before + 1);
 });
+
+test("a pin still waiting on the old engine cannot overwrite the next engine's order", async () => {
+  const engine = new MossEngine(new SealedFrames("moss"));
+  const record = { id: "juniper", name: "Juniper", mainSession: "s1", madeBy: { kind: "user" } };
+  const old = Promise.withResolvers<void>();
+  const attach = async () => {
+    engine.setConnection("connected");
+    await engine.attach({ request: async (method: string) => {
+      if (method === "bot.setOrder") return old.promise;
+      return ({ "bot.records": { bots: [record] }, "bot.order": { order: { pinned: [], others: [] } }, "bot.summaries": { summaries: [] }, "activity.list": { activity: [] }, "card.placement": { placements: [] } } as Record<string, unknown>)[method] ?? {};
+    } } as never);
+  };
+  await attach();
+  const pin = engine.pinBot("juniper", true);
+  expect(engine.view().bots[0]?.pinned).toBe(true);
+  await attach();
+  old.resolve();
+  expect(await pin).toBeTruthy();
+  expect(engine.view().bots[0]?.pinned).not.toBe(true);
+});
