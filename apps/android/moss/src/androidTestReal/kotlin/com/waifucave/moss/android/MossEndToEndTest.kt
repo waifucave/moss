@@ -262,7 +262,11 @@ class MossEndToEndTest {
             assertEquals(beforeJoin, Runner.text("/phones"))
             // MOSS Code set up anew on this phone, with nothing left of its pairing: it comes in again by MOSS's word, in the earlier one's place, and the phone
             // stays one.
+            eventually("MOSS left a new introduction") { invitations.environments().isNotEmpty() }
+            // (One store stands for both apps' here, so the earlier copy takes along, as it goes, what only MOSS may take back: it is put there again.)
+            val left = invitations.environments().associateWith { requireNotNull(invitations.storage(it).load("phone-app-grant-v1")) }
             other.unpair()
+            left.forEach { (id, grant) -> invitations.storage(id).save("phone-app-grant-v1", grant) }
             val anew = sibling("code-anew-test")
             anew.unpair()
             eventually("the other app in again without another code or approval") { PairingModel(anew, PhoneApp.code).restore() != null }
