@@ -128,6 +128,7 @@ public final class SoundCapture: NSObject, SCStreamOutput, SCStreamDelegate, @un
             try begin { d, _ in SCContentFilter(display: d, excludingWindows: []) }
             return
         }
+        if ProcessInfo.processInfo.environment["SOUND_ONLY_ALL"] != nil { return }
         let here = AppsHere.now()
         let id: String?
         if case .app(let a) = wish.from { id = a } else { id = AppsHere.front().flatMap { here.app(of: $0)?.id } }

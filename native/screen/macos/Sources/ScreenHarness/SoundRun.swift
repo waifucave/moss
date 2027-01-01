@@ -40,7 +40,7 @@ enum SoundRun {
                 if a == nil, ear.last(all).contains(tone) { a = Date().timeIntervalSince(from) }
                 if o == nil, ear.last(one) == [tone] { o = Date().timeIntervalSince(from) }
                 // Ten seconds after one of them the other has had its time.
-                if let first = a ?? o, Date().timeIntervalSince(from) > first + 10 { break }
+                if let first = a ?? o, Date().timeIntervalSince(from) > first + (ProcessInfo.processInfo.environment["SOUND_ONLY_ALL"] == nil ? 10 : 1) { break }
             }
             func said(_ t: Double?) -> String { t.map { String(format: "%.1f s", $0) } ?? "never" }
             return ("everything \(said(a)), it alone \(said(o))", a != nil && o != nil)

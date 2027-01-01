@@ -121,7 +121,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
-        way: [new, in-place]
+        way: [control-1, control-2]
     env:
       SCREEN_RUNNER: ${{ matrix.os }}
     steps:
@@ -147,9 +147,9 @@ jobs:
         run: swift build -c release --package-path native/screen/macos
       - name: five runs, one after the other
         run: |
-          [ "${{ matrix.way }}" = in-place ] && export SOUND_IN_PLACE=1
+          export SOUND_ONLY_ALL=1
           mkdir "$RUNNER_TEMP/p"
-          nohup bash -c 'for i in 1 2 3 4 5; do echo "== run $i $(date -u +%T)"; native/screen/macos/.build/release/screen-harness sound; echo "== ended $? $(date -u +%T)"; done; echo "== all"' > "$RUNNER_TEMP/p/sound.txt" 2>&1 < /dev/null &
+          nohup bash -c 'for i in 1 2 3 4 5 6; do echo "== run $i $(date -u +%T)"; native/screen/macos/.build/release/screen-harness sound; echo "== ended $? $(date -u +%T)"; done; echo "== all"' > "$RUNNER_TEMP/p/sound.txt" 2>&1 < /dev/null &
           nohup bash -c 'while true; do echo "$(date -u +%T) $(uptime) $(ps -A -o rss= | awk "{s+=\$1} END {print int(s/1024)}") MB"; sleep 5; done' > "$RUNNER_TEMP/p/beat.txt" 2>&1 < /dev/null &
           nohup sudo log stream --process kernel --style compact > "$RUNNER_TEMP/p/kernel.txt" 2>&1 < /dev/null &
       - name: wait 1
