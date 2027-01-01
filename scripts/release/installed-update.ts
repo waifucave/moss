@@ -338,7 +338,8 @@ async function trial(kind: Format, folder: string, baseline = false) {
     must(["sudo", "mount", "-t", "tmpfs", "-o", "size=4M,mode=1777", "tmpfs", scratch], env);
     try {
       const result = call(args, isolated);
-      check(!result.ok && /ENOSPC|no space left/i.test(result.why), "expected a full scratch disk");
+      // The room is looked for before the first byte, and what is missing is said.
+      check(!result.ok && /there isn't room for MOSS's engine .+: free .+ more/.test(result.why), "expected to hear how much room is missing, not: " + result.why);
     } finally { must(["sudo", "umount", scratch], env); }
     // Stop another placement while its staging notes are live.
     const child = spawn(args[0]!, args.slice(1), { env, stdio: "ignore" });
