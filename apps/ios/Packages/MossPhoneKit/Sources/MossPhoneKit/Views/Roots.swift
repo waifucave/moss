@@ -1424,10 +1424,10 @@ public struct MossCodeRoot: View {
                 .fullScreenCover(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
-                    environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }
+                    environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client, app: .code) { switchToHost($0) }
                 }
                 .environment(\.openEnvironmentScreen, { name in
-                    environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
+                    environmentScreen = EnvironmentScreenModel(name: name, client: client, app: .code) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {

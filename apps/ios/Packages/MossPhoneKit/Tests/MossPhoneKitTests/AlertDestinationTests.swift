@@ -49,6 +49,16 @@ final class AlertDestinationTests: XCTestCase {
         XCTAssertEqual(PhoneDoors.shared.note, "MOSS Code can’t read its keys yet\nUnlock this phone, then try again.")
     }
 
+    func testAnEnvironmentsScreenSaysThatThePhoneCantReadItsKeys() async {
+        let client = FakeEngineClient(scenario: .multiHost)
+        await client.setEntryTrouble(.locked)
+        let other = await client.hosts().first { !$0.isActive }!
+        let model = EnvironmentScreenModel(name: other.shown, client: client) { _ in XCTFail("switched") }
+        await model.start()
+        guard case .refused(let words) = model.step else { return XCTFail("no reason") }
+        XCTAssertEqual(words, "MOSS can’t read its keys yet\nUnlock this phone, then try again.")
+    }
+
     func testWithoutTheLinkItWaitsAndOpensOnceTheLinkIsBack() async {
         let client = FakeEngineClient(scenario: .quiet)
         await client.dropLink()
