@@ -423,7 +423,7 @@ jobs:
             n=$((n+1)); date -u +%T > "$RUNNER_TEMP/stack$n.txt"; sample "$pid" 2 -mayDie -file "$RUNNER_TEMP/s.txt" >/dev/null 2>&1; cat "$RUNNER_TEMP/s.txt" >> "$RUNNER_TEMP/stack$n.txt"; done ) &
           LOOK=$!
           trap 'kill "$GEO" "$LOOK" 2>/dev/null || true; for f in "$RUNNER_TEMP"/stack*.txt; do [[ -f "$f" ]] || continue; echo "IW STACK $f"; head -420 "$f" | cut -c1-330; done; echo "IW GEO LINES $(wc -l < "$RUNNER_TEMP/geo.log")"; grep "IW GEO" "$RUNNER_TEMP/geo.log" | cut -c1-260 | head -400' EXIT
-          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/"$APP"_*.xctestrun)" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "-only-testing:${APP}UITests/SmallestPhoneUITests/testTheOpenBoxOverTheKeysAndThePhotos" -resultBundlePath "$RUNNER_TEMP/smallest.xcresult" | tee "$RUNNER_TEMP/smallest.log" | awk '/IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
+          python3 -I Scripts/simulator.py test -xctestrun "$(ls "$RUNNER_TEMP"/built/"$APP"_*.xctestrun)" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "-only-testing:${APP}UITests/SmallestPhoneUITests" -resultBundlePath "$RUNNER_TEMP/smallest.xcresult" | tee "$RUNNER_TEMP/smallest.log" | awk '/IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }'
           grep -qE "Executed [1-9][0-9]* test" "$RUNNER_TEMP/smallest.log" || { echo "::error::no test ran"; exit 1; }
       - *crashes
       - name: Tests that passed only on their second attempt
