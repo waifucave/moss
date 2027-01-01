@@ -97,8 +97,11 @@ public enum StreamFrame {
         encode(kind: kindFrame, key: key, timestampUs: timestampUs, payload: annexB)
     }
 
-    public static func sound(timestampUs: Int64, opus: [UInt8]) -> [UInt8] {
-        encode(kind: kindSound, timestampUs: timestampUs, payload: opus)
+    /// `n`: which of the sounds asked for it is (`SoundWish`), in the flags' place. The engine reads it, and takes it out for the viewers.
+    public static func sound(timestampUs: Int64, n: UInt8 = 0, opus: [UInt8]) -> [UInt8] {
+        var f = encode(kind: kindSound, timestampUs: timestampUs, payload: opus)
+        f[2] = n
+        return f
     }
 
     public static func ended(reason: String, message: String? = nil) -> [UInt8] {

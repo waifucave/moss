@@ -69,6 +69,10 @@ enum Harness {
         if mode == "unlock" { UnlockRun.run(card: card) }
         // `locked`: what macOS lets a program do with an app while the screen is locked (LockedRun.swift).
         if mode == "locked" { LockedRun.run(card: card) }
+        // `leftout [<helper>]`: a window of MOSS's that stays out of pictures, and how many it is in all the same (LeftOutRun.swift).
+        if mode == "leftout" { LeftOutRun.run(card: card, helper: CommandLine.arguments.dropFirst(2).first) }
+        // `sound`: everything this Mac plays, the app in front, or one app (SoundRun.swift).
+        if mode == "sound" { SoundRun.run(card: card) }
         // `idle`: the helper started as a child and left with no stream (LongRun.runIdle; the screen-long workflow).
         if mode == "idle" { LongRun.runIdle(card: card) }
         // `card`: the card alone, stamped with the wall clock, for a viewer in another program (scripts/acceptance/screen-joined.ts); its

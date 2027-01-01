@@ -1,0 +1,164 @@
+import AppKit
+import AudioToolbox
+import ScreenCore
+
+/// Whose sound a viewer hears (`screen-harness sound`, a runner only): apps that each play a tone of their own, one of them with a helper that plays another,
+/// one through WebKit and, where there is one, Chrome; and what of it the helper sends for everything, for the app in front and for one app.
+enum SoundRun {
+    static let tones: [(name: String, hz: Double)] = [("first", 440), ("firsts_helper", 620), ("second", 1000), ("webkit", 1400), ("chrome", 1800)]
+
+    static func run(card: Card) {
+        func row(_ k: String, _ v: Any) { Harness.row("sound_\(k)", "\(v)") }
+        var failed = false
+        func check(_ k: String, _ ok: Bool, _ detail: String) { row(k, "\(ok) (\(detail))"); if !ok { failed = true } }
+        Watchdog.start(runSeconds: 300)
+        Watchdog.enter("sound", seconds: 290)
+        let me = "\(ProcessInfo.processInfo.processIdentifier)"
+        let first = try! Fixture.bundle("First Tone", id: "com.example.first-tone"), second = try! Fixture.bundle("Second Tone", id: "com.example.second-tone"), page = try! Fixture.bundle("Page Tone", id: "com.example.page-tone")
+        _ = try! Fixture.bundle("Tone Helper", id: "com.example.first-tone.helper", background: true, in: first.appendingPathComponent("Contents/Frameworks"))
+        open(first, ["tone", "440", me, "helper", "620", "window"])
+        open(second, ["tone", "1000", me])
+        open(page, ["web-tone", "1400", me])
+        let chrome = URL(fileURLWithPath: "/Applications/Google Chrome.app"), hasChrome = FileManager.default.fileExists(atPath: chrome.path)
+        if hasChrome {
+            let html = Fixture.folder.appendingPathComponent("tone.html")
+            try? Fixture.page(1800).write(to: html, atomically: true, encoding: .utf8)
+            open(chrome, ["--user-data-dir=\(Fixture.folder.path)/chrome", "--no-first-run", "--no-default-browser-check", "--autoplay-policy=no-user-gesture-required", "--use-mock-keychain", html.absoluteString])
+        }
+        usleep(6_000_000)
+
+        let v: Viewer
+        do { v = try Viewer(card: card, helper: Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("moss-screen")) } catch { row("result", "can't run: \(error)"); exit(1) }
+        let ready = v.require("ready", phase: "sound")
+        row("offers_apps", ready["soundApps"] as? Bool == true)
+        let ear = Ear()
+        v.onSound = { ear.take(n: $0, $1) }
+        v.resetStream()
+        v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 6000, "fps": 30])
+        v.require("started", seconds: 20, phase: "sound")
+        func want(_ list: [[String: Any]]) { v.send(["op": "sounds", "list": list]) }
+        func said(_ k: String) -> Any? { v.freshStats()?[k] }
+        func names() -> [String] { (said("soundApps") as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
+
+        row("sounding_now", names())
+        check("the_list_has_the_apps_that_play", Set(names()).isSuperset(of: ["First Tone", "Second Tone"]), "\(names())")
+        want([["n": 1, "kbps": 96, "from": "all"]])
+        let all = ear.hears(1, after: 2)
+        check("everything", all.isSuperset(of: ["first", "firsts_helper", "second"]), "\(all.sorted())")
+        let plays = all
+
+        for (n, id, own) in [(2, "com.example.first-tone", ["first", "firsts_helper"]), (3, "com.example.second-tone", ["second"]), (4, "com.example.page-tone", ["webkit"]), (5, "com.google.Chrome", ["chrome"])] as [(Int, String, [String])] {
+            want([["n": n, "kbps": 96, "from": "app", "app": id]])
+            let h = ear.hears(n, after: 2.5), others = h.subtracting(own)
+            check("only_\(id.split(separator: ".").last!)", others.isEmpty && h == Set(own).intersection(plays), "\(h.sorted()); of everything \(plays.sorted())")
+        }
+
+        want([["n": 6, "kbps": 96, "from": "app", "app": "com.example.first-tone"], ["n": 7, "kbps": 48, "from": "app", "app": "com.example.second-tone"]])
+        let a = ear.hears(6, after: 2.5), b = ear.last(7)
+        check("two_viewers_each_their_own", a == ["first", "firsts_helper"] && b == ["second"], "\(a.sorted()) and \(b.sorted())")
+
+        want([["n": 8, "kbps": 96, "from": "front"]])
+        for (app, own) in [(first, ["first", "firsts_helper"]), (second, ["second"]), (first, ["first", "firsts_helper"])] as [(URL, [String])] {
+            front(app)
+            let h = ear.hears(8, after: 2)
+            check("the_app_in_front", h == Set(own), "\(app.deletingPathExtension().lastPathComponent) in front: \(h.sorted())")
+        }
+
+        want([["n": 9, "kbps": 96, "from": "app", "app": "com.example.second-tone"]])
+        _ = ear.hears(9, after: 2)
+        end("com.example.second-tone")
+        let after = ear.hears(9, after: 2), gone = said("soundGone") as? [Int] ?? []
+        check("an_app_that_ended_is_silent", after.isEmpty, "\(after.sorted())")
+        check("and_it_is_said", gone == [9], "\(gone)")
+        open(second, ["tone", "1000", me])
+        let again = ear.hears(9, after: 4)
+        check("opened_again_it_is_heard_again", again == ["second"], "\(again.sorted()), not open: \(said("soundGone") ?? "?")")
+        want([])
+        let none = ear.hears(9, after: 1.5)
+        check("none", none.isEmpty, "\(none.sorted())")
+        // macOS's own question for a permission would be a window of one of these.
+        row("questions_on_the_screen", questions())
+        row("helper_errors", "\(v.errors)")
+        v.send(["op": "stop"])
+        _ = v.wait("stopped", seconds: 8)
+        _ = v.finish()
+        for id in ["com.example.first-tone", "com.example.second-tone", "com.example.page-tone"] + (hasChrome ? ["com.google.Chrome"] : []) { end(id) }
+        Watchdog.disarm()
+        row("as_it_should_be", !failed)
+        if failed { exit(1) }
+    }
+
+    private static func command(_ args: [String]) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = args
+        try? p.run()
+        p.waitUntilExit()
+    }
+    private static func open(_ app: URL, _ args: [String]) { command(["-n", "-a", app.path, "--args"] + args) }
+    private static func front(_ app: URL) { command(["-a", app.path]) }
+    private static func end(_ id: String) { for a in NSRunningApplication.runningApplications(withBundleIdentifier: id) { kill(a.processIdentifier, SIGKILL) } }
+    private static func questions() -> [String] {
+        (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { $0[kCGWindowOwnerName as String] as? String }.filter { ["UserNotificationCenter", "universalAccessAuthWarn", "SecurityAgent", "CoreServicesUIAgent"].contains($0) }
+    }
+
+    /// The packets of each sound, decoded, and which tones are in the last second of them.
+    final class Ear: @unchecked Sendable {
+        private let lock = NSLock()
+        private var decoders: [Int: OpusDecoder] = [:], samples: [Int: [(ns: UInt64, v: [Float])]] = [:]
+
+        func take(n: Int, _ packet: [UInt8]) {
+            lock.lock(); defer { lock.unlock() }
+            if decoders[n] == nil { decoders[n] = OpusDecoder() }
+            guard let v = decoders[n]?.decode(packet) else { return }
+            samples[n, default: []].append((Clock.nowNs(), v))
+        }
+        func hears(_ n: Int, after seconds: Double) -> Set<String> { usleep(useconds_t(seconds * 1_000_000)); return last(n) }
+        func last(_ n: Int) -> Set<String> {
+            let from = Clock.nowNs() - 1_000_000_000
+            lock.lock(); let v = (samples[n] ?? []).filter { $0.ns >= from }.flatMap(\.v); lock.unlock()
+            guard v.count > 9_600 else { return [] }
+            return Set(tones.filter { amplitude(v, $0.hz) > 0.01 }.map(\.name))
+        }
+        /// Of one tone in them (Goertzel).
+        private func amplitude(_ v: [Float], _ hz: Double) -> Double {
+            let w = 2 * Double.pi * hz / 48_000, c = 2 * cos(w)
+            var a = 0.0, b = 0.0
+            for x in v { let s = Double(x) + c * a - b; b = a; a = s }
+            return 2 * (a * a + b * b - c * a * b).squareRoot() / Double(v.count)
+        }
+    }
+
+    /// 20 ms of Opus to the left channel's samples.
+    final class OpusDecoder {
+        private var converter: AudioConverterRef?
+        private var packet: [UInt8] = [], given = true, about = AudioStreamPacketDescription()
+        init?() {
+            var from = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatOpus, mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: 960, mBytesPerFrame: 0, mChannelsPerFrame: 2, mBitsPerChannel: 0, mReserved: 0)
+            var to = AudioStreamBasicDescription(mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, mBytesPerPacket: 8, mFramesPerPacket: 1, mBytesPerFrame: 8, mChannelsPerFrame: 2, mBitsPerChannel: 32, mReserved: 0)
+            guard AudioConverterNew(&from, &to, &converter) == noErr else { return nil }
+        }
+        deinit { if let c = converter { AudioConverterDispose(c) } }
+        func decode(_ p: [UInt8]) -> [Float]? {
+            guard let c = converter else { return nil }
+            packet = p; given = false
+            var out = [Float](repeating: 0, count: 960 * 2), frames = UInt32(960)
+            let me = Unmanaged.passUnretained(self).toOpaque()
+            let status = out.withUnsafeMutableBytes { b -> OSStatus in
+                var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(b.count), mData: b.baseAddress))
+                return AudioConverterFillComplexBuffer(c, { _, n, list, desc, me in
+                    let d = Unmanaged<OpusDecoder>.fromOpaque(me!).takeUnretainedValue()
+                    guard !d.given else { n.pointee = 0; return 1 }
+                    d.given = true
+                    n.pointee = 1
+                    d.packet.withUnsafeMutableBytes { list.pointee.mBuffers = AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32($0.count), mData: $0.baseAddress) }
+                    d.about = AudioStreamPacketDescription(mStartOffset: 0, mVariableFramesInPacket: 0, mDataByteSize: UInt32(d.packet.count))
+                    withUnsafeMutablePointer(to: &d.about) { desc?.pointee = $0 }
+                    return noErr
+                }, me, &frames, &list, nil)
+            }
+            guard status == noErr || status == 1, frames > 0 else { return nil }
+            return (0..<Int(frames)).map { out[$0 * 2] }
+        }
+    }
+}
