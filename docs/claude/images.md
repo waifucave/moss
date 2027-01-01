@@ -18,7 +18,7 @@ In a delegated task, an accepted Sessions proposal or a coding routine, put `[Im
 
 - A client may name only what it staged itself, for that same session (`bots/staged-images.ts`, `bots/staged-files.ts`).
 - The bytes decide what a picture is, never its name. A program, or anything that starts by being opened, is refused.
-- `session.composerOffers` tells a phone the limits; it must keep to those, not to numbers of its own.
+- `session.composerOffers` tells a phone the limits; it must keep to those, not to numbers of its own. How many pictures a message carries it doesn't say: an iPhone keeps to the Mac's number (`StagingLimits.maxPicturesPerMessage`, `USER_SEND_PICTURES_MAX`).
 - Unnamed uploads are removed after a while. The times and limits are in [phone-doors.md](../phone-doors.md).
 - What was sent is kept in the person's library on the main environment, so it opens anywhere later (`sessions/kept-files`).
 

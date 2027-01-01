@@ -307,6 +307,11 @@ final class OutsideDoorsTests: XCTestCase {
         // A name that says picture on something else is a file like any other.
         await model.land([try await file("Not one.png", Data("words".utf8))], from: doors)
         XCTAssertEqual(model.stagedFiles.map(\.name), ["Not one.png"])
+        // One more than a message carries is refused in words.
+        for _ in 0..<7 { await model.stage(Data([1]), thumbnail: Data()) }
+        await model.land([try await file("Ninth.png", try XCTUnwrap(image.pngData()))], from: doors)
+        XCTAssertEqual(model.staged.count, 8); XCTAssertEqual(model.stagedFiles.count, 1)
+        XCTAssertEqual(model.errorText, "A message can carry 8 pictures.")
     }
 
     func testTheOriginalIsUnchangedAfterSending() async throws {
