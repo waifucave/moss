@@ -49,7 +49,7 @@ class AnswerSpacingTest(private val largest: Boolean) {
 
     @Test fun underSeenEachStandsAsAReplyDoes() {
         val c = open()
-        wait(hasText("Seen"))
+        wait(hasContentDescription("Seen", substring = true))
         compose.runOnIdle { c.startTurn(s) }
         assertEquals("the thinking bubble", 16f, top(hasTestTag("thinking-bubble")) - foot(seen), 1f)
         val at = (FakeScreenSamples.pieces(1440, 900)[1] as TabPiece.Frame).data

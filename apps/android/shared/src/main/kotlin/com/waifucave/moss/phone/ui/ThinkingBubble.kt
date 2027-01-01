@@ -30,6 +30,8 @@ import kotlinx.coroutines.delay
 private const val SPOKEN = 4_000L
 /** The light is drawn about thirty times a second. */
 private const val LIGHT_EVERY = 20L
+/** How long after it went a message that comes still is the bubble there was (ms). */
+private const val TAKES_OVER = 50L
 
 /**
  * A bot's bubble while its turn runs: the step it is at, on one line. A new step takes the place of the one before in a blur, and the
@@ -92,7 +94,8 @@ internal fun ThinkingBubble(/** None: the bot is saying something while it uses 
     if (room != null && screen?.computer?.stays != true) DisposableEffect(room) {
         val mine: () -> Becoming? = { Becoming(drawn(), words.step.orEmpty()) }
         room.thinking = mine
-        onDispose { if (room.thinking === mine) room.thinking = null }
+        // It is taken down before the message that takes its place is put there, in the same frame: that one still finds it.
+        onDispose { if (room.thinking === mine) { val last = mine(); val at = Uptime.now(); room.thinking = { if (Uptime.now() - at < TAKES_OVER) last else null } } }
     }
     var told by remember { mutableStateOf(step) }
     val toldAt = remember { longArrayOf(SystemClock.uptimeMillis()) }

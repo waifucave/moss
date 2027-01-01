@@ -395,7 +395,13 @@ class MessageMotionFilm(private val dark: Boolean) {
         play(300) { }
         compose.onNodeWithContentDescription("Send").performClick()
         glides(hasText("Sunday, rather") and !hasSetTextAction(), "the answer") { play(900) { c.startTurn(s) } }
-        play(1_200) { c.finishTurn(s, "Sunday it is.") }
+        val stood = compose.onNodeWithTag("thinking-bubble").fetchSemanticsNode().boundsInRoot
+        play(PICTURE) { c.finishTurn(s, "Sunday it is.") }
+        // The reply is the thinking bubble there was: its ground never goes in between.
+        val drawn = compose.onRoot().captureToImage().asAndroidBitmap()
+        assertNotEquals("the bubble was gone before the reply came", drawn.getPixel((stood.left / 2).toInt(), stood.center.y.toInt()), drawn.getPixel((stood.left + 8).toInt(), stood.center.y.toInt()))
+        assertNotEquals("the bubble was gone before the reply came", empty, filled)
+        play(1_200) { }
     }
 
     /** The bot begins to use the computer: the bubble closes round the screen when the first picture comes, says who has control, and is the plain one again. */
