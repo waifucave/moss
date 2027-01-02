@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.changes
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
@@ -230,7 +231,12 @@ class KeyboardPullTest {
                 val said = "a tap on the box $wait ms after $way, the keyboard at ${aimed.height} as it was aimed"
                 if (came != null && abs(came.first.y - centre(came.second)) < high.height() / 2) { going++; comesUp("$said and at ${came.second.height} as it came") }
                 // (A keyboard on its way out still takes what falls where it stood: that is Android's, in every app. And the box may have moved on from under the finger.)
-                else { taken++; Log.i("KeyboardPull", "$said: ${if (came == null) "the leaving keyboard took it" else "the box had moved on"}"); val (n, b) = rests(way); if (!n.up) tap(b.exactCenterX(), b.exactCenterY()); comesUp("a tap on the box after $way") }
+                else {
+                    taken++; Log.i("KeyboardPull", "$said: ${if (came == null) "the leaving keyboard took it" else "the box had moved on"}")
+                    // (Then the tap fell on the conversation, and may have opened what stood there.)
+                    for (i in 1..3) { SystemClock.sleep(500); if (composer() == null) instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) }
+                    val (n, b) = rests(way); if (!n.up) tap(b.exactCenterX(), b.exactCenterY()); comesUp("a tap on the box after $way")
+                }
             }
             Log.i("KeyboardPull", "tapped ${ways.size * 3} times at rest, $going while it was going ($taken more the leaving keyboard took, or the box had moved on), missed ${missed.size}")
             assertTrue("${missed.size} taps brought no keyboard:\n${missed.joinToString("\n")}", missed.isEmpty())

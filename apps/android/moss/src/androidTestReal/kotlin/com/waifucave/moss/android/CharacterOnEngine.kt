@@ -141,7 +141,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         const val SWIPES = 12
         /** So few steps of the list in a swipe say nothing: a phone is known as slow by its fourth late one, and that takes five. Chosen before the first run that counts steps. */
         const val LEAST = 5
-        /** So many ms without a beat of the display, on a thread that has nothing else to do, and the emulator itself stood still (the longest in 300 swipes that were looked at: 74). */
+        /** So many ms without a beat of the display, on a thread that has nothing else to do, and the emulator itself stood still (the longest in the 1,600 swipes that were looked at, on six kinds of runner: 97). */
         const val STOOD_STILL_MS = 250L
     }
 
@@ -314,6 +314,7 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                         "; ${swipes.count { it.after > 0 }} of ${swipes.size} swipes ran on after the finger${swipes.filter { it.after == 0 }.joinToString("") { " (one didn't: its lifting came ${it.late} ms late, ${it.alone} ms before the next)" }}; ${why()}, the longest without a beat ${swipes.maxOfOrNull { it.still }} ms" +
                         " | over the whole time ${all.second} frames, middle ${all.first} ms")
                     judged += "${called(k)}: too few steps to say anything, ${went.size}; ${why()}" to (went.size >= SWIPES * LEAST)
+                    if (!k.on) judged += "${called(k)}: the chat stands as the finger leaves, in ${SWIPES - swipes.count { it.after > 0 }} of $SWIPES swipes; ${why()}" to (swipes.count { it.after > 0 } == SWIPES)
                     stands(k.says, "read back")
                 }
             } }
@@ -322,14 +323,10 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             fun pictures(k: Kind) = drawn.getValue(k).sorted()[1]
             for (k in kinds) Log.i("MossE2E", "long chat, ${called(k)}: steps ${drawn.getValue(k).joinToString()}, judged by ${pictures(k)}; the middle step ${took.getValue(k).joinToString()} ms, judged by ${middle(k)}" +
                 " | over the whole time ${drawnAll.getValue(k).joinToString()} frames, ${tookAll.getValue(k).joinToString()} ms")
-            // OPEN, to be measured on a real slow phone: what holding her brings. The one run that counted the list's steps (2026-12-31), three reads back of each kind:
-            //   without her 83, 127, 113; the 2D one held 107, 136, 135, moving on 123, 134, 108; the 3D one held 87, 88, 91, moving on 60, 68, 63.
-            // So the chat went further with the 3D one held, and for the 2D one no gain is shown; the app has one rule for both. What these numbers can't carry:
-            //   They are one run on one runner, an emulator without a graphics chip.
-            //   They are steps the app moved the list, not pictures seen on the glass.
-            //   The first swipe tested no hold there (one late step of five): that she holds within a scroll whose frames fall behind is shown by the unit row alone (BotFigureTest).
-            //   The limit on the middle step can hardly be missed: it was 16 ms in all fifteen, the least this display has.
-            // The runs before counted all of the app's frames, those of the pauses between the swipes too, where she herself or the bot's own face moves: they show nothing of this.
+            // What holding her brings, in steps of the list, the middle one of three reads back each, on four runners of 2027-01-02 (without her | the 3D one held | moving on):
+            //   240 | 251 | 154, 228 | 242 | 142, 203 | 215 | 133, 151 | 154 | 91. So the chat goes on as without her while she is held, and more than a third less where she moves on.
+            //   With the 2D one it is nearly the same either way (211 held, 198 moving on); the app has one rule for both.
+            // OPEN, for a real slow phone: an emulator draws with its processor. Of a frame the app's own thread has 2 to 5 ms here, and all the rest is the drawing.
             // Judged is what the app itself does, holding or moving on. That she moves on against the app's choice is only measured, to compare with.
             for (k in kinds.filter { it.says != null && !it.on }) {
                 judged += "${called(k)}: the chat goes fewer steps: $drawn" to (pictures(k) * 4 >= pictures(kinds[0]) * 3)
