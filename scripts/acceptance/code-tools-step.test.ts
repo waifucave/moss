@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkEchoAbsent } from "./code-tools-step";
+import { checkEchoAbsent, endsWithAChange } from "./code-tools-step";
 import type { ExampleCtx } from "./example-steps";
 import { ownTurnEvents } from "./turn-end";
 
@@ -48,4 +48,10 @@ test("the actual request must still omit Echo and offer Glossary on demand", asy
   await expect(checkEchoAbsent(ask([echo]), "coding", "off")).rejects.toThrow("still offered");
   const called = probe((lastUserText) => [{ lastUserText, tools: ["Glossary"], toolUse: echo }]);
   await expect(checkEchoAbsent(called, "coding", "off")).rejects.toThrow("called the echo tool");
+});
+
+test("a change of the tools is a system message with content after the person's newest message", () => {
+  const user = { role: "user", content: [{ type: "text", text: "hi" }] }, change = { role: "system", content: [{ type: "tool_removal" }] }, effort = { role: "system", content: [], output_config: { effort: "high" } };
+  expect([[user, change], [user, effort, change], [user, effort], [user, change, { role: "assistant", content: [] }, user], []].map((messages) => endsWithAChange({ messages }))).toEqual([true, true, false, false, false]);
+  expect(endsWithAChange(undefined)).toBe(false);
 });

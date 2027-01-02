@@ -43,6 +43,7 @@
 //                       (each of these four is called once in its turn, a deferred tool loaded through Glossary first)
 //   ACCEPTANCE-SEARCH → a `tool_use` of the tool whose name ends in `WebSearch` (the bundled web plugin's), which the
 //                       run's fake search backend answers (fake-exa.ts)
+//   ACCEPTANCE-WORDLESS → a turn that the model ends without a word (an empty text block)
 //   ACCEPTANCE-TAG-<id> → the text `ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-<id>` (a reply only this turn can have caused)
 //   the words of `answersTo` → the reply a row gave for them (a conversation that is photographed holds nothing but people's words)
 //   ACCEPTANCE-SLOW   → a turn that keeps running: the stream starts (`ACCEPTANCE-SLOW-PARTIAL`) and doesn't end for two
@@ -251,7 +252,7 @@ export function requestRefusal(body: WireBody, betaHeader: string | null): strin
 export const withoutNotifications = (text: string): string => text
   .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, "")
   .replace(/<task-notification[\s\S]*?(?:<\/task-notification>|$)/g, "");
-const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL|SAY)\b/;
+const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL|SAY|WORDLESS)\b/;
 
 /** The echo plugin's tool on an agent's bridge: `mcp__<the session's bridge, moss_ and 16 hex>__<its server's key>__Echo`. */
 export const BRIDGE_ECHO = /^mcp__moss_[0-9a-f]{16}__acceptance-echo-echo__Echo$/;
@@ -755,6 +756,9 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       } else if (record.lastUserText.slice(record.lastUserText.lastIndexOf("<routine-result")).includes("ACCEPTANCE-TAG-QUIET")) {
         // The routine's report held nothing for the person: the bot ends its turn with no message at all
         // (an empty text block, as a model that says nothing answers).
+        content = [{ type: "text", text: "" }];
+        stop = "end_turn";
+      } else if (record.job === undefined && said.includes("ACCEPTANCE-WORDLESS")) {
         content = [{ type: "text", text: "" }];
         stop = "end_turn";
       } else if (failTag !== undefined) {

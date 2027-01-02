@@ -12,7 +12,7 @@ import { BRIDGE_ECHO } from "./fake-anthropic";
 import { ensurePlugin, installed } from "./tool-setting-step";
 import { callTurn, fail, until, type ExampleCtx } from "./example-steps";
 
-export const CODE_TOOLS_STEP = "a plugin installed while a coding session on MOSS's own agent is running: its next turn, in the same session, is offered the tool and calls it; set off in the user's Tools settings, the turn after is offered none and the plugin never runs; back on, it is called again";
+export const CODE_TOOLS_STEP = "a plugin installed while a coding session on MOSS's own agent is running: its next turn, in the same session, is offered the tool and calls it; set off in the user's Tools settings, the turn after is offered none and the plugin never runs; back on, it is called again; and when the model ends the turn after a change without a word, the next one is still answered";
 
 const PLUGIN = "acceptance-echo";
 const PONG = "acceptance-echo-pong: acceptance-child-ping";
@@ -38,6 +38,14 @@ export async function checkEchoAbsent(ctx: Pick<ExampleCtx, "turn" | "requests" 
   if (end?.stopReason !== "end_turn") failed("the turn did not finish normally");
   if (!asks.length) failed("the model did not receive the echo request");
   if (setting === "on-demand" && !asks.some((r) => r.tools.includes("Glossary"))) failed("the coding session was not offered Glossary");
+}
+
+const messagesOf = (body: unknown): { role?: unknown; content?: unknown }[] => ((body as { messages?: unknown } | undefined)?.messages as { role?: unknown; content?: unknown }[] | undefined) ?? [];
+const rolesOf = (body: unknown): string[] => messagesOf(body).map((m) => String(m.role));
+/** Whether a request ends with a system message that says something: a change of the tools, beside the person's new message. */
+export function endsWithAChange(body: unknown): boolean {
+  const messages = messagesOf(body);
+  return messages.slice(messages.findLastIndex((m) => m.role === "user") + 1).some((m) => m.role === "system" && (m.content as { length?: number } | undefined)?.length !== undefined && (m.content as { length: number }).length > 0);
 }
 
 async function listed(ctx: ExampleCtx): Promise<{ server: string } | undefined> {
@@ -150,6 +158,24 @@ export async function codeToolsStep(ctx: ExampleCtx): Promise<string> {
     const answer = mine3.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
     if (again === undefined || answer === undefined || answer.isError || !answer.text.includes(PONG)) fail(`set back on, the echo tool was not called to its answer (${again?.toolUse ?? "no call"}: ${(answer?.text ?? "no result").slice(0, 200)})`);
     done.push("back on, it ran again");
+
+    // The tools change, the model ends the turn without a word, and the person writes again. The change goes to the model as a system message beside
+    // the message it came with; a reply that holds nothing isn't sent back, so it would then stand between two of the person's, which the provider
+    // refuses (`requestRefusal`'s placement rule), and with it every later turn of the conversation (the runtime before 0.0.175).
+    await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "off" });
+    const from4 = seen();
+    const wordless = await ctx.turn(session, "ACCEPTANCE-WORDLESS", 150_000);
+    const told = ctx.requests().slice(from4).find((r) => r.lastUserText.includes("ACCEPTANCE-WORDLESS") && r.tools.length > 0);
+    if (!endsWithAChange(told?.body)) fail(`the change of the tools didn't come as a system message with the turn after it, so this proves nothing of it: the request ended with the roles ${rolesOf(told?.body).slice(-4).join(", ") || "of no request"}`);
+    if (wordless.events.find((e) => e.type === "turn_completed")?.stopReason !== "end_turn") fail("the turn the model ended without a word did not end normally");
+    for (const tag of ["ACCEPTANCE-TAG-AFTERWARDS", "ACCEPTANCE-TAG-ONCEMORE"]) {
+      const from = seen();
+      const { events } = await ctx.turn(session, tag, 150_000);
+      const asked = ctx.requests().slice(from), refused = asked.find((r) => r.refused !== undefined);
+      if (refused !== undefined) fail(`after a turn without a word the next request was refused: ${String(refused.refused).slice(0, 200)}`);
+      if (events.find((e) => e.type === "turn_completed")?.stopReason !== "end_turn" || !asked.some((r) => r.lastUserText.includes(tag) && r.answered === "text")) fail(`after a turn without a word, ${tag} was not answered`);
+    }
+    done.push("a change of the tools, a turn without a word, and the two turns after it were answered");
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.length === 0 ? "nothing" : done.join("; ")})`);
