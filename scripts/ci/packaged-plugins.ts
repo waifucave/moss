@@ -105,8 +105,8 @@ async function plugins(): Promise<void> {
   const store = (): { notes?: { text: string }[]; uses?: number } => { try { return JSON.parse(readFileSync(join(e.home, "settings", "plugin-stores", `${PLUGIN}.json`), "utf8")) as never; } catch { return {}; } };
 
   await row("a plugin's host starts in the packaged engine", async () => {
-    await until("the plugin calls", 120_000, () => c.request("plugin.list", {}).then(() => true as const, () => undefined));
-    await c.request("plugin.install", { source: { from: "folder", path: join(REPO, "packages", "plugin-sdk", "examples", PLUGIN) } }, 120_000);
+    await until("the plugin registry", 120_000, () => c.request("plugin.install", { source: { from: "folder", path: join(REPO, "packages", "plugin-sdk", "examples", PLUGIN) } }, 120_000)
+      .then(() => true as const, (err: unknown) => { if (/still opening|not served yet/.test(String(err))) return undefined; throw err; }));
     await approve(await until("its OK card", 60_000, async () => (await c.request<{ cards: Card[] }>("card.list")).cards.find((k) => k.kind === "plugin-ok" && k.pluginId === PLUGIN)));
     await until("the plugin running", 90_000, async () => ((await c.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN })).plugin.state === "running" ? true : undefined));
     await until("its tools listed", 90_000, async () => ((await c.request<{ plugins: { pluginId: string; tools: { name: string }[] }[] }>("tool.permissions", {})).plugins.some((p) => p.pluginId === PLUGIN && p.tools.some((t) => t.name === "add_note")) ? true : undefined));
@@ -153,8 +153,10 @@ async function update(name: string, bundle: string, env: Record<string, string>,
   const asking = (async () => {
     while (on) {
       const at = performance.now();
-      if (!(await asks.request("release.status", {}, 60_000).then(() => true, () => false))) break;
+      const ok = await asks.request("release.status", {}, 60_000).then(() => true, () => false);
+      // (The last one may end with the engine's own end: what it waited until then counts.)
       longest = Math.max(longest, performance.now() - at);
+      if (!ok) break;
       answered++;
       await Bun.sleep(20);
     }
