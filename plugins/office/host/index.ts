@@ -14,7 +14,7 @@ import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { appById, appForFile, appForMediaType, baseName } from "../shared/apps";
 import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
 import { hashOf } from "../shared/last-saved";
-import { span, spans, changedSince, readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
+import { changedSince, readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
 import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { fileNow, KeptCopies } from "./kept-store";
@@ -61,10 +61,8 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: SaveG
       return void (await reply({ ok: true }));
     }
     if (m?.op !== "write") return;
-    spans.length = 0;
-    spans.push(`editor ${(m as any).made}`, `page to host ${Date.now() - (m as any).at}`);
     if (bytes === undefined) return void reply.fail("no bytes to write");
-    const by = m.replace === true ? undefined : await span("read before", () => changedSince(files(), m.to.kind === "path" ? m.to.path : m.to.token, m.was));
+    const by = m.replace === true ? undefined : await changedSince(files(), m.to.kind === "path" ? m.to.path : m.to.token, m.was);
     if (by !== undefined) return void (await reply({ ok: false, refused: { kinds: "", how: "changed", by } } satisfies WriteAnswer));
     if (m.to.kind === "path") {
       const w = await writeInPlace(files(), held, m.to.path, bytes, m.to.path, undefined, m.replace ? undefined : m.was);

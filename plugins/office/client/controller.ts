@@ -651,7 +651,7 @@ export class PanelController {
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
     let answer: WriteAnswer | undefined;
     try {
-      answer = (await ch.request({ op: "write", to: wire, ...({ made: (globalThis as any).__made, at: Date.now() } as object), ...(own.was !== undefined ? { was: own.was } : {}), ...(own.replace === true ? { replace: true } : {}), ...(own.kept !== undefined ? { kept: own.kept } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
+      answer = (await ch.request({ op: "write", to: wire, ...(own.was !== undefined ? { was: own.was } : {}), ...(own.replace === true ? { replace: true } : {}), ...(own.kept !== undefined ? { kept: own.kept } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
     } catch (e) {
       if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
       throw e;
@@ -686,9 +686,7 @@ export class PanelController {
       this.#update({ busy: "Saving…" });
       // The editor calls the document saved as it hands it over; it is unsaved here, and has its copy, until the file is written.
       this.#stillUnsaved(wasDirty);
-      const m0 = Date.now();
       const r = await this.#o.editor.save(plan.format);
-      (globalThis as any).__made = Date.now() - m0;
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error(DIFFERENT_DOCUMENT);

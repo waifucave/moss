@@ -10,10 +10,6 @@ import { GONE_LINE } from "../shared/save";
 
 export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd" | "move">;
 
-/** MEASURING ONLY. */
-export const spans: string[] = [];
-export const span = async <T,>(name: string, fn: () => Promise<T>): Promise<T> => { const at = Date.now(); try { return await fn(); } finally { spans.push(`${name} ${Date.now() - at}`); } };
-
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 /** The whole file at `path` (a tree path or a grant token), read in pieces of READ_PIECE. */
@@ -61,10 +57,10 @@ export const lastWrite = (): WriteRecord | undefined => last;
  *  reason, as the engine words it. */
 export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = IN_A_PANEL, was?: string): Promise<WriteRecord> {
   try {
-    await span("writeLarge in all", () => writeLarge(files, path, was === undefined ? bytes : checkedBytes(bytes, async () => {
+    await writeLarge(files, path, was === undefined ? bytes : checkedBytes(bytes, async () => {
       if ((await files.stat(path)) === null) throw new Error(GONE_LINE);
-      if (hashOf(await span("read again", () => readWhole(files, path))) !== was) throw new Error("The file changed while saving. Save a copy to keep both versions.");
-    })));
+      if (hashOf(await readWhole(files, path)) !== was) throw new Error("The file changed while saving. Save a copy to keep both versions.");
+    }));
   } catch (e) {
     throw writeFailure(e, path);
   }
@@ -321,7 +317,7 @@ export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: s
     await writeDocument(files, path, bytes, by, was);
     return { written: true };
   }
-  let c = await span("guard", () => guards.check(key, bytes));
+  let c = await guards.check(key, bytes);
   let fresh = false;
   if ("original" in c) {
     const o = await originalOf(files, path);
