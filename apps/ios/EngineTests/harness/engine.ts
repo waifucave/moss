@@ -133,6 +133,7 @@ const net = MEMORY ? new MemoryNetwork() : undefined;
 // harness's whole life: an engine restarted on this home is the same device, with the same link key.
 const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
 
+const loads: { kill(): void }[] = [];
 async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
@@ -371,6 +372,10 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     }
     case "longChat":
       return longChat.make(ok, String(cmd.name), Number(cmd.messages));
+    case "load":
+      for (const p of loads.splice(0)) p.kill();
+      for (let i = 0; i < Number(cmd.n); i++) loads.push(Bun.spawn(["sh", "-c", "while :; do :; done"]));
+      return true;
     case "programs":
       return programs();
     case "giveCharacter":

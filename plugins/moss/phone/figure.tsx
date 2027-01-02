@@ -28,7 +28,7 @@ export type Told =
 export type Heard = { type: "ready" } | { type: "stands"; stands: boolean }
   /** What stands in the circle at this moment, and how long its copy took (ms). */
   | { type: "small"; picture: string; took: number }
-  | { type: "held"; picture: string };
+  | { type: "held"; picture: string } | { type: "note"; note: string };
 export type Modules = Record<string, Record<string, ComponentType>>;
 
 /** What her textures may take of a phone's graphics memory, in MiB: some 200 pixels are drawn, and the app and the page need the rest. */
@@ -130,11 +130,22 @@ export class FigurePage {
     let loaded = false, drawn = false, said: boolean | undefined;
     const say = (now: boolean) => { if (said !== now) { said = now; this.say({ type: "stands", stands: now }); } };
     const look = () => { if (loaded && drawn) requestAnimationFrame(() => requestAnimationFrame(() => { if (loaded && drawn) say(true); })); };
-    const stands = (now: boolean) => { loaded = now; if (now) look(); else say(false); };
+    const note = (n: string) => this.say({ type: "note", note: `${(Date.now() / 1000 % 1000).toFixed(2)} ${n}` });
+    let draws = 0, frames = 0;
+    const gl = WebGL2RenderingContext.prototype, draw = gl.drawElements;
+    gl.drawElements = function (this: WebGL2RenderingContext, ...a: Parameters<typeof draw>) { if (draws++ === 0) note("first draw call"); draw.apply(this, a); } as typeof draw;
+    document.addEventListener("moss:drawn", () => {
+      if (++frames > 3) return;
+      note(`drawing ${frames} done, ${draws} calls`);
+      if (Math.random() < 0.5 && frames === 1) { const at = performance.now(), p = smallPicture(this.at); note(`read back in ${(performance.now() - at).toFixed(0)} ms: ${p === undefined ? "empty" : "something"}`); }
+    });
+    const count = (n: number) => { if (said === true) { if (n < 4) note(`frame ${n} after`); } if (n < 4) requestAnimationFrame(() => count(said === true ? n + 1 : 0)); };
+    requestAnimationFrame(() => count(0));
+    const stands = (now: boolean) => { note(`model read ${now}`); loaded = now; if (now) look(); else say(false); };
     const format = m.about?.format;
     if (this.#root !== undefined || typeof format !== "string" || !RENDERERS.some((r) => r.format.format === format)) return stands(false);
     const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}),
-      ...(typeof m.about?.states === "object" && m.about.states !== null ? { states: m.about.states as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { drawn = now === "drawn"; if (drawn) look(); else say(false); });
+      ...(typeof m.about?.states === "object" && m.about.states !== null ? { states: m.about.states as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { note(`said ${now}`); drawn = now === "drawn"; if (drawn) look(); else say(false); });
     engine.mood(moodOf(m.mood));
     this.#paused = m.paused === true;
     this.#held = false;

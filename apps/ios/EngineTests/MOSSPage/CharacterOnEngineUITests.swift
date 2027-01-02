@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class CharacterOnEngineUITests: XCTestCase {
     /// How many clearly different colours stand in the middle of the circle at the top of `title` (its first 64 points), each in more than a few pixels.
-    static func colours(in image: UIImage, circle title: CGRect) throws -> Int {
+    static func colours(in image: UIImage, circle title: CGRect, says: Bool = true) throws -> Int {
         let picture = try XCTUnwrap(image.cgImage), scale = CGFloat(picture.width) / UIScreen.main.bounds.width
         let middle = CGRect(x: title.midX - 20, y: title.minY + 8, width: 40, height: 40).applying(.init(scaleX: scale, y: scale)).integral
         let part = try XCTUnwrap(picture.cropping(to: middle)), side = 80
@@ -14,7 +14,7 @@ final class CharacterOnEngineUITests: XCTestCase {
         try XCTUnwrap(drawn).draw(part, in: CGRect(x: 0, y: 0, width: side, height: side))
         var seen: [Int: Int] = [:]
         for i in stride(from: 0, to: pixels.count, by: 4) { seen[Int(pixels[i] >> 5) << 6 | Int(pixels[i + 1] >> 5) << 3 | Int(pixels[i + 2] >> 5), default: 0] += 1 }
-        print("IW character: \(seen.values.filter { $0 > 20 }.count) colours in the circle")
+        if says { print("IW character: \(seen.values.filter { $0 > 20 }.count) colours in the circle") }
         return seen.values.filter { $0 > 20 }.count
     }
 
@@ -73,13 +73,28 @@ final class CharacterOnEngineUITests: XCTestCase {
             XCTAssertTrue(moved, "she doesn't move in the panel")
             print("IW character: \(picture), moves: \(moved)")
         }
+        // For one look: the circle from her page's start on, picture after picture.
         try await open(nil, says: "MOSS", picture: "none-light")
-        try await open("alpha", says: "MOSS", picture: "2d-light")
-        try await inThePanel("2d-panel-light")
-        try await open("alpha", says: "MOSS", picture: "2d-dark", dark: true)
-        try await open("alpha-vrm", says: "MOSS (3D)", picture: "3d-light")
-        try await inThePanel("3d-panel-light")
-        try await open("alpha-vrm", says: "MOSS (3D)", picture: "3d-largest-dark", dark: true, largest: true)
+        let place = top.frame
+        func f(_ d: Date) -> String { String(format: "%.2f", d.timeIntervalSince1970.truncatingRemainder(dividingBy: 1000)) }
+        for (n, load) in [(1, 0), (2, 0), (3, 0), (4, 6), (5, 6), (6, 6)] {
+            for figure in n % 3 == 0 ? ["alpha", "alpha-vrm"] : ["alpha-vrm"] {
+                _ = try await harness.run("giveCharacter", ["bot": id, "figure": figure])
+                _ = try await harness.run("load", ["n": load])
+                app.terminate()
+                app.launchArguments = []
+                app.launch()
+                let began = Date()
+                var said = [String](), last = -1
+                while Date().timeIntervalSince(began) < 60 {
+                    let at = Date(), screen = XCUIScreen.main.screenshot(), c = try Self.colours(in: screen.image, circle: place, says: false)
+                    if c != last { said.append("\(f(at))-\(f(Date())):\(c)"); last = c }
+                    try await Task.sleep(for: .milliseconds(60))
+                }
+                print("IW CIRCLE \(figure) \(n) load \(load), began \(f(began)): " + said.joined(separator: " "))
+            }
+        }
+        _ = try await harness.run("load", ["n": 0])
     }
 
     /// What MOSS and its web view's programs used, as the runner's Mac counts them.

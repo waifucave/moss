@@ -282,6 +282,7 @@ final class BotFigureModel: NSObject {
             guard ready else { return }
             late?.cancel()
             if m["stands"] as? Bool == true { state = .stands; steps.notice("she stands") } else { steps.notice("the page can't draw her"); end(.failed) }
+        case "note": steps.notice("note \(m["note"] as? String ?? "", privacy: .public) heard \(String(format: "%.2f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 1000)), privacy: .public)")
         case "small":
             guard state == .stands, rows > 0, !rest.still, !rest.calm, let text = m["picture"] as? String, let picture = BotPortraits.read(text) else { return }
             small = picture
