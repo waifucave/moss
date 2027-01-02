@@ -3,9 +3,11 @@
 import { describe, expect, test } from "bun:test";
 import * as appContract from "../src/main/browser/contract";
 import { Writes } from "../src/main/browser/writes";
+import { disabledFeatures, PORT_DRAWING } from "@waifucave/moss-app-release/chromium-features";
 import { PageLoads } from "../src/main/browser/page-loads";
 import { choosePopup, siteOf } from "../src/main/browser/popups";
 import { parseGdbusBool, parseMacVoiceOver, parseWindowsTasklist, ScreenReaderSwitch, type ScreenReaderProbe } from "../src/main/browser/screen-reader";
+import { DISABLED_FEATURES } from "../../../packages/core/src/browser/headless/flags";
 import * as coreContract from "../../../packages/core/src/browser/contract";
 import { CDP_DENIED_METHODS as CORE_DENIED_METHODS, partitionFor as corePartitionFor } from "../../../packages/core/src/browser/policy";
 
@@ -35,6 +37,13 @@ describe("the contract mirrors", () => {
       expect(appContract.partitionFor(owner)).toBe(corePartitionFor(owner));
     }
   });
+});
+
+test("on Windows the apps and the browser where no app runs start without Chromium's drawing of ports, which loses a connection now and then; what the command line turned off stays off", () => {
+  expect(disabledFeatures("", "win32")).toBe(PORT_DRAWING);
+  expect(disabledFeatures("Translate, MediaRouter", "win32")).toBe(`Translate,MediaRouter,${PORT_DRAWING}`);
+  expect([disabledFeatures("", "darwin"), disabledFeatures("", "linux"), disabledFeatures("Translate", "linux")]).toEqual([undefined, undefined, "Translate"]);
+  expect(DISABLED_FEATURES).toContain(PORT_DRAWING);
 });
 
 describe("a page the network filter never answered", () => {

@@ -19,6 +19,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moveNotificationSettings, notifierOf } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
+import { disabledFeatures } from "@waifucave/moss-app-release/chromium-features";
 import { buttonsRoom, leastSize, rectInWindow, TEXT_FACTOR, TEXT_FACTOR_NOW, TEXT_FACTOR_TAKEN, TEXT_FACTORS, TEXT_SIZE_PLUGIN, textSizeIn, trafficLights, type TextSize } from "./text-size";
 import { isCardFrame, schemeOf, tellCardPages } from "./sealed-scheme";
 import { readThenShow, showable } from "./card-window";
@@ -306,6 +307,9 @@ app.commandLine.appendSwitch("site-per-process");
 // No proxy at all, from the first request: every session's own direct proxy comes too late for what Chromium does as it
 // starts (the UI test's net log caught a `wpad` lookup on Windows).
 app.commandLine.appendSwitch("no-proxy-server");
+// On Windows, every connection is made, whichever port it is given (chromium-features.ts).
+const withoutFeatures = disabledFeatures(app.commandLine.getSwitchValue("disable-features"));
+if (withoutFeatures !== undefined) app.commandLine.appendSwitch("disable-features", withoutFeatures);
 const session_ = linuxSession(process.env);
 registerSchemes();
 

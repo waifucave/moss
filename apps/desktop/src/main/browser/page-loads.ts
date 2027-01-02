@@ -1,6 +1,6 @@
 // A page load that ended before the network filter had answered it is made once more, and nobody sees the first. It isn't about the page:
 // the system refuses Chromium the socket to the filter for an instant (seen on Windows: 10055 "no buffer space", 1 page in 27 000 on CI's
-// machines, 2026-12-29), or the connection to the filter ended with no answer (1 in as many, as the proxy setting changed). No request has left
+// machines, 2026-12-29; its cause is turned off since, `packages/app-release/src/chromium-features.ts`), or the connection to the filter ended with no answer (1 in as many, as the proxy setting changed). No request has left
 // the browser at that point, so nothing is asked twice. Plain Node: the tab says what it loads and what failed.
 
 /** Whether a load that failed with `said` never had the filter's answer. `why`: what the filter knows of it, `said` itself when nothing. */

@@ -666,6 +666,13 @@ jobs:
           MOSS_BROWSER_TEST_SCALE: "2"
         run: bun test test/browser.test.ts
 
+      - name: App · Browser's connections (Windows)
+        if: ${{ !cancelled() && steps.app-build.outcome == 'success' && runner.os == 'Windows' }}
+        working-directory: apps/desktop
+        env:
+          MOSS_UI_TESTS: "1"
+        run: bun test test/browser-ports.test.ts
+
       - name: App · Browser test (Wayland, headless Weston)
         if: ${{ !cancelled() && steps.app-build.outcome == 'success' && runner.os == 'Linux' }}
         working-directory: apps/desktop

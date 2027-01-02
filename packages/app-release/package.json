@@ -16,6 +16,7 @@
     "./app-log": "./src/app-log.ts",
     "./stall-watch": "./src/stall-watch.ts",
     "./gpu-guard": "./src/gpu-guard.ts",
+    "./chromium-features": "./src/chromium-features.ts",
     "./remote-screen": "./src/remote-screen.ts",
     "./system-end": "./src/system-end.ts",
     "./leaving": "./src/leaving.ts",

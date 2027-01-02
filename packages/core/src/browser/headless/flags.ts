@@ -45,6 +45,8 @@ export const DISABLED_FEATURES: readonly string[] = [
   "PaintHolding",
   "HttpsUpgrades",
   "AcceptCHFrame",
+  // Windows refuses one connection in some 20,000 with it, and the page's request fails (the app starts without it too: `packages/app-release/src/chromium-features.ts`).
+  "TcpPortRandomizationWin",
 ];
 
 export interface HeadlessArgsOptions {

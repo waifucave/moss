@@ -699,6 +699,8 @@ async function main(): Promise<void> {
     "an event stream": (at: string, name: string) => `(() => { const h = window.${name} = { got: 0, over: false }, s = new EventSource("http://${at}/events?${name}"); s.onmessage = () => { h.got++; }; s.onerror = () => { h.over = true; }; return 0; })()`,
   };
   const got = async (id: string, name: string) => JSON.parse(String(await evalIn(proxied, id, `JSON.stringify(window.${name})`))) as { got: number; over: boolean };
+  /** What the page held open under `name` came to, where the server here never saw it: said instead of a look at what isn't there. */
+  const neverCame = async (id: string, kind: string, name: string) => `waited 5 s for ${kind} "${name}" of ${id}: it never reached the fixture's server. The page says ${JSON.stringify(await got(id, name))} (got: what it heard; over: whether it was told of an end)`;
   for (const [kind, holds] of Object.entries(HOLDS)) {
     await step(`${kind} a bot's page holds with a device on the local network ends as the bot's local network is switched off; another bot's, still on, goes on`, async () => {
       if (gamma === undefined) return { ok: false, detail: "no tab" };
@@ -710,7 +712,12 @@ async function main(): Promise<void> {
       await evalIn(proxied, gamma.id, holds(`nas.test:${port}`, mine!));
       await evalIn(proxied, delta.id, holds(`nas.test:${port}`, other!));
       const heard = await until(async () => ((await got(gamma!.id, mine!)).got > 2 && (await got(delta.id, other!)).got > 2) || undefined);
-      const connected = held.get(mine!)!;
+      const connected = held.get(mine!);
+      if (connected === undefined) {
+        const missing = await neverCame(gamma.id, kind, mine!);
+        await proxied.command(delta.id, { kind: "close" });
+        return { ok: false, detail: { there, heard, missing } };
+      }
       await proxied.configure({ proxy: explicit, lanBots: ["delta"] });
       await sleep(200);
       const page = await got(gamma.id, mine!), others = await got(delta.id, other!);
@@ -775,7 +782,14 @@ async function main(): Promise<void> {
       const name = `ws_other_${over}`;
       await evalIn(proxied, other.id, HOLDS["a WebSocket"](`other.test:${port}`, name));
       await until(async () => (await got(other.id, name)).got > 2 || undefined);
-      const connected = held.get(name)!;
+      const connected = held.get(name);
+      // (Looked at before anything is changed: what this step would leave behind made the steps after it fail too.)
+      if (connected === undefined) {
+        const missing = await neverCame(other.id, "a WebSocket", name);
+        s.setCertificateVerifyProc(null);
+        await proxied.command(other.id, { kind: "close" });
+        return { ok: false, detail: { there, otherThere, missing } };
+      }
       const evaluate = (code: string) => evalIn(proxied, gamma!.id, code);
       await evaluate(`fetch("/page?warm", { cache: "no-store" }).then((r) => r.text()).then(() => 0)`);
       posts.length = 0;
