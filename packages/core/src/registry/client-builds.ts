@@ -44,7 +44,8 @@ import type { PluginRecord, PluginRegistry } from "../contracts/plugin-registry"
 import { plainNote } from "../plugin-host/card-yes";
 import { sha256Hex, writeRunFile } from "../plugin-host/run-file";
 import { isCompiledBinary } from "../build-kind";
-import { fencedCommand, type PluginFenceInput } from "./plugin-fence";
+import { fencedCommand, pluginFenceAvailable, type PluginFenceInput } from "./plugin-fence";
+import { readyToStart } from "./plugin-fence-thread";
 import { ensurePluginRunFiles, verifyPluginBun } from "./plugin-run";
 import { BUILT_CLIENT_FILE, CLIENT_BUILD_LIMITS, type ClientBuildJob, type ClientBuildResult } from "./client-build-run";
 import { blocking } from "../loop-watch";
@@ -103,7 +104,17 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
       // The bundle's own folder (it holds only the bundle; Bun reads the folder of what it runs).
       read: [job.root, dirname(path), files.bunfig, bun, dirname(bun)], write: [job.outDir], exec: "plugin", execs: [bun], fork: false, network: "none", noNativeCode: true,
     };
-    const argv = o.fence === false ? cmd : fencedCommand(cmd, fence);
+    // Its sandbox's profile is worked out off the engine's main thread; a build stopped meanwhile isn't started.
+    let argv = cmd;
+    if (o.fence !== false && pluginFenceAvailable()) {
+      try {
+        const { profile } = await readyToStart({ what: "plugin client build", who: "the builder", read: () => ({ fence }) });
+        argv = fencedCommand(cmd, fence, process.platform, profile);
+      } catch (e) {
+        return { ok: false, message: `the build couldn't start: ${e instanceof Error ? e.message : String(e)}`, givenUp: true };
+      }
+      if (signal.aborted) return stoppedEarly;
+    }
     const env: Record<string, string> = { PATH: "/usr/bin:/bin", HOME: job.outDir, TMPDIR: job.outDir, LANG: "C.UTF-8", NODE_ENV: "production" };
     return await new Promise<ClientBuildResult>((resolve) => {
       const child = spawn(argv[0]!, argv.slice(1), { cwd: job.outDir, env, stdio: ["pipe", "pipe", "pipe"] });

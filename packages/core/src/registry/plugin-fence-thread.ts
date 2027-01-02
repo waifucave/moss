@@ -4,6 +4,9 @@
 // The thread is the one that works a session's project keys out (`runtime-sdk/project-keys-worker.ts`), one of its own here, kept for a minute after the last
 // profile. What the engine alone knows goes with each question: its environment, the live folders (whose walk stops before them) and the person's read rules.
 // Nothing is kept between two profiles, as before: each asks the disk anew.
+//
+// Everything that starts a plugin's process waits for it through `readyToStart`: the plugin host, hooks (both runners), the supervisor, the stdio servers and
+// the client builds. Only macOS has this fence; elsewhere nothing is waited for.
 import { liveMounts } from "../fence/live-mounts";
 import { threadThatLoads, type Thread } from "../loaded-thread";
 import { during } from "../loop-watch";
@@ -58,11 +61,12 @@ function thread(): Kept {
   return (kept = k);
 }
 
-/** `pluginFenceProfile(fence)`, worked out on the thread. Only a thread that can't be made or never loads (a build fault) has it worked out here, and says so. */
-export function pluginFenceProfileApart(fence: PluginFenceInput): Promise<string> {
+/** `pluginFenceProfile(fence)`, worked out on the thread. Only a thread that can't be made or never loads (a build fault) has it worked out here, and says so.
+ *  `what` starts with it, for the log: a fixed word, never a plugin's name. */
+export function pluginFenceProfileApart(fence: PluginFenceInput, what = "plugin host"): Promise<string> {
   const person = personReadDenies();
   const asked = { fence: { ...fence, denyRead: [...(fence.denyRead ?? []), ...person] }, live: liveMounts.points(), env: envNow() };
-  return during("plugin host: its sandbox's profile worked out (off the loop)", () => new Promise<string>((resolve, reject) => {
+  return during(`${what}: its sandbox's profile worked out (off the loop)`, () => new Promise<string>((resolve, reject) => {
     const here = (why: string): void => {
       console.error(`[plugin-fence] the thread for a plugin's sandbox profile couldn't be had (${why}): worked out on the engine's own (a build fault)`);
       try { resolve(pluginFenceProfile(fence)); } catch (err) { reject(err); }
@@ -92,4 +96,60 @@ export function pluginFenceProfileApart(fence: PluginFenceInput): Promise<string
     });
     k.thread.postMessage({ profile: id, ...asked } satisfies ProfileAsked);
   }));
+}
+
+/** How often a start reads what it starts with anew, where that changed each time while its profile was worked out. */
+const STARTS_READ_AGAIN = 5;
+
+export interface StartAsked<T extends { fence?: PluginFenceInput }> {
+  /** What starts, for the log: a fixed word. */
+  what: string;
+  /** The plugin it is for, for the reason a start fails with. */
+  who: string;
+  /** Everything the process starts with that may change: asked before the profile is worked out and once more right after, so a file picked, a read rule or a
+   *  setting changed meanwhile counts for this start. It throws where the process isn't to start any more (its plugin was turned off). */
+  read(): T;
+  /** What of it must be the same both times, beside the fence. */
+  also?(ready: T): unknown;
+  /** Gives back what `read` took, for a reading that isn't used. */
+  drop?(ready: T): void;
+}
+
+/** What a plugin's process starts with, and its sandbox's profile, worked out apart from the main thread. The caller starts it at once, with no wait between. */
+export async function readyToStart<T extends { fence?: PluginFenceInput }>(o: StartAsked<T>): Promise<{ ready: T; profile?: string }> {
+  const said = (r: T): string => JSON.stringify([r.fence, personReadDenies(), o.also?.(r) ?? null]);
+  let now = o.read();
+  for (let tries = 1; now.fence !== undefined; tries++) {
+    const was = now, asked = said(was);
+    let profile: string;
+    try {
+      profile = await pluginFenceProfileApart(now.fence, o.what);
+      now = o.read();
+    } finally {
+      o.drop?.(was); // (after the new reading took it again: what both hold never ends in between)
+    }
+    if (said(now) === asked) return { ready: now, profile };
+    if (tries === STARTS_READ_AGAIN) {
+      o.drop?.(now);
+      throw new Error(`what ${o.who} may reach kept changing as its process started`);
+    }
+  }
+  return { ready: now };
+}
+
+/** Processes that start in the order they were asked for, by `key` (a session's hooks), however long each one's profile takes. One waits for its turn before
+ *  its own profile is worked out (the thread does one after the other anyway), so that is as fresh as any other start's. */
+export class StartsInOrder {
+  private readonly last = new Map<string, Promise<void>>();
+
+  /** A place in the line: `turn` comes when everything asked for before it has started or was given up; `started` lets the next one go. */
+  take(key: string): { turn: Promise<void>; started(): void } {
+    const turn = this.last.get(key) ?? Promise.resolve();
+    let started!: () => void;
+    const mine = new Promise<void>((r) => { started = r; });
+    const upToHere = turn.then(() => mine);
+    this.last.set(key, upToHere);
+    void upToHere.then(() => { if (this.last.get(key) === upToHere) this.last.delete(key); });
+    return { turn, started };
+  }
 }

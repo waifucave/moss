@@ -400,7 +400,7 @@ describe("a plugin process loads only its own tree", () => {
     expect([r.status, existsSync(join(w.base, "mark"))]).toEqual(["error", false]);
   }, 30_000);
 
-  test("a supervised plugin process gets MOSS's flags and its own root", () => {
+  test("a supervised plugin process gets MOSS's flags and its own root", async () => {
     const seen: Record<string, string>[] = [];
     const sup = new PluginSupervisor({
       runDir: join(w.base, "sup-run"), socketPath: "/s", mintToken: () => "t",
@@ -410,6 +410,7 @@ describe("a plugin process loads only its own tree", () => {
     });
     const root = w.plugin("sup", { "host/index.ts": "" });
     sup.startAll([{ id: "sup@local", dir: root, entry: { command: "bun", args: ["host/index.ts"] } }]);
+    for (let i = 0; i < 200 && seen.length === 0; i++) await Bun.sleep(20); // on a Mac its sandbox's profile is worked out first, off the main thread
     expect([seen[0]?.BUN_OPTIONS, seen[0]?.MOSS_PLUGIN_ROOT, seen[0]?.MOSS_PLUGIN_TOKEN]).toEqual([pluginBunFlags(w.files).join(" "), realpathSync(root), "t"]);
     sup.stopAll();
   });

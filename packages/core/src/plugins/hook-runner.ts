@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, type PluginRunGuard } from "../registry/plugin-run";
 import { fencedSpawn, pluginFenceAvailable, toolFence, type ProjectAccess } from "../registry/plugin-fence";
+import { readyToStart, StartsInOrder } from "../registry/plugin-fence-thread";
 import { windowsHookShell, type RunShell } from "../fence/spawn";
+import { blocking } from "../loop-watch";
 /**
  * HookRunner — pure process mechanics for ONE plugin hook invocation (Phase 4f design §Protocol,
  * plan Task 1). Spawns `sh -c <command>` (on Windows Git for Windows' bash, as the Bash tool's, never `sh` from the PATH) with the event JSON on stdin, races the exit against a
@@ -126,17 +128,23 @@ export function hookCommandFor(
 export class HookRunner {
   private guard: PluginRunGuard | undefined;
   private readonly projectFor: ((pluginId: string, sessionId: string) => ProjectAccess | undefined) | undefined;
+  /** A session's hooks start in the order of their events, though each waits for its own sandbox's profile. */
+  private readonly order = new StartsInOrder();
 
   /** `guard`: MOSS's run files for plugin processes (the daemon's, in its run folder). Without it the runner writes
    *  its own into a fresh private temp folder on first use: a hook never runs unguarded (#234, F2).
    *  `projectFor`: the session's project folders for a hook of a plugin, and whether the plugin holds `project.write`
-   *  (the controller's ruling after #345): readable always, writable with it, under the fence. */
-  constructor(guard?: PluginRunGuard, o: { projectFor?: (pluginId: string, sessionId: string) => ProjectAccess | undefined; noBash?: (sessionId: string) => void; shellFor?: (command: string) => { cmd: string[]; fellBack: boolean } } = {}) {
+   *  (the controller's ruling after #345): readable always, writable with it, under the fence.
+   *  `on`: whether the hook is still one of its event's, asked right before it starts; one whose plugin was turned off meanwhile isn't started. */
+  constructor(guard?: PluginRunGuard, o: { on?: (spec: HookSpec, event: string) => boolean; projectFor?: (pluginId: string, sessionId: string) => ProjectAccess | undefined; noBash?: (sessionId: string) => void; shellFor?: (command: string) => { cmd: string[]; fellBack: boolean } } = {}) {
     this.guard = guard;
     this.projectFor = o.projectFor;
+    this.on = o.on;
     this.noBash = o.noBash;
     this.shellFor = o.shellFor ?? ((command) => hookCommandFor(command));
   }
+
+  private readonly on: ((spec: HookSpec, event: string) => boolean) | undefined;
 
   /** Told, once per session, that a hook ran in the Windows command prompt because Git for Windows' bash isn't on this PC. */
   private readonly noBash: ((sessionId: string) => void) | undefined;
@@ -154,6 +162,7 @@ export class HookRunner {
   async run(spec: HookSpec, payload: HookEventPayload): Promise<HookResult> {
     const startTime = Date.now(); // for the stream-read deadline below (remaining timeout budget)
     let proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
+    let place: ReturnType<StartsInOrder["take"]> | undefined;
     // Its stdin is the event's payload (prompts, tool results): a command that would read it as a script never runs
     // (`hookReadsStdinAsScript`, the manifest rule for MOSS's own hooks).
     const reads = hookReadsStdinAsScript(spec.command);
@@ -161,13 +170,21 @@ export class HookRunner {
     try {
       // Under the fence (2f): its plugin's tree, its data and temp folders, the package managers' folders.
       const guard = this.guardFor();
-      // A wrapper the user brought, with the grant on its install record, reaches any host (no proxy); others, its proxy.
-      const open = guard.openNetwork?.(spec.pluginId) === true;
-      const proxy = open ? undefined : guard.proxyFor?.(spec.pluginId);
-      const project = guard.fence !== false && pluginFenceAvailable() ? this.projectFor?.(spec.pluginId, payload.sessionId) : undefined;
-      const fenced = guard.fence !== false && pluginFenceAvailable()
-        ? toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot: spec.cwd, pluginId: spec.pluginId, ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `hook-${spec.pluginId}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(guard.picked ? { picked: guard.picked(spec.pluginId) } : {}) })
-        : undefined;
+      const held = guard.fence !== false && pluginFenceAvailable();
+      const reach = () => {
+        // A wrapper the user brought, with the grant on its install record, reaches any host (no proxy); others, its proxy.
+        const open = guard.openNetwork?.(spec.pluginId) === true;
+        const proxy = open ? undefined : guard.proxyFor?.(spec.pluginId);
+        if (!held || guard.fence === false) return { proxy };
+        const project = this.projectFor?.(spec.pluginId, payload.sessionId);
+        const fenced = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot: spec.cwd, pluginId: spec.pluginId, ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `hook-${spec.pluginId}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(guard.picked ? { picked: guard.picked(spec.pluginId) } : {}) });
+        return { proxy, fenced, fence: fenced.fence };
+      };
+      // The sandbox's profile is worked out off the engine's main thread, and what it is worked out from read once more right before the start.
+      place = held ? this.order.take(payload.sessionId) : undefined;
+      await place?.turn;
+      const { ready: { proxy, fenced }, profile } = await readyToStart<ReturnType<typeof reach>>({ what: "plugin hook", who: spec.pluginId, read: reach, also: (r) => r.proxy?.env });
+      if (place !== undefined && this.on?.(spec, payload.event) === false) return { status: "ok", stdout: "" };
       // A `bun` the hook's command starts runs with MOSS's config and load guard, held to the plugin's folder.
       // The hook's `bun` is the plugin Bun (#234's check 5, K1): its folder comes first on the PATH.
       const hookEnv = guardedPluginEnv(
@@ -184,19 +201,21 @@ export class HookRunner {
         this.saidNoBash.add(payload.sessionId);
         try { this.noBash?.(payload.sessionId); } catch { /* telling the person never fails a hook */ }
       }
-      const spawned = fencedSpawn({ cmd: how.cmd, env: hookEnv, fence: fenced?.fence, files: guard.files, cwd: spec.cwd });
-      proc = Bun.spawn(spawned.cmd, {
+      const spawned = fencedSpawn({ cmd: how.cmd, env: hookEnv, fence: fenced?.fence, files: guard.files, cwd: spec.cwd, ...(profile !== undefined ? { profile } : {}) });
+      proc = blocking("plugin hook: its process started", () => Bun.spawn(spawned.cmd, {
         ...(spawned.cwd !== undefined ? { cwd: spawned.cwd } : {}),
         env: spawned.env,
         stdin: "pipe",
         stdout: "pipe",
         stderr: "pipe",
-      });
+      }));
       noteSpawned(proc.pid, proc.exited); // C-M1: never the user (the caller check)
     } catch (err) {
       // Spawn itself threw (e.g. `cwd` doesn't exist, `sh` missing) — never propagate, report it
       // the same shape as any other hook failure.
       return { status: "error", stdout: "", reason: err instanceof Error ? err.message : String(err) };
+    } finally {
+      place?.started();
     }
 
     // Fire-and-forget: write/end the stdin payload as a CONCURRENT task, not one the timeout race

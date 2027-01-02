@@ -49,10 +49,12 @@ import type { McpChannel } from "../contracts/plugin-host";
 import type { Contribution, PluginRegistry } from "../contracts/plugin-registry";
 import type { Secret } from "../contracts/secret-store";
 import type { PluginHelperAccess } from "../registry/plugin-helper";
-import type { PluginRunGuard } from "../registry/plugin-run";
+import { serverReach, type PluginRunGuard } from "../registry/plugin-run";
+import { readyToStart } from "../registry/plugin-fence-thread";
 import type { PluginSecretFiles } from "../registry/secret-files";
 import { resolvedPluginStdioMcpServer } from "../runtime-sdk/external-mcp";
 import { foldersHere } from "../registry/outside-homes";
+import { blocking } from "../loop-watch";
 import { pluginLogWriter } from "../plugin-host/daemon-host";
 
 /** A server ready to start: its command (guarded and fenced), the folder it starts in, and what to undo when it stops. */
@@ -444,9 +446,9 @@ export class StdioMcpLauncher {
     }
     let child: ChildProcess;
     try {
-      child = nodeSpawn(spec.config.command, spec.config.args ?? [], {
+      child = blocking("plugin MCP: its process started", () => nodeSpawn(spec.config.command, spec.config.args ?? [], {
         cwd: spec.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true,
-      });
+      }));
     } catch (err) {
       spec.release();
       throw new ContractError("failed", `${server} couldn't start: ${err instanceof Error ? err.message : String(err)}`);
@@ -662,11 +664,14 @@ export function pluginStdioPrepare(o: {
   const nameOf = (c: Contribution) => (c.value as { name?: string }).name ?? c.entryId ?? c.ref.split("/").pop()!;
   // The homes the folders a server names outside its data folder are held to (`outside.write`): the ones its fence has.
   const homes = () => ({ userHome: (o.guard.fence === false ? undefined : o.guard.fence?.userHome) ?? homedir(), mossHome: o.guard.files.mossHome });
-  return async (pluginId, server, session) => {
+  const entryOf = (pluginId: string, server: string): { entry: StdioEntry; folder: string } => {
     const c = o.registry.entries("mcpServers").find((e) => e.pluginId === pluginId && e.state === "active" && isObject(e.value) && e.value.type === "stdio" && nameOf(e) === server);
     const folder = o.registry.get(pluginId)?.folder;
     if (c === undefined || folder === undefined) throw new ContractError("not_installed", `${pluginId} has no stdio MCP server ${server} here`);
-    const entry = c.value as StdioEntry;
+    return { entry: c.value as StdioEntry, folder };
+  };
+  return async (pluginId, server, session) => {
+    const { entry, folder } = entryOf(pluginId, server);
     if (typeof entry.command !== "string") throw new ContractError("invalid", `${pluginId}'s MCP server ${server} has no command`);
     // The helper it may use (§5.2: its plugin's own, or the one whose owner lists its plugin). Its paths fill the server's
     // `${helperSocket}`, `${helperData}` and `${helperName}`, and its fence gets them (`guardedMcpServer`), but nothing starts it here: the
@@ -695,11 +700,25 @@ export function pluginStdioPrepare(o: {
         const v = await store.get(name);
         if (v !== null) secrets.set(name, v.value.reveal());
       }
+      // What it may reach, and its sandbox's profile worked out off the engine's main thread. Read once more right before the start: one whose plugin was turned
+      // off or replaced meanwhile isn't started.
+      const asked = JSON.stringify([entry, folder]);
+      const { ready, profile } = await readyToStart({
+        what: "plugin MCP", who: pluginId,
+        read: () => {
+          const now = entryOf(pluginId, server);
+          if (JSON.stringify([now.entry, now.folder]) !== asked) throw new ContractError("cancelled", `${pluginId} changed as its MCP server ${server} started`);
+          const writes = entry.outside === undefined ? undefined : foldersHere(Array.isArray(entry.outside.write) ? entry.outside.write.filter((p): p is string => typeof p === "string") : [], homes());
+          const reach = serverReach(folder, o.guard, pluginId, undefined, writes === undefined ? {} : { writes });
+          return { writes, reach, ...(reach === undefined ? {} : { fence: reach.fence }) };
+        },
+        also: (r) => r.reach?.env,
+      });
       const settings = o.settings(pluginId);
       const dataDir = o.dataDir(pluginId);
       const { config, release } = resolvedPluginStdioMcpServer(entry, folder, o.guard, {
         pluginId, server, dataDir, secretFiles: o.secretFiles,
-        start: { ...(session === undefined ? {} : { session }), ...(entry.outside === undefined ? {} : { writes: foldersHere(Array.isArray(entry.outside.write) ? entry.outside.write.filter((p): p is string => typeof p === "string") : [], homes()) }) },
+        start: { ...(session === undefined ? {} : { session }), ...(ready.writes === undefined ? {} : { writes: ready.writes }), ...(ready.reach === undefined ? {} : { reach: { ...ready.reach, ...(profile === undefined ? {} : { profile }) } }) },
         ...(helper !== undefined ? { helper: { socket: helper.socket, data: helper.data, name: helper.name } } : {}),
         setting: (k) => {
           const v = Object.prototype.hasOwnProperty.call(settings.device, k) ? settings.device[k] : Object.prototype.hasOwnProperty.call(settings.account, k) ? settings.account[k] : undefined;

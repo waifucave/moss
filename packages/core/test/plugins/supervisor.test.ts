@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { darwinTest } from "../helpers/darwin-only";
 import {
   PluginSupervisor,
   backoffDelayMs,
@@ -101,7 +102,9 @@ function makeSupervisor(overrides: Partial<PluginSupervisorDeps> = {}) {
     processStartedAt: () => FAKE_STARTED_AT,
     ...rest,
   });
-  return { supervisor, dir, mints, logs, calls, spawned };
+  /** Waits for `n` processes started: on a Mac a start waits for its sandbox's profile, which is worked out off the main thread. */
+  const up = (n = 1): Promise<void> => until(`${n} process(es) started`, () => calls.length >= n);
+  return { supervisor, dir, mints, logs, calls, spawned, up };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -181,10 +184,11 @@ function started(c: { cmd: string[]; opts: { cwd: string; env: Record<string, st
 }
 
 describe("startAll / spawn", () => {
-  test("spawns the manifest entry with MOSS_PLUGIN_TOKEN/SOCKET/ID; status starts 'starting'", () => {
-    const { supervisor, calls, mints } = makeSupervisor();
+  test("spawns the manifest entry with MOSS_PLUGIN_TOKEN/SOCKET/ID; status starts 'starting'", async () => {
+    const { supervisor, calls, mints, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     expect(supervisor.status(p.id)).toBe("starting");
     expect(calls).toHaveLength(1);
     // MOSS's own Bun, whatever `bun` the manifest names (#234's check 4, H3).
@@ -201,31 +205,48 @@ describe("startAll / spawn", () => {
     expect(started(calls[0]!).env.MOSS_PLUGIN_ID).toBe("demo");
   });
 
-  test("entry.cwd, when set, resolves relative to the plugin's own dir", () => {
-    const { supervisor, calls } = makeSupervisor();
+  test("entry.cwd, when set, resolves relative to the plugin's own dir", async () => {
+    const { supervisor, calls, up } = makeSupervisor();
     supervisor.startAll([fakePlugin({ dir: "/plugins/demo", entry: { command: "bun", args: ["i.ts"], cwd: "sub" } })]);
+    await up();
     expect(started(calls[0]!).cwd).toBe(join("/plugins/demo", "sub"));
   });
 
-  test("MOSS_PLUGIN_DIR is always set to the plugin's directory (entry.cwd-safe)", () => {
-    const { supervisor, calls } = makeSupervisor();
+  test("MOSS_PLUGIN_DIR is always set to the plugin's directory (entry.cwd-safe)", async () => {
+    const { supervisor, calls, up } = makeSupervisor();
     const p = fakePlugin({ dir: "/plugins/demo", entry: { command: "bun", args: ["i.ts"], cwd: "sub" } });
     supervisor.startAll([p]);
+    await up();
     expect(started(calls[0]!).env.MOSS_PLUGIN_DIR).toBe("/plugins/demo");
   });
 
-  test("startAll is idempotent — a second call for an already-tracked id does not spawn again", () => {
-    const { supervisor, calls } = makeSupervisor();
+  darwinTest("on a Mac the engine goes on while a start's sandbox profile is worked out; a plugin stopped meanwhile isn't started, and one started again is started once", async () => {
+    const { supervisor, calls, up } = makeSupervisor();
+    supervisor.startAll([fakePlugin(), fakePlugin({ id: "off" }), fakePlugin({ id: "again" })]);
+    expect(calls).toHaveLength(0);
+    supervisor.stop("off");
+    supervisor.restart(fakePlugin({ id: "again" }));
+    await up(2);
+    await sleep(300);
+    expect(calls.map((c) => started(c).env.MOSS_PLUGIN_ID).sort()).toEqual(["again", "demo"]);
+    expect(supervisor.status("off")).toBe("stopped");
+    supervisor.stopAll();
+  });
+
+  test("startAll is idempotent — a second call for an already-tracked id does not spawn again", async () => {
+    const { supervisor, calls, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.startAll([p]);
     expect(calls).toHaveLength(1);
   });
 
-  test("notifyRegistered flips starting -> running and clears the registration timer", () => {
-    const { supervisor } = makeSupervisor();
+  test("notifyRegistered flips starting -> running and clears the registration timer", async () => {
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const conn = fakeConn();
     expect(supervisor.notifyRegistered(p.id, conn)).toBe(true);
     expect(supervisor.status(p.id)).toBe("running");
@@ -236,15 +257,16 @@ describe("startAll / spawn", () => {
     expect(supervisor.notifyRegistered("nope", fakeConn())).toBe(false);
   });
 
-  test("notifyRegistered rejects a duplicate registration once already running", () => {
-    const { supervisor } = makeSupervisor();
+  test("notifyRegistered rejects a duplicate registration once already running", async () => {
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.notifyRegistered(p.id, fakeConn());
     expect(supervisor.notifyRegistered(p.id, fakeConn())).toBe(false);
   });
 
-  test("a throwing spawn() is treated as a failed attempt (backoff), never throws out of startAll", () => {
+  test("a throwing spawn() is treated as a failed attempt (backoff), never throws out of startAll", async () => {
     const logs: string[] = [];
     const supervisor = new PluginSupervisor({
       runDir: tmpRunDir(), socketPath: "/tmp/x.sock", mintToken: () => "tok",
@@ -254,14 +276,14 @@ describe("startAll / spawn", () => {
     });
     const p = fakePlugin();
     expect(() => supervisor.startAll([p])).not.toThrow();
-    expect(supervisor.status(p.id)).toBe("backoff");
+    await until("the plugin in backoff", () => supervisor.status(p.id) === "backoff");
     expect(logs.some((m) => m.includes("spawn failed"))).toBe(true);
   });
 
   test("mintToken is called fresh for every spawn attempt (rotates on restart)", async () => {
     const { supervisor, mints } = makeSupervisor({ settings: { registrationTimeoutMs: 10, backoffCapMs: 10 } });
     supervisor.startAll([fakePlugin()]);
-    expect(mints).toHaveLength(1);
+    await until("the first spawn attempt", () => mints.length === 1);
     await until("a second spawn attempt", () => mints.length >= 2);
     // never the same raw token twice
     expect(new Set(mints).size).toBe(mints.length);
@@ -288,11 +310,11 @@ describe("registration timeout", () => {
   });
 
   test("PID file is removed once the registration timeout fires", async () => {
-    const { supervisor, dir } = makeSupervisor({ settings: { registrationTimeoutMs: 20 } });
+    const { supervisor, dir } = makeSupervisor({ settings: { registrationTimeoutMs: 200 } });
     const p = fakePlugin();
     supervisor.startAll([p]);
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
-    expect(existsSync(pidPath)).toBe(true);
+    await until("the PID file written", () => existsSync(pidPath));
     await until("the PID file gone", () => !existsSync(pidPath));
   });
 });
@@ -303,9 +325,10 @@ describe("registration timeout", () => {
 
 describe("crash while an invoke is outstanding", () => {
   test("the outstanding invoke resolves typed 'crashed during <tool>'; status -> backoff", async () => {
-    const { supervisor, spawned } = makeSupervisor();
+    const { supervisor, spawned, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const conn = fakeConn();
     supervisor.notifyRegistered(p.id, conn);
 
@@ -320,9 +343,10 @@ describe("crash while an invoke is outstanding", () => {
   });
 
   test("multiple outstanding invokes each fail with THEIR OWN tool name", async () => {
-    const { supervisor, spawned } = makeSupervisor();
+    const { supervisor, spawned, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.notifyRegistered(p.id, fakeConn());
 
     const a = supervisor.invoke(p.id, "toolA", "{}");
@@ -336,13 +360,14 @@ describe("crash while an invoke is outstanding", () => {
   test("a stale exited() from a superseded attempt never clobbers a NEWER attempt (generation guard)", async () => {
     // registrationTimeoutMs deliberately long — this test forces the generation bump directly via
     // restart() so it never races a real registration/backoff timer (avoids timing flakiness).
-    const { supervisor, spawned } = makeSupervisor({ settings: { registrationTimeoutMs: 5000 } });
+    const { supervisor, spawned, up } = makeSupervisor({ settings: { registrationTimeoutMs: 5000 } });
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     expect(spawned).toHaveLength(1);
 
     supervisor.restart(p); // forces a fresh spawn / new generation, independent of any timer
-    expect(spawned.length).toBeGreaterThanOrEqual(2);
+    await up(2);
     expect(supervisor.status(p.id)).toBe("starting");
 
     // The FIRST (now-superseded) process's exited promise resolves late (e.g. its SIGKILL finally
@@ -353,11 +378,12 @@ describe("crash while an invoke is outstanding", () => {
   });
 });
 
-describe("notifyDisconnected", () => {
+describe("notifyDisconnected", async () => {
   test("while running: fails pending invokes typed and enters backoff, same as a process crash", async () => {
-    const { supervisor } = makeSupervisor();
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.notifyRegistered(p.id, fakeConn());
     const invokePromise = supervisor.invoke(p.id, "sleep", "{}");
     supervisor.notifyDisconnected(p.id);
@@ -400,9 +426,10 @@ describe("invoke()", () => {
   });
 
   test("push failing to deliver -> typed no_connection, pending entry cleaned up", async () => {
-    const { supervisor } = makeSupervisor();
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const conn = fakeConn();
     conn.delivered = false;
     supervisor.notifyRegistered(p.id, conn);
@@ -411,20 +438,22 @@ describe("invoke()", () => {
   });
 
   test("no resolveToolResult within invokeTimeoutMs -> typed timeout", async () => {
-    const { supervisor } = makeSupervisor({ settings: { invokeTimeoutMs: 20 } });
+    const { supervisor, up } = makeSupervisor({ settings: { invokeTimeoutMs: 20 } });
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.notifyRegistered(p.id, fakeConn());
     const res = await supervisor.invoke(p.id, "tool", "{}");
     expect(res).toEqual({ code: "timeout" });
   });
 
   test("repeated invoke timeouts count as failures toward the circuit breaker, same as repeated crashes (final-review Fix B2)", async () => {
-    const { supervisor } = makeSupervisor({
+    const { supervisor, up } = makeSupervisor({
       settings: { registrationTimeoutMs: 5000, invokeTimeoutMs: 10, backoffCapMs: 10, circuitFailures: 2, circuitWindowMs: 600_000 },
     });
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.notifyRegistered(p.id, fakeConn());
 
     const first = await supervisor.invoke(p.id, "tool", "{}");
@@ -445,9 +474,10 @@ describe("invoke()", () => {
   });
 
   test("a plugin.toolResult error -> typed plugin_error carrying the message", async () => {
-    const { supervisor } = makeSupervisor();
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const conn = fakeConn();
     supervisor.notifyRegistered(p.id, conn);
     const invokePromise = supervisor.invoke(p.id, "tool", "{}");
@@ -457,9 +487,10 @@ describe("invoke()", () => {
   });
 
   test("a successful plugin.toolResult resolves ok:true with resultJson", async () => {
-    const { supervisor } = makeSupervisor();
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const conn = fakeConn();
     supervisor.notifyRegistered(p.id, conn);
     const invokePromise = supervisor.invoke(p.id, "tool", "{}");
@@ -473,11 +504,12 @@ describe("invoke()", () => {
 // resolveToolResult() — double-settle-proof (mirrors PeripheralBroker.respond()).
 // -------------------------------------------------------------------------------------------
 
-describe("resolveToolResult() double-settle-proof", () => {
+describe("resolveToolResult() double-settle-proof", async () => {
   test("a second resolveToolResult for the same requestId is a safe no-op — first result wins", async () => {
-    const { supervisor } = makeSupervisor();
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const conn = fakeConn();
     supervisor.notifyRegistered(p.id, conn);
     const invokePromise = supervisor.invoke(p.id, "echo", "{}");
@@ -505,10 +537,11 @@ describe("resolveToolResult() double-settle-proof", () => {
 
 describe("resolveToolResult() caller-bound (final-review Fix 2)", () => {
   test("plugin B answering plugin A's requestId is a no-op — A's invoke keeps waiting", async () => {
-    const { supervisor } = makeSupervisor();
+    const { supervisor, up } = makeSupervisor();
     const a = fakePlugin({ id: "plugin-a" });
     const b = fakePlugin({ id: "plugin-b" });
     supervisor.startAll([a, b]);
+    await up();
     const connA = fakeConn();
     const connB = fakeConn();
     supervisor.notifyRegistered(a.id, connA);
@@ -530,9 +563,10 @@ describe("resolveToolResult() caller-bound (final-review Fix 2)", () => {
   });
 
   test("a harness/admin connection (callerPluginId null) can never settle a plugin's pending invoke", async () => {
-    const { supervisor } = makeSupervisor();
+    const { supervisor, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const conn = fakeConn();
     supervisor.notifyRegistered(p.id, conn);
     const invokePromise = supervisor.invoke(p.id, "tool", "{}");
@@ -549,7 +583,7 @@ describe("resolveToolResult() caller-bound (final-review Fix 2)", () => {
 // circuitAfterFailure tests above; this exercises the WIRING with a lower threshold for speed).
 // -------------------------------------------------------------------------------------------
 
-describe("circuit breaker (integration)", () => {
+describe("circuit breaker (integration)", async () => {
   test("repeated fast failures trip the circuit; no further spawn attempts follow", async () => {
     const { supervisor, calls } = makeSupervisor({
       settings: { registrationTimeoutMs: 10, backoffCapMs: 10, circuitFailures: 3, circuitWindowMs: 600_000 },
@@ -579,14 +613,15 @@ describe("circuit breaker (integration)", () => {
     expect(opened).toEqual(["demo"]); // fired exactly once, not once per failure (3 failures preceded it)
   });
 
-  test("a disconnect that does NOT trip the circuit never fires onCircuitOpen", () => {
+  test("a disconnect that does NOT trip the circuit never fires onCircuitOpen", async () => {
     const opened: string[] = [];
-    const { supervisor } = makeSupervisor({
+    const { supervisor, up } = makeSupervisor({
       settings: { registrationTimeoutMs: 5000, backoffCapMs: 10, circuitFailures: 5, circuitWindowMs: 600_000 },
       onCircuitOpen: (id) => opened.push(id),
     });
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.notifyRegistered(p.id, fakeConn());
     supervisor.notifyDisconnected(p.id); // 1 failure, threshold 5 — never opens
     expect(supervisor.status(p.id)).toBe("backoff");
@@ -598,12 +633,13 @@ describe("circuit breaker (integration)", () => {
     // directly via notifyDisconnected so this test races exactly ONE real timer (the short backoff
     // restart), not a registration timeout as well. Only backoffCapMs is short.
     let nowMs = 0;
-    const { supervisor } = makeSupervisor({
+    const { supervisor, up } = makeSupervisor({
       now: () => nowMs,
       settings: { registrationTimeoutMs: 5000, backoffCapMs: 15, circuitFailures: 2, circuitWindowMs: 1000 },
     });
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.notifyRegistered(p.id, fakeConn());
     supervisor.notifyDisconnected(p.id); // failure #1 recorded at nowMs=0
     expect(supervisor.status(p.id)).toBe("backoff"); // 1 failure, threshold 2 — not open yet
@@ -626,13 +662,14 @@ describe("circuit breaker (integration)", () => {
 // Orphan reclaim (boot-time PID file handling).
 // -------------------------------------------------------------------------------------------
 
-describe("reclaimOrphans", () => {
-  test("no PID file on disk -> no-op; the plugin is untouched (startAll spawns it fresh)", () => {
-    const { supervisor, calls } = makeSupervisor();
+describe("reclaimOrphans", async () => {
+  test("no PID file on disk -> no-op; the plugin is untouched (startAll spawns it fresh)", async () => {
+    const { supervisor, calls, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.reclaimOrphans([p]);
     expect(supervisor.status(p.id)).toBe("stopped"); // never tracked
     supervisor.startAll([p]);
+    await up();
     expect(calls).toHaveLength(1);
   });
 
@@ -719,12 +756,13 @@ describe("reclaimOrphans", () => {
     expect(supervisor.status(p.id)).toBe("starting");
   });
 
-  test("startAll spawns OTHER eligible plugins normally alongside one reclaimed (verified) orphan", () => {
-    const { supervisor, dir, calls } = makeSupervisor({ isAlivePid: (pid) => pid === 555 });
+  test("startAll spawns OTHER eligible plugins normally alongside one reclaimed (verified) orphan", async () => {
+    const { supervisor, dir, calls, up } = makeSupervisor({ isAlivePid: (pid) => pid === 555 });
     const orphaned = fakePlugin({ id: "orphaned" });
     const fresh = fakePlugin({ id: "fresh" });
     writeOrphanPidFile(dir, "orphaned", 555);
     supervisor.startAll([orphaned, fresh]);
+    await up();
     expect(calls).toHaveLength(1);
     expect(started(calls[0]!).env.MOSS_PLUGIN_ID).toBe("fresh");
     expect(supervisor.status("orphaned")).toBe("starting");
@@ -977,20 +1015,22 @@ describe("sweepOrphans", () => {
 // -------------------------------------------------------------------------------------------
 
 describe("PID file lifecycle", () => {
-  test("written on spawn as identity-bearing JSON (pid/pluginId/startedAt), under <runDir>/plugins/<id>.pid", () => {
-    const { supervisor, dir, spawned } = makeSupervisor();
+  test("written on spawn as identity-bearing JSON (pid/pluginId/startedAt), under <runDir>/plugins/<id>.pid", async () => {
+    const { supervisor, dir, spawned, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
     expect(JSON.parse(readFileSync(pidPath, "utf8"))).toEqual({
       pid: spawned[0]!.proc.pid, pluginId: p.id, startedAt: FAKE_STARTED_AT,
     });
   });
 
-  test("removed by stopAll", () => {
-    const { supervisor, dir } = makeSupervisor();
+  test("removed by stopAll", async () => {
+    const { supervisor, dir, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     const pidPath = join(dir, "plugins", `${p.id}.pid`);
     expect(existsSync(pidPath)).toBe(true);
     supervisor.stopAll();
@@ -1033,10 +1073,11 @@ describe("PID file lifecycle", () => {
 describe("stopAll", () => {
   test("kills every owned process, marks stopped, fails pending invokes, clears timers", async () => {
     const signals: Array<{ pid: number; sig: string }> = [];
-    const { supervisor } = makeSupervisor({ signalPid: (pid, sig) => signals.push({ pid, sig }) });
+    const { supervisor, up } = makeSupervisor({ signalPid: (pid, sig) => signals.push({ pid, sig }) });
     const running = fakePlugin({ id: "running" });
     const starting = fakePlugin({ id: "starting" });
     supervisor.startAll([running, starting]);
+    await up(2);
     const conn = fakeConn();
     supervisor.notifyRegistered(running.id, conn);
     const invokePromise = supervisor.invoke(running.id, "sleep", "{}");
@@ -1050,9 +1091,10 @@ describe("stopAll", () => {
   });
 
   test("a late exited() after stopAll never resurrects the plugin into backoff", async () => {
-    const { supervisor, spawned } = makeSupervisor();
+    const { supervisor, spawned, up } = makeSupervisor();
     const p = fakePlugin();
     supervisor.startAll([p]);
+    await up();
     supervisor.stopAll();
     spawned[0]!.crash(1);
     await sleep(10);
@@ -1060,7 +1102,7 @@ describe("stopAll", () => {
   });
 });
 
-describe("restart() (manual restart rider)", () => {
+describe("restart() (manual restart rider)", async () => {
   test("forces a fresh spawn cycle from circuit-open, clearing failure history", async () => {
     const { supervisor, calls } = makeSupervisor({
       settings: { registrationTimeoutMs: 10, backoffCapMs: 10, circuitFailures: 1, circuitWindowMs: 600_000 },
@@ -1071,14 +1113,15 @@ describe("restart() (manual restart rider)", () => {
     const before = calls.length;
 
     supervisor.restart(p);
-    expect(calls.length).toBe(before + 1);
     expect(supervisor.status(p.id)).toBe("starting");
+    await until("one more process started", () => calls.length === before + 1);
   });
 
-  test("restarts a never-before-seen plugin id too (fresh spawn)", () => {
-    const { supervisor, calls } = makeSupervisor();
+  test("restarts a never-before-seen plugin id too (fresh spawn)", async () => {
+    const { supervisor, calls, up } = makeSupervisor();
     const p = fakePlugin({ id: "brand-new" });
     supervisor.restart(p);
+    await up();
     expect(calls).toHaveLength(1);
     expect(supervisor.status(p.id)).toBe("starting");
   });
@@ -1087,9 +1130,10 @@ describe("restart() (manual restart rider)", () => {
 // WS-24: the supervisor is keyed by a plugin's SPEC ("<name>@<marketplace>"), so two marketplaces'
 // same-named plugins are two runtimes, and what a bare-name-keyed core left behind is swept, never adopted.
 describe("keyed by spec (WS-24)", () => {
-  test("two marketplaces' same-named plugins are two runtimes with their own PID files and tokens", () => {
-    const { supervisor, dir, mints, calls } = makeSupervisor();
+  test("two marketplaces' same-named plugins are two runtimes with their own PID files and tokens", async () => {
+    const { supervisor, dir, mints, calls, up } = makeSupervisor();
     supervisor.startAll([fakePlugin({ id: "p@m1", dir: "/plugins/m1/p" }), fakePlugin({ id: "p@m2", dir: "/plugins/m2/p" })]);
+    await up(2);
     expect(supervisor.trackedIds().sort()).toEqual(["p@m1", "p@m2"]);
     expect(calls.map((c) => started(c).env.MOSS_PLUGIN_ID).sort()).toEqual(["p@m1", "p@m2"]);
     expect(mints.length).toBe(2);
@@ -1101,9 +1145,9 @@ describe("keyed by spec (WS-24)", () => {
     supervisor.stopAll();
   });
 
-  test("a bare-name PID file a pre-WS-24 core left is swept (verified -> terminated), never adopted under the spec", () => {
+  test("a bare-name PID file a pre-WS-24 core left is swept (verified -> terminated), never adopted under the spec", async () => {
     const signals: Array<{ pid: number; sig: string }> = [];
-    const { supervisor, dir, calls } = makeSupervisor({
+    const { supervisor, dir, calls, up } = makeSupervisor({
       isAlivePid: (pid) => pid === 515_151,
       signalPid: (pid, sig) => signals.push({ pid, sig }),
     });
@@ -1112,6 +1156,7 @@ describe("keyed by spec (WS-24)", () => {
     expect(signals).toEqual([{ pid: 515_151, sig: "SIGTERM" }]);
     expect(existsSync(join(dir, "plugins", "p.pid"))).toBe(false);
     supervisor.startAll([fakePlugin({ id: "p@m1" })]);
+    await up();
     expect(calls).toHaveLength(1); // spawned fresh under its spec
     expect(supervisor.status("p@m1")).toBe("starting");
     supervisor.stopAll();
@@ -1119,9 +1164,10 @@ describe("keyed by spec (WS-24)", () => {
 });
 
 describe("pushToPlugin resolves a pre-WS-24 bare id (a saved shortcut binding) to its one spec", () => {
-  test("unique bare name -> delivered to the spec's connection; ambiguous -> unknown_plugin", () => {
-    const { supervisor } = makeSupervisor();
+  test("unique bare name -> delivered to the spec's connection; ambiguous -> unknown_plugin", async () => {
+    const { supervisor, up } = makeSupervisor();
     supervisor.startAll([fakePlugin({ id: "p@m1" })]);
+    await up();
     const conn = fakeConn();
     expect(supervisor.notifyRegistered("p@m1", conn)).toBe(true);
     const event = { type: "shortcut_invoke", sessionId: "p@m1", threadId: "main", shortcutId: "go" } as never;

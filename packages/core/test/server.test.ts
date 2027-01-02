@@ -1874,7 +1874,7 @@ describe("daemon IPC", () => {
     async function bootBridgeServer(): Promise<{
       store: SessionStore; socketPath: string; harnessToken: string;
       registry: ToolRegistry; supervisor: PluginSupervisor; contrib: PluginContribRegistry;
-      stop: () => void;
+      spawned: () => number; stop: () => void;
     }> {
       const home = mkdtempSync(join(tmpdir(), "moss-plugin-bridge-"));
       const store = new SessionStore(home);
@@ -1901,7 +1901,7 @@ describe("daemon IPC", () => {
       const contrib = new PluginContribRegistry();
       const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, registry, supervisor, contrib });
       return {
-        store, socketPath, harnessToken: tokens.harness, registry, supervisor, contrib,
+        store, socketPath, harnessToken: tokens.harness, registry, supervisor, contrib, spawned: () => nextPid - 9000,
         stop: () => { supervisor.stopAll(); server.stop(); store.close(); },
       };
     }
@@ -1910,6 +1910,7 @@ describe("daemon IPC", () => {
      *  from here, exactly mirroring the SDK's own hello → plugin.register sequence (Task 5). */
     async function registerAndHello(srv: Awaited<ReturnType<typeof bootBridgeServer>>, pluginId: string): Promise<TestClient> {
       srv.supervisor.startAll([{ id: pluginId, dir: `/plugins/${pluginId}`, entry: { command: "bun", args: ["index.ts"] } }]);
+      await until(() => srv.spawned() > 0); // its start makes a token too, the last one holding: on a Mac it waits for its sandbox's profile first
       const raw = srv.store.mintPluginToken(pluginId);
       const plugin = await TestClient.connect(srv.socketPath);
       const hello = await plugin.request(METHODS.hello, {
@@ -1994,6 +1995,7 @@ describe("daemon IPC", () => {
     test("plugin.register requires the wire pluginId to match the authenticated connection", async () => {
       const srv = await bootBridgeServer();
       srv.supervisor.startAll([{ id: "sample-echo", dir: "/plugins/sample-echo", entry: { command: "bun" } }]);
+      await until(() => srv.spawned() > 0);
       const raw = srv.store.mintPluginToken("sample-echo");
       const plugin = await TestClient.connect(srv.socketPath);
       await plugin.request(METHODS.hello, {
@@ -2177,7 +2179,7 @@ describe("daemon IPC", () => {
   describe("shortcut.invoke / tile.action (Task 2, Phase 4d)", () => {
     async function bootPushServer(): Promise<{
       store: SessionStore; socketPath: string; harnessToken: string; supervisor: PluginSupervisor;
-      stop: () => void;
+      spawned: () => number; stop: () => void;
     }> {
       const home = mkdtempSync(join(tmpdir(), "moss-plugin-push-"));
       const store = new SessionStore(home);
@@ -2198,7 +2200,7 @@ describe("daemon IPC", () => {
       });
       const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, supervisor });
       return {
-        store, socketPath, harnessToken: tokens.harness, supervisor,
+        store, socketPath, harnessToken: tokens.harness, supervisor, spawned: () => nextPid - 9000,
         stop: () => { supervisor.stopAll(); server.stop(); store.close(); },
       };
     }
@@ -2208,6 +2210,7 @@ describe("daemon IPC", () => {
      *  the "plugin tool bridge (Task 4)" describe block). */
     async function registerAndHello(srv: Awaited<ReturnType<typeof bootPushServer>>, pluginId: string): Promise<TestClient> {
       srv.supervisor.startAll([{ id: pluginId, dir: `/plugins/${pluginId}`, entry: { command: "bun", args: ["index.ts"] } }]);
+      await until(() => srv.spawned() > 0); // its start makes a token too, the last one holding: on a Mac it waits for its sandbox's profile first
       const raw = srv.store.mintPluginToken(pluginId);
       const plugin = await TestClient.connect(srv.socketPath);
       const hello = await plugin.request(METHODS.hello, {
