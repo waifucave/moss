@@ -28,7 +28,7 @@ final class Viewer: @unchecked Sendable {
     var g2g: [Double] = [], pipeMs: [Double] = [], decMs: [Double] = [], decodedNs: [UInt64] = []
     var videoFrames = 0, videoBytes = 0, configs = 0, unreadable = 0, keyframesSeen = 0
     /// What each config said ("h264 avc1.…"), and when each keyframe and each decoded picture came.
-    var said: [String] = [], keyNs: [UInt64] = [], pictureNs: [UInt64] = []
+    var said: [String] = [], sets: [[UInt8]] = [], keyNs: [UInt64] = [], pictureNs: [UInt64] = []
     var lastFlag: Bool? = nil
     var flipNs: UInt64 = 0
     var width = 0, height = 0
@@ -137,7 +137,7 @@ final class Viewer: @unchecked Sendable {
         frameInfo = [:]; frameBytes = [:]; linkFreeMs = 0; nextN = 0; stills = []
         g2g = []; pipeMs = []; decMs = []; decodedNs = []
         videoFrames = 0; videoBytes = 0; configs = 0; unreadable = 0; keyframesSeen = 0; samples = 0
-        said = []; keyNs = []; pictureNs = []
+        said = []; sets = []; keyNs = []; pictureNs = []
         lastFlag = nil; flipNs = 0
         decoder = VideoDecoder { [weak self] pb, n, decNs in self?.onDecoded(pb, n, decNs) }
         lock.unlock()
@@ -177,7 +177,7 @@ final class Viewer: @unchecked Sendable {
         frameBytes[n] = f.payload.count
         videoFrames += 1
         videoBytes += f.payload.count
-        if f.key { keyframesSeen += 1; keyNs.append(recv) }
+        if f.key { keyframesSeen += 1; keyNs.append(recv); if sets.isEmpty { sets = AnnexB.split(f.payload).filter { $0.count < 200 } } }
         lock.unlock()
         dec.feed(f.payload, index: n)
     }

@@ -113,29 +113,6 @@ try {
   check("engine_stop_ended_frame", viewer.lastEnded()?.reason === "stopped" && viewer.ended);
   check("engine_no_session_left", host.sessions().length === 0);
 
-  // Better video: one viewer names HEVC and High and gets HEVC; one joins that names nothing, and both go on in Baseline; the first asks again without HEVC
-  // once the other has gone, and gets High.
-  const configs = (v: { written: Uint8Array[] }): string[] => v.written.filter((b) => b[1] === 1).map((b) => { const c = JSON.parse(new TextDecoder().decode(b.subarray(16))) as { codec: string; codecString: string }; return `${c.codec} ${c.codecString}`; });
-  const keys = (v: { written: Uint8Array[] }): number => v.written.filter((b) => b[1] === 2 && (b[2]! & 1) === 1).length;
-  const ackAll = setInterval(() => { for (const v of transport.streams) if (!v.ended) { const last = v.written.filter((b) => b[1] === 2).at(-1); if (last !== undefined) v.push(encodeScreenAck(Number(new DataView(last.buffer, last.byteOffset).getBigInt64(4)))); } }, 20);
-  const X = "x".repeat(32), Y = "y".repeat(32);
-  const one = await host.watch({ device: X, display: display.id, window: 4, codecs: ["hevc", "h264-high"] });
-  const x = transport.streams.at(-1)!;
-  await until(() => keys(x) >= 1, 15_000);
-  const two = await host.watch({ device: Y, display: display.id, window: 4 });
-  const y = transport.streams.at(-1)!;
-  await until(() => configs(x).length === 2 && keys(x) >= 2 && keys(y) >= 1, 15_000);
-  row("engine_codecs_seen", `${configs(x).join(", ")} | ${configs(y).join(", ")}`);
-  check("engine_codecs_named_then_joined", configs(x).length === 2 && configs(x)[0]!.startsWith("hevc hev1.1.") && configs(x)[1]!.startsWith("h264 avc1.42") && configs(y).length === 1 && configs(y)[0]!.startsWith("h264 avc1.42") && keys(y) >= 1);
-  const same = await host.watch({ device: X, display: display.id, codecs: ["h264-high"] });
-  host.stop({ device: Y, stream: two.stream });
-  await until(() => configs(x).length === 3 && keys(x) >= 3, 15_000);
-  check("engine_codecs_asked_again", same.stream === one.stream && configs(x).length === 3 && configs(x)[2]!.startsWith("h264 avc1.64") && !x.ended);
-  row("engine_codecs_end", configs(x).join(", "));
-  clearInterval(ackAll);
-  host.stop({ device: X, stream: one.stream });
-  await sleep(200);
-
   // A relayed viewer: a smaller H.264, the answer and the stream's meta saying relayed.
   const RELAYED = "r".repeat(32);
   transport.paths.set(RELAYED, "relay");
@@ -164,6 +141,29 @@ try {
   row("engine_relay_kbytes_in_4s_plus", Math.round(rBytes / 1000));
   check("engine_relay_stays_up", host.sessions().length === 1 && !rv.ended);
   host.stop({ device: RELAYED, stream: relayed.stream });
+  await sleep(200);
+
+  // Better video: one viewer names HEVC and High and gets HEVC; one joins that names nothing, and both go on in Baseline; the first asks again without HEVC
+  // once the other has gone, and gets High.
+  const configs = (v: { written: Uint8Array[] }): string[] => v.written.filter((b) => b[1] === 1).map((b) => { const c = JSON.parse(new TextDecoder().decode(b.subarray(16))) as { codec: string; codecString: string }; return `${c.codec} ${c.codecString}`; });
+  const keys = (v: { written: Uint8Array[] }): number => v.written.filter((b) => b[1] === 2 && (b[2]! & 1) === 1).length;
+  const ackAll = setInterval(() => { for (const v of transport.streams) if (!v.ended) { const last = v.written.filter((b) => b[1] === 2).at(-1); if (last !== undefined) v.push(encodeScreenAck(Number(new DataView(last.buffer, last.byteOffset).getBigInt64(4)))); } }, 20);
+  const X = "x".repeat(32), Y = "y".repeat(32);
+  const one = await host.watch({ device: X, display: display.id, window: 4, codecs: ["hevc", "h264-high"] });
+  const x = transport.streams.at(-1)!;
+  await until(() => keys(x) >= 1, 15_000);
+  const two = await host.watch({ device: Y, display: display.id, window: 4 });
+  const y = transport.streams.at(-1)!;
+  await until(() => configs(x).length === 2 && keys(x) >= 2 && keys(y) >= 1, 15_000);
+  row("engine_codecs_seen", `${configs(x).join(", ")} | ${configs(y).join(", ")}`);
+  check("engine_codecs_named_then_joined", configs(x).length === 2 && configs(x)[0]!.startsWith("hevc hev1.1.") && configs(x)[1]!.startsWith("h264 avc1.42") && configs(y).length === 1 && configs(y)[0]!.startsWith("h264 avc1.42") && keys(y) >= 1);
+  const same = await host.watch({ device: X, display: display.id, codecs: ["h264-high"] });
+  host.stop({ device: Y, stream: two.stream });
+  await until(() => configs(x).length === 3 && keys(x) >= 3, 15_000);
+  check("engine_codecs_asked_again", same.stream === one.stream && configs(x).length === 3 && configs(x)[2]!.startsWith("h264 avc1.64") && !x.ended);
+  row("engine_codecs_end", configs(x).join(", "));
+  clearInterval(ackAll);
+  host.stop({ device: X, stream: one.stream });
   await sleep(200);
 } catch (e) {
   row("engine_error", e instanceof Error ? e.message : String(e));

@@ -51,6 +51,8 @@ enum CodecRun {
             row("\(name)_encoder", "\(st["codec"] ?? "") \(st["encoder"] ?? "") hardware=\(st["hardware"] ?? "") made in \(st["encoderMs"] ?? "") ms")
             pictures(300, seconds: 30)
             v.lock.lock(); let said = v.said, n = v.nextN, shown = v.pictureNs.count, errors = v.decoder?.errors ?? -1; v.lock.unlock()
+            v.lock.lock(); let sets = v.sets; v.lock.unlock()
+            row("\(name)_parameter_sets", sets.map { $0.map { String(format: "%02x", $0) }.joined() }.joined(separator: " "))
             must("\(name)_config", said.count == 1 && said[0].hasPrefix(says), said.joined(separator: ", "))
             must("\(name)_every_picture_decodes", errors == 0 && shown > 200 && Int(n) - shown <= 8, "\(shown) of \(n), errors \(errors)")
             ChildHarness.report(v, "codecs_\(name)_g2g")
@@ -79,6 +81,18 @@ enum CodecRun {
             must("\(name)_relay_keeps_its_limits", ChildHarness.i(narrow, "width") <= 1280 && kbps <= 660 && p1 > p0, "\(ChildHarness.i(narrow, "width")) wide, \(f(kbps)) kbps, \(f(Double(p1 - p0) / secs)) pictures a second")
             keys("\(name)_relay", 5, every: 700_000, within: 1500)
             v.lock.lock(); v.linkKbps = 0; v.ackDelayMs = 0; v.lock.unlock()
+            stop()
+        }
+
+        // How old a picture is, once more and one right after the other: what differs between two goes of the same video is the machine's.
+        for (name, codecs) in [("baseline", []), ("hevc", ["hevc"]), ("baseline", []), ("hevc", ["hevc"])] as [(String, [String])] {
+            Watchdog.enter("again", seconds: 60)
+            heavy(false)
+            v.resetStream()
+            _ = start(codecs)
+            pictures(300, seconds: 30)
+            v.lock.lock(); let ms = v.g2g; v.lock.unlock()
+            row("again_\(name)_g2g_p50_ms", f(Stats.percentile(ms, 0.5)))
             stop()
         }
 
