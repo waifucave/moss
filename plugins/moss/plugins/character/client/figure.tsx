@@ -137,7 +137,8 @@ function useRendererLink(mount: string, format: FormatDecl | undefined): { repor
       const v = m.value as { mount?: unknown; names?: unknown; box?: unknown; shape?: unknown; failed?: unknown } | null;
       if (m.from !== renderer || v === null || typeof v !== "object" || v.mount !== mount) return;
       if (typeof v.failed === "string") setFailed(v.failed.slice(0, 300));
-      if (v.names === null) setNames(undefined);
+      // (Another model is on its way: what was drawn of the last one says nothing of it.)
+      if (v.names === null) { setNames(undefined); setShape(undefined); }
       else if (v.names !== undefined) { const n = cleanFigureNames(v.names); if (n !== undefined) setFailed(undefined); if (n !== undefined) setNames((was) => (JSON.stringify(was) === JSON.stringify(n) ? was : n)); }
       if (v.shape !== undefined) { const s = cleanFigureShape(v.shape); if (s !== undefined) setShape((was) => (was?.cells === s.cells && was.columns === s.columns ? was : s)); }
       if (v.box === null) setBox(undefined);
@@ -173,6 +174,8 @@ export interface OnScreen {
   figure?: string;
   /** One of several in the sidebar: few pictures a second. */
   small?: boolean;
+  /** Its renderer is asked which cells it draws in, as on the screen: what it says is heard as `shape`. */
+  shape?: boolean;
   heard(now: { id: string | undefined; name: string | undefined; /** Its drawing is whole: it may stand anywhere on the screen. */ whole: boolean; box: FigureBox | undefined; shape: FigureShape | undefined; names: FigureNames | undefined; /** Its model can't be shown, and why: it stands nowhere then. */ failed: string | undefined; /** There is no figure to draw, or nothing that draws it. */ nothing: boolean; play(cue: FigureCue): void }): void;
 }
 
@@ -337,7 +340,7 @@ export function Figure({ place, session, screen }: { place: "panel" | "screen" |
       {shown === undefined
         ? place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noFigure}</p>
         : late !== undefined && late === loading ? (place === "panel" ? <p className="cl-figure__empty" role="status">{S.tookTooLong}</p> : null)
-        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" ? { shape: true } : {}), ...(place === "head" ? { maxFps: screen?.small === true ? SMALL_FPS : HEAD_FPS, credit: "never", textureBudget: screen?.small === true ? SMALL_TEXTURES / 2 : SMALL_TEXTURES } : {}), ...(less ? { reducedMotion: true } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
+        : <Spot name={RENDERER_SPOT} spotKey={shown.format} props={{ ...figureProps(mount, shown, framing), ...(place === "screen" || screen?.shape === true ? { shape: true } : {}), ...(place === "head" ? { maxFps: screen?.small === true ? SMALL_FPS : HEAD_FPS, credit: "never", textureBudget: screen?.small === true ? SMALL_TEXTURES / 2 : SMALL_TEXTURES } : {}), ...(less ? { reducedMotion: true } : {}), ...(bot !== undefined ? { bot } : {}) }} fallback={portrait ?? (place === "screen" ? null : <p className="cl-figure__empty" role="status">{S.noRenderer(shown.format)}</p>)} fill />}
       {bot !== undefined && shown !== undefined && format !== undefined && names !== undefined ? <BotPortrait bot={bot} choice={shown} renderer={format.renderer} /> : null}
     </div>
   );

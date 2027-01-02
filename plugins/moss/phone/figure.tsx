@@ -126,15 +126,13 @@ export class FigurePage {
   }
 
   #start(m: Extract<Told, { type: "start" }>): void {
-    // She stands once she is drawn, not once her model is read: the app takes the bot's face away then. What a renderer drew is on the screen two frames on.
-    let loaded = false, drawn = false, said: boolean | undefined;
-    const say = (now: boolean) => { if (said !== now) { said = now; this.say({ type: "stands", stands: now }); } };
-    const look = () => { if (loaded && drawn) requestAnimationFrame(() => requestAnimationFrame(() => { if (loaded && drawn) say(true); })); };
-    const stands = (now: boolean) => { loaded = now; if (now) look(); else say(false); };
+    // (`BotFigure` says it once something of her is really on the screen: the app takes the bot's face away then.)
+    let said: boolean | undefined;
+    const stands = (now: boolean) => { if (said !== now) { said = now; this.say({ type: "stands", stands: now }); } };
     const format = m.about?.format;
     if (this.#root !== undefined || typeof format !== "string" || !RENDERERS.some((r) => r.format.format === format)) return stands(false);
     const engine = this.#engine = new PhoneEngine({ bot: m.bot, name: m.name, format, src: m.src, ...(typeof m.about?.face === "object" && m.about.face !== null ? { face: m.about.face as Record<string, unknown> } : {}),
-      ...(typeof m.about?.states === "object" && m.about.states !== null ? { states: m.about.states as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), (now) => { drawn = now === "drawn"; if (drawn) look(); else say(false); });
+      ...(typeof m.about?.states === "object" && m.about.states !== null ? { states: m.about.states as Record<string, unknown> } : {}) }, (pluginId, method, params) => queueMicrotask(() => this.#receive({ type: "api-event", pluginId, method, params })), () => stands(false));
     engine.mood(moodOf(m.mood));
     this.#paused = m.paused === true;
     this.#held = false;

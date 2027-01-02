@@ -3,7 +3,7 @@ import { act, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Calm } from "../calm";
 import { FigurePage, type Heard } from "../figure";
 import { RENDERERS } from "../engine";
@@ -11,11 +11,15 @@ import { RENDERERS } from "../engine";
 afterEach(() => { cleanup(); document.body.replaceChildren(); document.documentElement.removeAttribute("data-moss-paused"); });
 const settle = () => act(async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 5)); });
 
-/** Draws nothing: keeps what it is handed, and says its model's names as a renderer does once the model stands. */
+/** Draws nothing: keeps what it is handed, and says its model's names as a renderer does once the model is read, and, where it is asked, which cells it draws
+ *  in. `blank`: nothing is drawn yet, though the model is read and its place known; `draws` is its first picture. */
 function page(o: { fails?: true | "said"; blank?: true } = {}) {
+  let draws = (): void => {};
   const seen: { props: Record<string, unknown>[]; cues: unknown[]; speech: unknown[] } = { props: [], cues: [], speech: [] }, said: Heard[] = [];
   function Fake({ props }: EntryProps<{ mount?: string }>) {
     const api = usePluginApi(), mount = (props as { mount?: string }).mount;
+    const latest = useRef(props);
+    latest.current = props;
     seen.props.push(props as Record<string, unknown>);
     useEffect(() => {
       const off = api.points.onMessage("moss.character.renderer", (m) => {
@@ -25,7 +29,12 @@ function page(o: { fails?: true | "said"; blank?: true } = {}) {
       });
       const voice = api.points.onMessage("moss.voice.speech", (m) => { seen.speech.push(m.value); });
       if (o.fails === "said") setTimeout(() => void api.points.send("moss.character.renderer", { mount, failed: "it is too large" }), 1);
-      if (o.fails === undefined) setTimeout(() => void api.points.send("moss.character.renderer", { mount, names: { expressions: ["neutral", "focused", "happy"], motions: [], outfits: [] }, ...(o.blank === true ? {} : { box: { canvas: { width: 64, height: 64 }, figure: { x: 4, y: 4, width: 50, height: 60 } } }) }), 1);
+      const shape = (cells: string) => { if ((latest.current as { shape?: boolean }).shape === true) void api.points.send("moss.character.renderer", { mount, shape: { columns: 2, rows: 2, cells } }); };
+      draws = () => shape("0110");
+      if (o.fails === undefined) setTimeout(() => {
+        void api.points.send("moss.character.renderer", { mount, names: { expressions: ["neutral", "focused", "happy"], motions: [], outfits: [] }, box: { canvas: { width: 64, height: 64 }, figure: { x: 4, y: 4, width: 50, height: 60 } } });
+        shape(o.blank === true ? "0000" : "0110");
+      }, 1);
       return () => { off(); voice(); };
     }, [api, mount]);
     return null;
@@ -33,7 +42,7 @@ function page(o: { fails?: true | "said"; blank?: true } = {}) {
   const at = document.body.appendChild(document.createElement("div"));
   const p = new FigurePage(at, Object.fromEntries(RENDERERS.map((r) => [r.plugin, { [r.component]: Fake }])) as never, (m) => said.push(m));
   const tell = async (m: unknown) => { await act(async () => { p.hear(JSON.stringify(m)); }); await settle(); };
-  return { tell, seen, said };
+  return { tell, seen, said, draws: () => act(async () => draws()) };
 }
 const START = { type: "start", bot: "juniper", name: "Fox", src: "/c/fox.model3.json", about: { format: "live2d" }, language: "ja", mood: "idle" };
 
@@ -47,6 +56,18 @@ describe("the phones' page", () => {
     // (Two frames after she is drawn: however slow this machine's frames are.)
     for (let i = 0; i < 200 && p.said.length === 0; i++) await settle();
     expect(p.said).toEqual([{ type: "stands", stands: true }]);
+  });
+  test("says that she stands only once something of her is drawn, not once her model is read: until then the app keeps what stood there", async () => {
+    const p = page({ blank: true });
+    await p.tell(START);
+    // (The model is read and its place is known; its first picture takes its time.)
+    for (let i = 0; i < 10; i++) await settle();
+    expect(p.said).toEqual([]);
+    await p.draws();
+    for (let i = 0; i < 200 && p.said.length === 0; i++) await settle();
+    expect(p.said).toEqual([{ type: "stands", stands: true }]);
+    // And her renderer isn't asked any more which cells she is drawn in: that read stops the page for a moment.
+    expect("shape" in p.seen.props.at(-1)!).toBe(false);
   });
   test("frames her face where her pack says it is", async () => {
     const p = page(), face = { x: 0.5, y: 0.2, width: 0.3 };
@@ -155,10 +176,6 @@ describe("the phones' page", () => {
     const p = page({ fails: true });
     await p.tell(START);
     expect(p.said).toEqual([]);
-    // Read, but not drawn: the bot's face stays.
-    const b = page({ blank: true });
-    await b.tell(START);
-    expect(b.said).toEqual([]);
     const r = page({ fails: "said" });
     await r.tell(START);
     expect(r.said).toEqual([{ type: "stands", stands: false }]);
