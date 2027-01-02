@@ -11,7 +11,8 @@ import UIKit
     private static let phones = [Phone(name: "iPhone 17", size: CGSize(width: 402, height: 874), scale: 3, bars: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)),
                                  Phone(name: "the smallest", size: CGSize(width: 375, height: 667), scale: 2, bars: UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0))]
 
-    /// Each of `pages` in a window of its own: what was done in it as it came, and in half a second once it had stood for a while.
+    /// Each of `pages` in a window of its own: what was done in it as it came, and the least that was done in any second after that (until each had one in which
+    /// nothing was: how soon that is hangs on the Mac, and a page that never rests has none).
     private func work(_ pages: [(String, AnyView)], on phone: Phone) async throws -> [(String, Int, Int)] {
         var windows: [UIWindow] = []
         defer { for w in windows { w.isHidden = true; w.rootViewController = nil } }
@@ -26,9 +27,13 @@ import UIKit
         }
         try await Task.sleep(for: .seconds(4))
         let came = CalmWatch.work()
-        try await Task.sleep(for: .milliseconds(500))
-        let did = CalmWatch.work()
-        return pages.enumerated().map { ($1.0, came[$0 + 1] ?? 0, did[$0 + 1] ?? 0) }
+        var least = [Int](repeating: .max, count: pages.count)
+        for _ in 0..<15 where least.contains(where: { $0 > 0 }) {
+            try await Task.sleep(for: .seconds(1))
+            let did = CalmWatch.work()
+            for n in pages.indices { least[n] = min(least[n], did[n + 1] ?? 0) }
+        }
+        return pages.enumerated().map { ($1.0, came[$0 + 1] ?? 0, least[$0]) }
     }
 
     /// Two views that go by each other's size, a part of a pixel apart: what the count says of a page that never rests.
@@ -81,7 +86,7 @@ import UIKit
             for what in ["row", "actions"] { #expect((60...70).contains(drawn[what, default: 0]), "\(what) with \(there) there: \(drawn)") }
         }
     }
-    /// What is handed down to the rows is the same each time the conversation is gone through: a picture of it is not drawn again as a message is sent. (The
+    /// What is handed down to the rows is the same each time the conversation is gone through: a picture in it is not drawn again as the app is left and comes back. (The
     /// control: a closure is another one each time, and whoever asks for it is drawn again.)
     @Test func theRowsAreHandedNothingNew() async throws {
         func host(_ view: some View) -> UIWindow {
@@ -97,11 +102,11 @@ import UIKit
 
         let (model, cards) = try await conversation(.keptFiles, "alpha", code: false)
         var window: UIWindow?
-        let first = try await CalmWatch.pictures { window = host(ConversationScreen(model: model, cards: cards)); try await Task.sleep(for: .seconds(3)) }
+        let first = try await CalmWatch.pictures { window = host(Leaves(steps: steps, page: ConversationScreen(model: model, cards: cards))); try await Task.sleep(for: .seconds(3)) }
         #expect(first["gif", default: 0] > 0, "it holds pictures: \(first)")
-        let sent = try await CalmWatch.pictures { model.draft = "A short note"; _ = await model.send(); try await Task.sleep(for: .seconds(1)) }
-        #expect(sent["conversation", default: 0] > 0, "\(sent)")
-        #expect(sent["gif"] == nil, "\(sent)")
+        let left = try await CalmWatch.pictures { for _ in 0..<2 { steps.n += 1; try await Task.sleep(for: .milliseconds(500)) } }
+        #expect(left["conversation", default: 0] >= 2, "\(left)")
+        #expect(left["gif"] == nil, "\(left)")
         window?.isHidden = true; window?.rootViewController = nil
     }
     /// The slow clock: every step of it once, from the one that is on, and one picture while it rests.
@@ -145,6 +150,11 @@ import UIKit
 private extension EnvironmentValues {
     @Entry var handedClosure: ((Int) -> Void)? = nil
     @Entry var handedReference: Steps? = nil
+}
+/// A page of an app that is left and comes back.
+private struct Leaves: View {
+    let steps: Steps, page: ConversationScreen
+    var body: some View { page.environment(\.scenePhase, steps.n.isMultiple(of: 2) ? .inactive : .active) }
 }
 /// Hands a closure and a reference down to two views that read nothing else.
 private struct Hands: View {
