@@ -61,10 +61,10 @@ final class HostSettingsTests: XCTestCase {
         await client.setFail(.init("no answer"))
         await model.host.refresh()
         XCTAssertTrue(model.pagesMissing)
-        XCTAssertFalse(model.tabs.contains { $0.id == "tools" })
+        XCTAssertFalse(model.tabs.contains { $0.id == "privacy" })
         await model.host.refresh()
         XCTAssertFalse(model.pagesMissing)
-        XCTAssertTrue(model.tabs.contains { $0.id == "tools" })
+        XCTAssertTrue(model.tabs.contains { $0.id == "privacy" })
         // Read once, they stay through a later failure, and so does nothing to say.
         await client.setFail(.init("no answer"))
         await model.host.refresh()

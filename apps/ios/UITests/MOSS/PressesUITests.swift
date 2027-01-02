@@ -59,11 +59,11 @@ final class PressesUITests: XCTestCase {
         let it = open(["-screen", "settings", "-scenario", "quiet", "-pagesRefused"])
         let missing = it.text("Some settings didn’t load.")
         XCTAssertTrue(missing.waitForExistence(timeout: 40))
-        XCTAssertFalse(it.element("settings-tab-tools").exists)
+        XCTAssertFalse(it.element("settings-tab-privacy").exists)
         // (It is busy for ten seconds: nothing but the press asks again.)
         for _ in 0..<12 where missing.exists { it.press("Try again"); _ = missing.waitForNonExistence(timeout: 3) }
         it.goes("Some settings didn’t load.")
-        XCTAssertTrue(it.element("settings-tab-tools").waitForExistence(timeout: 15))
+        XCTAssertTrue(it.element("settings-tab-privacy").waitForExistence(timeout: 15))
     }
 
     func testABotIsArchived() {

@@ -225,13 +225,13 @@ class SettingsPressesTest {
     @Test fun pagesThatWereNeverReadAreAskedForByTryAgain() {
         val client = show(Scenario.quiet, no = mapOf("reads.list" to "The files are busy."))
         says("Some settings didn’t load.")
-        compose.onNodeWithTag("settings-tab-tools").assertDoesNotExist()
+        compose.onNodeWithTag("settings-tab-privacy").assertDoesNotExist()
         press("settings-read-again")
         says("Some settings didn’t load.")
         client.no.clear()
         press("settings-read-again")
         saysNot("Some settings didn’t load.")
-        compose.onNodeWithTag("settings-tab-tools").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("settings-tab-privacy").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun anEnvironmentTooOldForThePagesIsNotSaidToHaveFailed() {
