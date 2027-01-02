@@ -7,6 +7,7 @@
 //
 // Everything that starts a plugin's process waits for it through `readyToStart`: the plugin host, hooks (both runners), the supervisor, the stdio servers and
 // the client builds. Only macOS has this fence; elsewhere nothing is waited for.
+import { ContractError } from "../contracts/common";
 import { liveMounts } from "../fence/live-mounts";
 import { threadThatLoads, type Thread } from "../loaded-thread";
 import { during } from "../loop-watch";
@@ -131,7 +132,7 @@ export async function readyToStart<T extends { fence?: PluginFenceInput }>(o: St
     if (said(now) === asked) return { ready: now, profile };
     if (tries === STARTS_READ_AGAIN) {
       o.drop?.(now);
-      throw new Error(`what ${o.who} may reach kept changing as its process started`);
+      throw new ContractError("failed", `what ${o.who} may reach kept changing as its process started`);
     }
   }
   return { ready: now };

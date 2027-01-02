@@ -45,7 +45,7 @@ describe("a start that waits for its profile", () => {
     on = false;
     await expect(off).rejects.toThrow("tarot was turned off");
     const never = readyToStart({ what: "a test", who: "tarot", read: () => { held++; return { fence: { ...fence, picked: [join(user, `${n++}`)] } }; }, drop: () => { held--; } });
-    await expect(never).rejects.toThrow("what tarot may reach kept changing as its process started");
+    await expect(never).rejects.toMatchObject({ code: "failed", message: "what tarot may reach kept changing as its process started" });
     expect(held).toBe(0);
   }, 30_000);
 

@@ -4,10 +4,15 @@
 import { app, net } from "electron";
 import { createServer, type Server } from "node:net";
 import { writeFileSync } from "node:fs";
+import { disabledFeatures } from "@waifucave/moss-app-release/chromium-features";
 
 const out = process.env.MOSS_PORTS_OUT ?? "", wanted = Number(process.env.MOSS_PORTS_N ?? "3000");
 /** Chromium opens six connections to a place at a time: so many places, all on this computer. */
 const PLACES = 24;
+
+// As both apps do it, at the same point of their start (`src/main/index.ts`).
+const without = disabledFeatures(app.commandLine.getSwitchValue("disable-features"));
+if (without !== undefined) app.commandLine.appendSwitch("disable-features", without);
 
 void app.whenReady().then(async () => {
   const from: number[] = [], said: Record<string, number> = {};
