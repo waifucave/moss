@@ -50,6 +50,8 @@ const arg = (name: string): string => {
 };
 const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions"), LOOKS = process.argv.includes("--looks");
 const OUTPUT = process.argv.includes("--output");
+// `--video h264|h264-high|hevc`: only that video is watched and measured, as a window whose decoder takes no better one, to compare them on one Mac.
+const VIDEO = process.argv.includes("--video") ? process.argv[process.argv.indexOf("--video") + 1] : undefined;
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -938,6 +940,7 @@ async function main(): Promise<void> {
       await look("in_the_app_begun_anew", again);
       return;
     }
+    if (VIDEO !== undefined) await cdp.evaluate(page, `(() => { const V = VideoDecoder, ask = V.isConfigSupported.bind(V), most = ${J(["h264", "h264-high", "hevc"].indexOf(VIDEO))}; V.isConfigSupported = (c) => ((c.codec.startsWith("hev1") ? 2 : c.codec.startsWith("avc1.64") ? 1 : 0) > most ? Promise.resolve({ supported: false, config: c }) : ask(c)); return true; })()`);
     // Watch: live from the first second, and no press reaches the card before the person takes over.
     await press("Beta in the picker", "[data-computer=Beta]");
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
@@ -956,6 +959,13 @@ async function main(): Promise<void> {
     row("watch_panel_says", await numbersOf(page));
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
     check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second; the window's decoder had each picture for ${watched.decoder} ms`);
+    if (VIDEO !== undefined) {
+      await sleep(5_000);
+      await take(page);
+      await sleep(20_000);
+      pictureRows(`longer_${VIDEO}`, await take(page), 20);
+      return;
+    }
 
     // Take over: the same view, and the person's presses; the sound comes with it. What the panel would play is looked at and not played: the two
     // environments are one Mac here, and it would hear itself.
