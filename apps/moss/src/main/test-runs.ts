@@ -2512,10 +2512,10 @@ const FACE_COUNTER_INSTALL = `(() => {
   const orig = CanvasRenderingContext2D.prototype.clearRect;
   let frames = 0, draws = 0, lastFrameAt = -1e9, startedAt = performance.now();
   let byFace = Object.create(null), thinkingDraws = Object.create(null);
-  let shown = 0, shownAt = -1, longestMs = 0;
+  let shown = 0, shownAt = -1, longestMs = 0, trace = [];
   const ask = window.requestAnimationFrame;
   window.requestAnimationFrame = (cb) => ask.call(window, (t) => {
-    if (t !== shownAt) { if (shownAt >= startedAt) longestMs = Math.max(longestMs, t - shownAt); if (t >= startedAt) shown++; shownAt = t; }
+    if (t !== shownAt) { if (shownAt >= startedAt) longestMs = Math.max(longestMs, t - shownAt); if (t >= startedAt) shown++; shownAt = t; trace.push(Math.round((t - startedAt) * 10) / 10); }
     cb(t);
   });
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
@@ -2523,7 +2523,7 @@ const FACE_COUNTER_INSTALL = `(() => {
     if (c && c.hasAttribute && c.hasAttribute("data-face")) {
       const now = performance.now();
       draws++;
-      if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; }
+      if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; trace.push("d" + Math.round(now - startedAt)); }
       const who = c.getAttribute("data-face") || "?";
       byFace[who] = (byFace[who] || 0) + 1;
       if (c.dataset.mood === "thinking") {
@@ -2536,7 +2536,7 @@ const FACE_COUNTER_INSTALL = `(() => {
   let hiddenOverride = false;
   const origVis = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState") || Object.getOwnPropertyDescriptor(document, "visibilityState");
   window.__mossFaceMeasure = {
-    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); thinkingDraws = Object.create(null); shown = 0; longestMs = 0; },
+    reset() { frames = 0; draws = 0; lastFrameAt = -1e9; startedAt = performance.now(); byFace = Object.create(null); thinkingDraws = Object.create(null); shown = 0; longestMs = 0; trace = []; },
     read() {
       const ms = Math.max(1, performance.now() - startedAt);
       const seconds = ms / 1000;
@@ -2547,7 +2547,7 @@ const FACE_COUNTER_INSTALL = `(() => {
         draws,
         drawsPerSec: Math.round((draws / seconds) * 100) / 100,
         faces: document.querySelectorAll("canvas[data-face]").length,
-        byFace, thinkingDraws,
+        byFace, thinkingDraws, trace: trace.join(" "),
         shownPerSec: Math.round((shown / seconds) * 100) / 100, longestMs: Math.round(longestMs),
       };
     },
