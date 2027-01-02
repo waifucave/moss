@@ -485,6 +485,11 @@ jobs:
         run: |
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/screen.xcresult" > "$RUNNER_TEMP/screen.json"
           python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print("passed", s.get("passedTests"), "failed", s.get("failedTests"), "skipped", s.get("skippedTests")); sys.exit(1 if s.get("skippedTests",0) or s.get("failedTests",0) or not s.get("passedTests") else 0)' "$RUNNER_TEMP/screen.json"
+      # What the phone's own decoder said it takes is what the Mac sent: HEVC or High, and no Baseline, since nobody else watched.
+      - name: The video the phone was sent
+        run: |
+          grep -o "capture started: .*" "$RUNNER_TEMP/engine.log"
+          ! grep -E "capture started: [0-9]+x[0-9]+, h264," "$RUNNER_TEMP/engine.log"
       - name: Logs
         if: always()
         run: cat "$RUNNER_TEMP/engine.log" || true

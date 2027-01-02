@@ -233,8 +233,11 @@ interface EngineClient {
      * Throws [ScreenNotOffered] when the computer's engine doesn't offer it. A client that doesn't watch screens yet offers none.
      */
     suspend fun computerDisplays(on: String? = null): ComputerDisplays = throw ScreenNotOffered()
-    /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
-    suspend fun watchScreen(display: Long, on: String? = null): ScreenWatching = throw ScreenNotOffered()
+    /**
+     * Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. [codecs]: what this phone can
+     * decode beyond H.264 Baseline (`h264-high`).
+     */
+    suspend fun watchScreen(display: Long, on: String? = null, codecs: List<String> = emptyList()): ScreenWatching = throw ScreenNotOffered()
     /** The same as whole pictures, never video: for a phone with no decoder for the video. */
     suspend fun watchScreenPictures(display: Long, on: String? = null): ScreenWatching = watchScreen(display, on)
 

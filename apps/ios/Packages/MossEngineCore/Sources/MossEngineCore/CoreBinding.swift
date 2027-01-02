@@ -870,8 +870,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
             return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason, away: r.away)
         }
     }
-    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching {
-        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
+    func watchScreen(display: UInt32, maxKbps: Int?, codecs: [ScreenCodec], on: String?) async throws -> ScreenWatching {
+        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, codecs: codecs.map(\.rawValue), on: on)) }
     }
 
     func state() -> MossEngineClient.LinkState {
@@ -961,7 +961,7 @@ extension Records {
         switch f {
         case .config(let codec, let width, let height, let codecString):
             let c: TabVideoCodec
-            switch codec { case .h264: c = .h264; case .vp8: c = .vp8; case .jpeg: c = .jpeg }
+            switch codec { case .h264: c = .h264; case .hevc: c = .hevc; case .vp8: c = .vp8; case .jpeg: c = .jpeg }
             return .config(codec: c, width: Int(width), height: Int(height), codecString: codecString)
         case .frame(let key, let timestampUs, let data):
             return .frame(key: key, timestamp: timestampUs, data: data)
@@ -987,6 +987,7 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
     var relayed: Bool { w.relayed() }
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
+    func nameCodecs(_ codecs: [ScreenCodec]) async throws { try await mapped { try await w.nameCodecs(codecs: codecs.map(\.rawValue)) } }
     func takeFrom(_ worker: MossPhoneKit.ScreenWorker) async throws { try await mapped { try await w.takeFrom(worker: Records.worker(worker)) } }
     var canControl: Bool { w.canControl() }
     func sendInput(_ input: ScreenInput) throws {

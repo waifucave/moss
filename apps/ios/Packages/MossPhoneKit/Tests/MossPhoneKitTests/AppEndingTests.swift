@@ -133,7 +133,7 @@ final class AppEndingTests: XCTestCase {
     func testComingBackToTheFrontFromSeveralPlacesAtOnceKeepsTheDecoderWhole() async throws {
         let frames = try TabWatchTests.encodeSamples(frames: 1)
         let first = try XCTUnwrap(frames.first)
-        let decoder = H264TabDecoder()
+        let decoder = StreamDecoder()
         for round in 0..<300 {
             let picture = await decoder.decode(annexB: first.data, key: true, timestampUs: Int64(round) * 1_000_000)
             XCTAssertNotNil(picture, "round \(round)")

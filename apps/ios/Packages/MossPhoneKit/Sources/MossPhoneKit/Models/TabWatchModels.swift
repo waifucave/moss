@@ -49,6 +49,8 @@ public struct TabPicturesNotOffered: Error, Equatable, Sendable { public init() 
 public enum TabVideoCodec: String, Sendable, Equatable {
     /// Annex B, the SPS and PPS in band before each keyframe.
     case h264
+    /// Annex B too, with the VPS before them: a watched screen's, where this phone named it.
+    case hevc
     /// iPhones have no decoder for it.
     case vp8
     /// Every frame is a whole picture.

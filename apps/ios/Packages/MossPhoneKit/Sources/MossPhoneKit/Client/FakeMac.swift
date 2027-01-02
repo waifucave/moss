@@ -575,6 +575,7 @@ final class FakeMacWatch: ScreenWatching, @unchecked Sendable {
     func ack(timestamp: Int64) { Task { @MainActor in waits = false; if stale { changed() } } }
     func requestKeyframe() { Task { @MainActor in changed() } }
     func sendInput(_ input: ScreenInput) throws { Task { @MainActor in mac.take(input); point() } }
+    func nameCodecs(_ codecs: [ScreenCodec]) async throws {}
     func takeFrom(_ worker: ScreenWorker) async throws { await mac.taken(true) }
     func nextSound() async -> Data? { nil }
     func hear(_ app: String?) {}

@@ -1982,7 +1982,8 @@ class FakeEngineClient(
         return if (sharesScreen) ComputerDisplays(screens.displays, away = FakeScreenSamples.away)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
-    override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
+    override suspend fun watchScreen(display: Long, on: String?, codecs: List<String>): ScreenWatching {
+        screens.named.add(codecs)
         reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()

@@ -126,7 +126,9 @@ public final class ScreenWatchModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var cursorTask: Task<Void, Never>?
     @ObservationIgnored private var watch: ScreenWatching?
-    @ObservationIgnored private let decoder = H264TabDecoder()
+    @ObservationIgnored private let decoder = StreamDecoder()
+    /// What this phone names beyond H.264 Baseline. One that failed here isn't named again, however often this screen is opened anew.
+    @ObservationIgnored var codecs: [ScreenCodec]?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var shapes: [String: CursorShape] = [:]
     @ObservationIgnored private var cursorShapeId: String?
@@ -538,7 +540,9 @@ public final class ScreenWatchModel {
 
     private func run(_ g: Int) async {
         let w: ScreenWatching
-        do { w = try await client.watchScreen(display: display.id, on: on) } catch {
+        if codecs == nil { codecs = await Task.detached(priority: .userInitiated) { ScreenCodec.here }.value }
+        guard g == generation else { return }
+        do { w = try await client.watchScreen(display: display.id, codecs: codecs ?? [], on: on) } catch {
             if g == generation {
                 state = .failed(Self.failureWords(error))
                 task = nil
@@ -579,11 +583,18 @@ public final class ScreenWatchModel {
             }
         }
         var codec: TabVideoCodec?
+        var better: ScreenCodec?
+        // The computer was asked for another video: what still comes of this one is answered, and nothing more.
+        var another = false
         while let piece = await w.nextPiece() {
             guard g == generation else { return }
             switch piece {
-            case .config(let c, let width, let height, _):
+            case .config(let c, let width, let height, let string):
+                // Video after video (the picture's size, or the video itself, is another one now): the last picture stays until the new stream's first.
+                let goesOn = showsVideo && (codec == .h264 || codec == .hevc)
                 codec = c
+                better = ScreenCodec.of(c, string)
+                another = false
                 relayed = w.relayed
                 streamSize = CGSize(width: width, height: height)
                 meter.newStream()
@@ -593,12 +604,26 @@ public final class ScreenWatchModel {
                     return
                 }
                 // The computer may switch from video to stills while watching (a link fell back to a relay): a new config.
-                showsVideo = c == .h264
-                lastVideoFrame = nil
-                if c == .h264 { video.clear(); decoder.reset() }
+                showsVideo = c == .h264 || c == .hevc
+                if !showsVideo || !goesOn { lastVideoFrame = nil }
+                if showsVideo {
+                    if !goesOn { video.clear() }
+                    decoder.reset()
+                }
             case .frame(let key, let timestamp, let data):
-                await show(codec: codec, key: key, timestamp: timestamp, data: data, watch: w)
+                if !another { await show(codec: codec, key: key, timestamp: timestamp, data: data, watch: w) }
                 w.ack(timestamp: timestamp)
+                // (In the background iOS gives no app a decoder: that says nothing about the video.)
+                if !another, let failed = better, decoder.cantDecode, g == generation, UIApplication.shared.applicationState != .background {
+                    another = true
+                    codecs?.removeAll { $0 == failed }
+                    do { try await w.nameCodecs(codecs ?? []) } catch {
+                        guard g == generation else { return }
+                        state = .failed(Self.failureWords(error))
+                        w.stop(); finish()
+                        return
+                    }
+                }
             case .inputFailed:
                 break
             case .ended(let reason, let message):
@@ -637,9 +662,9 @@ public final class ScreenWatchModel {
     private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data, watch: ScreenWatching) async {
         let began = now()
         switch codec {
-        case .h264:
+        case .h264, .hevc:
             let waiting = decoder.needsKey
-            if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
+            if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp, hevc: codec == .hevc) {
                 lastVideoFrame = image
                 video.show(image, timestampUs: timestamp)
                 shown(timestamp, since: began)

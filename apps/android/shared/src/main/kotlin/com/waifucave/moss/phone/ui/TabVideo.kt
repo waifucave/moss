@@ -8,6 +8,8 @@ import android.view.PixelCopy
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import android.media.MediaCodec
+import android.media.MediaCodecInfo.CodecProfileLevel
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.view.Surface
@@ -64,9 +66,21 @@ class H264SurfaceDecoder(private val onSize: ((Int, Int) -> Unit)? = null) : Tab
     private var waitingForKey = true
     @Volatile private var codecError = false
     private var noDecoder = false
+    @Volatile private var gave = false
+    @Volatile override var gaveNothing = false
+        private set
+
+    /** High where the decoder that is taken for H.264 (the list's first) has it among its profiles: no Android has to. HEVC isn't named: no run has shown it here. */
+    override suspend fun names(): List<String> = withContext(Dispatchers.Default) {
+        val first = try { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { !it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes } } catch (e: Exception) { null }
+        val high = first?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)?.profileLevels?.any { it.profile == CodecProfileLevel.AVCProfileHigh } == true
+        if (high) listOf("h264-high") else emptyList()
+    }
 
     override fun configure(width: Int, height: Int) {
         synchronized(lock) {
+            gave = false
+            gaveNothing = false
             this.width = width
             this.height = height
             releaseLocked()
@@ -132,10 +146,10 @@ class H264SurfaceDecoder(private val onSize: ((Int, Int) -> Unit)? = null) : Tab
             c.setCallback(object : MediaCodec.Callback() {
                 override fun onInputBufferAvailable(codec: MediaCodec, index: Int) { free.offer(index) }
                 override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
-                    if (info.size > 0) frames?.decoded?.incrementAndGet()
+                    if (info.size > 0) { gave = true; frames?.decoded?.incrementAndGet() }
                     try { codec.releaseOutputBuffer(index, info.size > 0) } catch (e: IllegalStateException) { frames?.errors?.incrementAndGet() }
                 }
-                override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { codecError = true; frames?.errors?.incrementAndGet() }
+                override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) { if (!gave) gaveNothing = true; codecError = true; frames?.errors?.incrementAndGet() }
                 override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
                     if (onSize == null) return
                     fun dimension(key: String, start: String, end: String): Int =

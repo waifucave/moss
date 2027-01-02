@@ -128,6 +128,8 @@ public protocol ScreenWatching: AnyObject, Sendable {
     func ack(timestamp: Int64)
     /// A frame couldn't be decoded: ask the computer for a keyframe (acknowledge that frame with `ack` as usual).
     func requestKeyframe()
+    /// The decoder failed on the video that came: the computer is asked again with these, and a new config follows. Throws when it can't be asked.
+    func nameCodecs(_ codecs: [ScreenCodec]) async throws
     /// The control stream is open: `sendInput` reaches the computer.
     var canControl: Bool { get }
     /// Throws when the input isn't one or the control stream isn't open. Moves and wheel steps may be dropped when the link

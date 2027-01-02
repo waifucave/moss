@@ -35,6 +35,10 @@ private class ScreenStubVideo(val results: MutableList<DecodeResult> = mutableLi
     }
     override fun reset() { resets += 1 }
     override fun release() {}
+    /** What the phone says it can decode; and whether its decoder gave nothing for it all the same. */
+    var can: List<String> = emptyList()
+    override suspend fun names() = can
+    override var gaveNothing = false
 }
 
 private val MAIN = FakeScreenSamples.displays[0]
@@ -608,6 +612,41 @@ class ScreenWatchTest {
         assertEquals("only the lost frame asked", 1, r.watch.keyframeRequests)
     }
 
+    private fun high(vararg stamps: Long) = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 1440, 900, "avc1.640034")) + stamps.map { TabPiece.Frame(it == stamps.first(), it, byteArrayOf(1)) }
+
+    @Test fun aPhoneWhoseDecoderTakesHighNamesItAndOneThatDoesNotNamesNothing() = runTest {
+        val can = ScreenRig(backgroundScope, high(1, 2), ScreenStubVideo().also { it.can = listOf("h264-high") })
+        can.model.start(); testScheduler.runCurrent()
+        assertEquals(listOf(listOf("h264-high")), can.client.screens.named)
+        assertEquals(2, can.model.framesShown)
+        assertEquals(emptyList<List<String>>(), can.watch.named)
+        val cannot = ScreenRig(backgroundScope)
+        cannot.model.start(); testScheduler.runCurrent()
+        assertEquals(listOf(emptyList<String>()), cannot.client.screens.named)
+    }
+
+    @Test fun whereTheDecoderGivesNothingForHighTheComputerIsAskedOnceWithoutItAndItIsNotNamedAgain() = runTest {
+        val video = ScreenStubVideo(mutableListOf(DecodeResult.shown, DecodeResult.lost)).also { it.can = listOf("h264-high") }
+        val r = ScreenRig(backgroundScope, high(1), video)
+        r.model.start(); testScheduler.runCurrent()
+        // Its decoder failed on the first picture; the next ones of the same stream are still on their way.
+        video.gaveNothing = true
+        r.watch.another = high(2, 3).drop(1)
+        r.watch.bring(TabPiece.Frame(true, 4, byteArrayOf(1)))
+        testScheduler.runCurrent()
+        assertEquals("asked once, without it", listOf(emptyList<String>()), r.watch.named)
+        assertEquals("every frame is answered", listOf(1L, 4L, 2L, 3L), r.watch.acked)
+        assertEquals("what still came of it isn't decoded", listOf(1L, 4L), video.decoded)
+        video.gaveNothing = false
+        r.watch.bring(TabPiece.Config(TabVideoCodec.h264, 1440, 900, "avc1.420034")); r.watch.bring(TabPiece.Frame(true, 5, byteArrayOf(1)))
+        testScheduler.runCurrent()
+        assertEquals(listOf(1L, 4L, 5L), video.decoded)
+        assertEquals(ScreenWatchModel.State.Live, r.model.state)
+        assertFalse("the same watch goes on", r.watch.stopped)
+        r.model.stop(); r.model.start(); testScheduler.runCurrent()
+        assertEquals("not named again", listOf(listOf("h264-high"), emptyList()), r.client.screens.named)
+    }
+
     @Test fun aLostDeltaJustAfterTheSurfaceOpensStillGetsANewKeyframe() = runTest {
         // ScreenHost.keyRequest honours only one request per half second. A surface asks when it opens,
         // then the codec takes that keyframe but loses the next input. Later deltas need a new keyframe.
@@ -625,7 +664,7 @@ class ScreenWatchTest {
             }
         }
         val client = object : EngineClient by FakeEngineClient() {
-            override suspend fun watchScreen(display: Long, on: String?) = watch
+            override suspend fun watchScreen(display: Long, on: String?, codecs: List<String>) = watch
         }
         val decoder = object : TabVideoDecoder by ScreenStubVideo() {
             override suspend fun decode(annexB: ByteArray, key: Boolean, timestampUs: Long) = when {

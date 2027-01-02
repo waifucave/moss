@@ -461,13 +461,13 @@ final class TabWatchTests: XCTestCase {
     }
 
     /// H.264 made here by VideoToolbox, as the computer's encoder makes it (Annex B, the SPS and PPS before each keyframe).
-    static func encodeSamples(frames: Int, width: Int = 64, height: Int = 64) throws -> [(data: Data, key: Bool, timestamp: Int64)] {
+    static func encodeSamples(frames: Int, width: Int = 64, height: Int = 64, codec: ScreenCodec? = nil) throws -> [(data: Data, key: Bool, timestamp: Int64)] {
         var session: VTCompressionSession?
-        let made = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264, encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
-        guard made == noErr, let session else { throw XCTSkip("no H.264 encoder on this machine (status \(made))") }
+        let made = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264, encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+        guard made == noErr, let session else { throw XCTSkip("no \(codec?.rawValue ?? "H.264") encoder on this machine (status \(made))") }
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
-        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: codec == .hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : codec == .high ? kVTProfileLevel_H264_High_AutoLevel : kVTProfileLevel_H264_Baseline_AutoLevel)
         final class Out: @unchecked Sendable { let lock = NSLock(); var items: [(Data, Bool, Int64)] = [] }
         let out = Out()
         for i in 0..<frames {
@@ -479,7 +479,7 @@ final class TabWatchTests: XCTestCase {
             CVPixelBufferUnlockBaseAddress(pixels, [])
             let ts = Int64(i) * 33_333
             let status = VTCompressionSessionEncodeFrame(session, imageBuffer: pixels, presentationTimeStamp: CMTime(value: ts, timescale: 1_000_000), duration: .invalid, frameProperties: i == 0 ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil, infoFlagsOut: nil) { status, _, sample in
-                guard status == noErr, let sample, let annexB = Self.annexB(sample) else { return }
+                guard status == noErr, let sample, let annexB = Self.annexB(sample, hevc: codec == .hevc) else { return }
                 out.lock.withLock { out.items.append((annexB.data, annexB.key, ts)) }
             }
             if status != noErr { throw XCTSkip("the encoder refused a frame (status \(status))") }
@@ -489,7 +489,7 @@ final class TabWatchTests: XCTestCase {
         return out.lock.withLock { out.items.map { (data: $0.0, key: $0.1, timestamp: $0.2) } }
     }
 
-    nonisolated private static func annexB(_ sample: CMSampleBuffer) -> (data: Data, key: Bool)? {
+    nonisolated private static func annexB(_ sample: CMSampleBuffer, hevc: Bool) -> (data: Data, key: Bool)? {
         guard let block = CMSampleBufferGetDataBuffer(sample), let format = CMSampleBufferGetFormatDescription(sample) else { return nil }
         var length = 0
         var pointer: UnsafeMutablePointer<CChar>?
@@ -500,10 +500,13 @@ final class TabWatchTests: XCTestCase {
         let code = Data([0, 0, 0, 1])
         var out = Data()
         if key {
-            for index in 0..<2 {
+            for index in 0..<(hevc ? 3 : 2) {
                 var p: UnsafePointer<UInt8>?
                 var n = 0
-                guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: index, parameterSetPointerOut: &p, parameterSetSizeOut: &n, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr, let p else { return nil }
+                let got = hevc
+                    ? CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(format, parameterSetIndex: index, parameterSetPointerOut: &p, parameterSetSizeOut: &n, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
+                    : CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: index, parameterSetPointerOut: &p, parameterSetSizeOut: &n, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
+                guard got == noErr, let p else { return nil }
                 out.append(code); out.append(Data(bytes: p, count: n))
             }
         }
@@ -522,7 +525,7 @@ final class TabWatchTests: XCTestCase {
         XCTAssertEqual(frames.count, 3)
         XCTAssertTrue(frames[0].key)
         XCTAssertFalse(frames[1].key)
-        let decoder = H264TabDecoder()
+        let decoder = StreamDecoder()
         // A delta frame with no keyframe before it is dropped.
         let early = await decoder.decode(annexB: frames[1].data, key: false, timestampUs: frames[1].timestamp)
         XCTAssertNil(early)
@@ -537,9 +540,23 @@ final class TabWatchTests: XCTestCase {
         if let image = next { XCTAssertNotNil(TabPictureSample.make(image, timestampUs: frames[1].timestamp)) }
     }
 
+    func testHighAndHevcMadeHereAreDecoded() async throws {
+        print("IW video: this phone names \(ScreenCodec.here.map(\.rawValue)), HEVC in hardware: \(VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))")
+        for codec in ScreenCodec.here {
+            let frames = try Self.encodeSamples(frames: 3, codec: codec)
+            let decoder = StreamDecoder()
+            for (i, f) in frames.enumerated() {
+                let picture = await decoder.decode(annexB: f.data, key: f.key, timestampUs: f.timestamp, hevc: codec == .hevc)
+                XCTAssertEqual(picture.map { CVPixelBufferGetWidth($0) }, 64, "\(codec.rawValue), picture \(i)")
+                XCTAssertFalse(decoder.cantDecode)
+            }
+            XCTAssertEqual(frames.count, 3)
+        }
+    }
+
     func testASessionTheSystemInvalidatedIsDroppedAndTheNextKeyframeBuildsANewOne() async throws {
         let frames = try Self.encodeSamples(frames: 3)
-        let decoder = H264TabDecoder()
+        let decoder = StreamDecoder()
         let first = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp)
         XCTAssertNotNil(first)
         // The system invalidates the session in the background: the next frame fails, and the decoder waits for a keyframe.
@@ -570,9 +587,9 @@ final class TabWatchTests: XCTestCase {
     /// The display layer draws only what lies in an IOSurface: every picture the decoder gives does.
     func testADecodedPictureIsOneTheLayerCanDraw() async throws {
         let first = try XCTUnwrap(try Self.encodeSamples(frames: 1).first)
-        let unasked = await H264TabDecoder(attributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]).decode(annexB: first.data, key: true, timestampUs: 0)
+        let unasked = await StreamDecoder(attributes: [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]).decode(annexB: first.data, key: true, timestampUs: 0)
         print("IW video: a decoder that isn't asked gives a picture \(try XCTUnwrap(unasked).surface ? "in an IOSurface" : "in plain memory")")
-        let picture = await H264TabDecoder().decode(annexB: first.data, key: true, timestampUs: 0)
+        let picture = await StreamDecoder().decode(annexB: first.data, key: true, timestampUs: 0)
         // Whether the layer then has something to show, on the page and off it.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
         window.isHidden = false

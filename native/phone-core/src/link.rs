@@ -2167,14 +2167,15 @@ impl Connection {
     /// Starts watching a display (`screen.watch`) and waits for the computer's stream, then opens the control stream.
     /// Take its frames with `ScreenWatch::next_frame` and acknowledge each; drive it with `send_input`; `stop` it when done.
     /// One watch per display at a time. `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
-    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
+    /// `codecs`: what this phone's own system says it can decode beyond H.264 Baseline (`hevc`, `h264-high`); an older computer leaves them out.
+    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>, codecs: Vec<String>, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps, false, on).await }).await
+        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps, false, codecs, on).await }).await
     }
     /// The same as whole pictures (about one a second), never video: for a phone that has no decoder for the video.
     pub async fn watch_screen_pictures(&self, display: u32, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_screen(display, None, true, on).await }).await
+        crate::runtime::spawn(async move { inner.watch_screen(display, None, true, Vec::new(), on).await }).await
     }
 
     /// The link's state now (`next_event` tells each change).

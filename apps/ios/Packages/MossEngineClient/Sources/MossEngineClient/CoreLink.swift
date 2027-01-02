@@ -302,7 +302,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func providerBrowser(plugin: String, index: Int) async throws -> String?
     func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
-    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching
+    func watchScreen(display: UInt32, maxKbps: Int?, codecs: [ScreenCodec], on: String?) async throws -> ScreenWatching
 
     func state() -> LinkState
     func networkChanged()
@@ -342,7 +342,7 @@ public extension ConnectionLink {
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     /// A link that doesn't know the call can't set a level.
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool { throw LevelNotOffered() }
-    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32, maxKbps: Int?, codecs: [ScreenCodec], on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     /// A link that doesn't know the notices has none.
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}

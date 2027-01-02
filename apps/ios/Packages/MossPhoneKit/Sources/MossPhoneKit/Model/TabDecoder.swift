@@ -6,7 +6,7 @@ import OSLog
 import UIKit
 import VideoToolbox
 
-// What a watched tab's frames become on the phone: H.264 (Annex B, the SPS and PPS in band before each keyframe) goes
+// What a watched tab's or screen's frames become on the phone: H.264 or HEVC (Annex B, the parameter sets in band before each keyframe) goes
 // through VideoToolbox into pictures an `AVSampleBufferDisplayLayer` shows at once; a JPEG frame is a picture already.
 // VP8 has no decoder on an iPhone and none is added here: the screen says so.
 
@@ -37,6 +37,9 @@ enum AnnexB {
     /// The NAL unit's type (its first byte's low five bits): 5 a keyframe's picture, 1 another, 7 the SPS, 8 the PPS.
     static func type(_ nal: Data) -> UInt8 { (nal.first ?? 0) & 0x1F }
 
+    /// An HEVC unit's type (six bits behind the first): 32 the VPS, 33 the SPS, 34 the PPS, under 32 a picture's, of which 16 to 23 a keyframe's.
+    static func hevcType(_ nal: Data) -> UInt8 { ((nal.first ?? 0) >> 1) & 0x3F }
+
     /// The units as the length-prefixed (AVCC) form VideoToolbox takes: each preceded by its length in four bytes.
     static func avcc(_ nals: [Data]) -> Data {
         var out = Data()
@@ -48,13 +51,50 @@ enum AnnexB {
     }
 }
 
-/// Decodes H.264 frames one at a time. A frame that can't be decoded (no keyframe yet, a gap, a unit the decoder refuses)
+/// The videos beyond H.264 Baseline that a phone names for a watched screen (`SCREEN_CODECS`), the best first.
+public enum ScreenCodec: String, CaseIterable, Sendable {
+    case hevc
+    case high = "h264-high"
+
+    /// What the system says this phone can decode, asked once: a decoder for a stream a Mac made is begun and let go again.
+    public static let here: [ScreenCodec] = allCases.filter { codec in
+        guard let format = StreamDecoder.format(codec.sample, hevc: codec == .hevc) else { return false }
+        var made: VTDecompressionSession?
+        guard VTDecompressionSessionCreate(allocator: kCFAllocatorDefault, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: StreamDecoder.drawable as CFDictionary, outputCallback: nil, decompressionSessionOut: &made) == noErr, let made else { return false }
+        VTDecompressionSessionInvalidate(made)
+        return true
+    }
+
+    /// The parameter sets of such a stream, as MOSS Screen made them on a Mac with a display of 1024 x 768 (run 53308834308). A larger display's differ in
+    /// size and level, and a phone that turns out not to take those goes back by `cantDecode`.
+    private var sample: [Data] {
+        switch self {
+        case .hevc: ["40010c03ffff016000000300b0000003000003007800000cc090",
+                     "420103016000000300b000000300000300780000a002008030162033b914862e7e13d0bea1bd50feaa08f55413eaaa0af555417eaaaa0cf55554a6a04040407f080410", "4401c072f05b24"].map(Self.bytes)
+        case .high: ["27640020ac1314701001869a81010103c20109e0", "28ee3cb0"].map(Self.bytes)
+        }
+    }
+    private static func bytes(_ hex: String) -> Data {
+        let c = Array(hex)
+        return Data(stride(from: 0, to: c.count, by: 2).compactMap { UInt8(String(c[$0...$0 + 1]), radix: 16) })
+    }
+
+    /// Which of them a config's video is; nil: H.264 Baseline, or no video.
+    static func of(_ codec: TabVideoCodec, _ string: String) -> ScreenCodec? {
+        codec == .hevc ? .hevc : codec == .h264 && string.lowercased().hasPrefix("avc1.64") ? .high : nil
+    }
+}
+
+/// Decodes H.264 or HEVC frames one at a time. A frame that can't be decoded (no keyframe yet, a gap, a unit the decoder refuses)
 /// is dropped, and every frame after it until the next keyframe.
-final class H264TabDecoder: @unchecked Sendable {
+final class StreamDecoder: @unchecked Sendable {
     private var session: VTDecompressionSession?
     private var format: CMVideoFormatDescription?
-    private var sps: Data?
-    private var pps: Data?
+    /// The parameter sets the session was made from, and whether it has given a picture.
+    private var sets: [Data] = []
+    private var gave = false
+    /// A keyframe with its own parameter sets gave no picture in a session made for it: this isn't a video this phone can show, whatever its system said.
+    private(set) var cantDecode = false
     /// The next frame must be a keyframe: at the start, after any frame that was dropped, and once a new session was asked for.
     var needsKey: Bool { waitsForKey || anew.withLock { $0 } }
     private var waitsForKey = true
@@ -66,43 +106,53 @@ final class H264TabDecoder: @unchecked Sendable {
     /// name: a decoder that isn't told may give plain memory, which is taken, counted and never seen.
     static var drawable: [CFString: Any] { [kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]()] }
     private let attributes: [CFString: Any]
-    init(attributes: [CFString: Any] = H264TabDecoder.drawable) { self.attributes = attributes }
+    init(attributes: [CFString: Any] = StreamDecoder.drawable) { self.attributes = attributes }
 
     deinit { if let s = session { VTDecompressionSessionInvalidate(s) } }
 
     /// The picture of `annexB`, or nil when the frame was dropped.
-    func decode(annexB: Data, key: Bool, timestampUs: Int64) async -> CVPixelBuffer? {
-        var newSPS: Data?, newPPS: Data?
+    func decode(annexB: Data, key: Bool, timestampUs: Int64, hevc: Bool = false) async -> CVPixelBuffer? {
+        var new: [Data] = []
         var pictures: [Data] = []
         var idr = false
+        cantDecode = false
         if anew.withLock({ asked in defer { asked = false }; return asked }) { dropSession() }
         for n in AnnexB.nalUnits(annexB) {
+            if hevc {
+                switch AnnexB.hevcType(n) {
+                case 32...34: new.append(n)
+                case 16...23: idr = true; pictures.append(n)
+                case ..<32: pictures.append(n)
+                default: break
+                }
+                continue
+            }
             switch AnnexB.type(n) {
-            case 7: newSPS = n
-            case 8: newPPS = n
+            case 7, 8: new.append(n)
             case 5: idr = true; pictures.append(n)
             case 1...4: pictures.append(n)
             default: break
             }
         }
-        if let s = newSPS, let p = newPPS, session == nil || s != sps || p != pps {
-            rebuild(sps: s, pps: p)
-        }
+        let whole = new.count >= (hevc ? 3 : 2)
+        if whole, session == nil || new != sets { rebuild(new, hevc: hevc) }
         if waitsForKey {
             // Waits for a keyframe the decoder has its parameter sets for.
-            guard key || idr, session != nil else { return nil }
+            guard key || idr, session != nil else { cantDecode = key && whole; return nil }
         }
         guard let session, let format, !pictures.isEmpty, let sample = Self.sample(avcc: AnnexB.avcc(pictures), format: format, timestampUs: timestampUs) else {
             waitsForKey = true
             return nil
         }
-        let image = await Self.decode(sample, in: session)
+        let (image, status) = await Self.decode(sample, in: session)
         if image == nil {
+            cantDecode = key && whole && !gave && status != kVTInvalidSessionErr
             // The session failed (iOS invalidates one while the app is in the background, `kVTInvalidSessionErr`): it is
             // let go, so the next keyframe builds a new one even when its parameter sets are the same.
             dropSession()
         } else {
             waitsForKey = false
+            gave = true
         }
         return image
     }
@@ -121,23 +171,31 @@ final class H264TabDecoder: @unchecked Sendable {
     /// For tests: invalidates the session as the system does in the background.
     func invalidateSessionForTest() { if let s = session { VTDecompressionSessionInvalidate(s) } }
 
-    private func rebuild(sps: Data, pps: Data) {
+    private func rebuild(_ new: [Data], hevc: Bool) {
         if let s = session { VTDecompressionSessionInvalidate(s) }
-        session = nil; format = nil; waitsForKey = true
-        self.sps = sps; self.pps = pps
-        var desc: CMVideoFormatDescription?
-        let made: OSStatus = sps.withUnsafeBytes { (sb: UnsafeRawBufferPointer) -> OSStatus in
-            pps.withUnsafeBytes { (pb: UnsafeRawBufferPointer) -> OSStatus in
-                let pointers: [UnsafePointer<UInt8>] = [sb.baseAddress!.assumingMemoryBound(to: UInt8.self), pb.baseAddress!.assumingMemoryBound(to: UInt8.self)]
-                let sizes: [Int] = [sps.count, pps.count]
-                return CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: kCFAllocatorDefault, parameterSetCount: 2, parameterSetPointers: pointers, parameterSetSizes: sizes, nalUnitHeaderLength: 4, formatDescriptionOut: &desc)
-            }
-        }
-        guard made == noErr, let desc else { return }
+        session = nil; format = nil; waitsForKey = true; gave = false
+        sets = new
+        guard let desc = Self.format(new, hevc: hevc) else { return }
         var created: VTDecompressionSession?
         let status = VTDecompressionSessionCreate(allocator: kCFAllocatorDefault, formatDescription: desc, decoderSpecification: nil, imageBufferAttributes: attributes as CFDictionary, outputCallback: nil, decompressionSessionOut: &created)
         guard status == noErr, let created else { return }
         session = created; format = desc
+    }
+
+    /// The format of a stream with these parameter sets, in their order; nil when the system doesn't take them.
+    static func format(_ sets: [Data], hevc: Bool) -> CMVideoFormatDescription? {
+        let sizes = sets.map(\.count)
+        var desc: CMVideoFormatDescription?
+        // One after another in one piece of memory that stands still meanwhile.
+        let made: OSStatus = [UInt8](sets.reduce(Data(), +)).withUnsafeBufferPointer { all in
+            guard let base = all.baseAddress else { return kCMFormatDescriptionError_InvalidParameter }
+            var at = 0
+            let pointers: [UnsafePointer<UInt8>] = sizes.map { n in defer { at += n }; return base + at }
+            return hevc
+                ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(allocator: kCFAllocatorDefault, parameterSetCount: pointers.count, parameterSetPointers: pointers, parameterSetSizes: sizes, nalUnitHeaderLength: 4, extensions: nil, formatDescriptionOut: &desc)
+                : CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: kCFAllocatorDefault, parameterSetCount: pointers.count, parameterSetPointers: pointers, parameterSetSizes: sizes, nalUnitHeaderLength: 4, formatDescriptionOut: &desc)
+        }
+        return made == noErr ? desc : nil
     }
 
     private static func sample(avcc: Data, format: CMVideoFormatDescription, timestampUs: Int64) -> CMSampleBuffer? {
@@ -153,22 +211,24 @@ final class H264TabDecoder: @unchecked Sendable {
     }
 
     /// One frame through the session. The result comes once, whichever way the session reports it.
-    private static func decode(_ sample: CMSampleBuffer, in session: VTDecompressionSession) async -> CVPixelBuffer? {
-        await withCheckedContinuation { (k: CheckedContinuation<CVPixelBuffer?, Never>) in
+    private static func decode(_ sample: CMSampleBuffer, in session: VTDecompressionSession) async -> Decoded {
+        await withCheckedContinuation { (k: CheckedContinuation<Decoded, Never>) in
             let once = Once(k)
             let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [._EnableAsynchronousDecompression], infoFlagsOut: nil) { status, _, image, _, _ in
-                once.fire(status == noErr ? image : nil)
+                once.fire((status == noErr ? image : nil, status))
             }
-            if status != noErr { once.fire(nil) }
+            if status != noErr { once.fire((nil, status)) }
         }
     }
+
+    private typealias Decoded = (image: CVPixelBuffer?, status: OSStatus)
 
     /// A continuation resumed at most once.
     private final class Once: @unchecked Sendable {
         private let lock = NSLock()
-        private var k: CheckedContinuation<CVPixelBuffer?, Never>?
-        init(_ k: CheckedContinuation<CVPixelBuffer?, Never>) { self.k = k }
-        func fire(_ value: CVPixelBuffer?) {
+        private var k: CheckedContinuation<Decoded, Never>?
+        init(_ k: CheckedContinuation<Decoded, Never>) { self.k = k }
+        func fire(_ value: Decoded) {
             lock.lock(); let c = k; k = nil; lock.unlock()
             c?.resume(returning: value)
         }

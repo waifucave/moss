@@ -207,7 +207,7 @@ const watchCanvas = (points: number): string => `(() => {
   const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {}, unread: false, given: [], drawn: [], configured: [] };
   const D = window.VideoDecoder?.prototype, decode = D?.decode, handed = new Map();
   const configure = D?.configure;
-  if (D) D.configure = function (c) { w.configured.push(Date.now()); return configure.call(this, c); };
+  if (D) D.configure = function (c) { w.configured.push(Date.now()); w.codec = c.codec; return configure.call(this, c); };
   if (D) D.decode = function (chunk) { w.given.push([Date.now(), chunk.timestamp, chunk.byteLength, chunk.type]); handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
   const crc8 = (v) => { let c = 0; for (let s = 24; s >= 0; s -= 8) { c ^= (v >>> s) & 255; for (let i = 0; i < 8; i++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; };
   P.drawImage = function (img, ...a) {
@@ -948,6 +948,9 @@ async function main(): Promise<void> {
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
+    // The best video the panel's own decoder says it takes at the size of a large display is the one it is sent: HEVC, High, else Baseline.
+    const video = (await cdp.evaluate(page, `Promise.all(["hev1.1.6.L153.B0", "avc1.640034"].map((codec) => VideoDecoder.isConfigSupported({ codec, codedWidth: 3840, codedHeight: 2160 }).then((r) => r.supported === true, () => false))).then(([hevc, high]) => ({ hevc, high, came: window.__joined.codec ?? "none" }))`)) as { hevc: boolean; high: boolean; came: string };
+    check("watch_best_video_it_can_decode", video.came.startsWith(video.hevc ? "hev1." : video.high ? "avc1.64" : "avc1.42"), J(video));
     row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
     row("watch_plugins_started", startedSince([alpha, beta], watchedFrom));
     row("watch_panel_says", await numbersOf(page));
