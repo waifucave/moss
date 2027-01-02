@@ -50,9 +50,9 @@ internal fun Modifier.keyboardFollowsFinger(open: Boolean, follower: KeyboardFol
     if (follower == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) this else nestedScroll(follower)
 
 /**
- * The box is pressed and the keyboard comes, also where it is just going. One that the app itself moves turns round. And one the system puts away may be late with that: Android 11
- * took the going for the last word, and the box stood there with the focus ([focused]) and no keyboard until it was tapped again. So where none has come half a second after the
- * press, it is asked for once more.
+ * The box is pressed and the keyboard comes, also where it is just going. One that the app itself moves turns round. And one the system puts away may be late with that: on Android
+ * 11 the going came after the press and was the last word, sometimes with the keyboard seen for a moment, and the box stood there with the focus ([focused]) and no keyboard until
+ * it was tapped again. So it is looked after until it stands: where there is none for half a second, it is asked for once more.
  */
 @Composable
 internal fun Modifier.bringsKeyboardBack(focused: Boolean): Modifier {
@@ -64,12 +64,15 @@ internal fun Modifier.bringsKeyboardBack(focused: Boolean): Modifier {
     LaunchedEffect(presses) {
         // (What the window says now: Compose's own word comes only once the keyboard has stopped moving.)
         fun up() = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
-        // (A keyboard that is up as the box is pressed is there, and one that came may be put away again at once: neither is asked for.)
+        // (One that is up as the box is pressed is there. And what the person does next counts: a pull, or a touch that takes the box its focus.)
         if (presses == 0 || up()) return@LaunchedEffect
-        repeat(2) {
-            repeat(KEYBOARD_COMES_MS / 50) { delay(50); if (up()) return@LaunchedEffect }
-            if (!has) return@LaunchedEffect
-            keyboard?.show()
+        val pulls = follower?.pulls
+        var had = false; var stands = 0; var missing = 0
+        repeat(40) {
+            delay(50)
+            if (follower?.pulls != pulls || had && !has) return@LaunchedEffect
+            had = has
+            if (!up()) { stands = 0; if (++missing % 10 == 0 && has) keyboard?.show() } else if (++stands == 6) return@LaunchedEffect else missing = 0
         }
     }
     return pointerInput(follower) {
@@ -80,7 +83,6 @@ internal fun Modifier.bringsKeyboardBack(focused: Boolean): Modifier {
         }
     }
 }
-private const val KEYBOARD_COMES_MS = 500
 
 @Composable
 internal fun rememberKeyboardFollower(open: Boolean): KeyboardFollower? {
@@ -120,6 +122,8 @@ internal class KeyboardFollower(
 ) : NestedScrollConnection, WindowInsetsAnimationControlListener {
     /** The keyboard is up. */
     var open = false
+    /** How often a finger pulled at it. */
+    var pulls = 0; private set
     private var held: WindowInsetsAnimationController? = null
     /** The system was asked and hasn't answered. */
     private var asked = false
@@ -146,6 +150,7 @@ internal class KeyboardFollower(
             if (!asked) {
                 if (!open) return Offset.Zero
                 rest = 0f
+                pulls++
                 asked = true
                 ask(this)
             }

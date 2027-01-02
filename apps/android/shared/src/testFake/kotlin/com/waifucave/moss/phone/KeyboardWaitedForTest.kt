@@ -82,10 +82,10 @@ class KeyboardWaitedForTest {
         press(); compose.mainClock.advanceTimeBy(300)
         assertEquals("the system has its time first", 0, shows)
         compose.mainClock.advanceTimeBy(5_000)
-        assertEquals("twice, and then no more", 2, shows)
+        assertEquals("every half a second for two, and then no more", 4, shows)
         focused = false
         press(); compose.mainClock.advanceTimeBy(5_000)
-        assertEquals("the person went on to something else", 2, shows)
+        assertEquals("the person went on to something else", 4, shows)
     }
 
     /** Someone else asks for the keyboard, and the system gives the waiting question up. */

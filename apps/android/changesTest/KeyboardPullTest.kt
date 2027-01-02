@@ -198,7 +198,10 @@ class KeyboardPullTest {
             val missed = mutableListOf<String>()
             /** The keyboard comes all the way up. Where it doesn't, what is known of it is told, a second tap is tried, and the row goes on to its end. */
             fun comesUp(what: String) {
-                if (stands(5_000) { it == full } != null) { Log.i("KeyboardPull", "$what: up"); return }
+                val from = SystemClock.uptimeMillis()
+                while (now() != full && SystemClock.uptimeMillis() - from < 5_000) SystemClock.sleep(20)
+                val after = SystemClock.uptimeMillis() - from
+                if (now() == full && stands { it == full } != null) { Log.i("KeyboardPull", "$what: up, after $after ms"); return }
                 val got = keyboard.touched.lastOrNull()?.let { "the last touch of the app's window was ${SystemClock.uptimeMillis() - it.first.eventTime} ms ago at ${it.first.y.toInt()}, the keyboard at ${it.second}" }
                 val told = system("dumpsys input_method").lines().map { it.trim() }.filter { Regex("mInputShown|mShowRequested|mImeWindowVis|mWindowVisible|mDecorViewVisible|mServedView|mIsInputViewShown").containsMatchIn(it) }.joinToString(" | ").take(900)
                 val stood = now(); val at = composer(); val has = instrumentation.uiAutomation.rootInActiveWindow?.field()?.isFocused
