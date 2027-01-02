@@ -17,9 +17,15 @@ final class FrameCount: NSObject {
     /// Rows drawn at all since the last picture (those that came in, and those that were drawn again), and the most.
     var draws = 0
     private(set) var mostDraws = 0
+    /// The whole conversation was gone through since the last picture.
+    var whole = false
+    /// The longest frame by what was done in it.
+    private(set) var longest: [String: Double] = [:]
+    private(set) var all: [String] = []
     func start() {
         link?.invalidate()
         (before, took, dropped, rows, mostRows, draws, mostDraws) = (nil, [], 0, 0, 0, 0, 0)
+        (whole, longest, all) = (false, [:], [])
         let l = CADisplayLink(target: self, selector: #selector(frame))
         l.add(to: .main, forMode: .common)
         link = l
@@ -27,10 +33,14 @@ final class FrameCount: NSObject {
     func stop() { link?.invalidate(); link = nil }
     @objc private func frame(_ l: CADisplayLink) {
         defer { before = l.timestamp }
+        let work = whole ? "the conversation" : rows > 0 ? "rows" : "nothing new"
+        whole = false
         (mostRows, mostDraws) = (max(mostRows, rows), max(mostDraws, draws))
         (rows, draws) = (0, 0)
         guard let before, l.duration > 0 else { return }
         took.append(l.timestamp - before)
+        longest[work, default: 0] = max(longest[work, default: 0], l.timestamp - before)
+        all.append("\(work.prefix(1))\(Int((l.timestamp - before) * 1000))")
         dropped += max(0, Int(((l.timestamp - before) / l.duration).rounded()) - 1)
     }
     var said: String { "\(dropped) of \(took.count + dropped) frames dropped, the longest \(Int((took.max() ?? 0) * 1000)) ms" }
@@ -49,7 +59,7 @@ final class PageTimes {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     func asks() { asked = now; came = nil; frames.start() }
     func arrives(_ sight: BlockSight) { came = now; drawn = 0; blocks = sight.changes }
-    func draws() { drawn += 1 }
+    func draws() { drawn += 1; frames.whole = true }
     func comes(rows: Int) { frames.rows += rows }
     func drawsRow() { frames.draws += 1 }
     func stands(of messages: Int, _ sight: BlockSight) {
@@ -59,7 +69,7 @@ final class PageTimes {
             try? await Task.sleep(for: .seconds(1))
             guard asked == self.asked else { return }
             frames.stop()
-            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again), most rows that came in for one picture \(frames.mostRows), drawn in one \(frames.mostDraws); \(frames.said)"
+            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again), most rows that came in for one picture \(frames.mostRows), drawn in one \(frames.mostDraws); \(frames.said): " + frames.longest.sorted { $0.key < $1.key }.map { "with \($0.key) \(Int($0.value * 1000))" }.joined(separator: ", ") + " [" + frames.all.joined(separator: " ") + "]"
             chatLog.notice("\(said, privacy: .public)")
             guard let file = UserDefaults.standard.string(forKey: "pageTimesFile") else { return }
             lines.append(said)
@@ -173,11 +183,9 @@ struct EarlierByItself: ViewModifier {
         if Self.times > 0 {
             content.scrollPosition($position).task {
                 try? await Task.sleep(for: .seconds(8))
-                for n in 0..<Self.times {
+                for _ in 0..<Self.times {
                     position.scrollTo(edge: .top)
-                    try? await Task.sleep(for: .seconds(3.5))
-                    CalmWatch.samples("page-\(n)")
-                    try? await Task.sleep(for: .seconds(1.5))
+                    try? await Task.sleep(for: .seconds(5))
                     await show()
                     try? await Task.sleep(for: .seconds(3))
                 }

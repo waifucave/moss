@@ -65,6 +65,30 @@ import UIKit
         #expect(Array(FewPictures(every: 0.25, paused: true).entries(from: start, mode: .normal)) == [start])
     }
 
+    /// Temporary: how often each clock wakes the app.
+    @Test func whatAClockCosts() async throws {
+        func said(_ d: Date) -> some View { Text(verbatim: "\(Int(d.timeIntervalSinceReferenceDate * 4) % 10)") }
+        let clocks: [(String, AnyView)] = [
+            ("none", AnyView(Text(verbatim: "1"))), ("animation", AnyView(TimelineView(.animation(minimumInterval: 0.25)) { said($0.date) })),
+            ("few", AnyView(TimelineView(FewPictures(every: 0.25)) { said($0.date) })), ("periodic", AnyView(TimelineView(.periodic(from: .now, by: 0.25)) { said($0.date) })),
+            ("few, still", AnyView(TimelineView(FewPictures(every: 0.25, paused: true)) { said($0.date) })),
+            ("few, canvas", AnyView(TimelineView(FewPictures(every: 0.25)) { t in Canvas { c, s in c.fill(Path(CGRect(x: 0, y: 0, width: t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 20, height: 9)), with: .color(.red)) }.frame(width: 30, height: 30) })),
+            ("shard", AnyView(SessionShard(working: false, size: 26))), ("shard at work", AnyView(SessionShard(working: true, size: 26))),
+        ]
+        for (name, clock) in clocks {
+            let host = UIHostingController(rootView: clock), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+            try await Task.sleep(for: .seconds(2))
+            nonisolated(unsafe) var turns = 0
+            let seen = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, 0) { _, _ in turns += 1 }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), seen, .commonModes)
+            try await Task.sleep(for: .seconds(2))
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), seen, .commonModes)
+            print("IW CLOCK \(name): \(turns / 2) turns a second")
+            window.isHidden = true; window.rootViewController = nil
+        }
+    }
+
     private func conversation(_ scenario: FakeEngineClient.Scenario, _ id: String, code: Bool, draft: String = "") async throws -> (ConversationModel, CardsModel) {
         let client = FakeEngineClient(scenario: scenario)
         let source: ConversationModel.Source = code ? .session(try #require(SampleData.sessions.first { $0.id == id })) : .bot(try #require(SampleData.bots.first { $0.id == id }))
