@@ -19,11 +19,19 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "apps: only MOSS's own windows left out of the pictures, and the sound of one app; sound: only the latter"
+        description: "apps: only MOSS's own windows left out of the pictures, and the sound of one app; sound: only the latter; codec-probe: only which H.264 profiles and HEVC the low-latency session has; codec: that, and how they compare (spikes/screen/codec)"
         type: string
         default: ""
       before:
         description: "With apps: a full commit id whose MOSS Screen is measured beside this one, for the windows left out"
+        type: string
+        default: ""
+      kinds:
+        description: "With codec: what is compared (Codec.swift)"
+        type: string
+        default: "h264-base,h264-high,hevc"
+      scenes:
+        description: "With codec: only these scenes (Scenes.swift); empty is all"
         type: string
         default: ""
 
@@ -107,10 +115,40 @@ jobs:
         timeout-minutes: 14
         run: native/screen/macos/.build/release/screen-harness all
 
+  # Another H.264 profile, or HEVC, for a watched screen: the same made-up pictures through each, nothing captured.
+  codec:
+    name: codecs · ${{ matrix.os }}
+    if: ${{ startsWith(inputs.only, 'codec') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.only == 'codec' && '["macos-26"]' || '["macos-15", "macos-26"]') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: build
+        timeout-minutes: 8
+        run: swiftc -O -swift-version 5 spikes/screen/codec/*.swift -o "$RUNNER_TEMP/codec"
+      - name: what there is
+        timeout-minutes: 6
+        run: |
+          echo "[codec] $(sw_vers -productVersion) $(uname -m) $(sysctl -n machdep.cpu.brand_string)"
+          "$RUNNER_TEMP/codec" probe
+      - name: how they compare
+        if: ${{ inputs.only == 'codec' }}
+        timeout-minutes: 60
+        env:
+          KINDS: ${{ inputs.kinds }}
+          SCENES: ${{ inputs.scenes }}
+        run: |
+          "$RUNNER_TEMP/codec" measure "$KINDS" "$SCENES"
+
   # MOSS's own windows that stay out of the pictures, and whose sound goes with them: the helper as a child, fixtures of the run's own (LeftOutRun.swift,
   # SoundRun.swift).
   apps:
     name: windows left out, sound of one app · ${{ matrix.os }}
+    if: ${{ !startsWith(inputs.only, 'codec') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     permissions:
