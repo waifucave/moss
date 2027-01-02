@@ -184,6 +184,10 @@ fn moved(a: &[u32], b: &[u32], w: u32) -> Option<String> {
 /// goes on at each full minute): where it moved, the row says what did, and it is counted anew after `settle`. None where it never stood still.
 fn while_still(name: &str, screen: &Screen, mut settle: impl FnMut(u32), count: impl Fn() -> usize) -> Option<usize> {
     for round in 0..5 {
+        // For one look: the count runs over a full minute.
+        while round == 0 && std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() % 60 != 57 {
+            pump(50);
+        }
         settle(round);
         let before = desktop(screen.px_w, screen.px_h)?;
         pump(200);
