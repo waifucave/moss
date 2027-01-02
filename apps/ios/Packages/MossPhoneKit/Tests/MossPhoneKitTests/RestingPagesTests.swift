@@ -63,6 +63,9 @@ import UIKit
         UserDefaults.standard.set(true, forKey: "paged")
         defer { UserDefaults.standard.removeObject(forKey: "paged") }
         let (model, cards) = try await conversation(.botStepsLong, "c1", code: true)
+        // As in the app: an answer can be gone on from.
+        model.opensSessions = true
+        await model.loadComposer(); await model.boxTask?.value
         let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil }
