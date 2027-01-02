@@ -18,7 +18,8 @@ export class ProjectKeysWorkerUnavailable extends Error {
 
 export class AllSilent extends Error {}
 
-function workerEntry(): string {
+/** The thread's entry, in a compiled engine and from source. */
+export function projectWorkerEntry(): string {
   return inCompiledBinary() ? COMPILED_PROJECT_KEYS_WORKER_ENTRY : fileURLToPath(new URL("./project-keys-worker.ts", import.meta.url));
 }
 
@@ -30,7 +31,7 @@ export function askWorker(cwd: string, asked: Asked, override?: string): Promise
 export function askWorker(files: MemberFiles, asked: Asked, override?: string): Promise<void>;
 export function askWorker(file: { note: string }, asked: Asked): Promise<ProjectRecovery>;
 export function askWorker(request: string | MemberFiles | { note: string }, asked: Asked, override?: string): Promise<ProjectKeys | void | ProjectRecovery> {
-  const entry = override ?? workerEntry();
+  const entry = override ?? projectWorkerEntry();
   let w: Worker;
   try {
     w = new Worker(entry);

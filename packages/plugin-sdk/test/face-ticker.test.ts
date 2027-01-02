@@ -402,7 +402,7 @@ describe("demand-driven shared face ticker", () => {
     const times = c.drawTimes.slice(from), gaps = times.slice(1).map((t, i) => t - times[i]!);
     expect(times.length).toBeGreaterThanOrEqual(236);
     expect(times.length).toBeLessThanOrEqual(241);
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000 / 12 / 2);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(1000 / 12 / 3);
     // A standstill of ten seconds is not made up: three pictures at the most.
     currentClock.frames = [16];
     currentClock.t += 10_000;
@@ -417,6 +417,23 @@ describe("demand-driven shared face ticker", () => {
     const again = c.draws;
     currentClock.advance(5_000);
     expect(c.draws - again).toBeLessThanOrEqual(61);
+    ticker.dispose();
+  });
+
+  test("a display that gives most of its frames 33 ms apart and stands still now and then: every stretch of three seconds has its pictures", () => {
+    // As a busy hosted Mac shows them at its worst (18 a second). A frame that comes 33 ms after a picture is taken for one that is owed, so what a standstill cost is
+    // made up before the next one. Let go by, as it was, ten of the twelve were left.
+    currentClock.frames = [33, 33, 33, 33, 33, 33, 100, 33, 33, 33, 200];
+    const ticker = createFaceTicker(currentClock, 24, 12);
+    const c = makeFakeCanvas(56);
+    ticker.mount(c.el, "Juniper", { mood: "working", calm: false });
+    setIntersecting([{ el: c.el, visible: true }]);
+    currentClock.advance(TRANSITION_MS + 1_000);
+    const seen: number[] = [];
+    for (let i = 0; i < 40; i++) { const before = c.draws; currentClock.advance(3_000); seen.push((c.draws - before) / 3); }
+    expect(Math.min(...seen)).toBeGreaterThanOrEqual(11);
+    expect(seen.reduce((n, x) => n + x, 0) / seen.length).toBeGreaterThanOrEqual(11.8);
+    expect(seen.reduce((n, x) => n + x, 0) / seen.length).toBeLessThanOrEqual(12.05);
     ticker.dispose();
   });
 

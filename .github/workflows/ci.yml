@@ -424,14 +424,16 @@ jobs:
   #    the UI test opens it twice, under Electron and as the packaged app, and reads back its one sandboxed window.
   #    Linux runs it, and the browser tests, under xvfb, with unprivileged user namespaces allowed again for Chromium's
   #    sandbox (Ubuntu 24.04's AppArmor turns them off by default).
-  # One job, not three, so a macOS runner is taken once per change, not three times.
-  # A later part still runs after an earlier one fails, so one run reports all three.
+  # One job on Linux and Windows. On macOS it is two, each about half an hour at the most on a slow Mac: this one has the workspaces' tests and the
+  # daemon there, `machine-app-mac` the apps. Together they took 45 of the job's 50 minutes, and a slow Mac ran out of them with nothing red
+  # (2027-01-02, run 53286436155).
+  # A later part still runs after an earlier one fails, so one run reports all of them.
   #
   # Windows is its own job, `machine-windows` (the same steps, by YAML anchor): the lane gate (`lane-gate`) leaves the
   # Windows jobs out, so a lane whose only red is a known Windows break still has a usable result, while `gate` (the
   # merge queue's) needs them all.
   machine:
-    name: ${{ matrix.target }} (workspaces, daemon, app)
+    name: ${{ matrix.target }} (${{ matrix.parts }})
     needs: [changes, typecheck-own, workspaces-pr, core-linux-own, scripts-own]
     # Not on a pull request (its workspaces' tests run in `workspaces-pr`, on linux-x64): the merge queue and a manual run.
     if: ${{ !cancelled() && needs.typecheck-own.result != 'failure' && needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts-own.result != 'failure' && (github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true')) }}
@@ -443,11 +445,12 @@ jobs:
       # pull request takes none of them).
       matrix:
         # (the first list: an own run that leaves this job's Mac leg out, scripts/ci/mac-jobs.ts)
-        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'machine') && '[{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || '[{"target":"darwin-arm64","runner":"macos-latest"},{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]') }}
+        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'machine') && '[{"target":"linux-x64","runner":"ubuntu-24.04","parts":"workspaces, daemon, app"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm","parts":"workspaces, daemon, app"}]' || '[{"target":"darwin-arm64","runner":"macos-latest","parts":"workspaces, daemon"},{"target":"linux-x64","runner":"ubuntu-24.04","parts":"workspaces, daemon, app"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm","parts":"workspaces, daemon, app"}]') }}
     env: &machine-env
-      WORKSPACES: ${{ needs.changes.outputs.workspaces }}
-      DAEMON: ${{ needs.changes.outputs.daemon }}
-      APP: ${{ needs.changes.outputs.app }}
+      # (true only for a part this leg has: the steps ask these)
+      WORKSPACES: ${{ contains(matrix.parts, 'workspaces') && needs.changes.outputs.workspaces }}
+      DAEMON: ${{ contains(matrix.parts, 'daemon') && needs.changes.outputs.daemon }}
+      APP: ${{ contains(matrix.parts, 'app') && needs.changes.outputs.app }}
     steps: &machine-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -713,7 +716,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: windows-x64, runner: windows-latest }
+          - { target: windows-x64, runner: windows-latest, parts: "workspaces, daemon, app" }
+    env: *machine-env
+    steps: *machine-steps
+
+  # The apps on a Mac, beside `machine`'s Mac leg: the same steps (the anchor above), of which its `parts` leave the two apps' builds, their UI tests
+  # and the browser tests. They read nothing the other leg makes: both apps are packaged without an engine, and their tests bring their own stand-in.
+  machine-app-mac:
+    name: ${{ matrix.target }} (app)
+    needs: [changes, typecheck-own, workspaces-pr, core-linux-own, scripts-own]
+    if: ${{ !cancelled() && needs.typecheck-own.result != 'failure' && needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts-own.result != 'failure' && (github.event_name != 'pull_request' && needs.changes.outputs.app == 'true' && !contains(needs.changes.outputs.mac_off, 'app-half')) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-arm64, runner: macos-latest, parts: app }
     env: *machine-env
     steps: *machine-steps
 
@@ -4297,7 +4316,7 @@ jobs:
     # "cancelled", never "skipped".)
     if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
+    needs: [changes, names, machine, machine-app-mac, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
     # (It waits for what runs beside this run, at most an hour and a quarter.)
     timeout-minutes: 90
@@ -4559,7 +4578,7 @@ jobs:
     name: gate
     # (Always for a pull request and the merge queue, which wait for this verdict: a cancelled job is not green. A run by hand as the lane gate.)
     if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows-build, installers-windows, installers-windows-one-copy, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged, short-tests]
+    needs: [changes, names, machine, machine-app-mac, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows-build, installers-windows, installers-windows-one-copy, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-own, workspaces-at-once, core-linux-at-once, scripts-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged, short-tests]
     runs-on: ubuntu-24.04
     # (It waits for what runs beside a lane's run, at most an hour and a quarter.)
     timeout-minutes: 90

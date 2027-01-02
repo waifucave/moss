@@ -2,7 +2,8 @@
 // MOSS's `repoRootFor` and `gitRootFor`'s git top, whose repository questions (git, or the files git reads) can wait on the disk for seconds. Off the
 // engine's main thread, so its loop keeps turning meanwhile. One question per Worker: the engine starts a fresh one for
 // each, so nothing is kept between starts. It says `ready` once loaded, so the engine tells a Worker that never loaded
-// (a build fault) from one that started and then failed.
+// (a build fault) from one that started and then failed. A plugin process's sandbox profile is worked out on a thread of this kind too, which is asked for
+// more than one (`registry/plugin-fence-thread.ts`).
 import { existsSync, readFileSync } from "node:fs";
 import type { AgentRecordFile } from "../agents/transcript";
 import type { DaemonAgentRecord } from "../agents/records";
@@ -10,6 +11,7 @@ import { compatibilityKeys } from "@waifucave/clover-agent-sdk/project-keys";
 import { repoRootFor } from "../agent/memory-dir";
 import { GitSlow } from "../platform/git-ask";
 import { askGitTop } from "./git-top";
+import type { ProfileAnswer, ProfileAsked } from "../registry/plugin-fence-thread";
 
 // One-shot preparation of a fresh member, through the same compiled session-start worker.
 // It never gets a live bridge, credentials, or the user's prompt.
@@ -33,9 +35,24 @@ export interface ProjectKeysAnswer {
   slow?: true;
 }
 
-declare const self: { onmessage: ((e: { data: { cwd: string } | MemberFiles | { note: string } }) => void) | null; postMessage(m: unknown): void };
+declare const self: { onmessage: ((e: { data: { cwd: string } | MemberFiles | { note: string } | ProfileAsked }) => void) | null; postMessage(m: unknown): void };
+
+/** A plugin process's sandbox profile, from what the engine knew when it asked. */
+async function profileOf(asked: ProfileAsked): Promise<ProfileAnswer> {
+  try {
+    const [{ pluginFenceProfile }, { liveMounts }] = await Promise.all([import("../registry/plugin-fence"), import("../fence/live-mounts")]);
+    for (const k of Object.keys(process.env)) if (!(k in asked.env)) delete process.env[k];
+    Object.assign(process.env, asked.env);
+    for (const p of liveMounts.points()) if (!asked.live.includes(p)) liveMounts.remove(p);
+    for (const point of asked.live) liveMounts.add({ point, computer: "", session: "" });
+    return { profile: asked.profile, text: pluginFenceProfile(asked.fence) };
+  } catch (err) {
+    return { profile: asked.profile, error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 self.onmessage = async (e) => {
+  if ("profile" in e.data) { self.postMessage(await profileOf(e.data)); return; }
   try {
     if ("note" in e.data) {
       const { recoverProjectFile } = await import("../sessions/atomic-file");

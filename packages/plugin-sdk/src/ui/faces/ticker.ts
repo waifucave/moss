@@ -158,6 +158,10 @@ export interface FaceTicker {
 
 /** The most pictures that wait to be drawn: after a longer standstill nothing hurries to make it up. */
 const MOST_OWED = 3;
+/** How much of a picture's time passes at the least before one that is owed follows the one before: a third. A slow display gives a frame every 33 ms for
+ *  long stretches, which is just under half of a steady picture's 83: held to half, every second of those frames was let go by, so what one standstill had
+ *  cost was seldom made up before the next, and of twelve pictures a second ten or eleven were drawn. */
+const LEAST_BETWEEN = 1 / 3;
 
 /** Small faces can share a capped cadence. Dirty faces always draw on the next frame. `steadyFps`: the cadence of a mood that just goes on (a bot
  *  thinking for minutes: slow movements); a change of mood, a poke and a look keep `activeFps`. Each picture of a face that lies over blurred glass has
@@ -263,14 +267,14 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       const slots = steadySlots > 1 && ![...mounted].some((h) => h.seen && movesNow(h, now)) ? steadySlots : 1;
       // Use display time slots so other small indicators can paint in the same frame.
       const slot = Math.ceil(now / activeInterval / slots) * slots;
-      // A display that is slow, or stands still for a moment, can pass over a whole slot. Its picture isn't lost: it is drawn in a later frame, half a
-      // slot after the one before at the least. So the pace holds, and it is never above what was asked for.
+      // A display that is slow, or stands still for a moment, can pass over a whole slot. Its picture isn't lost: it is drawn in a later frame, a third of
+      // a slot after the one before at the least. So the pace holds, and it is never above what was asked for.
       const since = now - lastActiveAt;
       if (slot !== lastActiveSlot) {
         owed = Math.min(MOST_OWED, owed + (Number.isFinite(since) ? Math.max(1, Math.round((slot - lastActiveSlot) / slots)) : 1));
         lastActiveSlot = slot;
       }
-      if (!changed && (owed === 0 || since < slots * activeInterval / 2)) {
+      if (!changed && (owed === 0 || since < slots * activeInterval * LEAST_BETWEEN)) {
         schedule(now);
         return;
       }

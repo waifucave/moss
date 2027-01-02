@@ -85,9 +85,10 @@ export interface SpawnedHost { peer: RpcPeer; readonly pid: number | undefined; 
  *  beside the engine's main thread, which a start there can hold for seconds: `peer` takes messages at once, `pid` is there
  *  once it runs, and `begun` says when it does, or why it doesn't. */
 export function spawnHostProcess(o: HostProcessLaunch & { graceMs?: number }): SpawnedHost {
+  // (Its files are checked there by what starts it, last thing before the start, as below.)
+  if (process.platform === "win32") return spawnOnWindows(o);
   // Last thing before the start: the files it runs from hold what MOSS wrote (a plugin can write the run folder).
   checkRunFiles(o.checks ?? [], "the plugin host");
-  if (process.platform === "win32") return spawnOnWindows(o);
   const env = o.env === undefined ? undefined : { ...o.env };
   if (env !== undefined) delete env.MOSS_HOST_LINK; // never an inherited one
   // Through Bun.spawn: a node:child_process spawn with a descriptor past 2 is refused in Bun code (lane C's S7 finding,

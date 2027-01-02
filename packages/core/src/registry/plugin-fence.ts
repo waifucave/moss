@@ -365,6 +365,11 @@ export function setPluginFenceReadDenies(provider: (() => readonly string[] | un
   readDenyProvider = provider;
 }
 
+/** The person's read denies now; none when they can't be read. */
+export function personReadDenies(): readonly string[] {
+  try { return readDenyProvider?.() ?? []; } catch { return []; }
+}
+
 /** A path as a literal inside an SBPL `#"…"` regex. */
 const regexLiteral = (p: string): string => p.replace(/[\\^$.*+?()[\]{}|"]/g, (c) => `\\${c}`);
 /** Escapes a path for an SBPL string. */
@@ -477,9 +482,7 @@ export function pluginFenceProfile(i: PluginFenceInput): string {
   }
   lines.push(`(deny process-exec ${LAUNCH_SERVICES_DENIES.exec.map((p) => `(literal "${sbpl(p)}")`).join(" ")})`);
   // The person's read rules, last: nothing a plugin was given (its folders, a picked file, a project) opens a place they ruled out.
-  let person: readonly string[] = [];
-  try { person = readDenyProvider?.() ?? []; } catch { person = []; }
-  const ruled = [...new Set([...(i.denyRead ?? []), ...person])].filter((d) => d !== "");
+  const ruled = [...new Set([...(i.denyRead ?? []), ...personReadDenies()])].filter((d) => d !== "");
   if (ruled.length > 0) lines.push(`(deny file-read* ${ruled.map(filterOf).join(" ")})`);
   return `${lines.join("\n")}\n`;
 }
@@ -544,10 +547,10 @@ export function pluginFenceAvailable(platform: NodeJS.Platform = process.platfor
   return platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
 }
 
-/** `cmd` under the fence where there is one; as it is elsewhere. */
-export function fencedCommand(cmd: readonly string[], fence: PluginFenceInput | undefined, platform: NodeJS.Platform = process.platform): string[] {
+/** `cmd` under the fence where there is one; as it is elsewhere. `profile`: the fence's, already worked out (`plugin-fence-thread.ts`). */
+export function fencedCommand(cmd: readonly string[], fence: PluginFenceInput | undefined, platform: NodeJS.Platform = process.platform, profile?: string): string[] {
   if (fence === undefined || !pluginFenceAvailable(platform)) return [...cmd];
-  return ["/usr/bin/sandbox-exec", "-p", pluginFenceProfile(fence), ...cmd];
+  return ["/usr/bin/sandbox-exec", "-p", profile ?? pluginFenceProfile(fence), ...cmd];
 }
 
 /** Where a plugin's data folder and a fenced process's temp folder are (`<home>/plugin-data/<top>`, made on first
@@ -674,10 +677,12 @@ export function fencedSpawn(o: {
   files: Pick<PluginRunFiles, "guard" | "bin" | "bunfig">;
   cwd?: string;
   fds?: readonly number[];
+  /** The fence's profile, already worked out (`plugin-fence-thread.ts`). */
+  profile?: string;
 }, platform: NodeJS.Platform = process.platform): { cmd: string[]; env: Record<string, string>; cwd?: string } {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(o.env)) if (v !== undefined) env[k] = v;
-  const cmd = fencedCommand(o.cmd, o.fence, platform);
+  const cmd = fencedCommand(o.cmd, o.fence, platform, o.profile);
   if (o.fence === undefined || !pluginFenceAvailable(platform)) return { cmd, env, ...(o.cwd !== undefined ? { cwd: o.cwd } : {}) };
   const runFolder = dirname(o.files.guard);
   return {

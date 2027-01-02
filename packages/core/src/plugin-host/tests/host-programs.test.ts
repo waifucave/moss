@@ -15,6 +15,7 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { PluginGrants } from "../../fence/plugin-grants";
 import { CATCH_UP_MS } from "../../registry/folders";
 import { openPluginRegistry } from "../../registry/open";
+import { observeNamedSteps } from "../../loop-watch";
 import { startPluginHost } from "../daemon-host";
 import { darwinDescribe } from "../../../test/helpers/darwin-only";
 
@@ -307,6 +308,57 @@ darwinDescribe("a host of its own that runs programs", () => {
       await Promise.all(changed.splice(0));
       expect(await pid("viafiles")).toBe(files0);
       expect(ph.host.status("viafiles").crashes ?? 0).toBe(0);
+    } finally {
+      off();
+      await ph.close();
+      opened.close();
+    }
+  }, 90_000);
+
+  // What its process may reach is worked out apart from the engine's main thread, so things change meanwhile.
+  test("a file picked while its process starts is in reach of that very process, and a plugin turned off meanwhile gets none", async () => {
+    const home = temp("cf-progs-while-");
+    const userHome = temp("cf-progs-while-user-");
+    const clip = join(userHome, "clip.txt");
+    writeFileSync(clip, "the picked clip");
+    plugin(home, "vid", { process: "own", programs: true });
+    plugin(home, "gone", { process: "own", programs: true });
+    const broker = new FakeApprovalBroker({ clock: new FakeClock() });
+    const secrets = new MemorySecretStore();
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets, settleMs: 50 });
+    const grants = new PluginGrants({ mossHome: home, userHome });
+    for (const id of ["vid", "gone"]) {
+      const { card } = await opened.registry.installed(id, "app");
+      const shown = broker.cards().find((c) => c.id === card)!;
+      await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() } }, { role: "app" });
+      await approved(opened.registry, id);
+    }
+    const lines: string[] = [];
+    const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, userHome, picked: (id) => grants.fencePaths(id), log: (l) => lines.push(l) });
+    const changed: Promise<unknown>[] = [];
+    const off = grants.watch((id) => void changed.push(ph.picksChanged(id)));
+    /** `then`, once, as the next process's profile is asked for. */
+    const meanwhile = (then: () => void): void => {
+      const stop = observeNamedSteps((name) => { if (name.startsWith("plugin host: its sandbox's profile")) { stop(); then(); } });
+    };
+    try {
+      let asked = 0;
+      const count = observeNamedSteps((name) => { if (name.startsWith("plugin host: its sandbox's profile")) asked++; });
+      meanwhile(() => grants.add({ pluginId: "vid", token: "grant:11111111-2222-4333-8444-555555555555", path: clip, kind: "file", access: "read" }));
+      expect(await ph.host.invoke<{ code: number; out: string }>({ pluginId: "vid", handler: "cat", args: { path: clip }, caller: USER })).toMatchObject({ code: 0, out: "the picked clip" });
+      count();
+      await Promise.all(changed.splice(0));
+      expect([asked, lines.filter((l) => l.includes("own:vid runs in process")).length]).toEqual([2, 1]);
+
+      meanwhile(() => void changed.push(Promise.resolve(opened.registry.setEnabled("gone", false))));
+      await expect(ph.host.invoke({ pluginId: "gone", handler: "pid", args: null, caller: USER, timeoutMs: 5_000 })).rejects.toThrow();
+      await Promise.all(changed.splice(0));
+      expect([ph.pidOf("gone"), lines.filter((l) => l.includes("own:gone runs in process"))]).toEqual([undefined, []]);
+      // Turned on again it starts as ever.
+      await opened.registry.setEnabled("gone", true);
+      await until(() => opened.registry.get("gone")?.state === "running", "gone is on again");
+      await ph.host.restart("gone");
+      expect(await ph.host.invoke<number>({ pluginId: "gone", handler: "pid", args: null, caller: USER })).toBeGreaterThan(0);
     } finally {
       off();
       await ph.close();

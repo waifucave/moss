@@ -1402,7 +1402,7 @@ plugin-host/connector-icons.ts | rmSync | 2 | kept sync: one picture of its own,
 plugin-host/connector-icons.ts | statSync | 1 | kept sync: the age of each picture kept, once at start
 plugin-host/connector-icons.ts | writeFileSync | 1 | kept sync: one picture of at most 256 KB, once a week a connector at most
 plugin-host/daemon-host.ts | appendFileSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
-plugin-host/daemon-host.ts | mkdirSync | 3 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
+plugin-host/daemon-host.ts | mkdirSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | renameSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | statSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/part-pictures.ts | existsSync | 1 | one small picture, once per app, at the press that shows its card

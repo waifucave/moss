@@ -16,8 +16,11 @@
 import type { CardOpener } from "../devices/rpc";
 import { wrapperOpensNetwork } from "../registry/wrap";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
-import { fencedCommand, fencedSpawn, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
+import { fencedCommand, fencedSpawn, personReadDenies, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
+import { pluginFenceProfileApart } from "../registry/plugin-fence-thread";
+import { blocking } from "../loop-watch";
 import { realPathSync } from "../real-path";
 import { placedViewOf, stagedBundledDir } from "../registry/bundled-stage";
 import { PluginHelpers, type HelperApp, type HelperLauncher, type HelperWorld, type PluginHelperAccess } from "../registry/plugin-helper";
@@ -386,6 +389,9 @@ export function currentPlatform(os: NodeJS.Platform = process.platform, arch: st
   return undefined;
 }
 
+/** How often what a process starts with is read again while it keeps changing. */
+const STARTS_READ_AGAIN = 5;
+
 /** The registry states a plugin's host half may run in: OK'd and on (`running`, `waiting`), or stopped by the crash
  *  rules (`stopped`, which the user's restart starts again). Never `found` (no OK yet), `refused`, `invalid`, `off` or
  *  `blocked`. */
@@ -551,18 +557,23 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // The fence for one process (2f): its plugin tree's folder (for `moss`, the verified copy of the bundled plugins),
   // its data folder and its own temp folder, with what every host process reads; and for a process of one plugin's own,
   // the socket and data folder of the helper that plugin may use.
-  const fencedLaunch = (l0: HostProcessLaunch, key: string, top: string, dataOf: string, programs?: { read: readonly string[]; write: readonly string[] }, helper?: { socket: string; data: string }): HostProcessLaunch => {
+  // It is worked out in two steps: what goes into it here, and the profile of its fence apart from the main thread (`pluginFenceProfileApart`), since that asks
+  // the disk for some 350 places. `launchFolders` are made before, off the loop too: a busy Windows disk took 1.7 s to make one (2027-01-02).
+  const fenceTreeOf = (top: string): string | undefined => o.fence === false || !pluginFenceAvailable() ? undefined : top === "moss" ? join(stagedBundledDir(o.home), "moss") : o.registry.get(top)?.folder;
+  const launchFolders = async (key: string, top: string, dataOf: string, runsIts: boolean): Promise<void> => {
+    const tmp = pluginTempFolder(o.home, key);
+    const fenced = fenceTreeOf(top) !== undefined;
+    for (const dir of [tmp, ...(fenced ? [pluginPath(join(o.home, "plugin-data"), dataOf)] : []), ...(fenced && runsIts ? [join(tmp, "cache")] : [])]) await mkdir(dir, { recursive: true, mode: 0o700 });
+  };
+  const launchInput = (l0: HostProcessLaunch, key: string, top: string, dataOf: string, programs?: { read: readonly string[]; write: readonly string[] }, helper?: { socket: string; data: string }): { l: HostProcessLaunch; fence?: PluginFenceInput } => {
     // Every host process has its own temp folder as its temp folder, fenced or not: a file it hands back by path is found
     // there (`handedFile`).
     const tmp = pluginTempFolder(o.home, key);
-    mkdirSync(tmp, { recursive: true, mode: 0o700 });
     const l: HostProcessLaunch = { ...l0, env: { ...l0.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp } };
-    if (o.fence === false || !pluginFenceAvailable()) return l;
-    const tree = top === "moss" ? join(stagedBundledDir(o.home), "moss") : o.registry.get(top)?.folder;
-    if (tree === undefined) return l;
+    const tree = fenceTreeOf(top);
+    if (tree === undefined) return { l };
     // Its data folder: the tree's, or for a process of one plugin's own, that plugin's alone.
     const data = pluginPath(join(o.home, "plugin-data"), dataOf);
-    mkdirSync(data, { recursive: true, mode: 0o700 });
     // The network: its tree's proxy; a wrapper with the grant on its install record, any host (the same fact the
     // stdio servers' and hooks' guard reads, `wrapperOpensNetwork`).
     // A host process may hold a child's code too: open only for a tree that is the top plugin alone.
@@ -586,10 +597,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     });
     // A process of its own that reads the user's folders (`host.outside`) is told the one home the door and the fence use.
     const env = { ...l.env, ...(key.startsWith("own:") ? { HOME: userHome } : {}), ...(proxy?.env ?? {}), ...(programs !== undefined ? toolCacheEnv(tmp) : {}), TMPDIR: tmp, TMP: tmp, TEMP: tmp };
+    return { l: { ...l, env }, fence };
+  };
+  /** The launch under its fence, whose profile is worked out. */
+  const fencedLaunch = (l: HostProcessLaunch, fence: PluginFenceInput, profile: string): HostProcessLaunch => {
     // Through the spawn trampoline, keeping its link (descriptor 3): its own TCC-responsible process (the controller's
     // ruling after #345). A launch that names no run files (a test's) is fenced without it.
-    if (l.files === undefined) return { ...l, cmd: fencedCommand(l.cmd, fence), env };
-    const spawned = fencedSpawn({ cmd: l.cmd, env, fence, files: l.files, fds: [0, 1, 2, 3] });
+    if (l.files === undefined) return { ...l, cmd: fencedCommand(l.cmd, fence, process.platform, profile) };
+    const spawned = fencedSpawn({ cmd: l.cmd, env: l.env, fence, files: l.files, fds: [0, 1, 2, 3], profile });
     return { ...l, cmd: spawned.cmd, env: spawned.env, ...(spawned.cwd !== undefined ? { cwd: spawned.cwd } : {}) };
   };
   let closed = false;
@@ -639,22 +654,53 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       if (live !== undefined && !live.peer.closed) return live.peer;
       // The moss process holds many plugins: none of them runs native code there (B3, its guard's flag).
       const forKey = process === "moss" ? { ...launch, env: { ...launch.env, MOSS_PLUGIN_NO_NATIVES: "1" } } : launch;
-      const programs = process === "own" ? programsNow(pluginId) : undefined;
-      // The helper its plugin may use (its own, or the one whose owner lists it), for a host process of its own only
-      // (`host.process: "own"`), never one that holds other plugins: a lease held while the process runs, its socket and
-      // data folder in the fence and named in the environment (`MOSS_HELPER_SOCKET`, `MOSS_HELPER_DATA`), which the
-      // plugin's worker reads.
-      const helper = process === "own" ? helpers.access(pluginId) : undefined;
-      const withHelper = helper === undefined ? forKey : { ...forKey, env: { ...forKey.env, MOSS_HELPER_SOCKET: helper.socket, MOSS_HELPER_DATA: helper.data } };
-      const lease = helper?.acquire();
-      let started: ReturnType<typeof spawnHostProcess>;
+      const ofTree = process === "moss" ? "moss" : top, dataOf = process === "own" ? pluginId : top;
+      // What it is started with is read before the two waits below and once more after them: a file picked, a setting of its manifest or a read rule that changed
+      // meanwhile counts for this start, and a plugin that went meanwhile isn't started.
+      type Ready = { lease: { release(): void } | undefined; programs: Picks | undefined; input: ReturnType<typeof launchInput> };
+      const ready = (): Ready => blocking("plugin host: what it starts with", () => {
+        const programs = process === "own" ? programsNow(pluginId) : undefined;
+        // The helper its plugin may use (its own, or the one whose owner lists it), for a host process of its own only
+        // (`host.process: "own"`), never one that holds other plugins: a lease held while the process runs, its socket and
+        // data folder in the fence and named in the environment (`MOSS_HELPER_SOCKET`, `MOSS_HELPER_DATA`), which the
+        // plugin's worker reads.
+        const helper = process === "own" ? helpers.access(pluginId) : undefined;
+        const withHelper = helper === undefined ? forKey : { ...forKey, env: { ...forKey.env, MOSS_HELPER_SOCKET: helper.socket, MOSS_HELPER_DATA: helper.data } };
+        const lease = helper?.acquire();
+        try {
+          return { lease, programs, input: launchInput(withHelper, key, ofTree, dataOf, programs, helper) };
+        } catch (err) {
+          lease?.release();
+          throw err;
+        }
+      });
+      const said = (r: Ready): string => JSON.stringify([r.input.l.env, r.input.fence ?? null, r.input.fence === undefined ? [] : personReadDenies()]);
+      const still = (): void => {
+        if (closed) throw new ContractError("cancelled", "the plugin host is closing");
+        if (host.processOf(pluginId) !== process) throw new ContractError("cancelled", `${pluginId} was stopped as its process started`);
+      };
+      await launchFolders(key, ofTree, dataOf, process === "own" && programsNow(pluginId) !== undefined);
+      still();
+      let now = ready(), started: ReturnType<typeof spawnHostProcess>;
       try {
-        const fenced = fencedLaunch(withHelper, key, process === "moss" ? "moss" : top, process === "own" ? pluginId : top, programs, helper);
-        started = spawnHostProcess({ ...fenced, onOutput: (line) => log(`[plugin-host ${key}] ${line}`) });
+        let profile: string | undefined;
+        for (let tries = 1; now.input.fence !== undefined; tries++) {
+          const asked = said(now);
+          profile = await pluginFenceProfileApart(now.input.fence);
+          still();
+          const was = now;
+          now = ready();
+          was.lease?.release(); // (taken again above: its helper never ends in between)
+          if (said(now) === asked) break;
+          if (tries === STARTS_READ_AGAIN) throw new ContractError("failed", `what ${pluginId} may reach kept changing as its process started`);
+        }
+        const { l, fence } = now.input;
+        started = blocking("plugin host: its process started", () => spawnHostProcess({ ...(fence === undefined ? l : fencedLaunch(l, fence, profile!)), onOutput: (line) => log(`[plugin-host ${key}] ${line}`) }));
       } catch (err) {
-        lease?.release();
+        now.lease?.release();
         throw err;
       }
+      const { lease, programs } = now;
       processes.set(key, started);
       log(`[plugin-host] ${key} runs in process ${started.pid ?? "?"}, started for ${pluginId}`);
       if (process === "own") startedFence.set(key, { key: fenceKey(programs, pluginId), programs });

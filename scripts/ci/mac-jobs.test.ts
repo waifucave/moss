@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { areasFor, CI_AREA_NAMES, QUIET_UNITS, type ReadFile } from "../ci-changes";
 import { readStepMap } from "./acceptance-scope";
 import { ON_GITHUB } from "./acceptance-units";
-import { changedJobs, lockBringsNothing, macLine, macReach, STANDING_MAC_UNITS } from "./mac-jobs";
+import { changedJobs, lockBringsNothing, MAC_OFF, macLine, macReach, STANDING_MAC_UNITS } from "./mac-jobs";
 import { fullInclude, planFor, planForFiles, planForOwn, readWorkflow } from "./plan";
 
 const CI = ".github/workflows/ci.yml";
@@ -75,6 +75,10 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     expect(job(acceptance, "acceptance")!.macos).toBe(STANDING_MAC_UNITS.length);
     const macos = own([CI], edited("name: macOS (core, cli, scripts, verify, link)", "name: macOS (core, cli, scripts, verify and link)"));
     expect(job(macos, "macos")!.macos).toBe(3);
+    // The machine's two halves on a Mac: an edit of the apps' own starts it alone, one of the steps they share starts both.
+    const half = own([CI], edited("name: ${{ matrix.target }} (app)", "name: ${{ matrix.target }} (the apps)"));
+    expect(macs(half)).toEqual([["machine-app-mac", 1], ["parity-mac", 1]]);
+    expect(macs(own([CI], edited("run: bun scripts/workspaces.ts run test", "run: bun scripts/workspaces.ts  run test")))).toEqual([["machine", 1], ["machine-app-mac", 1], ["parity-mac", 1]]);
   });
 
   test("what every job shares changed, or the texts can't be compared: every Mac job, as before", () => {
@@ -131,19 +135,25 @@ describe("the Mac jobs beside the units", () => {
     expect(parts(one)).toEqual(parts(fullInclude(include)).filter((x) => x !== "link"));
   });
 
-  test("the machine's Mac leg runs for the app's own sources and a workspace file that names macOS, not for one that names Windows alone", () => {
+  test("each half of the machine's Mac leg runs for its own: the apps' for their build's sources, the other for a workspace file that names macOS, neither for one that names Windows alone", () => {
     const f = "apps/desktop/src/main/index.ts";
     expect(job(own([f], { head: { [f]: "if (isMac) {}\n" } }), "machine")!.macos).toBe(1);
     const win = job(own([f], { head: { [f]: "if (isWindows) {}\n" } }), "machine")!;
     expect([win.checks, win.macos]).toEqual([2, 0]);
-    expect(job(own(["apps/moss/electron-builder.yml"]), "machine")!.macos).toBe(1);
+    const build = own(["apps/moss/electron-builder.yml"]);
+    expect([job(build, "machine")!.macos, job(build, "machine-app-mac")!.macos]).toEqual([0, 1]);
+    // The daemon's build has no app in it, and what a leg of both had is had by the two: no Mac is taken for a half with nothing to do.
+    const daemon = own(["scripts/build-daemon.ts"]);
+    expect([job(daemon, "machine")!.macos, job(daemon, "machine-app-mac")?.macos]).toEqual([1, daemon.own.areas.app ? 1 : undefined]);
+    const both = own([f, "apps/moss/electron-builder.yml"], { head: { [f]: "if (isMac) {}\n" } });
+    expect([job(both, "machine")!.macos, job(both, "machine-app-mac")!.macos]).toEqual([1, 1]);
   });
 
   test("an area the lane names keeps its Mac job", () => {
     const f = "packages/core/src/sessions/store.ts";
     expect(job(own([f], { force: ["installers"] }), "installers")!.macos).toBe(1);
     expect(job(own([f], { force: ["daemon"] }), "sealed-core")!.macos).toBe(1);
-    expect(job(own([f], { force: ["app"] }), "machine")!.macos).toBe(1);
+    expect(job(own([f], { force: ["app"] }), "machine-app-mac")!.macos).toBe(1);
   });
 });
 
@@ -151,11 +161,28 @@ test("no job or unit is lost: a full run takes every unit on Macs and on Linux, 
   const areas = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, true])) as ReturnType<typeof areasFor>;
   const p = planFor(areas, ON_GITHUB, "merge_group");
   expect([job(p, "acceptance")!.macos, job(p, "acceptance-linux")!.checks]).toEqual([ON_GITHUB.length, ON_GITHUB.length]);
-  for (const [id, n] of [["machine", 1], ["sealed-core", 1], ["installers", 1], ["macos", 3], ["mount-tests", 1], ["acceptance-packaged", 1]] as const) expect([id, job(p, id)!.macos]).toEqual([id, n]);
+  for (const [id, n] of [["machine", 1], ["machine-app-mac", 1], ["sealed-core", 1], ["installers", 1], ["macos", 3], ["mount-tests", 1], ["acceptance-packaged", 1]] as const) expect([id, job(p, id)!.macos]).toEqual([id, n]);
+});
+
+// What the Mac's one job ran in 45 of its 50 minutes (2027-01-02), its two halves run: every step of it is in one of them, and in one alone.
+test("the machine's two Mac halves have every part of the machine job between them, none twice, and both gates ask for both", () => {
+  const jobs = readWorkflow().jobs as Record<string, { needs?: string[]; env?: Record<string, string>; steps?: unknown[]; strategy?: { matrix?: { include?: unknown } } }>;
+  const whole = (id: string) => fullInclude(jobs[id]!.strategy!.matrix!.include) as Array<{ target: string; parts: string }>;
+  const mac = [...whole("machine"), ...whole("machine-app-mac")].filter((l) => l.target === "darwin-arm64").map((l) => l.parts.split(", "));
+  const others = [...whole("machine"), ...whole("machine-windows")].filter((l) => l.target !== "darwin-arm64");
+  expect(others.map((l) => [l.target, l.parts])).toEqual(["linux-x64", "linux-arm64", "windows-x64"].map((t) => [t, "workspaces, daemon, app"]));
+  expect(mac).toEqual([["workspaces", "daemon"], ["app"]]);
+  expect(mac.flat()).toEqual(others[0]!.parts.split(", "));
+  // The same steps under each id, each part's switched by the leg's own list.
+  for (const id of ["machine-app-mac", "machine-windows"]) expect([jobs[id]!.steps, jobs[id]!.env]).toEqual([jobs.machine!.steps, jobs.machine!.env]);
+  for (const [name, part] of [["WORKSPACES", "workspaces"], ["DAEMON", "daemon"], ["APP", "app"]] as const) expect(jobs.machine!.env![name]).toBe(`\${{ contains(matrix.parts, '${part}') && needs.changes.outputs.${part} }}`);
+  for (const gate of ["gate", "lane-gate"]) expect(jobs[gate]!.needs).toEqual(expect.arrayContaining(["machine", "machine-app-mac"]));
+  // ci.yml looks for a name anywhere in the list of what is left out.
+  for (const a of MAC_OFF) for (const b of MAC_OFF) if (a !== b) expect([a, b, a.includes(b)]).toEqual([a, b, false]);
 });
 
 test("the run says what it left off the Macs, in one line", () => {
   expect(macLine(["chain", "window-1"], ["macos-legs"])).toBe(`${ON_GITHUB.length - 2} acceptance units on Macs not run here; the all-day run has them`);
   expect(macLine(ON_GITHUB, [])).toBe("nothing was left off the Macs");
-  expect(macLine([], ["machine", "installers"])).toContain("nor the Mac build and its window test, the Mac installer; the all-day run has them");
+  expect(macLine([], ["machine", "app-half", "installers"])).toContain("nor the workspaces' tests and the engine's build on a Mac, the Mac build and its window test, the Mac installer; the all-day run has them");
 });

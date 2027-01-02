@@ -603,6 +603,9 @@ export function workflowTests(root: string = resolve(import.meta.dir, "..")): St
   };
   const ci = read("ci.yml");
   for (const [id, job] of Object.entries(ci)) {
+    // The apps' half on a Mac runs `machine`'s own steps (a YAML alias), which are counted there for every system: read again here, a test the three
+    // systems run would look like a Mac's alone.
+    if (id === "machine-app-mac") continue;
     if (job.uses !== undefined) {
       const called = read(job.uses.replace(/^\.\/\.github\/workflows\//, ""));
       for (const [cid, cjob] of Object.entries(called)) if (id !== "windows-fence-guard" || cid === "e2e" || cid === "setup") add(id, cjob);
@@ -770,7 +773,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     outputs.macos_legs = rest.outputs.macos_legs || reach.has("macos");
     // (the installers do not run for every edit of ci.yml, NARROW_GLOBAL: an edit of their own job does run them)
     if ([...reach].some((id) => id === "installers" || id.startsWith("installers-"))) areas.installers = true;
-    const off = rest.mac.off.filter((o) => !reach.has(o === "mount" ? "mount-tests" : o === "macos-legs" ? "macos" : o)).filter((o) => o !== "macos-legs" || !areas.link);
+    const off = rest.mac.off.filter((o) => !reach.has(o === "mount" ? "mount-tests" : o === "macos-legs" ? "macos" : o === "app-half" ? "machine-app-mac" : o)).filter((o) => o !== "macos-legs" || !areas.link);
     const macUnits = new Set([...rest.mac.units, ...(reach.has("acceptance") ? STANDING_MAC_UNITS : []), ...(reach.has("acceptance-packaged") ? ["computers"] : [])]);
     return { areas, outputs, units: list, mac: { off, units: list.filter((u) => macUnits.has(u)) }, left, mode: "full", fullWhy };
   }
@@ -876,7 +879,10 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   // the link's tests (two legs' work) are not in it.
   const off: MacOff[] = [];
   const workspacesMac = areas.workspaces && (force.includes("workspaces") || files.some((p) => named.get(p)!.mac && matchesAny(p, WORKSPACE_FILES)));
-  if (!workspacesMac && !areas.daemon && (!areas.app || appTestsOnly)) off.push("machine");
+  const machineMac = workspacesMac || areas.daemon || (areas.app && !appTestsOnly);
+  // (its two halves: the workspaces' tests and the daemon, and the apps, whose job asks for the area itself)
+  if (!machineMac || (!areas.workspaces && !areas.daemon)) off.push("machine");
+  if (!machineMac) off.push("app-half");
   if (!areas.daemon) off.push("sealed-core");
   if (!areas.installers) off.push("installers");
   if (!areas.mount) off.push("mount");
