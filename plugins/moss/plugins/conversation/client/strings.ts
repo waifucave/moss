@@ -1,9 +1,13 @@
-import { windowWords } from "@waifucave/moss-plugin-sdk/ui";
+import { saidBy, windowWords } from "@waifucave/moss-plugin-sdk/ui";
 import en from "../locales/en.json" with { type: "json" };
 
 const t = windowWords(en.strings);
 
 // `t()` (plan, F-M3) is one mechanical change.
+
+/** What became of a move or a connection, as the engine writes it for the person (`noticeForPerson`): its label, and its text line by line. */
+const outcomeWords = saidBy(en.strings, t, "moss.conversation.outcome.");
+const OUTCOME = /^(?:Moved to .+|Connected|Not connected|Finish setup)$/;
 
 
 export const S = {
@@ -70,6 +74,7 @@ export const S = {
   get connectionProblem() { return t("moss.conversation.connectionProblem"); },
   get connectionDetail() { return t("moss.conversation.connectionDetail"); },
   coreNote: (text: string) => text === en.strings["moss.conversation.effortCleared"] ? t("moss.conversation.effortCleared") : text,
+  outcome: (label: string, text: string) => OUTCOME.test(label) ? `${outcomeWords(label)}: ${text.split("\n").map(outcomeWords).join("\n")}` : undefined,
   get compacted() { return t("moss.conversation.compacted"); },
   compactedFrom: (count: string) => t("moss.conversation.compactedFrom", { count }),
   tasksCompleted: (count: number) => t("moss.conversation.tasksCompleted", { count }),

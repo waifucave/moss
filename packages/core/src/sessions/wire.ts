@@ -427,6 +427,38 @@ function approvedRunNote(event: Record<string, unknown>, envelope: Pick<WireEven
   };
 }
 
+/** What is said to the agent after a move (agents/moves.ts), line by line: what of it the person is shown. A line that isn't here is the agent's alone. */
+const MOVED_LINES: readonly (readonly [RegExp, (...names: string[]) => string])[] = [
+  [/^(?:Its|Your) folder is now (.+), on the branch (.+?)(?:\. Everything that was in it |, with everything that was in it ).*$/, (folder, branch) => `Its folder is now ${folder}, on the branch ${branch}.`],
+  [/^(?:Its|Your) folder is now (.+?)(?:\. Everything that was in it |, with everything that was in it ).*$/, (folder) => `Its folder is now ${folder}.`],
+  [/^Your scratch folder is now (.+)\.$/, (folder) => `The scratch folder is now ${folder}.`],
+  [/^The files and pictures the user sent you are in (.+) now, under the same names\.$/, (folder) => `The files and pictures you sent are in ${folder} now.`],
+  [/^Files from elsewhere lie here now:$/, () => "Files from elsewhere are here now:"],
+  [/^These stayed on (.+):$/, (from) => `These stayed on ${from}:`],
+  [/^The folders the user had added stayed on (.+?), and you can't reach them from here: (.+)\.$/, (from, folders) => `The folders you added stayed on ${from}: ${folders}.`],
+  [/^Its sessions moved with you, and the ids are the same\.$/, () => "Its sessions moved with it."],
+  [/^Those that came to (.+?) before you work in another copy of (.+): ProjectList names each one's folder\.$/, (to, folders) => `Those that came to ${to} before work in another copy of ${folders}.`],
+  [/^These did not\. They are still members, and you reach them as before:$/, () => "These sessions stayed where they were:"],
+];
+
+/** What the person is shown of what an agent is told after a move: where things lie now, and what stayed. */
+function movedForPerson(text: string): string | undefined {
+  // (What waited for the agent meanwhile stands below it, and its own note and its orders at the end.)
+  let told = text.split("\n\n[This waited for you:")[0]!.split("\nYour note to yourself:")[0]!.split("\nCheck quickly now")[0]!;
+  if (told.startsWith("[") && told.endsWith("]")) told = told.slice(1, -1);
+  // (A chat's is one line.)
+  if (told.startsWith("The user moved this chat from ")) told = told.replace(/ (?=Your folder is now |Your scratch folder is now |The folders the user had added stayed on )/g, "\n");
+  const out: string[] = [];
+  let listed = false;
+  for (const line of told.split("\n")) {
+    if (line.startsWith("- ")) { if (listed) out.push(line.replace(/^(- ".*") \([^()\s]+\) on (.+)$/, "$1 on $2")); continue; }
+    const shown = MOVED_LINES.map(([says, say]) => { const m = says.exec(line); return m === null ? undefined : say(...m.slice(1)); }).find((x) => x !== undefined);
+    listed = shown?.endsWith(":") === true;
+    if (shown !== undefined) out.push(shown);
+  }
+  return out.length === 0 ? undefined : out.join("\n");
+}
+
 /** Keep the agent's instructions in the log. Project the outcome even for sessions saved before this version. */
 function noticeForPerson(label: string, text: string): { label: string; text: string } {
   if (label === "Connected") {
@@ -440,10 +472,9 @@ function noticeForPerson(label: string, text: string): { label: string; text: st
       return { label: "Finish setup", text: `Open Settings › Plugins › ${setup[1]} in MOSS.${where ? ` Sign in on ${where[1]}.` : ""}` };
     }
   }
-  if (label.startsWith("Moved to ") && text.startsWith("This session moved from ")) {
-    const facts = text.split("\nYour note to yourself:")[0]!.split("\nCheck quickly now")[0]!;
-    const folder = facts.indexOf("\nIts folder is now ");
-    if (folder >= 0) return { label, text: facts.slice(folder + 1).replace("Your scratch folder", "The scratch folder").replace("the user sent you", "you sent") };
+  if (label.startsWith("Moved to ") && /^(?:This session moved from |\[The user moved this (?:chat|project) from )/.test(text)) {
+    const shown = movedForPerson(text);
+    if (shown !== undefined) return { label, text: shown };
   }
   return { label, text };
 }

@@ -680,6 +680,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const from = e.from as { kind?: string; pluginId?: string } | undefined;
         const label = str(e.label);
         const words = str(e.text) ?? "";
+        const outcome = from?.kind === "core" && label ? S.outcome(label, words) : undefined;
         const text = from?.kind === "core" && !label ? S.coreNote(words) : words;
         const ended = from?.kind === "core" && typeof e.taskId === "string" ? taskReports.get(e.taskId) : undefined;
         if (ended && !e.approval && ended.task.report === undefined) {
@@ -688,7 +689,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           break;
         }
         mark(add<NoteItem>({
-          id: `n${key}`, kind: "note", at, text: label ? `${label}: ${text}` : text,
+          id: `n${key}`, kind: "note", at, text: outcome ?? (label ? `${label}: ${text}` : text),
           ...(from?.kind === "plugin" && from.pluginId ? { from: { kind: "plugin" as const, id: from.pluginId, name: name("plugin", from.pluginId) } } : {}),
         }), seq, e);
         break;
