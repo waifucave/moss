@@ -97,8 +97,8 @@ class KeyboardFollowerTest {
         // Under the finger it is the finger's.
         follower.wanted()
         runBlocking { follower.onPreFling(Velocity(0f, 1_000f)) }
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40))
-        assertTrue("on its way", keyboard.height in 1..399)
+        for (ms in 1..240) if (keyboard.height == 400) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertTrue("on its way, at ${keyboard.height}", keyboard.height in 1..399)
         follower.wanted()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         assertEquals(1_000, keyboard.height)

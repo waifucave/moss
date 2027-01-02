@@ -20,10 +20,12 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * on. All in ms, on the clock the frames and the touches have.
  */
 class ChatWatch(private val activity: Activity) {
-    /** A swipe: the steps the list went under the finger and after the finger had left, and the longest time in it without a beat of the display. */
-    data class Swipe(val under: Int, val after: Int, val still: Long)
+    /** A swipe: the steps the list went under the finger and after the finger had left, and the longest time in it without a beat of the display. Of its lifting: how
+     *  late the window got it, and how long the list was then left alone. */
+    data class Swipe(val under: Int, val after: Int, val still: Long, val late: Long, val alone: Long)
 
-    private val touches = ConcurrentLinkedQueue<Pair<Int, Double>>()
+    /** What the window got, when, and how long after the finger had done it. */
+    private val touches = ConcurrentLinkedQueue<Triple<Int, Double, Long>>()
     /** What a frame took of the app's own thread (the touch, Compose, layout, and saying what is to be drawn), and all of it until it was shown. */
     private val frames = ConcurrentLinkedQueue<Pair<Double, Double>>()
     private val beats = ConcurrentLinkedQueue<Double>()
@@ -43,7 +45,7 @@ class ChatWatch(private val activity: Activity) {
             activity.window.addOnFrameMetricsAvailableListener(hears, hand)
             activity.window.callback = object : Window.Callback by before {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                    if (event.actionMasked != MotionEvent.ACTION_MOVE) touches += event.actionMasked to SystemClock.uptimeMillis().toDouble()
+                    if (event.actionMasked != MotionEvent.ACTION_MOVE) SystemClock.uptimeMillis().let { touches += Triple(event.actionMasked, it.toDouble(), it - event.eventTime) }
                     return before.dispatchTouchEvent(event)
                 }
             }
@@ -61,13 +63,14 @@ class ChatWatch(private val activity: Activity) {
         val all = touches.toList(); val downs = all.filter { it.first == MotionEvent.ACTION_DOWN }.map { it.second }; val heard = beats.toList()
         return downs.mapIndexedNotNull { i, down ->
             val next = downs.getOrNull(i + 1) ?: Double.MAX_VALUE
-            val up = all.firstOrNull { it.first == MotionEvent.ACTION_UP && it.second >= down && it.second < next }?.second ?: return@mapIndexedNotNull null
+            val lifted = all.firstOrNull { it.first == MotionEvent.ACTION_UP && it.second >= down && it.second < next } ?: return@mapIndexedNotNull null
+            val up = lifted.second
             val its = steps.filter { (_, to) -> to >= down && to < next }
             // (The frame that is under way as the finger leaves shows its last place still.)
             val (under, after) = its.partition { (_, to) -> to <= up + 17 }
             val end = maxOf(up, its.lastOrNull()?.second ?: up)
             val within = listOf(down) + heard.filter { it > down && it < end } + end
-            Swipe(under.size, after.size, within.zipWithNext { a, b -> b - a }.max().toLong())
+            Swipe(under.size, after.size, within.zipWithNext { a, b -> b - a }.max().toLong(), lifted.third, if (next == Double.MAX_VALUE) Long.MAX_VALUE else (next - up).toLong())
         }
     }
 
