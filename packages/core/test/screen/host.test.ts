@@ -17,12 +17,12 @@ afterEach(() => {
   for (const h of hosts.splice(0)) h.close();
 });
 
-function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number; log?: (line: string) => void } = {}) {
+function setup(o: { os?: "windows" | "linux"; tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number; log?: (line: string) => void } = {}) {
   const helper = new FakeHelper();
   const transport = new FakeTransport();
   const events: { device: string; event: Record<string, unknown> }[] = [];
   const host = new ScreenHost({
-    helper: { spawn: helper.spawn },
+    helper: o.os === undefined ? { spawn: helper.spawn } : { spawn: helper.spawn, os: o.os, desktop: async () => ({ type: "x11", env: {} }) },
     transport,
     tuning: { idleMs: 25, ...o.tuning },
     ...(o.now !== undefined ? { now: o.now } : {}),
@@ -1052,6 +1052,27 @@ describe("better video: what every viewer can decode, and nothing else", () => {
     s.host.stop({ device: B, stream: "sc_2" });
     expect(asked(s)).toEqual([ALL, undefined, ALL]);
     expect(s.events).toEqual([]);
+  });
+
+  for (const os of ["windows", "linux"] as const) test(`a ${os} computer is asked as before, and its video goes on whoever joins and leaves`, async () => {
+    const s = setup({ os });
+    await named(s, A, ALL);
+    await named(s, B);
+    s.helper.video(plain());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    s.host.stop({ device: B, stream: "sc_2" });
+    expect(s.helper.ops("start").map((o) => Object.keys(o))).toEqual([["op", "display", "maxKbps", "fps", "window"]]);
+    expect(said(s.transport.streams[0]!)).toEqual(["avc1.420034"]);
+  });
+
+  test("a preview asked for beside the running watch leaves its video as it is", async () => {
+    const s = setup();
+    const first = await named(s, A, ALL);
+    s.helper.video(hevc());
+    await flush();
+    expect(await s.host.watch({ device: A, display: 1, preview: true })).toEqual(first);
+    expect(asked(s)).toEqual([ALL]);
   });
 
   test("one joins that can show what runs: nothing is begun anew", async () => {

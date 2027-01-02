@@ -11,12 +11,31 @@ enum CodecRun {
 
     static func run(card: Card) {
         guard let exe = Bundle.main.executableURL else { row("run", "can't run: no executable path"); exit(2) }
-        Watchdog.start(runSeconds: 600)
+        Watchdog.start(runSeconds: 800)
         Watchdog.enter("start", seconds: 60)
-        let v: Viewer
-        do { v = try Viewer(card: card, helper: exe.deletingLastPathComponent().appendingPathComponent("moss-screen")) } catch { row("run", "can't run: \(error)"); exit(2) }
-        v.require("ready", phase: "start")
+        func helper() -> Viewer {
+            do {
+                let v = try Viewer(card: card, helper: exe.deletingLastPathComponent().appendingPathComponent("moss-screen"))
+                v.require("ready", phase: "start")
+                return v
+            } catch { row("run", "can't run: \(error)"); exit(2) }
+        }
         let display = Int(CGMainDisplayID())
+        // The first stream of a helper just begun, where the system makes its encoder ready: as a person meets it who opens a screen.
+        for (name, codecs) in [("baseline", []), ("hevc", ["hevc"]), ("baseline", []), ("hevc", ["hevc"])] as [(String, [String])] {
+            Watchdog.enter("fresh", seconds: 60)
+            let first = helper()
+            first.resetStream()
+            let asked = Clock.nowNs()
+            first.send(["op": "start", "display": display, "maxKbps": 6000, "fps": 60, "window": 8, "codecs": codecs])
+            let st = first.require("started", seconds: 30, phase: "start")
+            let end = Date().addingTimeInterval(10)
+            while Date() < end { first.lock.lock(); let n = first.pictureNs.count; first.lock.unlock(); if n > 0 { break }; usleep(1000) }
+            first.lock.lock(); let came = first.pictureNs.first; first.lock.unlock()
+            row("fresh_\(name)", "encoder \(st["encoderMs"] ?? "") ms, first picture after \(came.map { f(Double($0 - asked) / 1e6) } ?? "none") ms")
+            _ = first.finish()
+        }
+        let v = helper()
         func start(_ codecs: [String], _ more: [String: Any] = [:]) -> [String: Any] {
             var o: [String: Any] = ["op": "start", "display": display, "maxKbps": 6000, "fps": 60, "window": 8]
             if !codecs.isEmpty { o["codecs"] = codecs }
@@ -65,6 +84,16 @@ enum CodecRun {
             v.lock.lock(); let b1 = v.videoBytes; v.lock.unlock()
             must("\(name)_still_screen_sends_nothing", b1 - b0 < 40_000, "\(b1 - b0) bytes in 2 s, after \(b0)")
             keys("\(name)_still", 2, every: 300_000, within: 300)
+            // Then not a byte: every picture is as sharp as it gets, and none follows.
+            var quiet = -1.0
+            let from = Date()
+            while quiet < 0, Date().timeIntervalSince(from) < 20 {
+                v.lock.lock(); let a = v.videoBytes; v.lock.unlock()
+                usleep(2_000_000)
+                v.lock.lock(); let b = v.videoBytes; v.lock.unlock()
+                if a == b { quiet = Date().timeIntervalSince(from) - 2 }
+            }
+            must("\(name)_still_screen_goes_quiet", quiet >= 0, quiet < 0 ? "still sending after 20 s" : "nothing for 2 s, from \(f(quiet)) s on")
             stop()
 
             // The relay's size, rate and ceiling (packages/core/src/screen/host.ts), on a link that carries no more, everything moving.
@@ -79,20 +108,23 @@ enum CodecRun {
             v.lock.lock(); let c1 = v.videoBytes, p1 = v.pictureNs.count; v.lock.unlock()
             let secs = Date().timeIntervalSince(t0), kbps = Double(c1 - c0) * 8 / secs / 1000
             must("\(name)_relay_keeps_its_limits", ChildHarness.i(narrow, "width") <= 1280 && kbps <= 660 && p1 > p0, "\(ChildHarness.i(narrow, "width")) wide, \(f(kbps)) kbps, \(f(Double(p1 - p0) / secs)) pictures a second")
-            keys("\(name)_relay", 5, every: 700_000, within: 1500)
+            // (With a picture every 50 ms: some pictures, and the 100 ms that are at most between two tries. The next whole second would be too late.)
+            keys("\(name)_relay", 10, every: 700_000, within: 500)
+            row("\(name)_relay_keyframes_left_out_and_asked_again", "\(ChildHarness.i(v.freshStats(), "keysLeftOut"))")
             v.lock.lock(); v.linkKbps = 0; v.ackDelayMs = 0; v.lock.unlock()
             stop()
         }
 
         // How old a picture is, once more and one right after the other: what differs between two goes of the same video is the machine's.
-        for (name, codecs) in [("baseline", []), ("hevc", ["hevc"]), ("baseline", []), ("hevc", ["hevc"])] as [(String, [String])] {
+        for (name, codecs) in [("baseline", []), ("high", ["h264-high"]), ("hevc", ["hevc"]), ("baseline", []), ("high", ["h264-high"]), ("hevc", ["hevc"])] as [(String, [String])] {
             Watchdog.enter("again", seconds: 60)
             heavy(false)
             v.resetStream()
+            let begun = Clock.nowNs()
             _ = start(codecs)
             pictures(300, seconds: 30)
-            v.lock.lock(); let ms = v.g2g; v.lock.unlock()
-            row("again_\(name)_g2g_p50_ms", f(Stats.percentile(ms, 0.5)))
+            v.lock.lock(); let ms = v.g2g, coder = v.statsHistory.filter { $0.ns > begun }.compactMap { JSONWire.number($0.s["coderMs"]) }; v.lock.unlock()
+            row("again_\(name)", "encoder alone \(f(Stats.percentile(coder, 0.5))) ms a picture (each second's mean: \(coder.map(f).joined(separator: " "))), picture's age p50 \(f(Stats.percentile(ms, 0.5))) ms")
             stop()
         }
 
@@ -109,6 +141,14 @@ enum CodecRun {
         let gap = zip(times.dropFirst(), times).filter { $0.0 > asked }.map { Double($0.0 - $0.1) / 1e6 }.max() ?? -1
         must("going_over", said.count == 2 && said[0].hasPrefix("hevc") && said[1].hasPrefix("h264 avc1.42") && errors == 0, "\(said.joined(separator: ", then ")), errors \(errors)")
         must("going_over_goes_on", gap > 0 && gap < 1500 && (times.last ?? 0) > asked + 2_000_000_000, "no new picture for \(f(gap)) ms")
+        // And up again, when that one has left.
+        Watchdog.enter("going up", seconds: 60)
+        let up = Clock.nowNs()
+        _ = start(["hevc", "h264-high"])
+        usleep(3_000_000)
+        v.lock.lock(); let went = v.said, seen = v.pictureNs, bad = v.decoder?.errors ?? -1; v.lock.unlock()
+        let wait = zip(seen.dropFirst(), seen).filter { $0.0 > up }.map { Double($0.0 - $0.1) / 1e6 }.max() ?? -1
+        must("going_up", went.count == 3 && went[2].hasPrefix("hevc") && bad == 0 && wait > 0 && wait < 1500, "\(went.last ?? ""), no new picture for \(f(wait)) ms, errors \(bad)")
         stop()
         v.lock.lock(); let wrong = v.errors; v.lock.unlock()
         must("helper_says_no_error", wrong.isEmpty, wrong.first ?? "none")

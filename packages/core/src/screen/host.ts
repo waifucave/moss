@@ -787,6 +787,8 @@ export class ScreenHost {
     if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this environment yet (${none})`);
     const same = this.find(a.device, a.display), codecs = SCREEN_CODECS.filter((c) => a.codecs?.includes(c) === true);
     if (same !== undefined && same.live) {
+      // (A preview asks for pictures: it says nothing about the video that runs.)
+      if (a.preview === true) return answerOf(same);
       same.codecs = codecs;
       if (this.capture?.viewers.has(same) === true) this.suit(this.capture, `watch ${same.id} names other video now (${codecs.join(", ") || "H.264 Baseline alone"})`);
       return answerOf(same);
@@ -942,8 +944,9 @@ export class ScreenHost {
     return true;
   }
 
-  /** What every viewer of `cap` can decode beyond H.264 Baseline, the best first. */
+  /** What every viewer of `cap` can decode beyond H.264 Baseline, the best first. None for a Windows or Linux helper, which makes Baseline alone. */
   private shared(cap: Capture): ScreenCodec[] {
+    if ((this.opts.helper as { os?: "windows" | "linux" }).os !== undefined) return [];
     return SCREEN_CODECS.filter((c) => cap.viewers.size > 0 && [...cap.viewers].every((v) => v.codecs.includes(c)));
   }
 

@@ -109,7 +109,7 @@ jobs:
         timeout-minutes: 14
         run: native/screen/macos/.build/release/screen-harness all
       - name: H.264 High and HEVC through the helper
-        timeout-minutes: 11
+        timeout-minutes: 15
         run: native/screen/macos/.build/release/screen-harness codecs
 
   # MOSS's own windows that stay out of the pictures, and whose sound goes with them: the helper as a child, fixtures of the run's own (LeftOutRun.swift,

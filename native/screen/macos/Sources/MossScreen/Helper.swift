@@ -28,7 +28,9 @@ final class Helper: @unchecked Sendable {
     private var tsByIndex: [Int64: Int64] = [:]
     private var wantKey = false
     /// A picture that was to be a keyframe and that the encoder left out: it is asked for again until one has come, at once and then ever less often.
-    private var keyOwed = false, keyTries = 0, forced: Set<Int64> = []
+    private var keyOwed = false, keyTries = 0, forced: Set<Int64> = [], keysLeftOut = 0
+    /// What the encoder alone took since the last `stats`.
+    private var coderNs: UInt64 = 0
     /// The better videos that failed here: none is tried again by this process. And the encoder's errors in a row.
     private var failed: Set<VideoCodec> = [], encodeErrors = 0
     /// Stills mode (a link too narrow for video): JPEG pictures at a low rate in place of H.264.
@@ -251,7 +253,7 @@ final class Helper: @unchecked Sendable {
         stillsPlan = isStills ? StillsPlan(fps: rawFps, nowMs: nowMs()) : nil
         stillsQuality = max(0.05, min(1.0, JSONWire.number(m["quality"]) ?? 0.6))
         nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; waiting = false; configSent = false
-        keyOwed = false; keyTries = 0; forced = []; encodeErrors = 0
+        keyOwed = false; keyTries = 0; forced = []; encodeErrors = 0; keysLeftOut = 0; coderNs = 0
         width = w; height = h; sent = 0; bytesSent = 0; keyframes = 0; busy = 0
         startNs = Clock.nowNs()
         refiner = Refiner(pixels: w * h)
@@ -523,6 +525,7 @@ final class Helper: @unchecked Sendable {
         if forced.remove(index) != nil {
             // The bits for a keyframe gather with the time: the first try is the next picture's, and in between the pictures go on as they are.
             keyOwed = true
+            keysLeftOut += 1
             let after = min(0.1, pow(2, Double(min(keyTries, 8))) / Double(max(1, captureFps)))
             keyTries += 1
             let stream = startNs
@@ -547,6 +550,7 @@ final class Helper: @unchecked Sendable {
         encodeErrors = 0
         if f.keyframe { keyOwed = false; keyTries = 0 }
         encodedCount += 1
+        coderNs += f.doneNs &- f.submittedNs
         encodedMs += Double(Int64((Clock.nowNs() &- startNs) / 1000) - ts) / 1000
         p.onBytes(f.bytes.count, nowMs: nowMs())
         let act = p.onFrame(timestampUs: ts, key: f.keyframe, nowMs: nowMs())
@@ -639,7 +643,9 @@ final class Helper: @unchecked Sendable {
         if session.locked { e["locked"] = true }
         if !session.onScreen { e["away"] = true }
         if encodedCount > 0 { e["encodeMs"] = (encodedMs / Double(encodedCount) * 10).rounded() / 10 }
-        encodedCount = 0; encodedMs = 0
+        if encodedCount > 0 { e["coderMs"] = (Double(coderNs) / 1e5 / Double(encodedCount)).rounded() / 10 }
+        if keysLeftOut > 0 { e["keysLeftOut"] = keysLeftOut }
+        encodedCount = 0; encodedMs = 0; coderNs = 0
         lock.unlock()
         send(event: e.merging(heard) { $1 })
     }

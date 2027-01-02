@@ -47,8 +47,8 @@ export function browserDecoders(): Decoders {
 
 /**
  * What is asked of the system: the largest stream a display gives, in each of the videos a window may name (protocol `SCREEN_CODECS`).
- * HEVC isn't among them. The window shows it, but on GitHub's Mac its decoder held a picture longer than H.264 (25 and 30 ms against 24 and 7, run
- * 53312863764), and a picture must not come later. Where a real Mac shows that it doesn't, `["hevc", "hev1.1.6.L153.B0"]` goes in front.
+ * HEVC isn't among them. The window shows it, but that its pictures come no later isn't shown: on GitHub's Mac the window's decoder held one for 25 and
+ * 30 ms, H.264 for 24 and 7 (run 53312863764). Where a real Mac shows it, `["hevc", "hev1.1.6.L153.B0"]` goes in front.
  */
 const ASKED: readonly (readonly [ScreenCodec, string])[] = [["h264-high", "avc1.640034"]];
 let decodes: Promise<ScreenCodec[]> | undefined;
