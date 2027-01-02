@@ -136,6 +136,27 @@ final class LongConversationUITests: XCTestCase {
         }
     }
 
+    /// A page of earlier messages goes in above what is read, and only that is done: the rows in sight aren't taken down and drawn again for it, and the
+    /// conversation is drawn anew once. (Both were done, and a page took a good third longer.) The app presses by itself: a look at the screen costs it frames.
+    func testEarlierMessagesLeaveWhatIsReadAlone() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("pages-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let app = numbered(["-paged", "YES", "-earlierByItself", "3", "-pageTimesFile", file.path])
+        var pages: [String] = []
+        for _ in 0..<240 where pages.count < 3 {
+            Thread.sleep(forTimeInterval: 0.5)
+            pages = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        }
+        app.terminate()
+        XCTAssertEqual(pages.count, 3, "three pages came in: \(pages)")
+        for page in pages {
+            print("IW \(page)")
+            func number(_ after: String) -> Int { page.range(of: after).flatMap { Int(page[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
+            XCTAssertEqual(number("drawn again "), 0, "rows in sight were taken down: \(page)")
+            XCTAssertEqual(number("drawn anew "), 1, page)
+        }
+    }
+
     /// Scrolled back quickly through a long conversation, no empty space of a far row is ever in sight.
     func testNoEmptySpaceIsSeenWhileItScrollsBack() {
         for speed in [2_500, 6_000] {

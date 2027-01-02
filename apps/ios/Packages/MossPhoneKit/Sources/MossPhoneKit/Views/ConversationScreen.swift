@@ -206,7 +206,7 @@ public struct ConversationScreen: View {
             let had = model.zoomed(from: pressed).count
             while model.hasEarlier, model.zoomed(from: pressed).count == had {
                 let first = model.messages.first?.id
-                await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
+                await model.loadEarlier { goesInAbove() }
                 await FrameClock.presented()
                 keptPlace.settle()
                 if model.messages.first?.id == first { return }
@@ -225,6 +225,34 @@ public struct ConversationScreen: View {
         })
     }
 
+    /// Right before a page goes in above what is read: until it is drawn the view keeps its place, and the rows in sight stay.
+    private func goesInAbove() {
+        sight.keeps(true)
+        keptPlace.keep(in: edges.top.scrollView)
+        Task {
+            await FrameClock.presented()
+            keptPlace.settle()
+            sight.keeps(false)
+        }
+    }
+    /// The page before what is shown: it comes in above it, and what is read stays where it is.
+    private func showEarlier() async {
+        #if DEBUG
+        PageTimes.shared.asks()
+        #endif
+        await model.loadEarlier {
+            #if DEBUG
+            PageTimes.shared.arrives(sight)
+            #endif
+            goesInAbove()
+        }
+        await FrameClock.presented()
+        keptPlace.settle()
+        #if DEBUG
+        PageTimes.shared.stands(of: model.messages.count, sight)
+        #endif
+    }
+
     public var body: some View {
         let messages = model.messages
         let lastAnswer = model.kind == .codingSession ? messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
@@ -236,6 +264,9 @@ public struct ConversationScreen: View {
         // How far under the last thing drawn the bot's next stands: its bubble, its question, what it asks for.
         let last = blocks.last?.rows.last, next = topBot == nil ? ChatRhythm.extra(after: messages.last?.role, before: .bot) : ChatRhythm.extra(after: last, before: nil, seen: seenID)
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
+        #if DEBUG
+        let _ = PageTimes.shared.draws()
+        #endif
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
@@ -253,11 +284,7 @@ public struct ConversationScreen: View {
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if model.hasEarlier {
                         Button {
-                            Task {
-                                await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
-                                await FrameClock.presented()
-                                keptPlace.settle()
-                            }
+                            Task { await showEarlier() }
                         } label: {
                             // One small line, and 44 points for the finger: only its own free space above and below takes the press too.
                             Text("Show earlier messages").contentShape(.rect.inset(by: -15))
@@ -393,7 +420,7 @@ public struct ConversationScreen: View {
             .scrollEdgeEffectStyle(.soft, for: .top)
             }
           }
-            .modifier(ScrollByHook(by: scrollBy, sight: sight))
+            .modifier(ScrollByHook(by: scrollBy, sight: sight, figure: figure, showEarlier: showEarlier))
             // A tap anywhere on the conversation closes the open composer.
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
@@ -1515,11 +1542,13 @@ extension EnvironmentValues {
 private struct ScrollByHook: ViewModifier {
     let by: CGFloat?
     let sight: BlockSight
+    let figure: BotFigureModel?
+    let showEarlier: @MainActor () async -> Void
     @State private var position = ScrollPosition()
     @State private var offsetY: CGFloat = 0
     func body(content: Content) -> some View {
         #if DEBUG
-        moved(content).modifier(ReadsBack(sight: sight))
+        moved(content).modifier(ReadsBack(sight: sight, figure: figure)).modifier(EarlierByItself(show: showEarlier))
         #else
         moved(content)
         #endif

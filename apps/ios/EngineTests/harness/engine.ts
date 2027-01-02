@@ -362,6 +362,13 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       if (await set.exited !== 0) throw new Error("the simulator didn't take less motion");
       return true;
     }
+    // The app, started from this Mac with these launch arguments (it is ended first): XCTest's own start takes some seconds more, for ways to look at the screen.
+    case "openApp": {
+      const sim = process.env.SIM || "booted", app = "com.waifucave.moss.ios", run = (...args: string[]) => Bun.spawn(["xcrun", "simctl", ...args], { stdout: "ignore", stderr: "ignore" }).exited;
+      await run("terminate", sim, app);
+      if (await run("launch", sim, app, ...(cmd.args as string[])) !== 0) throw new Error("the simulator didn't start the app");
+      return true;
+    }
     case "longChat":
       return longChat.make(ok, String(cmd.name), Number(cmd.messages));
     case "programs":

@@ -84,6 +84,23 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(blocks.of([], whole: false), [])
     }
 
+    /// Whoever asks for a bubble's height hears when that one changes, and nothing of the others: an earlier page's rows are measured far from the end.
+    @MainActor func testOnlyAHeightThatWasAskedForIsHeardOf() {
+        let room = ChatRoom()
+        final class Heard: @unchecked Sendable { var times = 0 }
+        let heard = Heard()
+        room.measured("a", 10)
+        withObservationTracking { XCTAssertEqual(room.heights["a"], 10) } onChange: { heard.times += 1 }
+        room.measured("b", 20)
+        room.measured("a", 10)
+        XCTAssertEqual(heard.times, 0)
+        room.measured("a", 12)
+        XCTAssertEqual(heard.times, 1)
+        XCTAssertEqual(room.heights["a"], 12)
+        XCTAssertEqual(room.heights["b"], 20)
+        XCTAssertNil(room.heights["c"])
+    }
+
     /// Only the blocks near the screen are live; a far one keeps its exact height, and one that changed, or is scrolled to, is there.
     @MainActor func testBlocksFarFromTheScreenAreSpaceOfTheirOwnHeight() {
         func said(_ n: Int) -> [ChatMessage] { (0..<n).map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
@@ -130,6 +147,14 @@ final class MessageMotionTests: XCTestCase {
         sight.measured(after[1].id, .init(look: look(after[1]), height: 180))
         XCTAssertEqual(sight.least(for: after[1].id, look(after[1])), 400)
         sight.want(nil)
+        // While something goes in above, what is said of the screen waits: the blocks in sight stay, and it counts afterwards.
+        sight.shows(.init(above: 0, height: 800, width: 390))
+        let there = after.filter { sight.space(for: $0.id, look($0)) == nil }.map(\.id)
+        sight.keeps(true)
+        sight.shows(.init(above: 6000, height: 800, width: 390))
+        XCTAssertEqual(after.filter { sight.space(for: $0.id, look($0)) == nil }.map(\.id), there)
+        sight.keeps(false)
+        XCTAssertNotEqual(after.filter { sight.space(for: $0.id, look($0)) == nil }.map(\.id), there)
         // Another width: every height is another.
         sight.shows(.init(above: 0, height: 390, width: 800))
         XCTAssertTrue(after.allSatisfy { sight.space(for: $0.id, look($0)) == nil })
