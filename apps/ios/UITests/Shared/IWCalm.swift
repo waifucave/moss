@@ -91,11 +91,10 @@ final class IWCalm: XCTestCase {
 
     /// A page of earlier messages, sampled.
     func testEarlier() throws {
-        try XCTSkipIf(code)
         executionTimeAllowance = 600
         for n in 1...2 {
             let pages = FileManager.default.temporaryDirectory.appendingPathComponent("pages-\(UUID().uuidString)").path
-            let file = start("earlier\(n)", ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES", "-paged", "YES", "-earlierByItself", "3", "-pageTimesFile", pages])
+            let file = start("earlier\(n)", (code ? ["-screen", "session", "-open", "c1"] : ["-screen", "conversation", "-open", "alpha"]) + ["-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES", "-paged", "YES", "-earlierByItself", "3", "-pageTimesFile", pages])
             for _ in 0..<80 where lines(pages).count < 3 { Thread.sleep(forTimeInterval: 1) }
             Thread.sleep(forTimeInterval: 4)
             app.terminate()

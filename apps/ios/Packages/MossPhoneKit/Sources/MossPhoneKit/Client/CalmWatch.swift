@@ -30,11 +30,13 @@ final class CalmWatch: NSObject, @unchecked Sendable {
     static func note(_ words: String) { if file != nil { shared.notes.withLock { $0.append(words) } } }
     fileprivate func count(_ part: WritableKeyPath<Tally, [String: Int]>, _ key: String) { tally.withLockUnchecked { $0[keyPath: part][key, default: 0] += 1 } }
 
+    fileprivate func works(_ window: UIWindow?) { if let tag = window?.tag { windows.withLock { $0[tag, default: 0] += 1 } } }
+
     @MainActor func start() {
         guard let file = Self.file, timer == nil else { return }
         FileManager.default.createFile(atPath: file, contents: nil)
         lines = FileHandle(forWritingAtPath: file)
-        Self.listens()
+        if !hears { hears = true; Self.listens() }
         observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, 0) { [weak self] _, _ in self?.tally.withLock { $0.turns += 1 } }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         began = Self.now; used = Self.processor()
@@ -45,6 +47,16 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         t.resume()
         timer = t
     }
+
+    /// What the windows did in this time, by the window's `tag`: how often something in it was laid out or set anew. Nothing, where its page rests.
+    @MainActor static func work(in time: Duration) async -> [Int: Int] {
+        if !shared.hears { shared.hears = true; listens() }
+        shared.windows.withLock { $0 = [:] }
+        try? await Task.sleep(for: time)
+        return shared.windows.withLock { $0 }
+    }
+    @MainActor private var hears = false
+    fileprivate let windows = OSAllocatedUnfairLock(initialState: [Int: Int]())
 
     private func says() {
         let now = Self.now, cpu = Self.processor()
@@ -128,8 +140,8 @@ final class CalmWatch: NSObject, @unchecked Sendable {
 private func kind(_ o: Any?) -> String { o.map { String(String(describing: type(of: $0)).prefix(44)) } ?? "none" }
 
 private extension UIView {
-    @objc func calm_layoutSublayers(of layer: CALayer) { CalmWatch.shared.count(\.layouts, kind(self)); calm_layoutSublayers(of: layer) }
-    @objc func calm_action(for layer: CALayer, forKey event: String) -> (any CAAction)? { CalmWatch.shared.count(\.changes, "\(kind(self)).\(event)"); return calm_action(for: layer, forKey: event) }
+    @objc func calm_layoutSublayers(of layer: CALayer) { CalmWatch.shared.count(\.layouts, kind(self)); CalmWatch.shared.works(window); calm_layoutSublayers(of: layer) }
+    @objc func calm_action(for layer: CALayer, forKey event: String) -> (any CAAction)? { CalmWatch.shared.count(\.changes, "\(kind(self)).\(event)"); CalmWatch.shared.works(window); return calm_action(for: layer, forKey: event) }
 }
 private extension CALayer {
     @objc func calm_setNeedsDisplay() { CalmWatch.shared.count(\.asks, kind((delegate as Any?) ?? self)); calm_setNeedsDisplay() }

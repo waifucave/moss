@@ -1,0 +1,70 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import MossPhoneKit
+
+/// A page that nobody touches stands still: nothing of it is laid out or set anew. Counted, for each size of the letters, on a phone whose points are three
+/// pixels and on the smallest one, whose are two: what a view measures is another by a part of a pixel from another place, and two views that go by each other's
+/// size can push each other to and fro without an end.
+@Suite(.serialized) @MainActor struct RestingPagesTests {
+    private struct Phone { let name: String, size: CGSize, scale: CGFloat, bars: UIEdgeInsets }
+    private static let phones = [Phone(name: "iPhone 17", size: CGSize(width: 402, height: 874), scale: 3, bars: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)),
+                                 Phone(name: "the smallest", size: CGSize(width: 375, height: 667), scale: 2, bars: UIEdgeInsets(top: 20, left: 0, bottom: 0, right: 0))]
+
+    /// Each of `pages` in a window of its own, and what each did in a second once it had stood for a while.
+    private func work(_ pages: [(String, AnyView)], on phone: Phone) async throws -> [(String, Int)] {
+        var windows: [UIWindow] = []
+        defer { for w in windows { w.isHidden = true; w.rootViewController = nil } }
+        for (n, page) in pages.enumerated() {
+            let host = UIHostingController(rootView: page.1), window = UIWindow(frame: CGRect(origin: .zero, size: phone.size))
+            host.additionalSafeAreaInsets = phone.bars
+            host.traitOverrides.displayScale = phone.scale
+            window.tag = n + 1
+            window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+            windows.append(window)
+        }
+        try await Task.sleep(for: .seconds(4))
+        let did = await CalmWatch.work(in: .seconds(1))
+        return pages.enumerated().map { ($1.0, did[$0 + 1] ?? 0) }
+    }
+
+    /// Two views that go by each other's size, a part of a pixel apart: what the count says of a page that never rests.
+    private struct ToAndFro: View {
+        @State private var height: CGFloat = 50
+        var body: some View {
+            Color.clear.frame(height: height).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 > 50.1 ? 50 : 50.4 }
+        }
+    }
+    @Test func aPageThatIsPushedToAndFroIsSeen() async throws {
+        let did = try await work([("still", AnyView(Text(verbatim: "Still"))), ("to and fro", AnyView(ToAndFro()))], on: Self.phones[0])
+        print("IW RESTING \(did)")
+        #expect(did[0].1 == 0)
+        #expect(did[1].1 > 20)
+    }
+
+    private func conversation(_ scenario: FakeEngineClient.Scenario, _ id: String, code: Bool, draft: String = "") async throws -> (ConversationModel, CardsModel) {
+        let client = FakeEngineClient(scenario: scenario)
+        let source: ConversationModel.Source = code ? .session(try #require(SampleData.sessions.first { $0.id == id })) : .bot(try #require(SampleData.bots.first { $0.id == id }))
+        let model = ConversationModel(source: source, client: client), cards = CardsModel(client: client, app: code ? .code : .moss, now: { SampleData.now }, settleWait: .zero)
+        await model.load(); await model.loadComposer(); await cards.load()
+        if !draft.isEmpty { model.draft = draft }
+        return (model, cards)
+    }
+    private static let pages: [(String, FakeEngineClient.Scenario, String, Bool, String)] = [
+        ("a chat", .quiet, "alpha", false, ""), ("a chat, written in", .quiet, "ember", false, "A short note\nof two lines"), ("a bot's question", .everything, "luna", false, ""),
+        ("a bot's card", .pictureCard, "alpha", false, ""), ("a tall card", .tallCardChat, "alpha", false, ""), ("a secret", .privateEntry, "alpha", false, ""),
+        ("a session", .quiet, "c2", true, ""), ("a session, written in", .quiet, "c2", true, "A short note\nof two lines"), ("a plan", .codePlan, "c1", true, ""),
+        ("a session's question", .everything, "c2", true, ""), ("how things stand", .closingCard, "c1", true, ""), ("a session's card", .everything, "c1", true, ""),
+    ]
+    @Test(arguments: 0..<12, [0, 1]) func everySizeOfTheLettersRests(page: Int, phone: Int) async throws {
+        let (name, scenario, id, code, draft) = Self.pages[page], phone = Self.phones[phone]
+        var all: [(String, AnyView)] = []
+        for letters in DynamicTypeSize.allCases {
+            let (model, cards) = try await conversation(scenario, id, code: code, draft: draft)
+            all.append(("\(letters)", AnyView(ConversationScreen(model: model, cards: cards).environment(\.dynamicTypeSize, letters)
+                .environment(\.pageBounds, CGRect(x: 0, y: phone.bars.top, width: phone.size.width, height: phone.size.height - phone.bars.top - phone.bars.bottom)))))
+        }
+        let did = try await work(all, on: phone)
+        print("IW RESTING \(name) on \(phone.name): \(did.map { "\($0.0) \($0.1)" }.joined(separator: ", "))")
+    }
+}
