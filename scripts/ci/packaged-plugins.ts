@@ -123,8 +123,12 @@ async function plugins(): Promise<void> {
     const { session } = await until("a session", 90_000, () => c.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work`, model: MODEL }, 60_000).catch(() => undefined));
     const from = fake.requests.length;
     await c.request("session.send", { id: session, message: { text: `ACCEPTANCE-CALL add_note ${JSON.stringify({ text: "the packaged engine wrote this" })}`, clientMessageId: randomUUID() } }, 30_000);
-    const result = await until("the tool's answer", 120_000, () => fake.requests.slice(from).find((r) => r.toolResult !== undefined)?.toolResult);
-    if (result.isError || !result.text.includes("Noted: the packaged engine wrote this")) throw new Error(`it answered ${JSON.stringify(result.text.slice(0, 300))}`);
+    // (The tool is one that is loaded when it is asked for: that answer comes first.)
+    const results = () => fake.requests.slice(from).flatMap((r) => (r.toolResult === undefined ? [] : [r.toolResult]));
+    const result = await until("the tool's answer", 90_000, () => results().find((r) => r.text.includes("Noted: the packaged engine wrote this")))
+      .catch((err: unknown) => { throw new Error(`${(err as Error).message}; the turn's answers: ${JSON.stringify(results().map((r) => r.text.slice(0, 200)))}`); });
+    if (result.isError) throw new Error(`it answered as an error: ${result.text.slice(0, 200)}`);
+    if (!(store().notes ?? []).some((n) => n.text === "the packaged engine wrote this")) throw new Error("the note isn't in the plugin's store");
     return JSON.stringify(result.text.slice(0, 120));
   });
 
@@ -165,6 +169,8 @@ async function update(name: string, bundle: string, env: Record<string, string>,
   try {
     const said = await over(e, c);
     const ms = performance.now() - at;
+    on = false;
+    await asking;
     return `${said}; it took ${(ms / 1000).toFixed(1)} s, the engine answered ${answered} questions meanwhile, the slowest after ${Math.round(longest)} ms; ${holds(e)}`;
   } finally {
     on = false;
