@@ -208,6 +208,7 @@ class KeyboardPullTest {
                 Log.i("KeyboardPull", "MISSED ${missed.last()}; the system: $told")
             }
             val top = height * .18f
+            val conversation = "a tap on the conversation"
             val ways = linkedMapOf<String, () -> Unit>(
                 "a slow pull all the way" to { finger(top, height * .93f, millis = 600) },
                 "a flick" to { finger(top, top + height * .2f, millis = 60) },
@@ -215,31 +216,34 @@ class KeyboardPullTest {
                 "a flick of a moment" to { finger(top, top + height * .12f, millis = 24) },
                 "a shorter pull" to { finger(top, top + height * .3f, millis = 300) },
                 "down, up a little and down" to { finger(top, height * .7f, height * .6f, height * .8f, millis = 700) },
-                "a tap on the conversation" to { tap(6f, top) })
-            var low = high
+                conversation to { tap(6f, top) })
+            // Where the box rests with the focus, which a pull leaves it, and without, as after a tap on the conversation: MOSS Code's is higher with it.
+            var low = high; var freed = high
             repeat(3) { for ((way, does) in ways) {
                 does()
                 val lifted = SystemClock.uptimeMillis()
                 while (now().height > 0 && SystemClock.uptimeMillis() - lifted < 15_000) SystemClock.sleep(8)
                 Log.i("KeyboardPull", "$way: the keyboard is down ${SystemClock.uptimeMillis() - lifted} ms after the finger left")
                 val (_, box) = rests(way) { !it.up && it.height == 0 }
-                if (way != "a tap on the conversation") low = box
+                if (way == conversation) freed = box else low = box
                 tap(box.exactCenterX(), box.exactCenterY())
                 comesUp("a tap on the box after $way")
             } }
             // While it is still going, and just as it has gone: the box is tapped where it stands then.
             var going = 0; var taken = 0
             fun centre(at: Keyboard.At) = minOf(high.exactCenterY() + full.height - at.height, low.exactCenterY())
-            for (wait in 0L..450L step 50) for (way in listOf("a flick", "a shorter pull", "a tap on the conversation")) {
+            for (wait in 0L..450L step 50) for (way in listOf("a flick", "a shorter pull", conversation)) {
                 ways.getValue(way)()
                 SystemClock.sleep(wait)
                 keyboard.touched.clear()
                 val aimed = now()
-                tap(high.exactCenterX(), centre(aimed))
+                // (After a tap on the conversation the box takes its other shape on the way, so it is judged once the keyboard has gone.)
+                fun boxAt(at: Keyboard.At) = if (way != conversation) centre(at) else if (at.height == 0) freed.exactCenterY() else Float.NaN
+                tap(high.exactCenterX(), if (way == conversation) freed.exactCenterY() else centre(aimed))
                 SystemClock.sleep(150)
                 val came = keyboard.touched.firstOrNull()
                 val said = "a tap on the box $wait ms after $way, the keyboard at ${aimed.height} as it was aimed"
-                if (came != null && abs(came.first.y - centre(came.second)) < high.height() / 2) { going++; comesUp("$said and at ${came.second.height} as it came") }
+                if (came != null && abs(came.first.y - boxAt(came.second)) < high.height() / 2) { going++; comesUp("$said and at ${came.second.height} as it came") }
                 // (A keyboard on its way out still takes what falls where it stood: that is Android's, in every app. And the box may have moved on from under the finger.)
                 else {
                     taken++; Log.i("KeyboardPull", "$said: ${if (came == null) "the leaving keyboard took it" else "the box had moved on"}")
