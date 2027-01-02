@@ -61,6 +61,42 @@ final class RailOrderUITests: XCTestCase {
         XCTAssertTrue(app.buttons["rail-settings"].waitForNonExistence(timeout: 10))
     }
 
+    /// The menu of a bot that is held in the side panel, the first of its launch too, rests while it stands open; choosing in it works, and once it is gone the
+    /// panel's bots are picked again and its next menu opens.
+    func testAHeldBotsMenuRestsWhileItIsOpen() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("calm-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        app.launchArguments = ["-screen", "home", "-rail", "-stillMotion", "-calmWatch", file.path]
+        app.launch()
+        let bot = app.buttons["rail-bot-alpha"].firstMatch, pin = app.buttons["rail-pin-alpha"].firstMatch
+        XCTAssertTrue(bot.waitForExistence(timeout: 40))
+        XCTAssertFalse(String(describing: bot.value).contains(", pinned"))
+        let began = Date()
+        bot.press(forDuration: 0.8)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 45, "it never rested while the menu was open")
+        Thread.sleep(forTimeInterval: 8)
+        let said = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").suffix(3)
+        print("IW REST menu of a held bot: " + said.map { String($0.prefix(110)) }.joined(separator: " | "))
+        XCTAssertTrue(pin.exists, "the menu is open")
+        XCTAssertEqual(said.count, 3)
+        for second in said { XCTAssertTrue(second.contains(" open=0"), String(second.prefix(300))) }
+        XCTAssertEqual(["rail-look-alpha", "rail-settings-alpha", "rail-pin-alpha"].map { app.buttons[$0].firstMatch.label }, ["Customize", "Bot settings", "Pin"])
+        // Beside it, and it is gone: nothing was chosen.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(pin.waitForNonExistence(timeout: 15))
+        bot.press(forDuration: 0.8)
+        XCTAssertTrue(pin.waitForExistence(timeout: 15), "it opens a second time")
+        pin.tap()
+        XCTAssertTrue(pin.waitForNonExistence(timeout: 15))
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS ', pinned'"), object: bot)], timeout: 15), .completed, "it was pinned: \(String(describing: bot.value))")
+        XCTAssertTrue(app.buttons["rail-settings"].exists, "the panel is still open")
+        // With no menu there a press picks a bot.
+        bot.tap()
+        XCTAssertTrue(app.buttons["rail-settings"].waitForNonExistence(timeout: 15), "a bot is picked")
+        app.terminate()
+    }
+
     /// What `Scripts/pictures.sh` films (`rail-order`): the panel opens, its bots live, one is moved, one is held.
     func testFilm() throws {
         let flag = FileManager.default.temporaryDirectory.appendingPathComponent("moss-rail-order")
