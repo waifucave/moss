@@ -64,6 +64,7 @@ import { withSettingHosts } from "../runtime-sdk/model-plugins/setting-hosts";
 import { declaredDownloadNames, downloadsApi, hostProgramsPicksViaFiles, hostRunsPrograms, PluginDownloads, programDownloadFolders } from "../plugin-downloads";
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
+import { beginConnect, connectStep, endConnect } from "./connect-probe";
 import { hostProcessLaunch, spawnHostProcess, type HostProcessLaunch } from "./launch";
 import { START_RANK, type StartLine } from "./start-line";
 import type { RpcPeer } from "./link";
@@ -556,6 +557,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     // there (`handedFile`).
     const tmp = pluginTempFolder(o.home, key);
     mkdirSync(tmp, { recursive: true, mode: 0o700 });
+    connectStep("mkdir tmp");
     const l: HostProcessLaunch = { ...l0, env: { ...l0.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp } };
     if (o.fence === false || !pluginFenceAvailable()) return l;
     const tree = top === "moss" ? join(stagedBundledDir(o.home), "moss") : o.registry.get(top)?.folder;
@@ -563,11 +565,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     // Its data folder: the tree's, or for a process of one plugin's own, that plugin's alone.
     const data = pluginPath(join(o.home, "plugin-data"), dataOf);
     mkdirSync(data, { recursive: true, mode: 0o700 });
+    connectStep("mkdir data");
     // The network: its tree's proxy; a wrapper with the grant on its install record, any host (the same fact the
     // stdio servers' and hooks' guard reads, `wrapperOpensNetwork`).
     // A host process may hold a child's code too: open only for a tree that is the top plugin alone.
     const open = top !== "moss" && !o.registry.list().some((r) => r.id !== top && topPluginIdOf(r.id) === top) && wrapperOpensNetwork(o.registry, top);
+    connectStep("network of the tree");
     const proxy = open ? undefined : proxyFor(top);
+    connectStep("proxy");
     const network: PluginFenceInput["network"] = open ? "open" : proxy !== undefined ? { proxyPort: proxy.port } : "none";
     // A host of its own that runs programs (the coordinator's ruling): what its stdio servers get (`toolFence`), any
     // program and forks, the package managers' installs read-only, within the same walls: its tree, its data and temp
@@ -580,6 +585,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     const outsideReads = key.startsWith("own:") ? outsideReadsNow(dataOf) : [];
     const outsideWrites = key.startsWith("own:") ? outsideWritesNow(dataOf) : [];
     const helperReads = helper !== undefined ? [helper.data] : [];
+    connectStep("outside");
     const fence = hostProcessFence({
       mossHome: o.home, userHome, tree, tmp, data, key, reads: l.reads ?? [], outsideReads, ...(outsideWrites.length > 0 ? { outsideWrites } : {}), helperReads, ...(helper !== undefined ? { helperSocket: helper.socket } : {}),
       network, execBun: l.cmd[0]!, ...(programs !== undefined ? { programs, downloadReads: key.startsWith("own:") ? downloadReadsNow(dataOf) : [] } : {}),
@@ -589,7 +595,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     // Through the spawn trampoline, keeping its link (descriptor 3): its own TCC-responsible process (the controller's
     // ruling after #345). A launch that names no run files (a test's) is fenced without it.
     if (l.files === undefined) return { ...l, cmd: fencedCommand(l.cmd, fence), env };
+    connectStep("fence input");
     const spawned = fencedSpawn({ cmd: l.cmd, env, fence, files: l.files, fds: [0, 1, 2, 3] });
+    connectStep("profile: the rest");
     return { ...l, cmd: spawned.cmd, env: spawned.env, ...(spawned.cwd !== undefined ? { cwd: spawned.cwd } : {}) };
   };
   let closed = false;
@@ -616,6 +624,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     computer: o.computer,
     record: (id) => hostedRecordOf(o.registry, o.home, id, o.bundledDigests, currentPlatform(), thisDevice()),
     async connect(process: HostProcess, pluginId: string): Promise<RpcPeer> {
+      beginConnect();
       if (closed) throw new ContractError("cancelled", "the plugin host is closing");
       if (process === "own" && o.registry.get(pluginId)?.manifest?.host?.runtime === "node") {
         throw new ContractError("refused", `${pluginId} runs on Node, whose plugin processes this MOSS doesn't start yet`);
@@ -635,6 +644,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
         const stale = staleOwn(pluginId);
         if (stale !== undefined) endOwn(stale)();
       }
+      connectStep("record and stale");
       const live = processes.get(key);
       if (live !== undefined && !live.peer.closed) return live.peer;
       // The moss process holds many plugins: none of them runs native code there (B3, its guard's flag).
@@ -647,6 +657,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       const helper = process === "own" ? helpers.access(pluginId) : undefined;
       const withHelper = helper === undefined ? forKey : { ...forKey, env: { ...forKey.env, MOSS_HELPER_SOCKET: helper.socket, MOSS_HELPER_DATA: helper.data } };
       const lease = helper?.acquire();
+      connectStep("programs and helper");
       let started: ReturnType<typeof spawnHostProcess>;
       try {
         const fenced = fencedLaunch(withHelper, key, process === "moss" ? "moss" : top, process === "own" ? pluginId : top, programs, helper);
@@ -655,6 +666,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
         lease?.release();
         throw err;
       }
+      connectStep("link");
+      log(endConnect(key));
       processes.set(key, started);
       log(`[plugin-host] ${key} runs in process ${started.pid ?? "?"}, started for ${pluginId}`);
       if (process === "own") startedFence.set(key, { key: fenceKey(programs, pluginId), programs });

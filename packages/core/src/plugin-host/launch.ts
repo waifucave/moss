@@ -14,6 +14,7 @@ import { WindowsPipePeers } from "../platform/caller-probe";
 import { currentUserSid, lockPipeDacl } from "../platform/win-pipe";
 import { fdLink, LINK_LINE_MAX, linesOf, socketLink, streamPeer, type RpcPeer } from "./link";
 import { blocking } from "../loop-watch";
+import { connectStep } from "./connect-probe";
 import { startBeside } from "../fence/win-profile";
 
 export { writeHostBundles } from "./bundles";
@@ -87,12 +88,14 @@ export interface SpawnedHost { peer: RpcPeer; readonly pid: number | undefined; 
 export function spawnHostProcess(o: HostProcessLaunch & { graceMs?: number }): SpawnedHost {
   // Last thing before the start: the files it runs from hold what MOSS wrote (a plugin can write the run folder).
   checkRunFiles(o.checks ?? [], "the plugin host");
+  connectStep("check files");
   if (process.platform === "win32") return spawnOnWindows(o);
   const env = o.env === undefined ? undefined : { ...o.env };
   if (env !== undefined) delete env.MOSS_HOST_LINK; // never an inherited one
   // Through Bun.spawn: a node:child_process spawn with a descriptor past 2 is refused in Bun code (lane C's S7 finding,
   // `test/platform/child-process-stdio.test.ts`). `detached` makes the child its group's leader.
   const child = Bun.spawn([...o.cmd], { env, stdio: ["ignore", "pipe", "pipe", "pipe"], windowsHide: true, ...(o.cwd !== undefined ? { cwd: o.cwd } : {}), detached: true });
+  connectStep("spawn");
   const pid = child.pid;
   noteSpawned(pid, child.exited); // C-M1: a plugin host process is never the user to the caller check
   // The daemon's end: a line past LINK_LINE_MAX from the process ends the link (its plugins crash), never buffered on.
@@ -175,12 +178,14 @@ function spawnOnWindows(o: HostProcessLaunch & { graceMs?: number }): SpawnedHos
     drain(s) { if (s === main) link.drain(); },
     close(s) { peers.closed(s); unnamed = unnamed?.filter((x) => x.socket !== s); if (s === main) link.end(); }, error(s) { if (s === main) link.end(); },
   } });
+  connectStep("listen");
   const sid = currentUserSid();
   if (sid === null || lockPipeDacl(name, sid) === 0) {
     pipe.stop(true);
     throw new Error("the plugin host's link could not be made owner-only");
   }
   peers.lockedDown();
+  connectStep("lock the pipe");
   const peer = hostPeer(link);
   const begun = Promise.withResolvers<void>();
   begun.promise.catch(() => undefined); // whoever asks hears it

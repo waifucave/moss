@@ -45,6 +45,7 @@
 // whatever else allows them.
 //
 // Linux and Windows: not fenced yet (Linux under bubblewrap comes next; Windows waits, the owner's priority).
+import { connectStep } from "../plugin-host/connect-probe";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -409,7 +410,9 @@ export function pluginFenceProfile(i: PluginFenceInput): string {
   const projects = i.projects ?? [];
   const read = [...i.read, ...(i.execs ?? []), ...(i.tools ? TOOL_READ_DIRS.map((d) => join(user, d)) : []), ...projects, ...(i.picked ?? [])];
   const write = [...i.write, ...(i.projectWrite ? projects : [])];
+  connectStep("profile: read and write lists");
   const closed = [user, i.mossHome, ...darwinUserFolders()];
+  connectStep("profile: user folders (getconf)");
   const lines = [
     "(version 1)",
     "(allow default)",
@@ -459,12 +462,15 @@ export function pluginFenceProfile(i: PluginFenceInput): string {
   ];
   // Last, for every fenced process: no write where a write runs later, nor anywhere the fence keeps from bots, in both
   // spellings, and in a project folder not the folders that hold one either (#352's review).
+  connectStep("profile: lines");
   const places = persistencePlaces(user, i.mossHome);
+  connectStep("profile: persistence places");
   if (places.length > 0) {
     lines.push(`(deny file-write* ${subpaths(places)})`);
     const held = holdersWithin(places, projects);
     if (held.length > 0) lines.push(`(deny file-write* ${held.map((h) => `(literal "${sbpl(h)}")`).join(" ")})`);
   }
+  connectStep("profile: places resolved");
   if (i.exec === "plugin") {
     const own = i.read[0];
     lines.push("(deny process-exec*)");
@@ -478,7 +484,9 @@ export function pluginFenceProfile(i: PluginFenceInput): string {
   lines.push(`(deny process-exec ${LAUNCH_SERVICES_DENIES.exec.map((p) => `(literal "${sbpl(p)}")`).join(" ")})`);
   // The person's read rules, last: nothing a plugin was given (its folders, a picked file, a project) opens a place they ruled out.
   let person: readonly string[] = [];
+  connectStep("profile: last lines");
   try { person = readDenyProvider?.() ?? []; } catch { person = []; }
+  connectStep("profile: person rules");
   const ruled = [...new Set([...(i.denyRead ?? []), ...person])].filter((d) => d !== "");
   if (ruled.length > 0) lines.push(`(deny file-read* ${ruled.map(filterOf).join(" ")})`);
   return `${lines.join("\n")}\n`;
