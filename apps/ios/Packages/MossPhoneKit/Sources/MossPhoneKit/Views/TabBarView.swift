@@ -81,12 +81,11 @@ struct ShardCreator: View {
     }
 
     private var hero: some View {
-        let still = reduce || Motion.stillForTests
+        let still = reduce || Motion.stillForTests, paused = still || phase != .active
         return VStack(spacing: 10) {
-            TimelineView(.animation(minimumInterval: mood == .idle || mood == .asleep ? 0.25 : 1.0 / 30,
-                                    paused: still || phase != .active)) { tick in
-                ShardFrame(size: 116, time: still ? nil : max(0, tick.date.timeIntervalSince(started)), previewMood: mood)
-                    .environment(\.personalShard, draft)
+            Group {
+                if mood == .idle || mood == .asleep { TimelineView(FewPictures(every: 0.25, paused: paused)) { hero(at: $0.date, still: still) } }
+                else { TimelineView(.animation(minimumInterval: 1.0 / 30, paused: paused)) { hero(at: $0.date, still: still) } }
             }
             .frame(height: 146)
             .accessibilityElement(children: .ignore)
@@ -99,6 +98,10 @@ struct ShardCreator: View {
             .pickerStyle(.menu)
             .accessibilityIdentifier("shard-mood")
         }.frame(maxWidth: .infinity)
+    }
+
+    private func hero(at now: Date, still: Bool) -> some View {
+        ShardFrame(size: 116, time: still ? nil : max(0, now.timeIntervalSince(started)), previewMood: mood).environment(\.personalShard, draft)
     }
 
     private var shuffleRow: some View {

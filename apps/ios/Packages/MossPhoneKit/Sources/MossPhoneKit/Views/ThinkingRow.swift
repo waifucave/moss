@@ -99,9 +99,15 @@ private struct Breathing: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
         if on {
-            TimelineView(.animation) { tl in
-                let t = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
-                content.opacity(0.55 + 0.45 * (0.5 + 0.5 * cos(t * 2 * .pi)))
+            MovesWhileSeen { seen in
+                // (As many pictures as the dots: from one to the next its ink changes by two hundredths at most.)
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !seen)) { tl in
+                    let t = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
+                    #if DEBUG
+                    let _ = CalmWatch.drew("title")
+                    #endif
+                    content.opacity(0.55 + 0.45 * (0.5 + 0.5 * cos(t * 2 * .pi)))
+                }
             }
         } else {
             content

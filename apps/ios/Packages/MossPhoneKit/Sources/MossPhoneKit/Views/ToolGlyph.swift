@@ -128,12 +128,17 @@ struct LiveToolGlyph: View {
 
     var body: some View {
         if let layers, !reduce, !Motion.stillForTests, phase == .active {
-            TimelineView(.animation(minimumInterval: icon == .terminal ? 1.0 / 60 : 1.0 / 30)) { tick in
-                let terminal = icon == .terminal
-                let elapsed = terminal ? tick.date.timeIntervalSince(entered) : tick.date.timeIntervalSinceReferenceDate
-                let duration = terminal ? MossToolData.terminalDuration : MossToolData.pointerDuration
-                let ms = (max(0, elapsed) * 1000).truncatingRemainder(dividingBy: Double(duration))
-                layers.mark(side: side, at: ms)
+            MovesWhileSeen { seen in
+                TimelineView(.animation(minimumInterval: icon == .terminal ? 1.0 / 60 : 1.0 / 30, paused: !seen)) { tick in
+                    let terminal = icon == .terminal
+                    let elapsed = terminal ? tick.date.timeIntervalSince(entered) : tick.date.timeIntervalSinceReferenceDate
+                    let duration = terminal ? MossToolData.terminalDuration : MossToolData.pointerDuration
+                    let ms = (max(0, elapsed) * 1000).truncatingRemainder(dividingBy: Double(duration))
+                    #if DEBUG
+                    let _ = CalmWatch.drew("tool")
+                    #endif
+                    layers.mark(side: side, at: ms)
+                }
             }
             .onAppear { entered = Date() }
             .onChange(of: icon) { _, _ in entered = Date() }

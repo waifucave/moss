@@ -843,14 +843,19 @@ struct ThinkingDots: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var still: Bool { reduceMotion || Motion.stillForTests }
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            HStack(spacing: size * 0.6) {
-                ForEach(0..<3, id: \.self) { i in
-                    let up = still ? 0 : max(0, sin((t * 1.3 - Double(i) * 0.16) * 2 * .pi))
-                    Circle().fill(colour.map { $0.opacity(still ? 1 : 0.4 + 0.6 * up) } ?? Color.primary.opacity(0.4 + 0.45 * up))
-                        .frame(width: size, height: size)
-                        .offset(y: -size * rise * up)
+        MovesWhileSeen { seen in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still || !seen)) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                #if DEBUG
+                let _ = CalmWatch.drew("dots")
+                #endif
+                HStack(spacing: size * 0.6) {
+                    ForEach(0..<3, id: \.self) { i in
+                        let up = still ? 0 : max(0, sin((t * 1.3 - Double(i) * 0.16) * 2 * .pi))
+                        Circle().fill(colour.map { $0.opacity(still ? 1 : 0.4 + 0.6 * up) } ?? Color.primary.opacity(0.4 + 0.45 * up))
+                            .frame(width: size, height: size)
+                            .offset(y: -size * rise * up)
+                    }
                 }
             }
         }

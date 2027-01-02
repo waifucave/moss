@@ -25,7 +25,7 @@ final class CalmWatch: NSObject, @unchecked Sendable {
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     /// One of our views was drawn anew.
-    static func drew(_ name: String) { if file != nil { shared.tally.withLock { $0.drew[name, default: 0] += 1 } } }
+    static func drew(_ name: String) { if file != nil || shared.asked.withLock({ $0 }) { shared.tally.withLock { $0.drew[name, default: 0] += 1 } } }
     /// A word of its own in the file.
     static func note(_ words: String) { if file != nil { shared.notes.withLock { $0.append(words) } } }
     fileprivate func count(_ part: WritableKeyPath<Tally, [String: Int]>, _ key: String) { tally.withLockUnchecked { $0[keyPath: part][key, default: 0] += 1 } }
@@ -55,6 +55,15 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         try? await Task.sleep(for: time)
         return shared.windows.withLock { $0 }
     }
+    /// How often each of our views that say so was drawn in this time.
+    @MainActor static func pictures(in time: Duration) async -> [String: Int] {
+        shared.asked.withLock { $0 = true }
+        shared.tally.withLock { $0 = Tally() }
+        try? await Task.sleep(for: time)
+        shared.asked.withLock { $0 = false }
+        return shared.tally.withLock { $0.drew }
+    }
+    private let asked = OSAllocatedUnfairLock(initialState: false)
     @MainActor private var hears = false
     fileprivate let windows = OSAllocatedUnfairLock(initialState: [Int: Int]())
 

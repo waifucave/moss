@@ -42,6 +42,28 @@ import UIKit
         #expect(did[1].1 > 20)
     }
 
+    /// What moves without an end moves where it is seen, and stands still scrolled out of its page.
+    @Test func whatNobodySeesStandsStill() async throws {
+        func page(_ above: CGFloat) -> AnyView {
+            AnyView(ScrollView { VStack { Color.clear.frame(height: above); ThinkingDots(); ThinkingRow(block: ThinkingBlock(blockId: "b", live: true), turnRunning: true) } })
+        }
+        for (above, moves) in [(CGFloat(20), true), (3000, false)] {
+            let host = UIHostingController(rootView: page(above)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+            defer { window.isHidden = true; window.rootViewController = nil }
+            try await Task.sleep(for: .seconds(1))
+            let drawn = await CalmWatch.pictures(in: .seconds(2))
+            print("IW RESTING moving marks \(above) points down: \(drawn)")
+            for mark in ["dots", "title"] { #expect(moves ? drawn[mark, default: 0] > 5 : drawn[mark, default: 0] == 0, "\(mark) \(above) points down: \(drawn)") }
+        }
+    }
+    /// The slow clock: every step of it once, from the one that is on, and one picture while it rests.
+    @Test func theSlowClockStepsEvenly() {
+        let start = Date(timeIntervalSinceReferenceDate: 1000.1)
+        #expect(FewPictures(every: 0.25).entries(from: start, mode: .normal).prefix(4).map(\.timeIntervalSinceReferenceDate) == [1000, 1000.25, 1000.5, 1000.75])
+        #expect(Array(FewPictures(every: 0.25, paused: true).entries(from: start, mode: .normal)) == [start])
+    }
+
     private func conversation(_ scenario: FakeEngineClient.Scenario, _ id: String, code: Bool, draft: String = "") async throws -> (ConversationModel, CardsModel) {
         let client = FakeEngineClient(scenario: scenario)
         let source: ConversationModel.Source = code ? .session(try #require(SampleData.sessions.first { $0.id == id })) : .bot(try #require(SampleData.bots.first { $0.id == id }))
