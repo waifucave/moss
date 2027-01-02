@@ -129,6 +129,7 @@ export function useFigureControl(mount: string | undefined): LinkControl {
         if (text === sentNames.current) return;
         sentNames.current = text;
         if (names !== undefined) failed.current = undefined;
+        else sentShape.current = undefined;
         send({ names: names ?? null });
       },
       setBox: (b) => { box.current.want = b; flushBox(); },

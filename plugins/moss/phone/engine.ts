@@ -31,8 +31,8 @@ export class PhoneEngine {
   #next = 0;
   #mood: Mood = "idle";
   #since = Date.now();
-  /** `heard`: what a renderer said of her: that her model can't be shown, or where she stands in what it drew. */
-  constructor(private readonly figure: PhoneFigure, private readonly tell: Tell, private readonly heard: (now: "failed" | "drawn") => void = () => {}) {}
+  /** `failed`: a renderer said that her model can't be shown. */
+  constructor(private readonly figure: PhoneFigure, private readonly tell: Tell, private readonly failed: () => void = () => {}) {}
 
   api(plugin: string, method: string, params: unknown): Promise<unknown> {
     const p = (params ?? {}) as { call?: string; args?: unknown[]; watch?: string }, args = p.args ?? [];
@@ -55,15 +55,10 @@ export class PhoneEngine {
       case "points.entries":
         if (args[0] === PACKS) return [{ ...ENTRY, value: { id: ENTRY.entryId, name: this.figure.name, file: this.figure.src, format: this.figure.format, ...(this.figure.face !== undefined ? { face: this.figure.face } : {}), ...(this.figure.states !== undefined ? { states: this.figure.states } : {}) } }];
         return args[0] === FORMATS ? RENDERERS.map((r) => ({ pluginId: r.plugin, entryId: r.format.id, value: r.format })) : [];
-      case "points.send": if (plugin !== AVATAR) this.#listen(args[1] as { failed?: unknown; box?: { figure?: unknown } | null } | null); this.#send(plugin, String(args[0]), args[1], (args[2] as { to?: string } | null | undefined)?.to); return undefined;
+      case "points.send": if (plugin !== AVATAR && typeof (args[1] as { failed?: unknown } | null)?.failed === "string") this.failed(); this.#send(plugin, String(args[0]), args[1], (args[2] as { to?: string } | null | undefined)?.to); return undefined;
       case "activity.list": return args[0] === "bots" ? [this.#activity()] : [];
       default: return undefined;
     }
-  }
-
-  #listen(said: { failed?: unknown; box?: { figure?: unknown } | null } | null): void {
-    if (typeof said?.failed === "string") this.heard("failed");
-    else if (typeof said?.box?.figure === "object" && said.box.figure !== null) this.heard("drawn");
   }
 
   #activity() { return { subject: { kind: "bots", id: this.figure.bot }, state: this.#mood, since: this.#since }; }
