@@ -37,7 +37,7 @@ private class ScreenStubVideo(val results: MutableList<DecodeResult> = mutableLi
     override fun release() {}
     /** What the phone says it can decode; and whether its decoder gave nothing for it all the same. */
     var can: List<String> = emptyList()
-    override suspend fun names() = can
+    override fun names() = can
     override var gaveNothing = false
 }
 

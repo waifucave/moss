@@ -70,11 +70,18 @@ class H264SurfaceDecoder(private val onSize: ((Int, Int) -> Unit)? = null) : Tab
     @Volatile override var gaveNothing = false
         private set
 
-    /** High where the decoder that is taken for H.264 (the list's first) has it among its profiles: no Android has to. HEVC isn't named: no run has shown it here. */
-    override suspend fun names(): List<String> = withContext(Dispatchers.Default) {
-        val first = try { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { !it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes } } catch (e: Exception) { null }
-        val high = first?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)?.profileLevels?.any { it.profile == CodecProfileLevel.AVCProfileHigh } == true
-        if (high) listOf("h264-high") else emptyList()
+    // (The list takes the system a moment the first time: it is read while the page opens.)
+    init { Thread { high }.start() }
+    override fun names(): List<String> = if (high) listOf("h264-high") else emptyList()
+
+    private companion object {
+        /** High where the decoder that is taken for H.264 (the list's first) has it among its profiles: no Android has to. HEVC isn't named: no run has shown it here. */
+        val high by lazy {
+            try {
+                val first = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull { !it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes }
+                first?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)?.profileLevels?.any { it.profile == CodecProfileLevel.AVCProfileHigh } == true
+            } catch (e: Exception) { false }
+        }
     }
 
     override fun configure(width: Int, height: Int) {

@@ -140,7 +140,7 @@ enum class DecodeResult {
 interface TabVideoDecoder {
     fun configure(width: Int, height: Int)
     /** What the phone's own decoder says it takes beyond H.264 Baseline, as `screen.watch` names it. */
-    suspend fun names(): List<String> = emptyList()
+    fun names(): List<String> = emptyList()
     /** Since [configure] the decoder failed before it gave a single picture: this isn't a video it can show, whatever the phone said. */
     val gaveNothing: Boolean get() = false
     /** The surface to draw on, or `null` when the screen has none (it was left, or the app went to the background). */
