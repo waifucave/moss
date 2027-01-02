@@ -72,7 +72,11 @@ class ChatWatch(private val activity: Activity) {
     }
 
     /** The middle frame: what it took of the app's own thread, and all of it. */
-    fun frame(): Pair<Int, Int> { fun middle(of: List<Double>) = if (of.isEmpty()) 0 else of.sorted()[of.size / 2].toInt(); return frames.toList().let { middle(it.map { f -> f.first }) to middle(it.map { f -> f.second }) } }
+    fun frame(): Pair<Int, Int> {
+        fun middle(of: List<Double>): Int = if (of.isEmpty()) 0 else of.sorted()[of.size / 2].toInt()
+        val all = frames.toList()
+        return middle(all.map { it.first }) to middle(all.map { it.second })
+    }
 
     fun end() {
         on = false
