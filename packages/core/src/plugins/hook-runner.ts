@@ -4,7 +4,7 @@ import { outputOf } from "../platform/program-answer";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, type PluginRunGuard } from "../registry/plugin-run";
+import { mossSharedRoots, pluginRunFilesReady, guardedPluginEnv, type PluginRunGuard } from "../registry/plugin-run";
 import { fencedSpawn, pluginFenceAvailable, toolFence, type ProjectAccess } from "../registry/plugin-fence";
 import { readyToStart, StartsInOrder } from "../registry/plugin-fence-thread";
 import { windowsHookShell, type RunShell } from "../fence/spawn";
@@ -151,12 +151,17 @@ export class HookRunner {
   private readonly saidNoBash = new Set<string>();
   private readonly shellFor: (command: string) => { cmd: string[]; fellBack: boolean };
 
-  private guardFor(): PluginRunGuard {
-    if (this.guard === undefined) {
-      const home = mkdtempSync(join(tmpdir(), "moss-hooks-"));
-      this.guard = { files: ensurePluginRunFiles(join(home, "run"), { mossHome: home }) };
-    }
-    return this.guard;
+  /** The run files of its own, where none were given: being made (hooks that ask meanwhile share them). */
+  private making: Promise<PluginRunGuard> | undefined;
+  private makeGuard(): Promise<PluginRunGuard> {
+    return (this.making ??= (async () => {
+      try {
+        const home = mkdtempSync(join(tmpdir(), "moss-hooks-"));
+        return (this.guard = { files: await pluginRunFilesReady(join(home, "run"), { mossHome: home }) });
+      } finally {
+        this.making = undefined;
+      }
+    })());
   }
 
   async run(spec: HookSpec, payload: HookEventPayload): Promise<HookResult> {
@@ -169,7 +174,7 @@ export class HookRunner {
     if (reads !== undefined) return { status: "error", stdout: "", reason: `${reads}; a hook's stdin is its input, never a script` };
     try {
       // Under the fence (2f): its plugin's tree, its data and temp folders, the package managers' folders.
-      const guard = this.guardFor();
+      const guard = this.guard ?? (await this.makeGuard());
       const held = guard.fence !== false && pluginFenceAvailable();
       const reach = () => {
         // A wrapper the user brought, with the grant on its install record, reaches any host (no proxy); others, its proxy.
@@ -191,9 +196,9 @@ export class HookRunner {
         {
           ...process.env, MOSS_SESSION_ID: payload.sessionId, MOSS_PLUGIN_ID: spec.pluginId, MOSS_HOOK_EVENT: payload.event,
           ...(fenced !== undefined ? { ...fenced.env, ...(proxy?.env ?? {}) } : {}),
-          PATH: [this.guardFor().files.bin, process.env.PATH].filter((p) => p !== undefined && p !== "").join(delimiter),
+          PATH: [guard.files.bin, process.env.PATH].filter((p) => p !== undefined && p !== "").join(delimiter),
         },
-        { pluginRoot: spec.cwd, ...this.guardFor() },
+        { pluginRoot: spec.cwd, ...guard },
       );
       // Fenced, through the spawn trampoline: its own TCC-responsible process (the controller's ruling after #345).
       const how = this.shellFor(spec.command);

@@ -2,7 +2,7 @@ import { noteSpawned } from "../auth/moss-caller";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { mossSharedRoots, ensurePluginRunFiles, isBunCommand, pluginBun, pluginBunCheckReads, pluginBunLaunch, pluginRunFileChecks, verifyPluginBun, type PluginRunFiles, type PluginRunGuard } from "../registry/plugin-run";
+import { mossSharedRoots, ensurePluginRunFiles, isBunCommand, pluginBun, pluginBunCheckWaits, pluginRunFilesReady, pluginBunLaunch, pluginRunFileChecks, verifyPluginBun, type PluginRunGuard } from "../registry/plugin-run";
 import { fencedSpawn, pluginFenceAvailable, realOrResolved, toolFence, type PluginFenceInput } from "../registry/plugin-fence";
 import { readyToStart } from "../registry/plugin-fence-thread";
 import { checkRunFiles } from "../plugin-host/run-file";
@@ -772,20 +772,17 @@ export class PluginSupervisor {
     this.runtimes.set(config.id, rt);
     const gen = rt.generation;
 
-    // Windows: the plugin Bun's bytes are read for this launch (`verifyPluginBun`, streamed, the loop turning) and the host starts
-    // once that check has answered, unless the attempt was stopped or replaced meanwhile. Elsewhere the check reads no whole file.
-    if (this.deps.bun === undefined && pluginBunCheckReads()) {
-      let files: PluginRunFiles;
-      try {
-        // Its own run files leave the whole-file check to the verify below, which every start here waits for.
-        this.pluginRun ??= this.deps.pluginRun ?? { files: ensurePluginRunFiles(this.deps.runDir, { mossHome: dirname(this.deps.runDir), verifyAtLaunch: true }) };
-        files = this.pluginRun.files;
-      } catch (err) {
-        this.failAttempt(config.id, gen, `spawn failed: ${(err as Error).message}`);
-        return;
-      }
+    // The plugin Bun is checked for this launch with the loop turning (Windows reads its bytes each time, macOS asks `codesign` where no
+    // answer is kept), and the host starts once that check has answered, unless the attempt was stopped or replaced meanwhile.
+    if (this.deps.bun === undefined && pluginBunCheckWaits()) {
+      const checkedBun = async (): Promise<string> => {
+        // Its own run files leave Windows' whole-file check to the verify below, which every start here waits for.
+        const run = this.pluginRun ?? this.deps.pluginRun ?? { files: await pluginRunFilesReady(this.deps.runDir, { mossHome: dirname(this.deps.runDir), verifyAtLaunch: true }) };
+        this.pluginRun ??= run;
+        return await verifyPluginBun(this.pluginRun.files);
+      };
       const current = (): boolean => this.runtimes.get(config.id) === rt && rt.generation === gen && rt.settledGeneration !== gen;
-      verifyPluginBun(files).then(
+      checkedBun().then(
         (bun) => { if (current()) this.spawnChecked(config, rt, gen, bun); },
         (err: unknown) => {
           if (!current()) return;

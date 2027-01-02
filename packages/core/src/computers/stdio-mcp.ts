@@ -49,7 +49,7 @@ import type { McpChannel } from "../contracts/plugin-host";
 import type { Contribution, PluginRegistry } from "../contracts/plugin-registry";
 import type { Secret } from "../contracts/secret-store";
 import type { PluginHelperAccess } from "../registry/plugin-helper";
-import { serverReach, type PluginRunGuard } from "../registry/plugin-run";
+import { isBunCommand, pluginBunForStart, serverReach, type PluginRunGuard } from "../registry/plugin-run";
 import { readyToStart } from "../registry/plugin-fence-thread";
 import type { PluginSecretFiles } from "../registry/secret-files";
 import { resolvedPluginStdioMcpServer } from "../runtime-sdk/external-mcp";
@@ -700,6 +700,9 @@ export function pluginStdioPrepare(o: {
         const v = await store.get(name);
         if (v !== null) secrets.set(name, v.value.reveal());
       }
+      // The plugin Bun's own check with the loop turning, where its answer isn't kept (macOS: `codesign`; `guardedMcpServer` then finds it kept).
+      // On Windows nothing is kept: the check is `guardedMcpServer`'s own.
+      if (process.platform !== "win32" && isBunCommand(entry.command)) await pluginBunForStart(o.guard.files.mossHome);
       // What it may reach, and its sandbox's profile worked out off the engine's main thread. Read once more right before the start: one whose plugin was turned
       // off or replaced meanwhile isn't started.
       const asked = JSON.stringify([entry, folder]);

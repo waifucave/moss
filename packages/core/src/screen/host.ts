@@ -1039,6 +1039,7 @@ export class ScreenHost {
       // Linux: the helper is started in the desktop session that is there now, and none is a plain refusal.
       if (choice.desktop !== undefined && (await choice.desktop().catch(() => undefined)) === undefined) throw new ScreenError("unavailable", NO_DESKTOP_SESSION);
       try {
+        if (choice.ready !== undefined) await choice.ready();
         client = new HelperClient(
           choice.spawn,
           {

@@ -16,7 +16,7 @@ import { GUIDE_FILE } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { checkRunFiles, sha256Hex } from "../plugin-host/run-file";
 import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plugin-fence";
-import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
+import { ensurePluginRunFiles, pluginBun, pluginBunForStart } from "../registry/plugin-run";
 import type { Clip } from "./clip";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
 import type { DisplayHelper, DisplayHelperSays } from "./display";
@@ -175,6 +175,11 @@ export function helperLaunchFor(mossHome: string = resolveMossHome()): HelperLau
   }
 }
 
+/** The check behind `helperLaunchFor` with the loop turning (macOS's `codesign`), which then finds its answer kept. Throws as it does. */
+export async function helperLaunchReady(mossHome?: string): Promise<void> {
+  try { await pluginBunForStart(mossHome); } catch { throw new Error(HELPER_RUNTIME_MISSING); }
+}
+
 /** The helper this computer has, or why it has none. */
 export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice {
   const platform = o.platform ?? process.platform;
@@ -212,9 +217,11 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
   }
   // The plugin runtime is looked for when the helper is first needed: a missing one makes the start throw, which is said as "unavailable".
   const launch = o.launch ?? (() => helperLaunchFor(o.mossHome));
+  const ready = o.launch === undefined ? () => helperLaunchReady(o.mossHome) : undefined;
   return {
     spawn: (io) => spawnHelperProcess(binary, io, launch()),
-    grants: () => grantsNow(async () => await outputOf(binary, launch(), ["--grants"])),
+    ...(ready === undefined ? {} : { ready }),
+    grants: () => grantsNow(async () => { await ready?.(); return await outputOf(binary, launch(), ["--grants"]); }),
     guide: (says, before) => openGuide(binary, says, undefined, before),
     copy: (clip) => copyHere(binary, clip),
   };
