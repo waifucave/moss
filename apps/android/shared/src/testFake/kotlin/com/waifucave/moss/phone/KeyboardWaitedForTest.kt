@@ -41,7 +41,24 @@ class KeyboardWaitedForTest {
         compose.waitForIdle()
         up = false
         compose.waitForIdle()
-        // Someone else asks for the keyboard, and the system gives the waiting question up.
+        theSystemGivesItUp()
+    }
+
+    /** The conversation goes in that time (Back, a turned phone, the system ending the page): what is answered to it afterwards ends nothing either. */
+    @Test fun aConversationThatGoesWhileItWaitsForTheKeyboardEndsNothing() {
+        var open by mutableStateOf(true)
+        compose.setContent {
+            if (open) LazyColumn(Modifier.fillMaxSize().keyboardFollowsFinger(true).testTag("list")) { items(100) { Text("Line $it", Modifier.height(48.dp)) } }
+        }
+        compose.onNodeWithTag("list").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        open = false
+        compose.waitForIdle()
+        theSystemGivesItUp()
+    }
+
+    /** Someone else asks for the keyboard, and the system gives the waiting question up. */
+    private fun theSystemGivesItUp() {
         compose.runOnUiThread {
             compose.activity.window.insetsController!!.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1, null, CancellationSignal(),
                 object : WindowInsetsAnimationControlListener {
