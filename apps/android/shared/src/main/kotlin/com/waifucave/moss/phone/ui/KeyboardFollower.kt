@@ -81,8 +81,9 @@ internal class KeyboardFollower(
     /** Where a height let go of at this speed (pixels a second, up is more) would come to rest. */
     private val comesToRest: (Float, Float) -> Float,
 ) : NestedScrollConnection, WindowInsetsAnimationControlListener {
-    /** The keyboard is up. */
+    private fun say(w: String) { android.util.Log.i("KeyboardPull", "follower: $w (asked ${asked != null}, held ${held != null}, settling ${settling != null}, open $open)") }
     var open = false
+        set(value) { if (field != value) { field = value; say("open") } }
     private var held: WindowInsetsAnimationController? = null
     private var asked: CancellationSignal? = null
     private var settling: ValueAnimator? = null
@@ -106,6 +107,7 @@ internal class KeyboardFollower(
                 rest = 0f
                 val signal = CancellationSignal()
                 asked = signal
+                say("asks")
                 ask(signal, this)
             }
             return Offset(0f, y)
@@ -134,7 +136,8 @@ internal class KeyboardFollower(
             // Not given to us yet. A pull that was meant to put the keyboard away does so the plain way.
             asked = null
             question.cancel()
-            if (down && open) hide()
+            say("took its question back, speed ${available.y}")
+            if (down && open) { hide(); say("hid it") }
             return if (down) available else Velocity.Zero
         }
         val keyboard = held ?: return Velocity.Zero
@@ -146,7 +149,7 @@ internal class KeyboardFollower(
 
     /** The person pressed the box while the keyboard goes: it turns round. (Android shows no keyboard that an app is moving, and says nothing of it: the press would be lost,
      *  and the keyboard gone a moment later.) */
-    fun wanted() { val keyboard = held; if (settling != null && keyboard != null && keyboard.isReady) settle(keyboard, up = true) }
+    fun wanted() { say("wanted"); val keyboard = held; if (settling != null && keyboard != null && keyboard.isReady) settle(keyboard, up = true) }
 
     private fun settle(keyboard: WindowInsetsAnimationController, up: Boolean) {
         stopSettling()
@@ -172,12 +175,14 @@ internal class KeyboardFollower(
 
     /** Gives the keyboard back to the system, as it is to stand from now on. */
     private fun letGo(keyboard: WindowInsetsAnimationController, up: Boolean) {
+        say("lets go, up $up, ready ${keyboard.isReady}")
         settling = null
         if (held === keyboard) held = null
         if (keyboard.isReady) keyboard.finish(up)
     }
 
     override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
+        say("is given it")
         // (An answer to a question that was taken back: the keyboard goes back as it stands.)
         if (asked == null) { controller.finish(controller.currentInsets != controller.hiddenStateInsets); return }
         asked = null
@@ -186,7 +191,7 @@ internal class KeyboardFollower(
 
     override fun onFinished(controller: WindowInsetsAnimationController) { if (held === controller) lost() }
     override fun onCancelled(controller: WindowInsetsAnimationController?) { if (controller == null || held === controller) lost() }
-    private fun lost() { asked = null; held = null; stopSettling() }
+    private fun lost() { say("lost it"); asked = null; held = null; stopSettling() }
 
     /** The conversation goes. */
     fun end() {
