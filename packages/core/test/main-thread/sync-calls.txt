@@ -1405,7 +1405,6 @@ plugin-host/daemon-host.ts | appendFileSync | 1 | TO FIX (LS): may run in a list
 plugin-host/daemon-host.ts | mkdirSync | 3 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | renameSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | statSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
-plugin-host/link.ts | writeSync | 1 | NOT YET JUDGED (LS)
 plugin-host/part-pictures.ts | existsSync | 1 | one small picture, once per app, at the press that shows its card
 plugin-host/part-pictures.ts | mkdtempSync | 1 | one small picture, once per app, at the press that shows its card
 plugin-host/part-pictures.ts | readFileSync | 1 | one small picture, once per app, at the press that shows its card
