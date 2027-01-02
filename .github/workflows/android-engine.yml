@@ -27,7 +27,7 @@ on:
         type: boolean
         default: false
       only:
-        description: "screen: only the row in which the phone watches and drives the runner's screen, in both apps; long-chat: only MOSS's walk, with the long chat read back under a bot's character in it (no other run has that); empty: everything"
+        description: "screen: only the row in which the phone watches and drives the runner's screen, in both apps; long-chat: only MOSS's walk, with the long chat read back under a bot's character in it (no other run has that); keyboard: only the keyboard pulled about, on both Androids; empty: everything"
         type: string
         default: ""
 
@@ -52,6 +52,7 @@ env:
 jobs:
   emulator:
     name: android apps · real engine · emulator
+    if: inputs.only != 'keyboard'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -398,6 +399,8 @@ jobs:
           # (Android starts an app's window again when the phone's settings change under it; what stood open there is gone then.)
           echo "--- windows started again"; cat "$RUNNER_TEMP/restarts.txt" || true
           echo "--- logcat"; cat "$RUNNER_TEMP/logcat.txt" || true
+          # (The runners differ: one draws the long chat twice as fast as another.)
+          echo "--- the runner: $(lscpu | grep 'Model name' | tr -s ' '), $(nproc) processors, $(cut -d' ' -f1-3 /proc/loadavg)"
           [ "${{ inputs.only }}" = screen ] && { echo "--- as it came"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; } || true
           # An emulator that went away leaves no log of its own to ask for: what it said until then, and whether the runner ended it.
           [ -s "$RUNNER_TEMP/logcat.txt" ] || { echo "--- as it came, until the emulator went"; tail -400 "$RUNNER_TEMP/logcat-live.txt"; echo "--- all it said at the end"; tail -300 "$RUNNER_TEMP/logcat-all.txt"; free -m; echo "--- the runner's memory (MB: whole, used, free, shared, cache, to be had; the emulator's KB)"; tail -90 "$RUNNER_TEMP/memory.txt"; cat "$RUNNER_TEMP/emulator-end.txt"; sudo dmesg | grep -iE "out of memory|killed process|segfault|traps:" | tail -20; } || true
@@ -442,7 +445,7 @@ jobs:
   # software can give up under it, and takes no other row with it. The fake apps, so no engine is built.
   keyboard:
     name: android apps · keyboard pulls and a killed process · ${{ matrix.name }}
-    if: inputs.only == ''
+    if: inputs.only == '' || inputs.only == 'keyboard'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:

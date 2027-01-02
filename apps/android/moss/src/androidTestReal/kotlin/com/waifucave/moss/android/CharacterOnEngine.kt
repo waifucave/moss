@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.WindowRecomposerFactory
@@ -139,6 +141,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         const val SWIPES = 12
         /** So few steps of the list in a swipe say nothing: a phone is known as slow by its fourth late one, and that takes five. Chosen before the first run that counts steps. */
         const val LEAST = 5
+        /** So many ms without a beat of the display, on a thread that has nothing else to do, and the emulator itself stood still (the longest in 300 swipes that were looked at: 74). */
+        const val STOOD_STILL_MS = 250L
     }
 
     /** A long chat read back with her at its top, a 2D one and a 3D one, beside the same chat without her: the app stays up, the chat goes its steps as without her, and she
@@ -150,7 +154,21 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
         val size = Regex("(\\d+)x(\\d+)").findAll(String(shell("wm size"))).last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
         val middle = size.first / 2; val high = size.second * 2 / 5; val low = size.second * 7 / 10
         fun step(what: String) { Log.i("MossE2E", "long chat, step: $what") }
-        fun back(times: Int, ms: Int = 120) = repeat(times) { shell("input swipe $middle $high $middle $low $ms"); SystemClock.sleep(250) }
+        /** A swipe as a screen's glass gives it: where the finger is, every 8 ms, whether or not the app is ready for it. (Not `input swipe`: that one makes its next place only once
+         *  the app is through with the last. Where a frame takes more than 40 ms, and here one in two does, the last place is so old as the finger leaves that it counts as
+         *  a finger that had stopped, and the list stands at once. So it was in 105 of its 181 swipes, and in none of a finger's 120; what was counted was how many of them ran on.) */
+        fun finger(ms: Int = 120) {
+            val down = SystemClock.uptimeMillis()
+            fun touch(action: Int, at: Long, y: Float) { val e = MotionEvent.obtain(down, at, action, middle.toFloat(), y, 0); e.source = InputDevice.SOURCE_TOUCHSCREEN; check(ui.injectInputEvent(e, false)) { "the touch wasn't taken" }; e.recycle() }
+            touch(MotionEvent.ACTION_DOWN, down, high.toFloat())
+            do {
+                SystemClock.sleep(8)
+                val now = SystemClock.uptimeMillis(); val way = ((now - down).toFloat() / ms).coerceAtMost(1f)
+                touch(MotionEvent.ACTION_MOVE, now, high + (low - high) * way)
+                if (way == 1f) touch(MotionEvent.ACTION_UP, now, low.toFloat())
+            } while (way < 1f)
+        }
+        fun back(times: Int) = repeat(times) { finger(); SystemClock.sleep(250) }
         fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
         fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
         /** What the system counts while the chat is read back: the middle frame's time in ms, and how many there were. It counts the pauses between the swipes too, where she
@@ -164,11 +182,18 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             return number("50th percentile") to number("Total frames rendered")
         }
         /** The steps the chat's list went while `block` runs: from when until when, in ms, each pair of frames after one another between which its position changed. The app has
-         *  to be opened after `ScrollSteps.hears` is set. */
+         *  to be opened after `ScrollSteps.hears` is set. Beside them, where the time went. */
         val seen = java.util.concurrent.ConcurrentLinkedQueue<Triple<Double, Int, Int>>()
+        fun went(seen: List<Triple<Double, Int, Int>>) = seen.zipWithNext().filter { (a, b) -> a.second != b.second || a.third != b.third }.map { (a, b) -> a.first to b.first }
+        var swipes = listOf<ChatWatch.Swipe>(); var frame = 0 to 0
+        /** What a miss says of where it comes from: the app's own part of its frames, and whether the emulator went on at all meanwhile. It stays a miss. */
+        fun why(): String {
+            val still = swipes.filter { it.still >= STOOD_STILL_MS }
+            return "the app's own part of the middle frame ${frame.first} of ${frame.second} ms; " + if (still.isEmpty()) "the emulator went on" else "THE EMULATOR STOOD STILL in ${still.size} of ${swipes.size} swipes, up to ${still.maxOf { it.still }} ms, so this says nothing of the app"
+        }
         fun steps(block: () -> Unit): List<Pair<Double, Double>> {
-            seen.clear(); block()
-            return seen.toList().zipWithNext().filter { (a, b) -> a.second != b.second || a.third != b.third }.map { (a, b) -> a.first to b.first }
+            val watch = ChatWatch.front()
+            return try { seen.clear(); block(); went(seen.toList()).also { swipes = watch.swipes(it); frame = watch.frame() } } finally { watch.end() }
         }
         fun List<Pair<Double, Double>>.middleStep(): Int = map { (a, b) -> b - a }.sorted().let { if (it.isEmpty()) 0 else it[it.size / 2].toInt() }
         fun List<Pair<Double, Double>>.aSecond(): Int = if (isEmpty()) 0 else (this.size * 1000 / sumOf { (a, b) -> b - a }).toInt()
@@ -234,8 +259,9 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                 val from = SystemClock.uptimeMillis()
                 val went = steps { back(1); SystemClock.sleep(3_000) }
                 val late = went.count { (a, b) -> b - a > 25 }; val over = went.lastOrNull()?.second; val stood = held(from).firstOrNull()?.first; val holds = decided()
-                Log.i("MossE2E", "long chat, the first swipe: $late of ${went.size} steps late, the list stands after ${over?.let { it.toLong() - from }} ms; she holds from ${holds?.let { it - from }} ms on, her picture stands in after ${stood?.let { it - from }} ms")
-                judged += "the first swipe: too few steps to say anything, ${went.size}" to (went.size >= LEAST)
+                Log.i("MossE2E", "long chat, the first swipe: $late of ${went.size} steps late, the list stands after ${over?.let { it.toLong() - from }} ms; she holds from ${holds?.let { it - from }} ms on, her picture stands in after ${stood?.let { it - from }} ms; ${swipes.firstOrNull()?.after} steps after the finger left; ${why()}")
+                judged += "the first swipe: too few steps to say anything, ${went.size}; ${why()}" to (went.size >= LEAST)
+                judged += "the first swipe: the chat stands as the finger leaves; ${why()}" to (swipes.size == 1 && swipes.all { it.after > 0 })
                 judged += "the first swipe: $late of ${went.size} steps came late, and she doesn't hold her pose" to (late < 4 || late * 4 <= went.size || holds != null && over != null && holds <= over)
             }
             opened(null) {
@@ -285,8 +311,10 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
                     took.getValue(k) += went.middleStep(); drawn.getValue(k) += went.size; tookAll.getValue(k) += all.first; drawnAll.getValue(k) += all.second
                     Log.i("MossE2E", "long chat, ${called(k)}: the list went ${went.size} steps, middle ${went.middleStep()} ms, ${went.aSecond()} a second" +
                         (if (k.says != null && !k.on) "; ${inPicture.size} of them with her picture in her place, middle ${inPicture.middleStep()} ms, ${inPicture.aSecond()} a second, it came ${stood.size} times" else "") +
+                        "; ${swipes.count { it.after > 0 }} of ${swipes.size} swipes ran on after the finger; ${why()}, the longest without a beat ${swipes.maxOfOrNull { it.still }} ms" +
                         " | over the whole time ${all.second} frames, middle ${all.first} ms")
-                    judged += "${called(k)}: too few steps to say anything, ${went.size}" to (went.size >= SWIPES * LEAST)
+                    judged += "${called(k)}: too few steps to say anything, ${went.size}; ${why()}" to (went.size >= SWIPES * LEAST)
+                    judged += "${called(k)}: the chat stands as the finger leaves, in ${swipes.count { it.after == 0 }} of ${swipes.size} swipes; ${why()}" to (swipes.size == SWIPES && swipes.all { it.after > 0 })
                     stands(k.says, "read back")
                 }
             } }
