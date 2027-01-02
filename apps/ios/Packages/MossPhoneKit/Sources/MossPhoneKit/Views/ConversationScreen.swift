@@ -206,9 +206,9 @@ public struct ConversationScreen: View {
             let had = model.zoomed(from: pressed).count
             while model.hasEarlier, model.zoomed(from: pressed).count == had {
                 let first = model.messages.first?.id
-                await model.loadEarlier { goesInAbove() }
-                await FrameClock.presented()
-                keptPlace.settle()
+                await reads()
+                // The photo goes on at once; the rows follow.
+                Task { await comesIn() }
                 if model.messages.first?.id == first { return }
             }
         }, bring: { file in
@@ -225,31 +225,44 @@ public struct ConversationScreen: View {
         })
     }
 
-    /// Right before a page goes in above what is read: until it is drawn the view keeps its place, and the rows in sight stay.
+    /// The rows come and go by themselves (`BlockSight`). VoiceOver goes through every row there is.
+    private var oneByOne: Bool { BlockSight.isOn && !voiceOver }
+    /// Right before something goes in above what is read: until it is drawn (`stands`) the view keeps its place, and the rows in sight stay.
     private func goesInAbove() {
         sight.keeps(true)
         keptPlace.keep(in: edges.top.scrollView)
-        Task {
-            await FrameClock.presented()
-            keptPlace.settle()
-            sight.keeps(false)
+    }
+    private func stands() async {
+        await FrameClock.presented()
+        keptPlace.settle()
+        sight.keeps(false)
+    }
+    /// The page before what is shown is read; `here` once it is.
+    private func reads(here: () -> Void = {}) async {
+        await model.loadEarlier(arriving: { here(); goesInAbove() }) { if oneByOne { sight.comes(rows.of(model.messages, whole: topBot == nil)) } }
+        await stands()
+    }
+    /// What was read comes in, a block of rows at a time.
+    private func comesIn() async {
+        while sight.someWait {
+            // With the finger on it the view can't be moved by what goes in.
+            while edges.top.scrollView?.isTracking == true { await FrameClock.presented() }
+            guard sight.someWait else { break }
+            goesInAbove()
+            sight.brings()
+            await stands()
         }
     }
     /// The page before what is shown: it comes in above it, and what is read stays where it is.
     private func showEarlier() async {
         #if DEBUG
         PageTimes.shared.asks()
-        #endif
-        await model.loadEarlier {
-            #if DEBUG
-            PageTimes.shared.arrives(sight)
-            #endif
-            goesInAbove()
-        }
-        await FrameClock.presented()
-        keptPlace.settle()
-        #if DEBUG
+        await reads { PageTimes.shared.arrives(sight) }
+        await comesIn()
         PageTimes.shared.stands(of: model.messages.count, sight)
+        #else
+        await reads()
+        await comesIn()
         #endif
     }
 
@@ -298,7 +311,7 @@ public struct ConversationScreen: View {
                     ForEach(blocks) { block in
                         let seen = seenIn.contains(block.id) ? seenID : nil
                         BlockPlace(id: block.id, look: .init(version: block.version, seen: seen, last: block.id == answerIn ? lastAnswer : nil, day: day),
-                                   sight: topBot == nil || !BlockSight.isOn || voiceOver ? nil : sight, rows:
+                                   sight: topBot == nil || !oneByOne ? nil : sight, line: oneByOne ? sight : nil, rows:
                         ConversationRows(block: block, model: model, speaker: speaker, room: topBot == nil ? nil : room,
                                          places: topBot == nil ? [:] : inSight(block, places),
                                          seenID: seen,
@@ -1233,6 +1246,7 @@ struct MessageRow: View, Equatable {
     var body: some View {
         #if DEBUG
         let _ = CalmWatch.drew("row")
+        let _ = PageTimes.shared.drawsRow()
         #endif
         if let room, !(message.role == .bot && visual != nil && pieces != nil) {
             // One bubble, or a row that is none: it moves as a whole.
@@ -1320,14 +1334,25 @@ struct MessageRow: View, Equatable {
 
 /// Links in a message are coloured, not underlined. Only the web and mail open (`Markdown.isOpenable`).
 enum Linked {
-    static func attributed(_ text: String) -> AttributedString { linkified(AttributedString(text)) }
+    /// Made once: making it costs more than a message's words do.
+    private static let finder = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    private final class Words { let linked: AttributedString; init(_ a: AttributedString) { linked = a } }
+    private static let kept: NSCache<NSString, Words> = { let c = NSCache<NSString, Words>(); c.countLimit = 256; c.totalCostLimit = 1_000_000; return c }()
+
+    /// Plain words, looked through once however often they are drawn.
+    static func attributed(_ text: String) -> AttributedString {
+        if let hit = kept.object(forKey: text as NSString) { return hit.linked }
+        let linked = linkified(AttributedString(text))
+        kept.setObject(Words(linked), forKey: text as NSString, cost: text.utf8.count)
+        return linked
+    }
 
     /// Web addresses and the like in the words are linked, except where a link is already or the words are code.
     static func linkified(_ text: AttributedString) -> AttributedString {
         var a = text
         let plain = String(a.characters)
-        guard let d = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return a }
-        for m in d.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
+        guard let finder else { return a }
+        for m in finder.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
             guard let url = m.url, let r = Range(m.range, in: plain), let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
             let taken = a[lo..<hi].runs.contains { $0.link != nil || ($0.inlinePresentationIntent?.contains(.code) ?? false) }
             // Only the web and mail open: anything else the detector finds (a `file:`, an app's own scheme) stays words.

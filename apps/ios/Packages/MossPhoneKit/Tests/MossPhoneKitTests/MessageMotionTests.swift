@@ -160,6 +160,47 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertTrue(after.allSatisfy { sight.space(for: $0.id, look($0)) == nil })
     }
 
+    /// A page of earlier messages comes in a block at a time, the nearest to what is read first, in a bot's chat and in a coding session: what was there doesn't
+    /// wait, and what waits is no view and takes no room, not even the gap beside it.
+    @MainActor func testAPageOfEarlierMessagesComesInABlockAtATime() {
+        func said(_ range: Range<Int>) -> [ChatMessage] { range.map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
+        for whole in [false, true] {
+            let rows = RowBlocks(), sight = BlockSight(), old = rows.of(said(60..<120), whole: whole)
+            sight.comes(old)
+            XCTAssertFalse(sight.someWait, "a conversation that opens is there at once")
+            sight.holds(old)
+            let all = rows.of(said(0..<120), whole: whole), new = all.prefix { $0.id != old[0].id }
+            XCTAssertEqual(new.map(\.rows.count), Array(repeating: RowBlocks.size, count: 60 / RowBlocks.size) + [60 % RowBlocks.size], "whole: \(whole)")
+            XCTAssertEqual(all.map(\.id).suffix(old.count), old.map(\.id)[...], "what was there stays")
+            sight.comes(all)
+            sight.comes(all)
+            struct Row: View, Equatable { var body: some View { Color.clear.frame(width: 10, height: 20) } }
+            func height() -> CGFloat {
+                let stack = VStack(spacing: 4) {
+                    Color.clear.frame(width: 10, height: 20)
+                    ForEach(all) { b in
+                        let look = BlockSight.Look(version: b.version)
+                        BlockPlace(id: b.id, look: look, sight: nil, line: sight, rows: Row())
+                    }
+                }
+                return UIHostingController(rootView: stack).sizeThatFits(in: CGSize(width: 100, height: 10_000)).height
+            }
+            for there in 0..<new.count {
+                XCTAssertEqual(all.filter { !sight.waits($0.id) }.map(\.id), all.suffix(old.count + there).map(\.id))
+                XCTAssertEqual(height(), 20 + 24 * CGFloat(old.count + there))
+                sight.brings()
+            }
+            XCTAssertFalse(sight.someWait)
+            XCTAssertEqual(height(), 20 + 24 * CGFloat(all.count))
+            // One that is gone to is there at once, with all between it and what is read.
+            let more = rows.of(said(-60..<120), whole: whole)
+            sight.holds(all)
+            sight.comes(more)
+            sight.want(more[2].id)
+            XCTAssertEqual(more.filter { sight.waits($0.id) }.map(\.id), more.prefix(2).map(\.id))
+        }
+    }
+
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.
     private func play(_ does: [(Double, String?)], until: Double = 10_000) -> [(at: Double, shown: String?)] {
         var line = ThinkingLine(), out: [(at: Double, shown: String?)] = [], now = 0.0, rest = does

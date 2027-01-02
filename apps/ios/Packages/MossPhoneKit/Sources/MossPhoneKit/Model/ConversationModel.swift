@@ -364,8 +364,9 @@ public final class ConversationModel {
     }
 
     @ObservationIgnored private var readingEarlier = false
-    /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.
-    public func loadEarlier(arriving: () -> Void = {}) async {
+    /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are. `arrived` right after, before anything
+    /// of it is drawn.
+    public func loadEarlier(arriving: () -> Void = {}, arrived: () -> Void = {}) async {
         guard hasEarlier, !readingEarlier else { return }
         readingEarlier = true
         defer { readingEarlier = false }
@@ -382,6 +383,7 @@ public final class ConversationModel {
                 // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
                 let known = Set(held.map(\.id)), earlier = shown(page.messages.filter { !known.contains($0.id) })
                 held = shown(earlier + held)
+                arrived()
                 hasEarlier = page.hasMore
                 if let begins = page.low { low = begins }
                 if earlier.contains(where: { !$0.isSign }) || low == from { break }
@@ -753,6 +755,8 @@ public final class ConversationModel {
         case .bot(let b): page = try await client.conversation(bot: b.id, before: before, limit: 60, from: from, back: back)
         case .session(let s): page = try await client.history(session: s.id, before: before, limit: 60, from: from, back: back)
         }
+        // (Here, while what changes meanwhile is still written down for it.)
+        if before != nil { await Markdown.reads(page.messages, bubbles: kind == .bot) }
         if page.session == sessionID { for edit in pageChanges[read] ?? [] { edit(&page.messages) } }
         return page
     }

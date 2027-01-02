@@ -30,7 +30,7 @@ final class RowBlocks {
     private var seen: [ChatMessage] = []
     private var blocks: [Block] = []
 
-    /// `whole`: one block (a coding session, whose rows are drawn as they always were).
+    /// `whole`: one block, however long it grows (a coding session, whose rows are drawn as they always were); a page that comes in before it is cut all the same.
     func of(_ all: [ChatMessage], whole: Bool) -> [Block] {
         if same(all, seen) { return blocks }
         seen = all
@@ -44,11 +44,11 @@ final class RowBlocks {
         })
         var cuts: [Int] = []
         for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
-        if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {
+        if messages.isEmpty { cuts = [] } else if whole, cuts.isEmpty { cuts = [0] } else {
             // Before the first known block (earlier messages were loaded), and after the last one.
             let first = cuts.first ?? messages.count
             cuts.insert(contentsOf: Array(stride(from: 0, to: first, by: Self.size)), at: 0)
-            while let last = cuts.last, messages.count - last > Self.size { cuts.append(last + Self.size) }
+            while !whole, let last = cuts.last, messages.count - last > Self.size { cuts.append(last + Self.size) }
         }
         starts = Set(cuts.map { messages[$0].rowID })
         var questions: [String: String] = [:]
@@ -170,6 +170,25 @@ final class BlockSight {
     @ObservationIgnored private(set) var changes = (down: 0, again: 0)
     #endif
 
+    /// A block of an earlier page on its way in: until it is its turn nothing of it is drawn, and it takes no room.
+    @MainActor @Observable final class Turn { fileprivate(set) var came = false }
+    @ObservationIgnored private var turns: [String: Turn] = [:]
+    /// The blocks that wait for their turn, the nearest to what is read last.
+    @ObservationIgnored private var ahead: [String] = []
+    var someWait: Bool { !ahead.isEmpty }
+    /// A page of earlier messages went in, and nothing of it is drawn yet. Its blocks come one after the other, the nearest first, each in a picture of its own: all
+    /// its rows laid out in one picture held the screen for half a second.
+    func comes(_ blocks: [RowBlocks.Block]) {
+        let there = Set(order)
+        guard !there.isEmpty else { return }
+        let new = blocks.prefix { !there.contains($0.id) && turns[$0.id] == nil }.map(\.id)
+        for id in new { turns[id] = Turn() }
+        ahead.insert(contentsOf: new, at: 0)
+    }
+    /// The next block comes in.
+    func brings() { if let next = ahead.popLast() { turns[next]?.came = true } }
+    func waits(_ id: String) -> Bool { turns[id].map { !$0.came } ?? false }
+
     /// The blocks there are now, in order.
     func holds(_ blocks: [RowBlocks.Block]) { order = blocks.map(\.id) }
     func measured(_ id: String, _ m: Measured) {
@@ -186,7 +205,11 @@ final class BlockSight {
     }
     /// The text's size changed: every height is another.
     func forget() { heights = [:]; settle() }
-    func want(_ id: String?) { wanted = id; settle() }
+    func want(_ id: String?) {
+        // All that stands between it and what is read comes with it.
+        if let id, ahead.contains(id) { while ahead.contains(id) { brings() } }
+        wanted = id; settle()
+    }
 
     /// The height of the empty space a block stands as; none: it is live.
     func space(for id: String, _ look: Look) -> CGFloat? {
@@ -246,10 +269,14 @@ struct BlockPlace<Rows: View & Equatable>: View, Equatable {
     let id: String
     let look: BlockSight.Look
     let sight: BlockSight?
+    /// Who knows whether it waits for its turn to come in.
+    let line: BlockSight?
     let rows: Rows
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.sight === b.sight && a.rows == b.rows }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.sight === b.sight && a.line === b.line && a.rows == b.rows }
     var body: some View {
-        if let space = sight?.space(for: id, look) {
+        if line?.waits(id) == true {
+            EmptyView()
+        } else if let space = sight?.space(for: id, look) {
             Color.clear.frame(height: space)
         } else {
             let least = sight?.least(for: id, look)

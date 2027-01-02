@@ -637,6 +637,8 @@ public actor FakeEngineClient: EngineClient {
                 let named = UserDefaults.standard.bool(forKey: "numbered") ? "Message \(i). " : "", table = named.isEmpty || i % 12 != 3 ? "" : "\n\n| Place | Price |\n|---|---|\n| Casa Azul | 90 |\n| The Mill | 75 |"
                 return ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: named + talk[i % 4].1 + table, at: now - Int64(50 + (count - i) * 10) * 1000)
             }
+            // The same as a coding session.
+            if scenario == .botStepsLong { conversations["c1"] = conversations["s_alpha"]?.map { m in var m = m; if m.role == .bot { m.role = .agent }; return m } }
             self.clock = Self.wall
             replyFileBytes = SampleData.foundBytes
             sessionList += SampleData.botAgents
