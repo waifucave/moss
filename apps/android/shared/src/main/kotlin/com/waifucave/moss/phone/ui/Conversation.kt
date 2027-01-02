@@ -689,7 +689,8 @@ fun ConversationScreen(
     KeepSessions(model.messages, model.linkedSessions)
     LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalTableTopHeight provides headerHeight, LocalWaitingCards provides cards.cards,
+    val follower = rememberKeyboardFollower(imeOpen)
+    CompositionLocalProvider(LocalTableTopHeight provides headerHeight, LocalWaitingCards provides cards.cards, LocalKeyboardFollower provides follower,
         LocalWork provides work, LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
         LocalGifFetch provides { file, message -> whole(message, file)?.fetch?.invoke() },
         // A card in a bot's conversation leads to its agent's session; one in that session is there already.
@@ -703,7 +704,7 @@ fun ConversationScreen(
         // (no size written to state during layout and read back by a sibling).
         ComposerOverlay(
             Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(keyboardInsets)
-                .keyboardFollowsFinger(imeOpen),
+                .keyboardFollowsFinger(imeOpen, follower),
             grown = { connectorPages.grown },
             anchor = {
                 if (positioned && following && !list.isScrollInProgress && latest.value > 0) {

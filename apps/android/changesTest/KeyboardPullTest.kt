@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
@@ -15,6 +16,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
 import kotlin.random.Random
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -22,8 +25,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The same row in both apps: in a conversation the keyboard is pulled down, closed and brought back by the finger, over and over,
- * at a person's uneven pace. The app is still there afterwards. (Real touches, and no Compose test rule: that one holds the frames.)
+ * The same rows in both apps, in a conversation: the keyboard is pulled down, closed and brought back by the finger, over and over,
+ * at a person's uneven pace, and the app is still there afterwards; and however it was put away, a tap on the message box brings it
+ * all the way up. (Real touches, and no Compose test rule: that one holds the frames.)
  */
 @RunWith(AndroidJUnit4::class)
 class KeyboardPullTest {
@@ -57,7 +61,8 @@ class KeyboardPullTest {
     private fun AccessibilityNodeInfo.field(): AccessibilityNodeInfo? =
         if (className == "android.widget.EditText") this else (0 until childCount).firstNotNullOfOrNull { getChild(it)?.field() }
 
-    private fun composer(): Rect? = instrumentation.uiAutomation.rootInActiveWindow?.field()?.let { Rect().also(it::getBoundsInScreen) }
+    /** Where the box stands now. (Asked anew: Android keeps what it last read of the screen, and the box moves with the keyboard.) */
+    private fun composer(): Rect? = instrumentation.uiAutomation.rootInActiveWindow?.field()?.takeIf { it.refresh() }?.let { Rect().also(it::getBoundsInScreen) }
 
     @Test fun pullingTheKeyboardAboutDoesNotEndTheApp() {
         assumeTrue("the keyboard follows a finger from Android 11", Build.VERSION.SDK_INT >= 30)
@@ -84,13 +89,14 @@ class KeyboardPullTest {
             }
             val random = Random(repeats)
             var withKeyboard = 0
-            // Where the box stands with the keyboard down: found once, before anything is touched.
             var box: Rect? = null
             val asked = SystemClock.uptimeMillis()
             while (box == null && SystemClock.uptimeMillis() - asked < 20_000) { SystemClock.sleep(200); box = composer() }
             checkNotNull(box) { "no message box" }
             repeat(repeats) { turn ->
-                if (!keyboardUp()) tap(box.exactCenterX(), box.exactCenterY())
+                // Where the box stands now, as a person taps it. MOSS Code's stands higher while it has the focus, which a keyboard that was pulled away leaves it:
+                // where it stood at first there are its buttons then.
+                if (!keyboardUp()) { box = composer() ?: box; tap(box!!.exactCenterX(), box!!.exactCenterY()) }
                 SystemClock.sleep(random.nextLong(0, 450))
                 if (keyboardUp()) withKeyboard++
                 // Over the conversation: under its title and above where the box stands with the keyboard up, so no touch begins on a key.
@@ -110,6 +116,99 @@ class KeyboardPullTest {
             instrumentation.sendStatus(0, Bundle().apply { putString("stream", "KeyboardPull: up in $withKeyboard of $repeats\n") })
             // A run whose keyboard never came up proves nothing.
             assertTrue("the keyboard was up in only $withKeyboard of $repeats turns", withKeyboard > repeats / 4)
+        }
+    }
+
+    /** The keyboard as the app's window has it, and the touches that came to that window. (A keyboard on its way out still takes those that fall on it.) */
+    private class Keyboard(private val activity: ComponentActivity) {
+        data class At(val up: Boolean, val height: Int)
+        val touched = CopyOnWriteArrayList<Pair<MotionEvent, At>>()
+        fun now() = ViewCompat.getRootWindowInsets(activity.window.decorView).let { At(it?.isVisible(WindowInsetsCompat.Type.ime()) == true, it?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0) }
+        init {
+            val before = activity.window.callback
+            activity.window.callback = object : Window.Callback by before {
+                override fun dispatchTouchEvent(event: MotionEvent): Boolean { if (event.actionMasked == MotionEvent.ACTION_DOWN) touched += MotionEvent.obtain(event) to now(); return before.dispatchTouchEvent(event) }
+            }
+        }
+    }
+
+    /** However the keyboard was put away: it goes all the way, and a tap on the box brings it all the way up again, where the box has come to rest and while the keyboard is
+     *  still going. */
+    @Test fun aTapOnTheBoxBringsTheKeyboardUp() {
+        assumeTrue("the keyboard follows a finger from Android 11", Build.VERSION.SDK_INT >= 30)
+        assumeTrue("not asked for", InstrumentationRegistry.getArguments().getString("keyboardPulls") != null)
+        val context = instrumentation.targetContext
+        val intent = Intent().setClassName(context, context.packageName + ".MainActivity")
+            .putExtra("screen", if (".code." in context.packageName) "session" else "conversation").putExtra("scenario", "quiet")
+        ActivityScenario.launch<ComponentActivity>(intent).use { app ->
+            lateinit var keyboard: Keyboard
+            var width = 0f
+            var height = 0f
+            app.onActivity { keyboard = Keyboard(it); width = it.window.decorView.width.toFloat(); height = it.window.decorView.height.toFloat() }
+            fun now(): Keyboard.At { lateinit var n: Keyboard.At; instrumentation.runOnMainSync { n = keyboard.now() }; return n }
+            // As a screen's glass gives it: every 8 ms, whether or not the app is through with the last. (One that waits for a slow app is a finger that has stopped.)
+            fun finger(vararg way: Float, millis: Int) {
+                val down = SystemClock.uptimeMillis()
+                fun send(action: Int, at: Long, y: Float) { val e = MotionEvent.obtain(down, at, action, width * .5f, y, 0); e.source = InputDevice.SOURCE_TOUCHSCREEN; instrumentation.uiAutomation.injectInputEvent(e, false); e.recycle() }
+                send(MotionEvent.ACTION_DOWN, down, way[0])
+                do {
+                    SystemClock.sleep(8)
+                    val at = SystemClock.uptimeMillis(); val part = ((at - down).toFloat() / millis).coerceAtMost(1f) * (way.size - 1)
+                    val leg = part.toInt().coerceAtMost(way.size - 2)
+                    val y = way[leg] + (way[leg + 1] - way[leg]) * (part - leg)
+                    send(MotionEvent.ACTION_MOVE, at, y)
+                    if (at - down >= millis) send(MotionEvent.ACTION_UP, at, y)
+                } while (at - down < millis)
+            }
+            /** The keyboard as it stands, and the box with it: both the same for most of a second. */
+            fun rests(what: String, fits: (Keyboard.At) -> Boolean = { true }): Pair<Keyboard.At, Rect> {
+                val until = SystemClock.uptimeMillis() + 15_000
+                var last: Pair<Keyboard.At, Rect>? = null; var same = 0
+                while (SystemClock.uptimeMillis() < until) {
+                    val n = now(); val b = composer()
+                    if (b != null && fits(n) && last == n to b) { if (++same == 4) return n to b } else same = 0
+                    last = b?.let { n to it }
+                    SystemClock.sleep(200)
+                }
+                throw AssertionError("$what: after 15 s the keyboard stands at ${now()}, the box at ${composer()}")
+            }
+            val (_, first) = rests("at first")
+            tap(first.exactCenterX(), first.exactCenterY())
+            val (full, high) = rests("the first tap") { it.up && it.height > 0 }
+            fun comesUp(what: String) { val n = rests(what) { it.up && it.height > 0 }.first; assertTrue("$what: the keyboard stands at $n, not at $full", n == full) }
+            val top = height * .18f
+            val ways = linkedMapOf<String, () -> Unit>(
+                "a slow pull all the way" to { finger(top, height * .93f, millis = 600) },
+                "a flick" to { finger(top, top + height * .2f, millis = 60) },
+                "a shorter pull" to { finger(top, top + height * .3f, millis = 300) },
+                "down, up a little and down" to { finger(top, height * .7f, height * .6f, height * .8f, millis = 700) },
+                "a tap on the conversation" to { tap(6f, top) })
+            var low = high
+            repeat(3) { for ((way, does) in ways) {
+                does()
+                val (_, box) = rests(way) { !it.up && it.height == 0 }
+                if (way != "a tap on the conversation") low = box
+                tap(box.exactCenterX(), box.exactCenterY())
+                comesUp("a tap on the box after $way")
+            } }
+            // While it is still going, at one moment and another: the box is tapped where it stands then.
+            var going = 0; var others = 0
+            fun centre(at: Keyboard.At) = minOf(high.exactCenterY() + full.height - at.height, low.exactCenterY())
+            for (wait in 0L..140L step 20) for (way in listOf("a flick", "a shorter pull")) {
+                ways.getValue(way)()
+                SystemClock.sleep(wait)
+                keyboard.touched.clear()
+                // (Once it is gone this is a tap on the box at rest again.)
+                now().let { if (it.height > 0) tap(high.exactCenterX(), centre(it)) }
+                SystemClock.sleep(100)
+                val came = keyboard.touched.firstOrNull()
+                val hit = came != null && came.second.height in 1 until full.height && abs(came.first.y - centre(came.second)) < high.height() / 2
+                Log.i("KeyboardPull", "$wait ms after $way the box is tapped: ${came?.let { "at ${it.first.y.toInt()}, the keyboard at ${it.second.height} and the box at ${centre(it.second).toInt()}" } ?: "the leaving keyboard took it"}")
+                if (hit) { going++; comesUp("a tap on the box $wait ms after $way") }
+                else { others++; val n = rests(way).first; if (!n.up) { val b = composer()!!; tap(b.exactCenterX(), b.exactCenterY()) }; comesUp("a tap on the box after $way") }
+            }
+            Log.i("KeyboardPull", "every tap brought it up: ${ways.size * 3} at rest, $going while it was going ($others came too late or to the keyboard itself)")
+            instrumentation.sendStatus(0, Bundle().apply { putString("stream", "KeyboardPull: up after ${ways.size * 3} taps at rest and $going on the way\n") })
         }
     }
 }

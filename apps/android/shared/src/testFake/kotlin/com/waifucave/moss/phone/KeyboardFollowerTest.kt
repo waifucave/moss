@@ -90,6 +90,24 @@ class KeyboardFollowerTest {
         assertEquals(false, keyboard.left)
     }
 
+    /** The box is pressed before the keyboard is all the way down. */
+    @Test fun aPressOnTheBoxWhileTheKeyboardGoesBringsItBack() {
+        val keyboard = given()
+        pull(600f)
+        // Under the finger it is the finger's.
+        follower.wanted()
+        runBlocking { follower.onPreFling(Velocity(0f, 1_000f)) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40))
+        assertTrue("on its way", keyboard.height in 1..399)
+        follower.wanted()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(1_000, keyboard.height)
+        assertEquals(true, keyboard.left)
+        // Once it is at rest a press is the box's own.
+        follower.wanted()
+        assertEquals(1, questions.size)
+    }
+
     /** The system takes its time: the finger is gone before the keyboard is given. */
     @Test fun aQuestionDoesNotOutliveTheFinger() {
         pull(200f)

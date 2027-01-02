@@ -13,25 +13,45 @@ import android.view.animation.DecelerateInterpolator
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.splineBasedDecay
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** What moves the conversation's keyboard under the finger, for its message box. */
+internal val LocalKeyboardFollower = staticCompositionLocalOf<KeyboardFollower?> { null }
+
 /** The keyboard follows a finger that pulls it down (Android 11 and newer), while it is up (`open`). */
 @Composable
-internal fun Modifier.keyboardFollowsFinger(open: Boolean): Modifier {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return this
+internal fun Modifier.keyboardFollowsFinger(open: Boolean, follower: KeyboardFollower? = rememberKeyboardFollower(open)): Modifier =
+    if (follower == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) this else nestedScroll(follower)
+
+/** The box is pressed while the keyboard is on its way out: it comes back. */
+@Composable
+internal fun Modifier.bringsKeyboardBack(): Modifier {
+    val follower = LocalKeyboardFollower.current
+    if (follower == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return this
+    return pointerInput(follower) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); follower.wanted() } }
+}
+
+@Composable
+internal fun rememberKeyboardFollower(open: Boolean): KeyboardFollower? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
     val view = LocalView.current
     val density = LocalDensity.current
     val follower = remember(view, density) {
@@ -44,7 +64,7 @@ internal fun Modifier.keyboardFollowsFinger(open: Boolean): Modifier {
     }
     SideEffect { follower.open = open }
     DisposableEffect(follower) { onDispose { follower.end() } }
-    return nestedScroll(follower)
+    return follower
 }
 
 /**
@@ -119,16 +139,20 @@ internal class KeyboardFollower(
         }
         val keyboard = held ?: return Velocity.Zero
         if (!keyboard.isReady) return Velocity.Zero
-        settle(keyboard, available.y)
+        val middle = (keyboard.hiddenStateInsets.bottom + keyboard.shownStateInsets.bottom) / 2f
+        settle(keyboard, up = comesToRest(keyboard.currentInsets.bottom.toFloat(), -available.y) > middle)
         return if (down) available else Velocity.Zero
     }
 
-    private fun settle(keyboard: WindowInsetsAnimationController, speed: Float) {
+    /** The person pressed the box while the keyboard goes: it turns round. (Android shows no keyboard that an app is moving, and says nothing of it: the press would be lost,
+     *  and the keyboard gone a moment later.) */
+    fun wanted() { val keyboard = held; if (settling != null && keyboard != null && keyboard.isReady) settle(keyboard, up = true) }
+
+    private fun settle(keyboard: WindowInsetsAnimationController, up: Boolean) {
         stopSettling()
         val lowest = keyboard.hiddenStateInsets.bottom
         val highest = keyboard.shownStateInsets.bottom
         val at = keyboard.currentInsets.bottom
-        val up = comesToRest(at.toFloat(), -speed) > (lowest + highest) / 2f
         val to = if (up) highest else lowest
         if (at == to) return letGo(keyboard, up)
         settling = ValueAnimator.ofInt(at, to).apply {
