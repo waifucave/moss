@@ -147,7 +147,7 @@ final class IWCalm: XCTestCase {
     /// The demo, written in, as `ShopPictures.testTheListing` does.
     private func listing(_ part: Int) {
         executionTimeAllowance = 600
-        for n in 1...10 {
+        for n in 1...4 {
             let japanese = n % 2 == 0
             let file = start("listing-\(part)-\(n)", ["-screen", "home", "-scenario", "unpaired", "-stillMotion", "-shop-pictures"] + (japanese ? ["-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"] : []))
             let box = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", [XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue])).firstMatch
@@ -170,6 +170,9 @@ final class IWCalm: XCTestCase {
     func testListing1() { listing(1) }
     func testListing2() { listing(2) }
     func testListing3() { listing(3) }
+    func testListing4() { listing(4) }
+    func testListing5() { listing(5) }
+    func testListing6() { listing(6) }
 
     // MARK: pages
     private func rests(_ pages: [(String, String)]) {

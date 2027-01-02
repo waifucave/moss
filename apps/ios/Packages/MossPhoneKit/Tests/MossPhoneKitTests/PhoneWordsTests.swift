@@ -24,6 +24,7 @@ final class PhoneWordsTests: XCTestCase {
         XCTAssertEqual(words.text("Give back"), "操作を返す")
         XCTAssertEqual(words.text("Unknown UI word"), "Unknown UI word")
         XCTAssertEqual(words.text("{0} on {1}", ["Folder {1}", "100%"]), "100%のFolder {1}")
+        XCTAssertEqual(PhoneWords.filled("{0}{1} {2} {x} {} {01} {", ["a", 5]), "a5 {2} {x} {} 5 {")
         XCTAssertEqual(words.text("Message {0}", ["Settings"]), "Settingsにメッセージ")
         XCTAssertEqual(PhoneWords(defaults: store).choice, "ja")
         let body = "Your account with North has no credit left or has reached its spending limit. Add credit there, or choose another model. North said: Contact {0}."

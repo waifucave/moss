@@ -28,7 +28,9 @@ final class PhoneWords {
 
     // Let iOS negotiate the app's localizations, including its per-app override
     // and a second supported language when the first preference isn't shipped.
-    var language: String { Self.resolve(choice, system: Bundle.main.preferredLocalizations.first ?? "en") }
+    // (Asked once: iOS starts the app anew for another one. Every word on a page asks for it.)
+    private static let system = resolve("system", system: Bundle.main.preferredLocalizations.first ?? "en")
+    var language: String { choice == "en" || choice == "ja" ? choice : Self.system }
     var locale: Locale {
         if choice == "system", Locale.current.language.languageCode?.identifier == language { return .current }
         return Locale(identifier: language == "ja" ? "ja_JP" : "en_US")
@@ -41,16 +43,24 @@ final class PhoneWords {
             ? Self.japanese?.localizedString(forKey: english, value: english, table: nil) ?? english
             : english
         guard !arguments.isEmpty else { return pattern }
-        var result = ""
-        var start = pattern.startIndex
-        for match in pattern.matches(of: #/\{([0-9]+)\}/#) {
-            guard let index = Int(match.1), arguments.indices.contains(index) else { continue }
-            result += pattern[start..<match.range.lowerBound]
+        return Self.filled(pattern, arguments)
+    }
+    /// Each `{n}` is the n-th argument; one there is no argument for stays as it is. Read by hand: a pattern made anew for each was a tenth of what a page of
+    /// messages took to come in.
+    static func filled(_ pattern: String, _ arguments: [Any]) -> String {
+        var result = "", rest = pattern[...]
+        while let open = rest.firstIndex(of: "{") {
+            let digits = rest[rest.index(after: open)...].prefix { $0.isASCII && $0.isNumber }
+            guard !digits.isEmpty, digits.endIndex < rest.endIndex, rest[digits.endIndex] == "}", let index = Int(digits), arguments.indices.contains(index) else {
+                result += rest[...open]
+                rest = rest[rest.index(after: open)...]
+                continue
+            }
+            result += rest[..<open]
             result += String(describing: arguments[index])
-            start = match.range.upperBound
+            rest = rest[rest.index(after: digits.endIndex)...]
         }
-        result += pattern[start...]
-        return result
+        return result + rest
     }
 }
 

@@ -7,7 +7,7 @@ import SwiftUI
 final class RowBlocks {
     static let size = 8
     /// The same for an earlier page, whose blocks come in one after the other (`BlockSight.comes`): each is a picture's work while the person may be reading on.
-    static let early = 4
+    static let early = 2
     struct Block: Identifiable, Equatable {
         /// Its first row.
         let id: String

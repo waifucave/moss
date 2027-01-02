@@ -242,15 +242,19 @@ public struct ConversationScreen: View {
         await model.loadEarlier(arriving: { here(); goesInAbove() }) { if oneByOne { sight.comes(rows.of(model.messages, whole: topBot == nil)) } }
         await stands()
     }
-    /// What was read comes in, a block of rows at a time.
+    /// What was read comes in, a block of rows at a time, and up to four of them where the phone was done with the last ones at once.
     private func comesIn() async {
+        var many = 1
         while sight.someWait {
             // With the finger on it the view can't be moved by what goes in.
             while edges.top.scrollView?.isTracking == true { await FrameClock.presented() }
             guard sight.someWait else { break }
             goesInAbove()
-            sight.brings()
+            let began = ContinuousClock.now
+            for _ in 0..<many { sight.brings() }
             await stands()
+            // (Two pictures of the display go by in any case.)
+            many = ContinuousClock.now - began < .milliseconds(50) ? min(4, many + 1) : 1
         }
     }
     /// The page before what is shown: it comes in above it, and what is read stays where it is.
