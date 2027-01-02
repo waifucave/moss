@@ -708,11 +708,16 @@ export async function officeBigSaveStep(ctx: ExampleCtx): Promise<string> {
   writeFileSync(bigFile, bigDocx(BIG_PICTURE_BYTES));
   const bigBefore = new Uint8Array(readFileSync(bigFile));
   out(`big_document_fixture parts=${listEntries(bigBefore).map((e) => `${e.name}=${e.size}`).join(",")}`);
+  const openedFrom = Date.now();
   const bigOpened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, BIG_DOCUMENT), app: "documents", discard: true });
   if (!bigOpened.text.startsWith("Opened") || /not saved|can't be saved/i.test(bigOpened.text)) fail(`OfficeOpen of the big document: ${bigOpened.text.slice(0, 200)}`);
+  const openMs = Date.now() - openedFrom;
   await until(`${BIG_DOCUMENT} in the Documents panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${DOCS.root} .office__name') || {}).textContent === ${JSON.stringify(BIG_DOCUMENT)}`))?.value === true ? true : undefined));
   await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: ` ${DOC_MARK}` } });
+  const savedFrom = Date.now();
   const bigSaved = await tool(ctx, "OfficeSave", { app: "documents" });
+  // Said, never judged: the machine and the turn around the call are in it too.
+  out(`big_document took open=${(openMs / 1000).toFixed(1)}s save=${((Date.now() - savedFrom) / 1000).toFixed(1)}s`);
   if (!bigSaved.text.startsWith("Saved")) fail(`OfficeSave of the big document: ${bigSaved.text.slice(0, 200)}`);
   const { after: bigAfter, line: bigLine } = onDisk(bigFile, bigBefore, DOC_MARK, "word/document.xml", DOC_PARTS);
   out(`big_document_saved parts=${listEntries(bigAfter).map((e) => `${e.name}=${e.size}`).join(",")}`);

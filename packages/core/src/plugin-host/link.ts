@@ -5,7 +5,6 @@
 // `loopbackPeers` joins two ends in one process, copying every message (structured clone, as a pipe would) and
 // delivering it on a microtask: the conformance harness runs the real daemon side against the real host side through
 // it. The process's own pipe (NDJSON JSON-RPC over the stdio it was started with) is `streamPeer`.
-import { writeSync } from "node:fs";
 import { ContractError } from "../contracts/common";
 import { currentUserSid, pipeServerIdentity } from "../platform/win-pipe";
 
@@ -184,36 +183,32 @@ export async function* linesOf(chunks: AsyncIterable<Uint8Array | string>, max =
 }
 
 /** A link over a descriptor (a socket pair's end, possibly non-blocking): lines read through Bun's file stream, and
- *  writes queued in order, a would-block (EAGAIN) retried rather than lost. Both ends of the plugin host's fd 3 use it. */
+ *  written in order through Bun's file sink, which goes on as soon as the other end has read some. (A socket pair on macOS
+ *  holds 8 KB: a write that found it full and looked again a millisecond later carried 6 MB a second, so a 20 MB file's
+ *  way to a plugin took five seconds.) Both ends of the plugin host's fd 3 use it. */
 export function fdLink(fd: number, maxLine?: number): { lines: AsyncIterable<string>; write(line: string): void } {
-  const queue: Buffer[] = [];
-  let draining = false;
-  const drain = () => {
-    if (draining) return;
-    draining = true;
-    const step = () => {
-      while (queue.length > 0) {
-        const head = queue[0]!;
-        let n: number;
-        try {
-          n = writeSync(fd, head);
-        } catch (err) {
-          if ((err as { code?: string }).code === "EAGAIN") return void setTimeout(step, 1);
-          queue.length = 0; // the other end is gone; the reader's close ends the link
-          break;
-        }
-        if (n < head.length) queue[0] = head.subarray(n);
-        else queue.shift();
-      }
-      draining = false;
-    };
-    step();
+  // The sink writes through a descriptor of its own, which `end` closes.
+  const sink = Bun.file(fd).writer();
+  let gone = false;
+  const over = (): void => {
+    if (gone) return;
+    gone = true;
+    try { void Promise.resolve(sink.end()).catch(() => {}); } catch { /* the other end is gone */ }
   };
+  async function* lines(): AsyncGenerator<string> {
+    try {
+      yield* linesOf(Bun.file(fd).stream() as unknown as AsyncIterable<Uint8Array>, maxLine);
+    } finally { over(); }
+  }
   return {
-    lines: linesOf(Bun.file(fd).stream() as unknown as AsyncIterable<Uint8Array>, maxLine),
+    lines: lines(),
     write(line) {
-      queue.push(Buffer.from(line));
-      drain();
+      if (gone) return;
+      try {
+        // A promise while it waits for room: what comes meanwhile goes behind it. One that fails means the other end is gone: the
+        // reader's close ends the link.
+        for (const step of [sink.write(line), sink.flush()]) if (step instanceof Promise) step.catch(over);
+      } catch { over(); }
     },
   };
 }

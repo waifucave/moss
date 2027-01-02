@@ -21,7 +21,8 @@ import { LISTENER_ARG } from "./api-members";
 
 export { LISTENER_ARG };
 
-const isListenerArg = (v: unknown) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 1 && (v as Record<string, unknown>)[LISTENER_ARG] === true;
+/** The mark is looked for first: bytes have a key for each byte, so counting the keys of a 1 MB piece held the engine for a tenth of a second and more. */
+const isListenerArg = (v: unknown) => typeof v === "object" && v !== null && (v as Record<string, unknown>)[LISTENER_ARG] === true && !Array.isArray(v) && Object.keys(v).length === 1;
 
 export interface ApiChannelOptions {
   /** The process this connection belongs to, from the token it connected with. */
