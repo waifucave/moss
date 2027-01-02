@@ -33,6 +33,7 @@ const REST_MS = 90_000;
 
 export class MossScreenOpener implements ScreenOpener {
   readonly #start: (io: HelperIo) => HelperProcess | undefined;
+  readonly #ready: (() => Promise<void>) | undefined;
   readonly #log: (line: string) => void;
   readonly #stepMs: number;
   readonly #againMs: number;
@@ -45,11 +46,12 @@ export class MossScreenOpener implements ScreenOpener {
   #rest: ReturnType<typeof setTimeout> | undefined;
   readonly #noted: ((kept: boolean) => void) | undefined;
 
-  /** `noted`: whether a password is kept, as MOSS Screen last said it. */
-  constructor(o: { start(io: HelperIo): HelperProcess | undefined; noted?(kept: boolean): void; log?(line: string): void; stepMs?: number; againMs?: number }) {
+  /** `noted`: whether a password is kept, as MOSS Screen last said it. `ready`: waited for before `start`; where it throws, nothing is started. */
+  constructor(o: { start(io: HelperIo): HelperProcess | undefined; ready?(): Promise<void>; noted?(kept: boolean): void; log?(line: string): void; stepMs?: number; againMs?: number }) {
     this.#againMs = o.againMs ?? AGAIN_MS;
     this.#noted = o.noted;
     this.#start = o.start;
+    this.#ready = o.ready;
     this.#log = o.log ?? (() => {});
     this.#stepMs = o.stepMs ?? STEP_MS;
   }
@@ -99,9 +101,14 @@ export class MossScreenOpener implements ScreenOpener {
 
   /** One step at a time, each with one answer. */
   #step(message: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
-    const next = this.#turn.then(() => this.#ask(message));
+    const next = this.#turn.then(() => (this.#process === undefined && this.#ready !== undefined ? this.#askOnceReady(this.#ready, message) : this.#ask(message)));
     this.#turn = next.catch(() => undefined);
     return next;
+  }
+
+  async #askOnceReady(ready: () => Promise<void>, message: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+    try { await ready(); } catch { this.#log("[unlock] MOSS Screen couldn't be started"); return undefined; }
+    return await this.#ask(message);
   }
 
   #ask(message: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {

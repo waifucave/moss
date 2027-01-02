@@ -50,6 +50,21 @@ describe("the steps", () => {
     expect(log).toEqual(["[unlock] unlocked", "[unlock] locked again"]);
   });
 
+  test("what MOSS Screen starts with is checked before it is started, once while it runs; where that is refused nothing is started and the log says so", async () => {
+    const order: string[] = [], log: string[] = [];
+    let refuse = true;
+    const o = new MossScreenOpener({
+      ready: async () => { await Bun.sleep(5); order.push("checked"); if (refuse) throw new Error("no"); },
+      start: () => { order.push("started"); return { write: () => {}, kill: () => {} } as never; }, log: (l) => log.push(l), stepMs: 20,
+    });
+    closing.push(() => o.close());
+    expect(await o.kept()).toBe(undefined);
+    expect([order, log]).toEqual([["checked"], ["[unlock] MOSS Screen couldn't be started"]]);
+    refuse = false;
+    await o.kept();
+    expect(order).toEqual(["checked", "checked", "started"]);
+  });
+
   test("one typed for this once opens it once and isn't kept; the kept one is used only when it is asked for", async () => {
     const { o } = opener();
     await o.enter("made up");

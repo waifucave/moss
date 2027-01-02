@@ -39,6 +39,7 @@ import { checkRunFiles, sha256Hex, writeRunFile, type RunFileCheck } from "../pl
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { blocking, during } from "../loop-watch";
+import { answerOf } from "../platform/program-answer";
 import { runHelper } from "../fence/win-profile";
 import { copyFile } from "node:fs/promises";
 
@@ -317,11 +318,11 @@ function pluginBunOptionsHere(mossHome: string): PluginBunOptions {
   return { compiled: compiled(), execPath: process.execPath, profile: resolveMossProfile(), keychainService: process.env.MOSS_KEYCHAIN_SERVICE, mossHome };
 }
 
-/** `pluginBunFor` for a launch, with the whole-file reads (Windows: the file's SHA-256 at every launch, and the core's when the two are
- *  the same size) streamed on the runtime's I/O, the loop turning meanwhile: the same file, the same checks in the same order, the same
- *  answers and refusals. Each read begins after the launch asked; launches that ask while one is in flight share it, and nothing read
- *  before is used again. Off Windows the check is `checkPluginBun`'s, kept until the file changes. Answers the file's SHA-256 too when
- *  this check read it. */
+/** `pluginBunFor` for a launch, with the loop turning while a whole file is read (Windows: the file's SHA-256 at every launch, and the
+ *  core's when the two are the same size) or macOS's `codesign` looks at its signature: the same file, the same checks in the same order,
+ *  the same answers and refusals. Each begins after the launch asked; launches that ask while one is in flight share it, and nothing read
+ *  before is used again. Off Windows an accepted file's answer is kept until the file changes, as `checkPluginBun` keeps it, so a
+ *  `pluginBun` right after this one starts no program. Answers the file's SHA-256 too when this check read it on Windows. */
 export async function pluginBunForLaunch(o: PluginBunOptions): Promise<{ path: string; sha256?: string }> {
   const check = pluginBunCheckOf(o);
   if (check === undefined) return { path: o.execPath };
@@ -334,12 +335,10 @@ export async function pluginBunForStart(mossHome: string = resolveMossHome()): P
   return (await pluginBunForLaunch(pluginBunOptionsHere(mossHome))).path;
 }
 
-/** Whether a launch's check of the plugin Bun reads whole files (Windows, a packaged or dev copy): only then is `verifyPluginBun` more
- *  than `pluginBun`. */
-export function pluginBunCheckReads(o: { platform?: NodeJS.Platform; options?: PluginBunOptions } = {}): boolean {
-  const platform = o.platform ?? o.options?.platform ?? process.platform;
-  if (platform !== "win32") return false;
-  return pluginBunCheckOf({ ...(o.options ?? pluginBunOptionsHere(resolveMossHome())), platform }) !== undefined;
+/** Whether a launch has a plugin Bun to check (a packaged or dev copy, not a test's own Bun), which may take a while: then it waits for
+ *  `verifyPluginBun`, with the loop turning. */
+export function pluginBunCheckWaits(): boolean {
+  return pluginBunCheckOf(pluginBunOptionsHere(resolveMossHome())) !== undefined;
 }
 
 /** The checks' results, by what the file and the core were when checked: a check runs once per process and again only
@@ -396,8 +395,12 @@ function lookAtPluginBun(o: PluginBunCheck): PluginBunLook | undefined {
   return { st, core, coreReal, digestFile, digestStat, key };
 }
 
-/** The rest of `checkPluginBun`, with each whole file's SHA-256 from `sha256Of`. */
-function judgePluginBun(o: PluginBunCheck, l: PluginBunLook, sha256Of: (path: string) => string): void {
+/** What macOS's `codesign` says of a plugin Bun: asked here and now, or asked already (`checkPluginBunApart`). */
+interface SignatureAnswers { satisfies(path: string, requirement: string): boolean; digest(path: string): string | undefined }
+const SIGNATURE_NOW: SignatureAnswers = { satisfies: codesignSatisfies, digest: (path) => pluginBunDigest(path, "darwin") };
+
+/** The rest of `checkPluginBun`, with each whole file's SHA-256 from `sha256Of` and the signature's answers from `signature`. */
+function judgePluginBun(o: PluginBunCheck, l: PluginBunLook, sha256Of: (path: string) => string, signature: SignatureAnswers = SIGNATURE_NOW): void {
   const refuse = (why: string): never => pluginBunRefusal(o, why);
   if (l.st.size === l.core.size && sha256Of(o.path) === sha256Of(l.coreReal)) refuse("is a copy of the core's own binary");
   // A shipped copy's signature is checked on macOS only: on Linux and Windows a shipped plugin Bun has no signature
@@ -405,11 +408,11 @@ function judgePluginBun(o: PluginBunCheck, l: PluginBunLook, sha256Of: (path: st
   // Credential Manager don't admit a process by its signature), so a swapped binary gains no secret the user's own
   // processes couldn't already reach. The file checks above still hold there.
   if (o.kind === "shipped") {
-    if (o.platform === "darwin" && !codesignSatisfies(o.path, o.requirement)) refuse("isn't signed by MOSS's team as the plugin Bun");
+    if (o.platform === "darwin" && !signature.satisfies(o.path, o.requirement)) refuse("isn't signed by MOSS's team as the plugin Bun");
   } else {
-    if (l.digestStat === undefined || l.digestStat.isSymbolicLink() || !l.digestStat.isFile()) refuse("has no digest recorded beside it (run `bun run dev:daemon`)");
+    if (!hasDigest(l)) refuse("has no digest recorded beside it (run `bun run dev:daemon`)");
     const recorded = readFileSync(l.digestFile, "utf8").trim();
-    const actual = o.platform === "darwin" ? pluginBunDigest(o.path, o.platform) : `sha256:${sha256Of(o.path)}`;
+    const actual = o.platform === "darwin" ? signature.digest(o.path) : `sha256:${sha256Of(o.path)}`;
     if (actual === undefined || recorded !== actual) refuse("isn't the copy `dev:daemon` made (its digest doesn't match the one recorded)");
   }
   if (o.platform === "win32") {
@@ -420,13 +423,40 @@ function judgePluginBun(o: PluginBunCheck, l: PluginBunLook, sha256Of: (path: st
   } else checked.set(o.path, l.key);
 }
 
-/** `checkPluginBun` with its whole-file reads streamed (Windows; elsewhere it is `checkPluginBun`, whose answer is kept until the file
- *  changes). Answers the file's SHA-256 when it read it. */
+/** Whether `dev:daemon`'s digest is there, as a plain file. */
+const hasDigest = (l: PluginBunLook): boolean => l.digestStat !== undefined && !l.digestStat.isSymbolicLink() && l.digestStat.isFile();
+
+/** The checks off Windows in flight, by what the file and the core were when each began. */
+const checking = new Map<string, Promise<void>>();
+
+/** `checkPluginBun`'s rest off Windows with the loop turning: what it reads whole, and what macOS's `codesign` says, waited for first, then
+ *  judged as ever (an accepted file's answer is kept, a refusal isn't). */
+function checkPluginBunApart(o: PluginBunCheck, l: PluginBunLook): Promise<void> {
+  const inFlight = checking.get(l.key);
+  if (inFlight !== undefined) return inFlight;
+  const check = (async (): Promise<void> => {
+    const sums = new Map<string, string>();
+    const mac = o.platform === "darwin";
+    const sameSize = l.st.size === l.core.size;
+    if (sameSize || (!mac && o.kind === "dev" && hasDigest(l))) sums.set(o.path, await sha256Streamed(o.path));
+    if (sameSize) sums.set(l.coreReal, await sha256Streamed(l.coreReal));
+    const copy = sameSize && sums.get(o.path) === sums.get(l.coreReal);
+    const signed = mac && !copy && o.kind === "shipped" ? await codesignSatisfiesLater(o.path, o.requirement) : false;
+    const digest = mac && !copy && o.kind === "dev" && hasDigest(l) ? await pluginBunDigestLater(o.path) : undefined;
+    judgePluginBun(o, l, (p) => sums.get(p) ?? sha256File(p), { satisfies: () => signed, digest: () => digest });
+  })();
+  const shared = check.finally(() => { if (checking.get(l.key) === shared) checking.delete(l.key); });
+  checking.set(l.key, shared);
+  return shared;
+}
+
+/** `checkPluginBun` with the loop turning while it reads whole files or `codesign` runs. Answers the file's SHA-256 when it read it for
+ *  Windows, where each launch's is a new one. */
 async function checkPluginBunStreamed(o: PluginBunCheck): Promise<string | undefined> {
   const looked = lookAtPluginBun(o);
   if (looked === undefined) return undefined;
   if (o.platform !== "win32") {
-    checkPluginBun(o);
+    await checkPluginBunApart(o, looked);
     return undefined;
   }
   const own = await sha256Streamed(o.path);
@@ -480,10 +510,42 @@ function sha256Streamed(path: string, o: { fresh?: boolean } = {}): Promise<stri
  *  elsewhere its SHA-256 (`sha256:<hex>`). Undefined when the signature doesn't verify. */
 export function pluginBunDigest(path: string, platform: NodeJS.Platform = process.platform): string | undefined {
   if (platform !== "darwin") return `sha256:${sha256File(path)}`;
-  if (blocking("codesign verify (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", path], { stdio: "ignore" })).status !== 0) return undefined;
-  const shown = blocking("codesign details (child process)", () => spawnSync("/usr/bin/codesign", ["-dvvv", path], { encoding: "utf8" }));
-  const m = /^CDHash=([0-9a-f]{40,64})$/m.exec(`${shown.stdout ?? ""}\n${shown.stderr ?? ""}`);
+  if (blocking("codesign verify (child process)", () => spawnSync(CODESIGN, verifyArgs(path), { stdio: "ignore" })).status !== 0) return undefined;
+  const shown = blocking("codesign details (child process)", () => spawnSync(CODESIGN, detailArgs(path), { encoding: "utf8" }));
+  return cdhashIn(`${shown.stdout ?? ""}\n${shown.stderr ?? ""}`);
+}
+
+const CODESIGN = "/usr/bin/codesign";
+const verifyArgs = (path: string, requirement?: string): string[] => ["--verify", "--strict", ...(requirement === undefined ? [] : [`-R=${requirement}`]), path];
+const detailArgs = (path: string): string[] => ["-dvvv", path];
+const cdhashIn = (said: string): string | undefined => {
+  const m = /^CDHash=([0-9a-f]{40,64})$/m.exec(said);
   return m === null ? undefined : `cdhash:${m[1]}`;
+};
+
+/** `codesign`'s exit code (null: it couldn't be started) and all it said. */
+export interface CodesignAnswer { code: number | null; said: string }
+
+/** `codesign` with the loop turning. Never rejects: one that can't be started is no answer, which every check here refuses. */
+async function runCodesign(args: readonly string[]): Promise<CodesignAnswer> {
+  try {
+    const child = Bun.spawn([CODESIGN, ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const { code, stdout, stderr } = await answerOf(child, "codesign");
+    return { code, said: `${stdout}\n${stderr}` };
+  } catch {
+    return { code: null, said: "" };
+  }
+}
+let codesign: typeof runCodesign = runCodesign;
+/** Tests: what answers in `codesign`'s place where it is waited for; none puts the system's back. */
+export function setCodesignForTests(run?: typeof runCodesign): void {
+  codesign = run ?? runCodesign;
+}
+
+/** `pluginBunDigest` on macOS with the loop turning. */
+async function pluginBunDigestLater(path: string): Promise<string | undefined> {
+  if ((await during("codesign verify (waited for)", () => codesign(verifyArgs(path)))).code !== 0) return undefined;
+  return cdhashIn((await during("codesign details (waited for)", () => codesign(detailArgs(path)))).said);
 }
 
 function sha256File(path: string): string {
@@ -492,7 +554,12 @@ function sha256File(path: string): string {
 
 /** macOS: whether the signature verifies (`--strict`) and meets `requirement`. */
 function codesignSatisfies(path: string, requirement: string): boolean {
-  return blocking("codesign requirement check (child process)", () => spawnSync("/usr/bin/codesign", ["--verify", "--strict", `-R=${requirement}`, path], { stdio: "ignore" })).status === 0;
+  return blocking("codesign requirement check (child process)", () => spawnSync(CODESIGN, verifyArgs(path, requirement), { stdio: "ignore" })).status === 0;
+}
+
+/** `codesignSatisfies` with the loop turning. */
+async function codesignSatisfiesLater(path: string, requirement: string): Promise<boolean> {
+  return (await during("codesign requirement check (waited for)", () => codesign(verifyArgs(path, requirement)))).code === 0;
 }
 
 /** Whether a command asks for Bun (`bun`, or a path to one): the manifest chooses Bun or not, never which Bun. */
@@ -703,13 +770,8 @@ export async function verifyPluginBun(files: PluginRunFiles, o: { options?: Plug
   return path;
 }
 
-/** Writes MOSS's bunfig and guard for plugin processes into `dir` (the daemon's run folder), and returns their paths.
- *  On Windows it checks the plugin Bun and places `bin\\bun.exe` before it returns, throwing on a refusal; `verifyAtLaunch`
- *  leaves the whole-file part to `verifyPluginBun`, and only a caller that waits for that verify before every start of the
- *  plugin Bun may pass it (the plugin host, a supervised host, a client build). `bunOps`: the link calls (tests).
- *  The home's path may be any (a person called Jo Smith has a space in theirs): `bunOptions` writes the flags so. Never a
- *  folder in the shared temp folder, where one plugin's process could rewrite the guard the others load (#345's review). */
-export function ensurePluginRunFiles(dir: string, o: { mossHome: string; verifyAtLaunch?: boolean; bunOps?: { symlink: typeof symlinkSync; link: typeof linkSync } }): PluginRunFiles {
+/** The run files' folder in `dir`, made, and refused (thrown) unless it is this user's alone. */
+function privateRunFolder(dir: string): string {
   const folder = join(dir, "plugin-run");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   // The guard is only as good as its file: the folder must be a real one of this user's that no one else can write.
@@ -725,6 +787,29 @@ export function ensurePluginRunFiles(dir: string, o: { mossHome: string; verifyA
   if (!st.isDirectory() || (!windows && ((uid !== undefined && st.uid !== uid) || (st.mode & 0o022) !== 0))) {
     throw new Error(`${folder} is not a private folder of this user's; plugin processes can't start`);
   }
+  return folder;
+}
+
+/** `ensurePluginRunFiles` for the engine: off Windows the plugin Bun is checked first with the loop turning (macOS's `codesign` reads all of
+ *  it), and only then are the files made, which finds that answer kept. A refusal throws and nothing is made, as there. On Windows nothing is
+ *  waited for here: with `verifyAtLaunch` the whole-file check is the caller's `verifyPluginBun`. */
+export async function pluginRunFilesReady(dir: string, o: Parameters<typeof ensurePluginRunFiles>[1]): Promise<PluginRunFiles> {
+  const options = pluginBunOptionsHere(o.mossHome);
+  if ((options.platform ?? process.platform) !== "win32") {
+    privateRunFolder(dir);
+    await pluginBunForLaunch(options);
+  }
+  return blocking("plugin run files: written", () => ensurePluginRunFiles(dir, o));
+}
+
+/** Writes MOSS's bunfig and guard for plugin processes into `dir` (the daemon's run folder), and returns their paths.
+ *  On Windows it checks the plugin Bun and places `bin\\bun.exe` before it returns, throwing on a refusal; `verifyAtLaunch`
+ *  leaves the whole-file part to `verifyPluginBun`, and only a caller that waits for that verify before every start of the
+ *  plugin Bun may pass it (the plugin host, a supervised host, a client build). `bunOps`: the link calls (tests).
+ *  The home's path may be any (a person called Jo Smith has a space in theirs): `bunOptions` writes the flags so. Never a
+ *  folder in the shared temp folder, where one plugin's process could rewrite the guard the others load (#345's review). */
+export function ensurePluginRunFiles(dir: string, o: { mossHome: string; verifyAtLaunch?: boolean; bunOps?: { symlink: typeof symlinkSync; link: typeof linkSync } }): PluginRunFiles {
+  const folder = privateRunFolder(dir);
   // Always named by the caller, never `~/.moss` by default: a fenced process's temp and data folders are made under
   // it, so a default would put a test's folders in the real home (#345).
   const mossHome = o.mossHome;

@@ -46,7 +46,7 @@ import { sha256Hex, writeRunFile } from "../plugin-host/run-file";
 import { isCompiledBinary } from "../build-kind";
 import { fencedCommand, pluginFenceAvailable, type PluginFenceInput } from "./plugin-fence";
 import { readyToStart } from "./plugin-fence-thread";
-import { ensurePluginRunFiles, verifyPluginBun } from "./plugin-run";
+import { ensurePluginRunFiles, pluginRunFilesReady, verifyPluginBun } from "./plugin-run";
 import { BUILT_CLIENT_FILE, CLIENT_BUILD_LIMITS, type ClientBuildJob, type ClientBuildResult } from "./client-build-run";
 import { blocking } from "../loop-watch";
 
@@ -96,7 +96,7 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
     const stoppedEarly: ClientBuildResult = { ok: false, message: "the build was stopped: the plugin changed" };
     if (signal.aborted) return stoppedEarly;
     // With MOSS's own plugin Bun, its whole-file check is this job's `verifyPluginBun`, waited for before the child starts.
-    const files = ensurePluginRunFiles(runDir, { mossHome: o.mossHome, ...(o.bun === undefined ? { verifyAtLaunch: true } : {}) });
+    const files = o.bun === undefined ? await pluginRunFilesReady(runDir, { mossHome: o.mossHome, verifyAtLaunch: true }) : ensurePluginRunFiles(runDir, { mossHome: o.mossHome });
     const bun = o.bun ?? (await verifyPluginBun(files));
     const cmd = [bun, `--config=${files.bunfig}`, "--no-env-file", "--no-macros", path];
     const fence: PluginFenceInput = {

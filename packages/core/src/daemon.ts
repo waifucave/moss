@@ -71,7 +71,7 @@ import { viewerOf } from "./links/through-here";
 import { namesScreen, ScreenLock } from "./approvals/screen-lock";
 import { DisplayKeeper } from "./screen/display";
 import { BoxKey } from "./identity/box-key";
-import { startDisplayHelper, startUnlockHelper } from "./screen/binary";
+import { helperLaunchReady, startDisplayHelper, startUnlockHelper } from "./screen/binary";
 import { MossScreenOpener, UnlockNoted, forgetUnlockPassword } from "./screen/unlock";
 import { UnlockAlways, fileUnlockHolders } from "./approvals/unlock-always";
 import { UnlockCards, openPassword } from "./approvals/unlock-card";
@@ -446,7 +446,7 @@ import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
 import { parseMcpToolName } from "./computers/mcp";
 import { pluginFenceAvailable } from "./registry/plugin-fence";
-import { ensurePluginRunFiles, lockPluginRunFolder, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
+import { lockPluginRunFolder, pluginBunForStart, pluginRunFilesReady, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
 import { BashReviewer } from "./agent/reviewer";
@@ -2029,8 +2029,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   try {
     // 2g: a hook or MCP server of a plugin reaches the network only through its tree's proxy (none before the host starts).
     await lockPluginRunFolder(dirs.runDir);
-    const files = ensurePluginRunFiles(dirs.runDir, { mossHome, verifyAtLaunch: process.platform === "win32" });
-    // Finish the streamed check before any hook or server can see the run folder.
+    // The plugin Bun is checked with the loop turning, before any hook or server can see the run folder (on Windows right after the files are made).
+    const files = await during("plugins: the run files made", () => pluginRunFilesReady(dirs.runDir, { mossHome, verifyAtLaunch: process.platform === "win32" }));
     if (process.platform === "win32") await during("plugins: verify the startup Bun", () => verifyPluginBun(files));
     pluginRun = {
       files, proxyFor: (id) => pluginHostForProxy()?.proxyFor(id),
@@ -4467,7 +4467,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const unlockNoted = new UnlockNoted(mossHome, () => settingsListWire.settingsChanged());
   const screenOpener = process.platform !== "darwin" ? undefined : new MossScreenOpener({
     // While macOS's permission window is open no copy of MOSS Screen may run, as above.
-    start: (io) => (daemonParts?.screen?.host.guiding === true ? undefined : startUnlockHelper(io, { mossHome })), noted: (kept) => unlockNoted.set(kept), log: (line) => console.error(line),
+    start: (io) => (daemonParts?.screen?.host.guiding === true ? undefined : startUnlockHelper(io, { mossHome })), ready: () => helperLaunchReady(mossHome), noted: (kept) => unlockNoted.set(kept), log: (line) => console.error(line),
   });
   /** Who the person gave "Always allow" to, and the kept password's end: with the last of them, or at their word. */
   const unlockAlways = new UnlockAlways({
@@ -4623,7 +4623,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     store: fileOwnBrowserStore(mossHome),
     program: async () => {
       const folder = partsRegistry?.registry.get(openskyPlugin)?.folder;
-      return folder === undefined ? undefined : { bun: pluginBun(mossHome), script: join(folder, "runtime", "src", "browser", "native-host.mjs"), socket: join(pluginDataFolder(mossHome, openskyPlugin), "browser.sock") };
+      return folder === undefined ? undefined : { bun: await pluginBunForStart(mossHome), script: join(folder, "runtime", "src", "browser", "native-host.mjs"), socket: join(pluginDataFolder(mossHome, openskyPlugin), "browser.sock") };
     },
     registry: userRegistry(),
     // On Windows by the helpers' own thread: a program's start holds the thread it is made on.

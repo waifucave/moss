@@ -69,6 +69,14 @@ describe("when the plugin Bun or the trampoline is missing", () => {
     host.close();
   });
 
+  test("where the check waited for before the start refuses, the displays say it and nothing is started", async () => {
+    let started = 0;
+    const host = new ScreenHost({ helper: { ready: async () => { throw new Error(HELPER_RUNTIME_MISSING); }, spawn: () => { started++; throw new Error("started"); } }, transport: new FakeTransport(), helperTimeouts: { readyMs: 100, displaysMs: 100, startMs: 100, stopMs: 100 } });
+    expect((await host.displays()).reason).toBe(HELPER_RUNTIME_MISSING);
+    expect(started).toBe(0);
+    host.close();
+  });
+
   test("the start throws and never falls back to starting the program directly", () => {
     const c = choice();
     expect("spawn" in c).toBe(true);

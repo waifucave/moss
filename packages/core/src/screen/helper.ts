@@ -34,6 +34,8 @@ export type SpawnHelper = (io: HelperIo) => HelperProcess;
  *  is started in. */
 export interface ScreenHelperStart {
   spawn: SpawnHelper;
+  /** macOS: what `spawn` starts it with is checked, with the loop turning; waited for right before. Throws where it can't start, as `spawn` does. */
+  ready?: () => Promise<void>;
   /** The kind of computer; a choice without one is a Mac's. */
   os?: ScreenOs;
   /** macOS: what is granted now, from a new process that says it and ends. Never a prompt. */
