@@ -163,9 +163,11 @@ struct EarlierByItself: ViewModifier {
         if Self.times > 0 {
             content.scrollPosition($position).task {
                 try? await Task.sleep(for: .seconds(8))
-                for _ in 0..<Self.times {
+                for n in 0..<Self.times {
                     position.scrollTo(edge: .top)
-                    try? await Task.sleep(for: .seconds(5))
+                    try? await Task.sleep(for: .seconds(3.5))
+                    CalmWatch.samples("page-\(n)")
+                    try? await Task.sleep(for: .seconds(1.5))
                     await show()
                     try? await Task.sleep(for: .seconds(3))
                 }

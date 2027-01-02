@@ -1,0 +1,106 @@
+import XCTest
+
+/// Temporary: what the apps do while nobody touches them, and while a menu stands open (taken out again).
+@MainActor
+final class IWCalm: XCTestCase {
+    private var code: Bool { Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode") }
+    private let app = XCUIApplication(bundleIdentifier: Bundle(for: IWCalm.self).bundleURL.lastPathComponent.contains("MOSSCode") ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
+    private func start(_ name: String, _ arguments: [String]) -> String {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("calm-\(UUID().uuidString)").path
+        app.launchArguments = arguments + ["-calmWatch", file, "-calmName", name]
+        app.launch()
+        return file
+    }
+    private func lines(_ file: String) -> [String] { ((try? String(contentsOfFile: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init) }
+
+    // MARK: menus
+    private func byItself(_ name: String, _ arguments: [String], times: Int = 8) {
+        executionTimeAllowance = 600
+        let file = start(name, arguments + ["-menuByItself", "\(times)"])
+        for _ in 0..<(30 + times * 14) where !(lines(file).last { $0.contains("note") }?.contains("menus done") ?? false) { Thread.sleep(forTimeInterval: 1) }
+        app.terminate()
+        for line in lines(file) { print("IW CALM menu \(name) \(line.prefix(360))") }
+    }
+    private let connector = ["-screen", "settings", "-scenario", "quiet", "-settingsTab", "plugins|mcp-notes", "-stillMotion"]
+    func testMenuConnector() { byItself("connector", connector + ["-menuNamed", "Search"]) }
+    func testMenuPicker() { byItself("picker", ["-emptyPage", "-menuPart", "picker"]) }
+    func testMenuSwift() { byItself("swift", ["-emptyPage", "-menuPart", "picker-menu"]) }
+    func testMenuTitled() { byItself("titled", ["-emptyPage", "-menuPart", "picker-titled"]) }
+    func testMenuConfig() { byItself("config", ["-emptyPage", "-menuPart", "picker-config"]) }
+    func testMenuBarGlyph() { byItself("barglyph", ["-emptyPage", "-menuPart", "glyph"]) }
+    func testMenuBarLabel() { byItself("barlabel", ["-emptyPage", "-menuPart", "label"]) }
+
+    /// With a finger of the test tool's, and its own wait.
+    private func touched(_ name: String, _ arguments: [String], button: String, choice: String) {
+        executionTimeAllowance = 600
+        let file = start("touch-" + name, arguments)
+        let open = app.buttons[button].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 40))
+        for n in 1...3 {
+            Thread.sleep(forTimeInterval: 4)
+            let began = Date(); open.tap(); let took = Date().timeIntervalSince(began)
+            let there = app.buttons[choice].firstMatch.waitForExistence(timeout: 5)
+            print("IW CALM touch \(name) \(n): the press took \(String(format: "%.1f", took)) s, the choice there \(there)")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        }
+        app.terminate()
+        for line in lines(file) { print("IW CALM touch \(name) \(line.prefix(300))") }
+    }
+    func testTouchConnector() { touched("connector", connector, button: "Search", choice: "Ask") }
+    func testTouchPicker() { touched("picker", ["-emptyPage", "-menuPart", "picker"], button: "Pick", choice: "Two") }
+    func testTouchSwift() { touched("swift", ["-emptyPage", "-menuPart", "picker-menu"], button: "Pick", choice: "Two") }
+
+    // MARK: pages
+    private func rests(_ pages: [(String, String)]) {
+        executionTimeAllowance = 600
+        for (name, arguments) in pages {
+            let file = start(name, arguments.split(separator: " ").map(String.init))
+            Thread.sleep(forTimeInterval: 20)
+            app.terminate()
+            let all = lines(file)
+            print("IW PAGE \(code ? "code" : "moss") \(name) ==")
+            for line in all.suffix(5) { print("IW PAGE \(code ? "code" : "moss") \(name) \(line.prefix(380))") }
+        }
+    }
+    func testPages1() {
+        rests(code ? [
+            ("home", "-screen home"), ("sessions", "-screen sessions -scenario quiet"), ("sessions-work", "-screen sessions -scenario work"), ("session", "-screen session -open c2 -scenario quiet"),
+            ("session-work", "-screen session -open c3 -scenario work"), ("tools", "-screen session -open c1 -scenario toolActivity"), ("thinking", "-screen session -open c1 -scenario thinking"),
+            ("layout", "-screen session -open c1 -scenario codeLayout"), ("long-turn", "-screen session -open c1 -scenario longTurn"), ("visual", "-screen session -open c2 -scenario visualReply"),
+            ("question", "-screen session -open c1 -scenario codePlan"), ("quiet-lines", "-screen session -open c1 -scenario quietLines"),
+        ] : [
+            ("chat", "-screen conversation -open alpha -scenario quiet"), ("chat-mid", "-screen conversation -open alpha -scenario midTurn"), ("chat-mid-top", "-screen conversation -open alpha -scenario midTurn -scrollTop"),
+            ("everything", "-screen conversation -open alpha -scenario everything"), ("panel", "-screen home -rail"), ("computer", "-screen conversation -open ember -scenario computer"),
+            ("visual", "-screen conversation -open alpha -scenario visualReply"), ("files", "-screen conversation -open alpha -scenario replyFiles -settingsTab files"),
+            ("asking", "-screen conversation -scenario asking"), ("private", "-screen conversation -open alpha -scenario privateEntry"), ("question", "-screen conversation -open luna"),
+            ("photos", "-screen conversation -open ember -scenario quiet -controls photos"),
+        ])
+    }
+    func testPages2() {
+        rests(code ? [
+            ("canvas", "-screen canvas -scenario projects"), ("environments", "-screen environments -scenario tabBarMany"), ("new", "-screen newSession"), ("settings", "-screen settings"),
+            ("settings-shard", "-screen settings -settingsTab shard"), ("terminal", "-screen session -open c3 -scenario work -panels terminal"), ("files", "-screen session -open c3 -scenario work -panels files"),
+            ("browser", "-screen session -open c3 -scenario work -panels browser"), ("plugin-panel", "-screen session -open c3 -scenario work -panels plugin"), ("screen", "-screen environments -scenario screenShare -environmentScreen Studio"),
+            ("pair", "-screen pairScan"), ("unreachable", "-screen home -scenario unreachable"),
+        ] : [
+            ("unpaired", "-screen home -scenario unpaired"), ("pair", "-screen pairScan"), ("unreachable", "-screen home -scenario unreachable"), ("loading", "-screen home -scenario loading"),
+            ("settings", "-screen settings"), ("settings-mid", "-screen settings -scenario midTurn"), ("settings-levels", "-screen settings -settingsTab levels"), ("settings-tools", "-screen settings -scenario quiet -settingsTab plugins|mcp-notes"),
+            ("cards", "-screen cards"), ("notices", "-screen notices -scenario notices"), ("screen", "-screen home -scenario screenShare -environmentScreen Studio"), ("long", "-screen conversation -open alpha -scenario botStepsLong -numbered YES"),
+        ])
+    }
+
+    /// A page of earlier messages, sampled.
+    func testEarlier() throws {
+        try XCTSkipIf(code)
+        executionTimeAllowance = 600
+        for n in 1...2 {
+            let pages = FileManager.default.temporaryDirectory.appendingPathComponent("pages-\(UUID().uuidString)").path
+            let file = start("earlier\(n)", ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES", "-paged", "YES", "-earlierByItself", "3", "-pageTimesFile", pages])
+            for _ in 0..<80 where lines(pages).count < 3 { Thread.sleep(forTimeInterval: 1) }
+            Thread.sleep(forTimeInterval: 4)
+            app.terminate()
+            for line in lines(pages) { print("IW EARLIER \(n) \(line)") }
+            for line in lines(file) where line.contains("drew[") { print("IW EARLIER \(n) \(line.prefix(380))") }
+        }
+    }
+}

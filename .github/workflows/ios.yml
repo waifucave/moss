@@ -426,7 +426,7 @@ jobs:
     needs: build
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.quick && inputs.only_tests != '' }}
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: apps/ios
@@ -439,7 +439,7 @@ jobs:
       - name: Selected UI tests (quick)
         id: quick_ui
         # Before the job's own limit, which would take the log with it.
-        timeout-minutes: 33
+        timeout-minutes: 66
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
           REPEAT: ${{ inputs.repeat }}
@@ -482,7 +482,7 @@ jobs:
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
             set +e
-            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
+            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES |notification not received/ { print substr($0, 1, 400); fflush() }'
             local rc=$?
             set -e
             if [ "$rc" -ne 0 ]; then return "$rc"; fi
@@ -494,6 +494,8 @@ jobs:
           python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
           BUSY=$!
           trap 'kill "$BUSY" 2>/dev/null || true' EXIT
+          mkdir -p /tmp/iw-sample && chmod 777 /tmp/iw-sample
+          if [ -f Scripts/iw-sample.py ]; then python3 -I Scripts/iw-sample.py & SAMPLES=$!; trap 'kill "$BUSY" "$SAMPLES" 2>/dev/null || true' EXIT; fi
           rc=0
           if [ "${#moss_args[@]}" -gt 0 ]; then
             run_scheme MOSS "$RUNNER_TEMP/ui-quick-moss.log" "$RUNNER_TEMP/quick-moss.xcresult" "${moss_args[@]}" || rc=1

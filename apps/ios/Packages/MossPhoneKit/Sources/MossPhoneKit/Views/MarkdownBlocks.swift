@@ -40,6 +40,9 @@ enum Markdown {
     static func cachedBlocks(_ source: String, reader: Reader? = nil) -> [MarkdownBlock] {
         let key = source as NSString
         if reader == nil, let hit = cache.object(forKey: key) { return hit.blocks }
+        #if DEBUG
+        CalmWatch.drew("read anew")
+        #endif
         let parsed = blocks(source, reader: reader)
         cache.setObject(Box(parsed), forKey: key, cost: source.utf8.count)
         return parsed

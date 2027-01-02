@@ -266,6 +266,7 @@ public struct ConversationScreen: View {
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         #if DEBUG
         let _ = PageTimes.shared.draws()
+        let _ = CalmWatch.drew("conversation")
         #endif
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -1230,6 +1231,9 @@ struct MessageRow: View, Equatable {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = CalmWatch.drew("row")
+        #endif
         if let room, !(message.role == .bot && visual != nil && pieces != nil) {
             // One bubble, or a row that is none: it moves as a whole.
             row.modifier(Leaves(comes && message.sent, room: room))

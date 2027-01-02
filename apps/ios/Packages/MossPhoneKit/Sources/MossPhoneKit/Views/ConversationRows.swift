@@ -313,6 +313,9 @@ struct ConversationRows: View, Equatable {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = CalmWatch.drew("block")
+        #endif
         let chat = model.kind == .bot, versions = versions
         VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
             ForEach(Array(block.rows.enumerated()), id: \.element.rowID) { i, m in

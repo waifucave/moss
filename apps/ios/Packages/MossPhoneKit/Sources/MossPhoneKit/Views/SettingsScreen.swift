@@ -1143,6 +1143,9 @@ private struct SystemMenuOverlay: UIViewRepresentable {
     }
 
     private func apply(to button: UIButton, coordinator: Coordinator) {
+        #if DEBUG
+        CalmWatch.drew("menu")
+        #endif
         button.accessibilityLabel = accessibilityLabel
         button.accessibilityValue = accessibilityValue
         let actions = options.map { option in
