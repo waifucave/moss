@@ -7,7 +7,7 @@ The built-in remote-control host. The engine (or the app) runs one native helper
 A Swift package (`native/screen/macos/`):
 
 - `moss-screen`: the helper process (target `MossScreen`).
-- `ScreenCore`: capture (ScreenCaptureKit), the H.264 encoder (VideoToolbox, low-latency rate control), the decoder, Annex B framing, the pacer, input injection, the wire.
+- `ScreenCore`: capture (ScreenCaptureKit), the H.264 and HEVC encoder (VideoToolbox, low-latency rate control), the decoder, Annex B framing, the pacer, input injection, the wire.
 - `screen-harness`: runs only on a CI runner. It draws a time code on the screen, captures, encodes and decodes it in-process (`inproc`), or drives `moss-screen` as a child process the way the engine would (`child`), and prints `[screen] <runner> <row>=<value>` rows. `.github/workflows/spike-screen.yml` runs it on macos-15 and macos-26.
 
 ```sh
@@ -44,7 +44,7 @@ Frames go both ways on stdin and stdout: a big-endian u32 length, then that many
 - `0`: a JSON control message.
   - From the engine: `{"op": …}`.
   - From the helper: `{"ev": …}`.
-- `1`: video, from the helper only. The payload is exactly one frame of the browser stream (`packages/core/src/browser/stream.ts`): a 16-byte header (version 1, kind, flags, reserved 0, a signed 64-bit timestamp in microseconds, a u32 payload length, all big-endian), then the payload. Kind 1 is a config (`{"codec":"h264","width":W,"height":H,"codecString":"avc1.…"}`), kind 2 a frame (H.264 Annex B, SPS and PPS in band before each keyframe, flag bit 0 = keyframe), kind 3 an ended (`{"reason":"stopped"|"closed"|"failed"}`). The engine writes these bytes onto the link stream as they are. A length of 0 or above 16 MiB + 17 breaks the stream.
+- `1`: video, from the helper only. The payload is exactly one frame of the browser stream (`packages/core/src/browser/stream.ts`): a 16-byte header (version 1, kind, flags, reserved 0, a signed 64-bit timestamp in microseconds, a u32 payload length, all big-endian), then the payload. Kind 1 is a config (`{"codec":"h264","width":W,"height":H,"codecString":"avc1.…"}`), kind 2 a frame (H.264 Annex B, SPS and PPS in band before each keyframe, flag bit 0 = keyframe; on macOS, for viewers that named it, `"codec":"hevc"` with `hev1.…`, Annex B with VPS, SPS and PPS), kind 3 an ended (`{"reason":"stopped"|"closed"|"failed"}`). The engine writes these bytes onto the link stream as they are. A length of 0 or above 16 MiB + 17 breaks the stream.
 
 A stream starts with a config, then a keyframe. Timestamps count microseconds from the moment the stream started. Coordinates everywhere are global display points, top-left origin.
 
@@ -54,7 +54,7 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 |---|---|---|
 | `displays` | | list the displays |
 | `encoders` | | list the H.264 encoders VideoToolbox offers |
-| `start` | `display`, `maxKbps` (6000), `fps` (60), `window` (2, 1 to 8), `encoderId` (optional); `codec` (`h264`, or `jpeg` for stills), `scale` (0.25 to 1), `maxWidth` (pixels), `quality` (0.05 to 1, stills, default 0.6) | start a stream of a display; a running one is replaced, without an `ended` frame (the viewers go on from the new stream's config) |
+| `start` | `display`, `maxKbps` (6000), `fps` (60), `window` (2, 1 to 8), `encoderId` (optional); `codec` (`h264`, or `jpeg` for stills), `codecs` (macOS: what every viewer can decode beyond Baseline, the best first: `hevc`, `h264-high`), `scale` (0.25 to 1), `maxWidth` (pixels), `quality` (0.05 to 1, stills, default 0.6) | start a stream of a display; a running one is replaced, without an `ended` frame (the viewers go on from the new stream's config) |
 | `stop` | | stop the stream |
 | `keyframe` | | the next frame is a keyframe; on a still screen the last picture is encoded again |
 | `bitrate` | `kbps` | a new ceiling for the bitrate |
@@ -87,13 +87,14 @@ On a Linux computer on Wayland, `start`, `ask` and `permissions` may carry `rest
 | `permissions` | `screenRecording`, `accessibility` (booleans); macOS 27.3 on: `limited`, control may be given for chosen apps only |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
-| `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |
+| `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec` (on macOS also `h264-high` and `hevc`), `encoder`, `hardware` |
+| `codecFailed` | `codec`, `status`: macOS; the encoder of a better video failed three pictures in a row. The helper doesn't try it again, and the engine starts the capture anew |
 | `stopped` | `reason`: `requested`, `restarted`, `shutdown`, `failed`, `permission` |
 | `waiting` | `text`: the Linux helper on Wayland, while a `start` waits on the desktop's own dialog (someone at that computer has to allow it); a fixed sentence of at most 200 UTF-16 units. `started`, or `error` and `stopped`, follow |
 | `restoreToken` | `token`: the Linux helper on Wayland, after the desktop's portal started a session and kept the person's choice. The engine keeps it in its home (one per computer, mode 0600) and sends it back; never logged, never sent to a viewer |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
 | `cursorShape` | `shapeId`, `png` (base64) at the pointer's own size, one pixel a point of the display, `hotspot` in points, and where the display has more pixels `sharp` (`png`, `scale`: its pixels to a point); once per shape. The cursor is never in the video |
-| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty`; on macOS `encodeMs`, the mean from the screen's change to the encoded picture since the last `stats` |
+| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty`; on macOS `encodeMs`, the mean from the screen's change to the encoded picture since the last `stats`, `coderMs`, the encoder's own part of it, and `keysLeftOut`, how often the encoder left out a picture that was to be a keyframe |
 | (in `stats`, macOS) | `soundApps` (`app`, `name`: the apps that play something now), `soundGone` (the `n` of each sound whose app isn't open), `refilters` (how often the picture's filter was made again) |
 | `error` | `message` |
 | `notice` | `text`: a line for the person, sent when a condition starts (the Windows helper: a locked screen or security prompt, no H.264 encoder, an encoder that cannot follow a display change, input Windows refuses). `brief: true`: shown for a moment, about what the person just did (refused input), or because a condition said before is over ("the view is back"; `over` is the line that stands no longer). Only the helper's own fixed sentences, no path, window title, process or user name, nothing read from the screen, at most 200 UTF-16 units (the engine drops a longer one); the macOS helper does not send it |
@@ -122,6 +123,18 @@ The helper paces against the viewer's acks, as the browser stream's sender does.
 - Frames whose screen did not change are not captured (ScreenCaptureKit sends none, and frames with no dirty rectangles are skipped), so a still screen costs nothing.
 
 A `start` without Screen Recording starts nothing (ScreenCaptureKit's first call would raise macOS's prompt) and answers `stopped` with `permission`. A capture the system ends because the person's permission was declined or is still pending (ScreenCaptureKit's user-declined stream error) also stops with `permission`, not `failed`, and with no `ended` video frame after it: the `stopped` event comes first and the engine ends the viewers with its own words. macOS asks again about once a month whether to keep allowing screen viewing; until someone clicks Allow on that Mac the stream stays stopped.
+
+## Better video (macOS)
+
+Without `codecs` in `start` the stream is H.264 Baseline, as on every system. With them the helper takes the first it can make, then Baseline; the config says which it became. All three run in the same low-latency session, with the same pacing, acks, limits, stills and sharpening. At the same quality High needs about 12 to 41% fewer bits and HEVC 38 to 65%, and HEVC takes 2 to 3 ms longer to encode (made-up screen content on GitHub's Macs, `spikes/screen/codec` on the branch `lane/screen-codec`).
+
+HEVC is made in hardware or not at all. The session's own encoder (`com.apple.videotoolbox.videoencoder.hevc.rtvc`) doesn't say what it runs on, so three things have to hold: an Apple chip whose list of encoders has a hardware HEVC one, a session that macOS made although hardware was required of it, and an encoder that isn't one of the software ones. An Intel Mac stays with H.264.
+
+The encoder may leave out any picture to stay within the bitrate, a keyframe that was asked for too. That one is asked for again with the next picture, then after twice as long each time, up to 100 ms, until one has come.
+
+Who names what: an iPhone or iPad HEVC and High, MOSS's windows and Android High, each where its own system says it can decode them.
+
+`screen-harness codecs` has the rows; it runs in `spike-screen.yml` (`only=codecs`, with an older MOSS on either side).
 
 ## What it may touch
 

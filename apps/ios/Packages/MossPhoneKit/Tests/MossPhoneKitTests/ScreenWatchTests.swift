@@ -88,6 +88,66 @@ final class ScreenWatchTests: XCTestCase {
         return (m, w[0])
     }
 
+    // MARK: The better videos
+
+    /// A stream whose keyframe carries parameter sets and no decoder takes.
+    private func unreadable(_ stamps: Int64...) -> [TabPiece] {
+        let data = Data([0, 0, 0, 1, 0x40, 1, 1, 0, 0, 0, 1, 0x42, 1, 1, 0, 0, 0, 1, 0x44, 1, 1, 0, 0, 0, 1, 0x28, 1, 1])
+        return [.config(codec: .hevc, width: 160, height: 100, codecString: "hev1.1.6.L153.B0")] + stamps.map { .frame(key: true, timestamp: $0, data: data) }
+    }
+    private func baseline(width: Int = 160, height: Int = 100, from: Int64 = 100) throws -> [TabPiece] {
+        [.config(codec: .h264, width: width, height: height, codecString: "avc1.42E01E")]
+            + (try TabWatchTests.encodeSamples(frames: 3, width: width, height: height)).map { .frame(key: $0.key, timestamp: $0.timestamp + from, data: $0.data) }
+    }
+
+    func testThePhoneNamesWhatItsOwnSystemSaysItCanDecode() async {
+        let c = fake()
+        let (m, w) = await live(c)
+        let named = await c.screenCodecs
+        XCTAssertEqual(named, [ScreenCodec.here])
+        XCTAssertEqual(w.named, [], "nothing failed: nothing is asked again")
+        m.stop()
+    }
+
+    func testWhereTheDecoderFailsTheComputerIsAskedOnceWithoutThatVideoAndItIsNotNamedAgain() async throws {
+        let c = fake()
+        await c.setScreenScript(unreadable(1, 2, 3))
+        let m = ScreenWatchModel(display: main, client: c)
+        m.codecs = [.hevc, .high]
+        m.start()
+        await until("the three answered") { await c.screenWatches.first?.acked.count == 3 }
+        let w = await c.screenWatches[0]
+        XCTAssertEqual(w.named, [[.high]], "asked once, and what still came of that video asks nothing more")
+        XCTAssertEqual(m.framesShown, 0)
+        let next = try baseline()
+        w.another = { _ in next }
+        try await w.nameCodecs([])
+        await until("the other video shown") { m.framesShown == 3 }
+        XCTAssertEqual(m.state, .live)
+        XCTAssertFalse(w.stopped, "the same watch goes on")
+        m.retry()
+        await until("watched again") { await c.screenWatches.count == 2 }
+        let named = await c.screenCodecs
+        XCTAssertEqual(named, [[.hevc, .high], [.high]])
+        m.stop()
+    }
+
+    /// Another video follows (one joined who can't decode the first): the last picture stays until the first of the new one.
+    func testTheLastPictureStaysWhileOneVideoFollowsAnother() async throws {
+        let c = fake()
+        await c.setScreenScript(try baseline() + [.config(codec: .h264, width: 80, height: 50, codecString: "avc1.640014")])
+        let m = ScreenWatchModel(display: main, client: c)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: WatchedPage(watched: Watched(m)))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await until("the first video to be seen") { m.framesShown == 3 && m.video.seen }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(m.video.seen, "the picture was taken away before another came")
+        XCTAssertTrue(m.showsVideo)
+        m.stop()
+    }
+
     // MARK: The displays
 
     func testTheDisplaysAreListedMainFirst() async {

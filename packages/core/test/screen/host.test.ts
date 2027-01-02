@@ -17,12 +17,12 @@ afterEach(() => {
   for (const h of hosts.splice(0)) h.close();
 });
 
-function setup(o: { tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number; log?: (line: string) => void } = {}) {
+function setup(o: { os?: "windows" | "linux"; tuning?: ConstructorParameters<typeof ScreenHost>[0]["tuning"]; now?: () => number; log?: (line: string) => void } = {}) {
   const helper = new FakeHelper();
   const transport = new FakeTransport();
   const events: { device: string; event: Record<string, unknown> }[] = [];
   const host = new ScreenHost({
-    helper: { spawn: helper.spawn },
+    helper: o.os === undefined ? { spawn: helper.spawn } : { spawn: helper.spawn, os: o.os, desktop: async () => ({ type: "x11", env: {} }) },
     transport,
     tuning: { idleMs: 25, ...o.tuning },
     ...(o.now !== undefined ? { now: o.now } : {}),
@@ -999,6 +999,153 @@ describe("a relayed link gets a smaller video, held to a ceiling", () => {
     expect(lastViewerStream(s).kinds()).toEqual(["config", "key"]);
     s.host.stop({ device: B, stream: "sc_2" });
     expect(s.helper.ops("start").at(-1)).toEqual({ op: "start", display: 1, maxKbps: 6000, fps: 60, window: 8 });
+  });
+});
+
+describe("better video: what every viewer can decode, and nothing else", () => {
+  const hevc = (): Uint8Array => { const json = new TextEncoder().encode('{"codec":"hevc","width":2880,"height":1800,"codecString":"hev1.1.6.L153.B0"}'), f = new Uint8Array(16 + json.length); f.set([1, 1]); new DataView(f.buffer).setUint32(12, json.length); f.set(json, 16); return f; };
+  const high = (): Uint8Array => encodeStreamFrame({ kind: "config", codec: "h264", width: 2880, height: 1800, codecString: "avc1.640034" });
+  const plain = (): Uint8Array => encodeStreamFrame({ kind: "config", codec: "h264", width: 2880, height: 1800, codecString: "avc1.420034" });
+  const ALL = ["hevc", "h264-high"];
+  const said = (v: ViewerStream): string[] => v.written.filter((b) => b[1] === 1).map((b) => (JSON.parse(new TextDecoder().decode(b.subarray(16))) as { codecString: string }).codecString);
+  const asked = (s: Setup): unknown[] => s.helper.ops("start").map((o) => o.codecs);
+  const named = (s: Setup, device: string, codecs?: string[]) => s.host.watch({ device, display: 1, ...(codecs !== undefined ? { codecs } : {}) });
+
+  test("a viewer that names nothing gets what it always got, to the byte", async () => {
+    const s = setup();
+    expect(await named(s, A)).toEqual({ stream: "sc_1", display: 1, window: 2 });
+    expect(JSON.stringify(s.helper.ops("start"))).toBe('[{"op":"start","display":1,"maxKbps":20000,"fps":60,"window":2}]');
+    expect(JSON.stringify(lastViewerStream(s).meta)).toBe('{"v":1,"stream":"sc_1","display":1,"acks":true,"window":2}');
+    s.helper.video(plain());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    expect(lastViewerStream(s).written).toEqual([plain(), frameBytes(true, 1)]);
+  });
+
+  test("the helper is asked for what the viewer named, the best first; a name it doesn't know is left out", async () => {
+    const s = setup();
+    await named(s, A, ["h264-high", "av2", "hevc"]);
+    expect(asked(s)).toEqual([ALL]);
+    s.helper.video(hevc());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    expect(said(lastViewerStream(s))).toEqual(["hev1.1.6.L153.B0"]);
+    expect(s.helper.ops("start")).toHaveLength(1);
+  });
+
+  test("one joins that named nothing: everyone goes on in H.264, never told an end, and the one that joined sees no HEVC; when it leaves the better one is back", async () => {
+    const s = setup();
+    await named(s, A, ALL);
+    const a = lastViewerStream(s);
+    s.helper.video(hevc());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    await named(s, B);
+    const b = lastViewerStream(s);
+    expect(asked(s)).toEqual([ALL, undefined]);
+    s.helper.video(plain());
+    s.helper.video(frameBytes(true, 2));
+    await flush();
+    expect(said(a)).toEqual(["hev1.1.6.L153.B0", "avc1.420034"]);
+    expect(a.written.filter((f) => f[1] === 3)).toEqual([]);
+    expect(said(b)).toEqual(["avc1.420034"]);
+    s.host.stop({ device: B, stream: "sc_2" });
+    expect(asked(s)).toEqual([ALL, undefined, ALL]);
+    expect(s.events).toEqual([]);
+  });
+
+  for (const os of ["windows", "linux"] as const) test(`a ${os} computer is asked as before, and its video goes on whoever joins and leaves`, async () => {
+    const s = setup({ os });
+    await named(s, A, ALL);
+    await named(s, B);
+    s.helper.video(plain());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    s.host.stop({ device: B, stream: "sc_2" });
+    expect(s.helper.ops("start").map((o) => Object.keys(o))).toEqual([["op", "display", "maxKbps", "fps", "window"]]);
+    expect(said(s.transport.streams[0]!)).toEqual(["avc1.420034"]);
+  });
+
+  test("a preview asked for beside the running watch leaves its video as it is", async () => {
+    const s = setup();
+    const first = await named(s, A, ALL);
+    s.helper.video(hevc());
+    await flush();
+    expect(await s.host.watch({ device: A, display: 1, preview: true })).toEqual(first);
+    expect(asked(s)).toEqual([ALL]);
+  });
+
+  test("one joins that can show what runs: nothing is begun anew", async () => {
+    const s = setup();
+    await named(s, A, ALL);
+    s.helper.video(high());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    await named(s, B, ["h264-high"]);
+    expect(s.helper.ops("start")).toHaveLength(1);
+    expect(said(lastViewerStream(s))).toEqual(["avc1.640034"]);
+  });
+
+  test("a viewer whose decoder failed asks again without HEVC: the same session, really in another video, once", async () => {
+    const s = setup();
+    const first = await named(s, A, ALL);
+    s.helper.video(hevc());
+    await flush();
+    expect(await named(s, A, ["h264-high"])).toEqual(first);
+    expect(asked(s)).toEqual([ALL, ["h264-high"]]);
+    expect(s.transport.streams).toHaveLength(1);
+    s.helper.video(high());
+    s.helper.video(frameBytes(true, 2));
+    await flush();
+    expect(said(lastViewerStream(s))).toEqual(["hev1.1.6.L153.B0", "avc1.640034"]);
+    await named(s, A, ["h264-high"]);
+    expect(s.helper.ops("start")).toHaveLength(2);
+  });
+
+  test("a helper that can't make the better ones sends Baseline, and isn't asked over and over", async () => {
+    const s = setup();
+    await named(s, A, ALL);
+    s.helper.video(plain());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    await named(s, B, ALL);
+    expect(s.helper.ops("start")).toHaveLength(1);
+    expect(said(lastViewerStream(s))).toEqual(["avc1.420034"]);
+  });
+
+  test("the helper's encoder for it fails: the capture begins anew, nobody is told an end", async () => {
+    const s = setup();
+    await named(s, A, ALL);
+    s.helper.video(hevc());
+    await flush();
+    s.helper.event({ ev: "codecFailed", codec: "hevc" });
+    expect(s.helper.ops("start")).toHaveLength(2);
+    await flush();
+    s.helper.video(high());
+    s.helper.video(frameBytes(true, 2));
+    await flush();
+    expect(lastViewerStream(s).written.map((f) => f[1])).toEqual([1, 1, 2]);
+  });
+
+  test("two join in the same moment, one without HEVC: a config of the stream between never reaches it", async () => {
+    const s = setup();
+    await named(s, A, ALL);
+    s.helper.video(high());
+    await flush();
+    await Promise.all([named(s, "c".repeat(32), ALL), named(s, B)]);
+    s.helper.video(hevc());
+    await flush();
+    expect(said(s.transport.streams.at(-1)!)).toEqual([]);
+  });
+
+  test("through a relay the limits are the relay's, whatever the video; a preview names none", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    await named(s, A, ALL);
+    expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 600, window: 4, codecs: ALL, ...NARROW }]);
+    const p = setup();
+    await p.host.watch({ device: A, display: 1, preview: true, codecs: ALL });
+    expect(p.helper.ops("start")).toEqual([STILLS_START]);
   });
 });
 

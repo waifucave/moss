@@ -18,7 +18,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import {
-  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, SCREEN_SOUND_APPS_MAX, ScreenSoundApp, ScreenViewerNote,
+  SCREEN_CODECS, type ScreenCodec, SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, type ScreenControlClip, ScreenControlEvent, ScreenViewerClip, type ScreenControlMark, type ScreenControlNotice, type ScreenControlStats, ScreenInput, SCREEN_SOUND_APPS_MAX, ScreenSoundApp, ScreenViewerNote,
   type ScreenDisplay, type ScreenEndReason, type ScreenLimit, type ScreenOs, type LinkPath,
 } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
@@ -34,7 +34,7 @@ import { NO_DESKTOP_SESSION } from "./desktop-session";
 import { ACCESSIBILITY_OFF, ACCESSIBILITY_ON, PERMISSION_STOPPED, SCREEN_RECORDING_OFF, type ScreenGrants, type ScreenPermissionsAnswer } from "./permissions";
 import { reportWords, type ScreenReport } from "./report";
 import { validRestoreToken } from "./restore-token";
-import { FRAME_KIND, peekFrame, plainSound, soundNumber, type FrameHead } from "./wire";
+import { FRAME_HEADER_BYTES, FRAME_KIND, peekFrame, plainSound, soundNumber, type FrameHead } from "./wire";
 
 export type ScreenErrorCode = "unavailable" | "no_display" | "busy" | "offline" | "failed" | "not_found" | "closed";
 
@@ -222,6 +222,8 @@ interface Viewer {
   report?: ScreenReport;
   /** What the capture sends it: video, or stills (a preview's). */
   mode: CaptureMode;
+  /** What it can decode beyond H.264 Baseline, as it named it. */
+  codecs: readonly ScreenCodec[];
   backlog: number;
   configSent: boolean;
   needKey: boolean;
@@ -262,6 +264,9 @@ interface Capture {
   display: ScreenDisplay;
   /** What the helper is capturing for: video (H.264), or stills (JPEG pictures). */
   mode: CaptureMode;
+  /** What the helper was asked to make beyond H.264 Baseline, the best first, and which of them its pictures are (the config says it; undefined: Baseline). */
+  asked: readonly ScreenCodec[];
+  runs?: ScreenCodec;
   /** The video is the smaller one a relayed link carries. One capture serves every viewer, so one relayed viewer makes it so for all. */
   narrow: boolean;
   /** The helper was told to begin anew: what it still sends of the stream before is dropped. */
@@ -671,8 +676,9 @@ export class ScreenHost {
     return { helper, grants: undefined };
   }
 
-  /** `screen.watch`: a session for `device` on `display`, its video stream opened to that device. Asking again for the same display answers the same session. */
-  watch(args: { device: string; display: number; preview?: boolean; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
+  /** `screen.watch`: a session for `device` on `display`, its video stream opened to that device. Asking again for the same display answers the same session,
+   *  which goes on in what is named now. */
+  watch(args: { device: string; display: number; preview?: boolean; maxKbps?: number; window?: number; codecs?: readonly string[] }): Promise<WatchAnswer> {
     this.busy++;
     this.clearIdle();
     return this.exclusive(() => this.watchLocked(args)).finally(() => {
@@ -775,12 +781,18 @@ export class ScreenHost {
     return undefined;
   }
 
-  private async watchLocked(a: { device: string; display: number; preview?: boolean; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
+  private async watchLocked(a: { device: string; display: number; preview?: boolean; maxKbps?: number; window?: number; codecs?: readonly string[] }): Promise<WatchAnswer> {
     if (this.closed) throw new ScreenError("closed", "this environment's screen control is closing");
     const none = this.unavailable;
     if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this environment yet (${none})`);
-    const same = this.find(a.device, a.display);
-    if (same !== undefined && same.live) return answerOf(same);
+    const same = this.find(a.device, a.display), codecs = SCREEN_CODECS.filter((c) => a.codecs?.includes(c) === true);
+    if (same !== undefined && same.live) {
+      // (A preview asks for pictures: it says nothing about the video that runs.)
+      if (a.preview === true) return answerOf(same);
+      same.codecs = codecs;
+      if (this.capture?.viewers.has(same) === true) this.suit(this.capture, `watch ${same.id} names other video now (${codecs.join(", ") || "H.264 Baseline alone"})`);
+      return answerOf(same);
+    }
     const took = this.parts(), up = await this.ensureHelper();
     took.mark("its program");
     const { helper, grants } = await this.readGrants(up);
@@ -826,7 +838,7 @@ export class ScreenHost {
     const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
       keyframes: new KeyframeRequests(this.tuning.keyRequestMinMs, this.opts.keyframeClock, this.opts.now),
-      id, device: a.device, display: display.id, link: stream, window, maxKbps, fullKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, backlog: 0, configSent: false, needKey: true,
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, fullKbps, kbps: maxKbps, relayed, path, since: this.now(), counted: { at: this.now(), sent: 0 }, round: { n: 0, ms: 0 }, mode, codecs, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
       sent: 0, bytes: 0, dropped: 0, lowered: 0, raised: 0,
     };
@@ -835,17 +847,19 @@ export class ScreenHost {
     let cap = this.capture;
     const fresh = cap === undefined;
     if (cap === undefined) {
-      const made: Capture = { display, mode, narrow: relayed, holds: [], viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
+      const made: Capture = { display, mode, asked: [], narrow: relayed, holds: [], viewers: new Set([viewer]), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
       made.started = this.startCapture(helper, made, maxKbps, window);
       this.capture = made;
       cap = made;
-    } else if (cap.mode === "video" && relayed && !cap.narrow) {
-      // A relayed viewer joins a running full video: it goes smaller, for everyone watching, with a brief gap.
-      cap.narrow = true;
-      cap.kbps = Math.min(cap.kbps, maxKbps);
-      this.restart(helper, cap, "a relayed viewer joined: the video is made smaller");
+    } else {
+      cap.viewers.add(viewer);
+      if (cap.mode === "video" && relayed && !cap.narrow) {
+        // A relayed viewer joins a running full video: it goes smaller, for everyone watching, with a brief gap.
+        cap.narrow = true;
+        cap.kbps = Math.min(cap.kbps, maxKbps);
+        this.restart(helper, cap, "a relayed viewer joined: the video is made smaller");
+      } else this.suit(cap, "a viewer joined that can't show this video: it goes on in one that everyone can");
     }
-    cap.viewers.add(viewer);
     this.viewers.set(id, viewer);
     this.tellWatched();
     if (!fresh) {
@@ -930,12 +944,29 @@ export class ScreenHost {
     return true;
   }
 
-  /** The helper's `start` for `cap`: H.264 at `maxKbps`, smaller for a relay, or JPEG stills. Resolves (never rejects) with whether it started. */
+  /** What every viewer of `cap` can decode beyond H.264 Baseline, the best first. None for a Windows or Linux helper, which makes Baseline alone. */
+  private shared(cap: Capture): ScreenCodec[] {
+    if ((this.opts.helper as { os?: "windows" | "linux" }).os !== undefined) return [];
+    return SCREEN_CODECS.filter((c) => cap.viewers.size > 0 && [...cap.viewers].every((v) => v.codecs.includes(c)));
+  }
+
+  /** Begins the video anew when a viewer can't decode the one that runs, or when there is a better one for everybody that the helper wasn't asked for. */
+  private suit(cap: Capture, why: string): boolean {
+    if (this.capture !== cap || this.helper === undefined || cap.mode !== "video") return false;
+    const shared = this.shared(cap), runs = cap.config === undefined ? cap.asked[0] : cap.runs;
+    const better = shared.slice(0, runs !== undefined && shared.includes(runs) ? shared.indexOf(runs) : shared.length);
+    if ((runs === undefined || shared.includes(runs)) && better.every((c) => cap.asked.includes(c))) return false;
+    this.restart(this.helper, cap, why);
+    return true;
+  }
+
+  /** The helper's `start` for `cap`: H.264 at `maxKbps` (or the better video all its viewers can decode), smaller for a relay, or JPEG stills. Resolves (never rejects) with whether it started. */
   private startCapture(helper: HelperClient, cap: Capture, maxKbps: number, window = this.tuning.helperWindow): Promise<boolean> {
     const t = this.tuning;
+    cap.asked = cap.mode === "stills" ? [] : this.shared(cap);
     const base = cap.mode === "stills"
       ? { display: cap.display.id, maxKbps: t.stillsKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.stillsScale, quality: t.stillsQuality }
-      : { display: cap.display.id, maxKbps, fps: cap.narrow ? t.relayFps : t.fps, window, ...(cap.narrow ? { maxWidth: t.relayMaxWidth } : {}) };
+      : { display: cap.display.id, maxKbps, fps: cap.narrow ? t.relayFps : t.fps, window, ...(cap.asked.length > 0 ? { codecs: cap.asked } : {}), ...(cap.narrow ? { maxWidth: t.relayMaxWidth } : {}) };
     const args = { ...base, ...this.tokenField() };
     let seen: () => void = () => {};
     cap.waitingSeen = new Promise<void>((r) => { seen = r; });
@@ -974,6 +1005,7 @@ export class ScreenHost {
     cap.pace = undefined;
     cap.clockUs = undefined;
     cap.config = undefined;
+    cap.runs = undefined;
     cap.keyAskedAt = undefined;
     cap.frames.clear();
     for (const v of cap.viewers) {
@@ -1077,6 +1109,12 @@ export class ScreenHost {
         this.soundSaid = undefined;
         this.tuneSound();
         this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}${typeof ev.encoderMs === "number" && typeof ev.captureMs === "number" ? `, the encoder in ${Math.round(ev.encoderMs)} ms, the system's capture in ${Math.round(ev.captureMs)} ms` : ""}`);
+        return;
+      }
+      case "codecFailed": {
+        // Its encoder for the better video stopped working: the helper makes no more of it, and begins anew with the next one.
+        const cap = this.capture;
+        if (cap !== undefined && this.helper !== undefined && cap.mode === "video" && cap.restarting !== true) this.restart(this.helper, cap, `the encoder for ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "the better video"} failed: the video goes on in the next one`);
         return;
       }
       case "stats":
@@ -1211,9 +1249,15 @@ export class ScreenHost {
     switch (head.kind) {
       case FRAME_KIND.config: {
         // Stills where video was asked are a helper with no encoder: its pictures are shown as they are.
-        if (configCodec(frame) === "jpeg" && cap.mode === "video") cap.noEncoder = true;
+        const says = configSays(frame);
+        if (says?.codec === "jpeg" && cap.mode === "video") cap.noEncoder = true;
+        const is = says?.codec === "hevc" ? "hevc" : says?.codec === "h264" && /^avc1\.64/i.test(says.codecString) ? "h264-high" : undefined;
+        cap.runs = is !== undefined && cap.asked.includes(is) ? is : undefined;
         cap.config = frame;
+        if (this.suit(cap, "a viewer can't show the video that came: it goes on in one that everyone can")) return;
         for (const v of cap.viewers) {
+          // (Of a stream another start has already taken the place of.)
+          if (is === "hevc" && !v.codecs.includes("hevc")) continue;
           this.send(v, frame, head);
           v.needKey = true; // a config is followed by a keyframe
         }
@@ -1575,7 +1619,7 @@ export class ScreenHost {
   private onNote(v: Viewer, c: Control, note: ScreenViewerNote): void {
     if (note.kind === "report") {
       v.report = note;
-      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${v.path}, ${this.kbpsOf(this.capture, v)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered + (this.capture?.pace?.lowered ?? 0)} times lowered${this.capture?.changed === undefined ? "" : `, the screen gave ${this.capture.changed} a second`}${this.capture?.encodeMs === undefined ? "" : `, capture to encoded ${this.capture.encodeMs} ms`}${v.roundMs === undefined ? "" : `, sent to acknowledged ${v.roundMs} ms`}`);
+      this.opts.log?.(`watch ${v.id}: ${reportWords(note)}, ${this.capture?.runs ?? this.capture?.mode ?? "video"}, ${v.path}, ${this.kbpsOf(this.capture, v)} of ${Math.round(v.maxKbps)} kbps, ${v.dropped} dropped, ${v.lowered + (this.capture?.pace?.lowered ?? 0)} times lowered${this.capture?.changed === undefined ? "" : `, the screen gave ${this.capture.changed} a second`}${this.capture?.encodeMs === undefined ? "" : `, capture to encoded ${this.capture.encodeMs} ms`}${v.roundMs === undefined ? "" : `, sent to acknowledged ${v.roundMs} ms`}`);
       return;
     }
     if (note.kind === "clips") { c.clips = true; return; }
@@ -1617,7 +1661,7 @@ export class ScreenHost {
       return;
     }
     if (cap.viewers.size > 0) {
-      if (!this.widen(cap, "no relayed viewer is left: the full video")) this.syncKbps(cap);
+      if (!this.widen(cap, "no relayed viewer is left: the full video") && !this.suit(cap, "everyone who is left can show a better video")) this.syncKbps(cap);
       return;
     }
     this.releaseCapture(cap);
@@ -1894,11 +1938,11 @@ export class ScreenHost {
   }
 }
 
-/** A config frame's codec ("h264", "vp8" or "jpeg"), or undefined when it can't be read. */
-function configCodec(frame: Uint8Array): string | undefined {
+/** What a config frame says of its codec ("h264", "hevc" or "jpeg", and the codec string), or undefined when it can't be read. */
+function configSays(frame: Uint8Array): { codec: string; codecString: string } | undefined {
+  const c = z.object({ codec: z.string().max(16), codecString: z.string().max(64) });
   try {
-    const c = decodeStreamFrame(frame);
-    return c.kind === "config" ? c.codec : undefined;
+    return c.parse(JSON.parse(new TextDecoder().decode(frame.subarray(FRAME_HEADER_BYTES))));
   } catch {
     return undefined;
   }

@@ -181,6 +181,9 @@ class ScreenWatchModel(
     /** The phone's idea of the pointer and the buttons it holds down. */
     val pointer = ScreenPointer(display.size).also { it.direct = directTouch }
 
+    /** What this phone names beyond H.264 Baseline. One that failed here isn't named again, however often this screen is opened anew. */
+    private var codecs: List<String>? = null
+
     private var job: Job? = null
     private var cursorJob: Job? = null
     private var watch: ScreenWatching? = null
@@ -583,7 +586,9 @@ class ScreenWatchModel(
     private suspend fun run(g: Int) {
         val counts = ScreenFrameCounts.observing
         (video as? H264SurfaceDecoder)?.counts = counts
-        val w = try { if (pictures) client.watchScreenPictures(display.id, on) else client.watchScreen(display.id, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val named = codecs ?: video.names().also { codecs = it }
+        if (g != generation) return
+        val w = try { if (pictures) client.watchScreenPictures(display.id, on) else client.watchScreen(display.id, on, named) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) {
                 state = State.Failed(failureWords(e))
                 job = null
@@ -631,12 +636,17 @@ class ScreenWatchModel(
             }
         }
         var codec: TabVideoCodec? = null
+        var better: String? = null
+        // The computer was asked for another video: what still comes of this one is answered, and nothing more.
+        var another = false
         while (true) {
             val piece = w.nextPiece() ?: break
             if (g != generation) return
             when (piece) {
                 is TabPiece.Config -> {
                     codec = piece.codec
+                    better = HIGH.takeIf { piece.codec == TabVideoCodec.h264 && piece.codecString.startsWith("avc1.64", ignoreCase = true) }
+                    another = false
                     relayed = w.relayed
                     streamWidth = piece.width; streamHeight = piece.height
                     meter.newStream()
@@ -651,9 +661,18 @@ class ScreenWatchModel(
                 is TabPiece.Frame -> {
                     counts?.received?.incrementAndGet()
                     if (piece.key) counts?.keys?.incrementAndGet()
-                    val unsupported = show(codec, piece, w, counts)
+                    val unsupported = !another && show(codec, piece, w, counts)
                     // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                     w.ack(piece.timestamp)
+                    if (!another && better != null && video.gaveNothing) {
+                        another = true
+                        codecs = codecs.orEmpty() - better
+                        try { w.nameCodecs(codecs.orEmpty()) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                            if (g == generation) { state = State.Failed(failureWords(e)); w.stop(); finish() }
+                            return
+                        }
+                        if (g != generation) return
+                    }
                     if (unsupported) {
                         if (pictures) { failed(w, noVideoWords); return }
                         // The same screen once more, as pictures.
@@ -755,6 +774,7 @@ class ScreenWatchModel(
     }
 
     companion object {
+        private const val HIGH = "h264-high"
         /** The most UTF-16 units of one text input (the protocol takes 1024). */
         const val TEXT_LINE_MAX = 1024
         private const val SHAPES_MAX = 64

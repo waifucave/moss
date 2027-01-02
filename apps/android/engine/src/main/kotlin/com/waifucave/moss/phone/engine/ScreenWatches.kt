@@ -63,6 +63,9 @@ class ScreenWatchImpl(private val w: CScreen) : ScreenWatching {
     override val relayed: Boolean get() = w.relayed()
     override fun ack(timestamp: Long) { try { w.ack(timestamp) } catch (e: Exception) {} }
     override fun requestKeyframe() { w.requestKeyframe() }
+    override suspend fun nameCodecs(codecs: List<String>) = withContext(Dispatchers.IO) {
+        try { w.nameCodecs(codecs) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    }
     override suspend fun takeFrom(worker: ScreenWorker) = withContext(Dispatchers.IO) {
         try { w.takeFrom(worker.core) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }

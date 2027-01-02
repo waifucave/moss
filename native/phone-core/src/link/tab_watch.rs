@@ -81,6 +81,8 @@ pub(super) const TAKE_CALL: Duration = Duration::from_secs(30);
 pub enum TabCodec {
     /// H.264 in Annex B, the SPS and PPS in band before each keyframe.
     H264,
+    /// HEVC in Annex B, the VPS, SPS and PPS in band before each keyframe: a watched screen's, and only for a phone that named it.
+    Hevc,
     /// VP8: iPhones have no decoder for it.
     Vp8,
     /// Every frame is a whole JPEG picture.
@@ -145,6 +147,7 @@ pub fn parse_frame(f: &[u8], have_config: bool) -> Result<Option<TabFrame>, &'st
             let v: Value = serde_json::from_slice(payload).map_err(|_| "a stream config that isn't JSON")?;
             let codec = match v.get("codec").and_then(Value::as_str) {
                 Some("h264") => TabCodec::H264,
+                Some("hevc") => TabCodec::Hevc,
                 Some("vp8") => TabCodec::Vp8,
                 Some("jpeg") => TabCodec::Jpeg,
                 _ => return Err("a stream config with a codec this phone doesn't know"),
@@ -895,6 +898,10 @@ mod tests {
         // A frame before the config is not one.
         assert!(parse_frame(&frame(2, 1, 1, &[1]), false).is_err());
         assert!(parse_frame(&frame(1, 0, 0, b"not json"), false).is_err());
+        assert_eq!(
+            parse_frame(&frame(1, 0, 0, br#"{"codec":"hevc","width":3024,"height":1964,"codecString":"hev1.1.6.L153.B0"}"#), false),
+            Ok(Some(TabFrame::Config { codec: TabCodec::Hevc, width: 3024, height: 1964, codec_string: "hev1.1.6.L153.B0".into() }))
+        );
         assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"av1","width":10,"height":10,"codecString":"x"}"#), false).is_err());
         assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"h264","width":0,"height":10,"codecString":"x"}"#), false).is_err());
         assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"h264","width":16384,"height":16384,"codecString":"x"}"#), false).is_err());

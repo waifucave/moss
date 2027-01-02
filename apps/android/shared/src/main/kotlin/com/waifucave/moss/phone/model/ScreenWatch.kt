@@ -151,6 +151,8 @@ interface ScreenWatching {
     fun ack(timestamp: Long)
     /** A frame couldn't be decoded: ask the computer for a keyframe (acknowledge that frame with [ack] as usual). */
     fun requestKeyframe()
+    /** The decoder failed on the video that came: the computer is asked again with these, and a new config follows. Throws when it can't be asked. */
+    suspend fun nameCodecs(codecs: List<String>)
     /** The control stream is open: [sendInput] reaches the computer. */
     val canControl: Boolean
     /** Throws when the input isn't one or the control stream isn't open. Moves and wheel steps may be dropped when the link is slow; clicks, keys and text never are. */

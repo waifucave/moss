@@ -65,6 +65,8 @@ class FakeScreens {
     var offered = true
     /** The computer refuses the next watches in these words. */
     var refusal: String? = null
+    /** What the phone named with each watch. */
+    val named = mutableListOf<List<String>>()
     /** The displays asked for, in order. */
     val asked = mutableListOf<Long>()
     /** The watches started, in order. */
@@ -117,6 +119,10 @@ class FakeScreenWatch(
     /** Whom the screen was taken over from; the environment refuses the take in [takeRefusal]. */
     val takenFrom = mutableListOf<ScreenWorker>()
     var takeRefusal: String? = null
+    /** What the phone named when its decoder failed, and what the computer then sends. */
+    val named = mutableListOf<List<String>>()
+    var another: List<TabPiece> = emptyList()
+    override suspend fun nameCodecs(codecs: List<String>) { named.add(codecs); for (p in another) channel.trySend(p) }
     override suspend fun takeFrom(worker: ScreenWorker) { takeRefusal?.let { throw ScreenRefused(it) }; takenFrom.add(worker) }
 
     /** The computer plays something. */
@@ -145,6 +151,8 @@ class FakeScreenWatch(
         inputs.add(input)
     }
 
+    /** The computer sends one more. */
+    fun bring(piece: TabPiece) { channel.trySend(piece) }
     /** The computer moves its pointer or sends a shape. */
     fun say(e: ScreenCursorEvent) { cursorChannel.trySend(e) }
     /** The computer ends the watch: the next piece is the end. */

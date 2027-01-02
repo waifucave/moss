@@ -108,7 +108,7 @@ import { fallbackMayDraw, hostOwnsScreen, mountPlan, syncCodeTray, type MountPla
 import { overlayStandsDown, surfacesReport } from "./host-stacking";
 import { FocusHandBack } from "./focus-handback";
 import { RemoteViews } from "./browser/remote-view";
-import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
+import { codecNames, RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { FloatingPicture } from "./float/controller";
 import { canFloat, type Floating } from "./float/model";
 import { electronFloatWindow } from "./float/window";
@@ -2975,7 +2975,7 @@ function floating(): FloatingPicture {
 const floatWindows = new Set<BrowserWindow>();
 /** The floating window's page, and it alone, watches the screen it was opened for. */
 const fromFloat = (e: { sender: Electron.WebContents; senderFrame: Electron.WebFrameMain | null }): boolean => [...floatWindows].some((w) => !w.isDestroyed() && w.webContents === e.sender && e.senderFrame === w.webContents.mainFrame);
-ipcMain.handle("moss:float-watch", (e) => (fromFloat(e) && floatNow !== undefined ? floatNow.watch() : { ok: false, why: "There is no screen to show." }));
+ipcMain.handle("moss:float-watch", (e, codecs: unknown) => (fromFloat(e) && floatNow !== undefined ? floatNow.watch(codecNames(codecs)) : { ok: false, why: "There is no screen to show." }));
 ipcMain.handle("moss:float-write", (e, session: unknown, bytes: unknown) => { if (fromFloat(e) && floatNow?.holds(session) === true && bytes instanceof Uint8Array) return floatScreensNow?.write(session, bytes); });
 ipcMain.on("moss:float-consumed", (e, session: unknown, bytes: unknown) => { if (fromFloat(e) && floatNow?.holds(session) === true && typeof bytes === "number") floatScreensNow?.consumed(session, bytes); });
 /** Each shell hears whether its panel's picture can float here, what floats now, and why the last press came to nothing. */

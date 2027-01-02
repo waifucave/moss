@@ -1058,6 +1058,21 @@ impl Drop for StopOnDrop {
     }
 }
 
+/// What `screen.watch` is asked. No `window`: the computer picks its own, and 1 on a relayed link, so stills never queue up. Nothing named is nothing said.
+fn watch_params(display: u32, max_kbps: Option<u32>, stills: bool, codecs: &[String]) -> Value {
+    let mut params = json!({ "display": display });
+    if stills {
+        params["preview"] = json!(true);
+    }
+    if let Some(k) = max_kbps {
+        params["maxKbps"] = json!(k.clamp(50, 50_000));
+    }
+    if !codecs.is_empty() {
+        params["codecs"] = json!(codecs);
+    }
+    params
+}
+
 /// `screen.stop`, best effort, on the core's runtime, after the control stream's queued input was written.
 fn stop_call(s: Arc<Session>, w: &ScreenShared, control: Option<Arc<LineQueue>>) {
     let params = whose(json!({ "stream": w.stream }), w.on.as_deref());
@@ -1076,22 +1091,14 @@ fn stop_call(s: Arc<Session>, w: &ScreenShared, control: Option<Arc<LineQueue>>)
 impl Inner {
     /// Starts watching a display (`screen.watch`) and waits for the computer's stream; then opens the control stream.
     /// `stills`: whole pictures only (`preview`), for a phone that can't decode the video.
-    pub(super) async fn watch_screen(self: &Arc<Self>, display: u32, max_kbps: Option<u32>, stills: bool, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
+    pub(super) async fn watch_screen(self: &Arc<Self>, display: u32, max_kbps: Option<u32>, stills: bool, codecs: Vec<String>, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
         // An older MOSS would show a display of its own: whose they are is asked first.
         if on.is_some() {
             screen_displays(&**self, on.as_deref()).await?;
         }
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
         let call = CallGuard::new(&s);
-        // No `window`: the computer picks its own, and 1 on a relayed link, so stills never queue up.
-        let mut params = json!({ "display": display });
-        if stills {
-            params["preview"] = json!(true);
-        }
-        if let Some(k) = max_kbps {
-            params["maxKbps"] = json!(k.clamp(50, 50_000));
-        }
-        let params = whose(params, on.as_deref());
+        let params = whose(watch_params(display, max_kbps, stills, &codecs), on.as_deref());
         let t = self.options.call_timeout_ms;
         let answer = s.request("screen.watch", params, (t > 0).then(|| Duration::from_millis(t))).await?;
         let stream = answer.get("stream").and_then(Value::as_str).filter(|x| clean_id(x)).ok_or_else(|| CoreError::protocol("screen.watch answered no stream"))?.to_string();
@@ -1385,6 +1392,23 @@ impl ScreenWatch {
         .await
     }
 
+    /// This phone's decoder failed on the video that came: the computer is asked again for the same watch with what is named here, and the stream goes on in
+    /// that after a new config. What failed is not named again.
+    pub async fn name_codecs(&self, codecs: Vec<String>) -> Result<(), CoreError> {
+        let (shared, session) = (self.shared.clone(), self.session.clone());
+        crate::runtime::spawn(async move {
+            if shared.stopped() || shared.over.load(Ordering::Acquire) {
+                return Err(CoreError::Closed { reason: "the watch has ended".into() });
+            }
+            let r = session.request("screen.watch", whose(watch_params(shared.display, None, false, &codecs), shared.on.as_deref()), Some(TAKE_CALL)).await?;
+            if r.get("stream").and_then(Value::as_str) == Some(shared.stream.as_str()) {
+                return Ok(());
+            }
+            Err(CoreError::protocol("screen.watch answered another stream"))
+        })
+        .await
+    }
+
     /// Hears the computer, or no longer. Only after it said that it can be heard (`Session`): an older one skips the line.
     pub fn set_sound(&self, on: bool) -> Result<(), CoreError> {
         self.shared.sound.turn(on);
@@ -1516,6 +1540,9 @@ mod tests {
 
     #[test]
     fn only_a_screen_stream_with_a_good_meta_is_a_watch() {
+        assert_eq!(watch_params(7, None, false, &[]), json!({ "display": 7 }));
+        assert_eq!(watch_params(7, Some(10), true, &[]), json!({ "display": 7, "preview": true, "maxKbps": 50 }));
+        assert_eq!(watch_params(7, None, false, &["hevc".into(), "h264-high".into()]), json!({ "display": 7, "codecs": ["hevc", "h264-high"] }));
         assert_eq!(screen_stream_header(&head("screen.stream", meta(1, "sc_abc", Cbor::Uint(1)))), Some(("sc_abc".into(), 1)));
         assert_eq!(screen_stream_header(&head("screen.stream", meta(1, "sc_abc", Cbor::Uint(u32::MAX as u64)))), Some(("sc_abc".into(), u32::MAX)));
         // A tab's stream, another version, no stream id, a display that isn't one: not a screen's watch.

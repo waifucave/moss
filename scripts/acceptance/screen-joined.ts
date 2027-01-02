@@ -50,6 +50,8 @@ const arg = (name: string): string => {
 };
 const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions"), LOOKS = process.argv.includes("--looks");
 const OUTPUT = process.argv.includes("--output");
+// `--video h264|h264-high`: only that video is watched and measured, as a window whose decoder takes no better one, to compare them on one Mac.
+const VIDEO = process.argv.includes("--video") ? process.argv[process.argv.indexOf("--video") + 1] : undefined;
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -207,7 +209,7 @@ const watchCanvas = (points: number): string => `(() => {
   const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {}, unread: false, given: [], drawn: [], configured: [] };
   const D = window.VideoDecoder?.prototype, decode = D?.decode, handed = new Map();
   const configure = D?.configure;
-  if (D) D.configure = function (c) { w.configured.push(Date.now()); return configure.call(this, c); };
+  if (D) D.configure = function (c) { w.configured.push(Date.now()); w.codec = c.codec; return configure.call(this, c); };
   if (D) D.decode = function (chunk) { w.given.push([Date.now(), chunk.timestamp, chunk.byteLength, chunk.type]); handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
   const crc8 = (v) => { let c = 0; for (let s = 24; s >= 0; s -= 8) { c ^= (v >>> s) & 255; for (let i = 0; i < 8; i++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; };
   P.drawImage = function (img, ...a) {
@@ -938,6 +940,7 @@ async function main(): Promise<void> {
       await look("in_the_app_begun_anew", again);
       return;
     }
+    if (VIDEO === "h264") await cdp.evaluate(page, `(() => { const V = VideoDecoder, ask = V.isConfigSupported.bind(V); V.isConfigSupported = (c) => (c.codec.startsWith("avc1.64") ? Promise.resolve({ supported: false, config: c }) : ask(c)); return true; })()`);
     // Watch: live from the first second, and no press reaches the card before the person takes over.
     await press("Beta in the picker", "[data-computer=Beta]");
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
@@ -948,11 +951,21 @@ async function main(): Promise<void> {
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
+    // High where the panel's own decoder says it takes it at the size of a large display, else Baseline.
+    const best = (await cdp.evaluate(page, `VideoDecoder.isConfigSupported({ codec: "avc1.640034", codedWidth: 3840, codedHeight: 2160 }).then((r) => r.supported === true, () => false).then((high) => ({ high, came: window.__joined.codec ?? "none" }))`)) as { high: boolean; came: string };
+    check("watch_best_video_it_can_decode", best.came.startsWith(best.high ? "avc1.64" : "avc1.42"), J(best));
     row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
     row("watch_plugins_started", startedSince([alpha, beta], watchedFrom));
     row("watch_panel_says", await numbersOf(page));
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
     check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second; the window's decoder had each picture for ${watched.decoder} ms`);
+    if (VIDEO !== undefined) {
+      await sleep(5_000);
+      await take(page);
+      await sleep(20_000);
+      pictureRows(`longer_${VIDEO}`, await take(page), 20);
+      return;
+    }
 
     // Take over: the same view, and the person's presses; the sound comes with it. What the panel would play is looked at and not played: the two
     // environments are one Mac here, and it would hear itself.

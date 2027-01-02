@@ -19,8 +19,8 @@ export type RemoteWatch = { ok: true; session: string; /** That computer's own n
 export interface RemoteScreenPort {
   environments(): Promise<RemoteEnvironment[]>;
   /** Watches that display, or, with none named, the only one; with none or several nothing is watched and they are the answer. `main`: of several
-   *  the main one. */
-  watch(computer: string, display?: number, main?: true): Promise<RemoteWatch | RemoteDisplays>;
+   *  the main one. `codecs`: what this window can decode beyond H.264 Baseline. */
+  watch(computer: string, display?: number, main?: true, codecs?: readonly string[]): Promise<RemoteWatch | RemoteDisplays>;
   /** The viewer's frames (acks and inputs, the uplink's format), in order; at most 64 KiB a call. */
   write(session: string, bytes: Uint8Array): Promise<void>;
   /** The window consumed this many bytes of the session's downlink: the engine may send more. */

@@ -29,7 +29,7 @@ export function screenRemoteHandlers(remote: ScreenRemote): Record<string, MossH
       return run(() => remote.displays(p.computer));
     },
     [M.screenRemoteWatch.name]: async (conn: MossConn, raw: unknown) => {
-      const p = parse(M.screenRemoteWatch, raw) as { computer: string; display?: number; main?: true; preview?: boolean; maxKbps?: number; window?: number; viewerPlugin?: string };
+      const p = parse(M.screenRemoteWatch, raw) as { computer: string; display?: number; main?: true; preview?: boolean; maxKbps?: number; window?: number; codecs?: string[]; viewerPlugin?: string };
       const { display } = p;
       return run<unknown>(() => display === undefined ? remote.watchOnly(conn.connId, p) : remote.watch(conn.connId, { ...p, display }));
     },

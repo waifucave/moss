@@ -113,6 +113,15 @@ public final class FakeScreenWatch: ScreenWatching, @unchecked Sendable {
     public func nextPiece() async -> TabPiece? { await iterator.next() }
     public func nextCursorEvent() async -> ScreenCursorEvent? { await cursorIterator.next() }
     public func ack(timestamp: Int64) { lock.withLock { _acked.append(timestamp) } }
+    /// What the phone named when its decoder failed, and what the computer then sends.
+    public var named: [[ScreenCodec]] { lock.withLock { _named } }
+    private var _named: [[ScreenCodec]] = []
+    public var another: @Sendable ([ScreenCodec]) -> [TabPiece] { get { lock.withLock { _another } } set { lock.withLock { _another = newValue } } }
+    private var _another: @Sendable ([ScreenCodec]) -> [TabPiece] = { _ in [] }
+    public func nameCodecs(_ codecs: [ScreenCodec]) async throws {
+        lock.withLock { _named.append(codecs) }
+        for piece in another(codecs) { continuation.yield(piece) }
+    }
     public func requestKeyframe() { lock.withLock { _keyframeRequests += 1 } }
     public func sendInput(_ input: ScreenInput) throws {
         try lock.withLock {

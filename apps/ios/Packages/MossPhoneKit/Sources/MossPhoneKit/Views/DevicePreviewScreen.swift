@@ -197,7 +197,7 @@ private struct SimulatorPicture: View {
 
     private func watch() async {
         var reader = SimulatorFrames()
-        let decoder = H264TabDecoder()
+        let decoder = StreamDecoder()
         failed = false
         do {
             let token = try await board.client.watchSimulator(board.id, udid: device.udid)

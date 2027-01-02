@@ -186,8 +186,9 @@ public protocol EngineClient: AnyObject, SessionWorkClient, StartLocationClient,
     /// The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when
     /// it is. Throws `ScreenNotOffered` when the computer's engine doesn't offer it.
     func computerDisplays(on: String?) async throws -> ComputerDisplays
-    /// Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time.
-    func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching
+    /// Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. `codecs`: what this phone can
+    /// decode beyond H.264 Baseline.
+    func watchScreen(display: UInt32, codecs: [ScreenCodec], on: String?) async throws -> ScreenWatching
 
     /// `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none.
     func notices() async throws -> [EngineNotice]
@@ -401,7 +402,7 @@ public extension EngineClient {
     }
     /// A client that doesn't watch screens yet offers none.
     func computerDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
-    func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32, codecs: [ScreenCodec], on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     func tabPicture(id: String, after: UInt64?, on: String?) async throws -> TabPicture? { throw TabPicturesNotOffered() }
     /// Of the environment this phone is connected to.
     func watchableTabs() async throws -> [ViewableTab] { try await watchableTabs(on: nil) }
@@ -410,7 +411,7 @@ public extension EngineClient {
     func showPage(tab: String, stream: String, as device: PageDevice?, on: String?) async throws { throw SessionPanelUnavailable() }
     func watchTab(id: String) async throws -> TabWatching { try await watchTab(id: id, on: nil) }
     func computerDisplays() async throws -> ComputerDisplays { try await computerDisplays(on: nil) }
-    func watchScreen(display: UInt32) async throws -> ScreenWatching { try await watchScreen(display: display, on: nil) }
+    func watchScreen(display: UInt32) async throws -> ScreenWatching { try await watchScreen(display: display, codecs: [], on: nil) }
     /// A client that doesn't know the engine's notices has none.
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}

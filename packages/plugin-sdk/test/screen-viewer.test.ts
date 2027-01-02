@@ -4,7 +4,7 @@ import { cursorTransform } from "../src/screen-viewer/point";
 import { describe, expect, test } from "bun:test";
 import { SCREEN_CLIP_MAX, SCREEN_CLIP_PART, SCREEN_CLIP_RELAY_MAX, SCREEN_FRAME_EVENT, SCREEN_FRAME_INPUT, SCREEN_FRAME_SOUND, SCREEN_RELAY_NOTICE, SCREEN_SOUND_APPS_MAX, SCREEN_TEXT_MAX } from "@waifucave/moss-protocol";
 import {
-  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, Playhead, RELAY_NOTICE, SOUND_APPS_MAX, SOUND_IN_HAND_S, SOUND_LAG_MAX_S, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, OWN_CLIPBOARD, ScreenViewer, wheelPixels,
+  CLIP_MAX, CLIP_PART, CLIP_RELAY_MAX, decodable, displayPoint, encodeAck, encodeInput, FRAME_KIND, FrameReader, limitLine, numbersLine, pastedOf, Playhead, RELAY_NOTICE, SOUND_APPS_MAX, SOUND_IN_HAND_S, SOUND_LAG_MAX_S, TEXT_MAX, keyCodeFor, macKeyCode, modifierFlags, OWN_CLIPBOARD, ScreenViewer, wheelPixels,
   type Decoders, type Picture, type SoundOut, type ViewerOptions, type ViewerNumbers, type ViewerState,
 } from "../src/screen-viewer";
 
@@ -107,6 +107,65 @@ describe("the frame format", () => {
     const ev = frame(5, 0, 0n, json({ ev: "cursor", x: 10, y: 20, shapeId: "arrow" }));
     const out = new FrameReader().push(new Uint8Array([...frame(77, 0, 0n), ...ev]));
     expect(out).toEqual([{ kind: "event", event: { ev: "cursor", x: 10, y: 20, shapeId: "arrow" } }]);
+  });
+});
+
+describe("better video", () => {
+  const better = (codec: "hevc" | "h264", codecString: string) => frame(1, 0, 0n, json({ codec, width: 1920, height: 1080, codecString }));
+  const HEVC = better("hevc", "hev1.1.6.L153.B0"), HIGH = better("h264", "avc1.640034"), PLAIN = better("h264", "avc1.420034");
+  const broken = (): never => { throw Object.assign(new Error("no"), { name: "NotSupportedError" }); };
+
+  test("High is named where the window's own decoder says it can show it, and HEVC never", async () => {
+    const asked: string[] = [];
+    const V = (can: (codec: string) => boolean): Decoders => ({ decodeImage: async () => broken(), VideoDecoder: { isConfigSupported: async (c: { codec: string }) => { asked.push(c.codec); return { supported: can(c.codec) }; } } as unknown as typeof VideoDecoder });
+    expect(await decodable(V(() => true))).toEqual(["h264-high"]);
+    expect(asked).toEqual(["avc1.640034"]);
+    expect(await decodable(V(() => false))).toEqual([]);
+    expect(await decodable(V(() => broken()))).toEqual([]);
+    expect(await decodable({ decodeImage: async () => broken() })).toEqual([]);
+  });
+
+  test("HEVC is decoded by its own name", () => {
+    const r = rig({ codecs: ["hevc"] });
+    r.viewer.feed(HEVC);
+    expect(r.decoder().configured).toMatchObject({ codec: "hev1.1.6.L153.B0" });
+  });
+
+  for (const how of ["it isn't supported after all", "its first keyframe can't be decoded"]) test(`${how}: the computer is asked once for another, the picture stays, and the new stream goes on`, async () => {
+    const r = rig({ codecs: ["hevc", "h264-high"] });
+    r.viewer.feed(PLAIN);
+    r.viewer.feed(key(1n));
+    r.decoder().output();
+    r.viewer.feed(HEVC);
+    r.viewer.feed(key(2n));
+    r.decoder().init.error(Object.assign(new Error("no"), { name: how.startsWith("it isn't") ? "NotSupportedError" : "EncodingError" }));
+    // What still comes of that stream is dropped and acknowledged, and nothing more is asked.
+    r.viewer.feed(new Uint8Array([...key(3n), ...delta(4n)]));
+    expect(await r.acks$()).toEqual([1n, 2n, 3n, 4n].map((ts) => ({ ts, key: false })));
+    expect(await r.inputs$()).toEqual([{ kind: "codecs", codecs: ["h264-high"] }]);
+    expect(r.viewer.state.phase).toBe("live");
+    r.viewer.feed(HIGH);
+    r.viewer.feed(key(5n));
+    r.decoder().output();
+    expect(r.drawn).toHaveLength(2);
+  });
+
+  test("each is given up once, and with none left the view ends with the reason", async () => {
+    const r = rig({ codecs: ["hevc", "h264-high"] });
+    for (const c of [HEVC, HIGH, PLAIN]) { r.viewer.feed(c); r.viewer.feed(key(1n)); r.decoder().init.error(Object.assign(new Error("no"), { name: "NotSupportedError" })); }
+    expect(await r.inputs$()).toEqual([{ kind: "codecs", codecs: ["h264-high"] }, { kind: "codecs", codecs: [] }]);
+    expect(r.viewer.state).toMatchObject({ phase: "ended", message: "this window can't decode h264 video (avc1.420034)" });
+  });
+
+  test("a later picture that fails is a keyframe asked for, as always", async () => {
+    const r = rig({ codecs: ["hevc"] });
+    r.viewer.feed(HEVC);
+    r.viewer.feed(key(1n));
+    r.decoder().output();
+    r.viewer.feed(delta(2n));
+    r.decoder().init.error(Object.assign(new Error("no"), { name: "EncodingError" }));
+    expect(await r.acks$()).toEqual([{ ts: 1n, key: false }, { ts: 2n, key: true }]);
+    expect(await r.inputs$()).toEqual([]);
   });
 });
 

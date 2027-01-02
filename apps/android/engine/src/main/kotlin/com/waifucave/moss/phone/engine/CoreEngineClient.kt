@@ -2019,8 +2019,8 @@ class CoreEngineClient(
         val r = try { c().screenWork(worker.core, after?.toULong(), on) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
         r.now?.let { ScreenWorkNow(it.phone, r.picture?.let { p -> ScreenPicture(p.number.toLong(), p.jpeg) }) }
     }
-    override suspend fun watchScreen(display: Long, on: String?): ScreenWatching = io {
-        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
+    override suspend fun watchScreen(display: Long, on: String?, codecs: List<String>): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, codecs, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
     override suspend fun watchScreenPictures(display: Long, on: String?): ScreenWatching = io {
         try { ScreenWatchImpl(c().watchScreenPictures(display.toUInt(), on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }

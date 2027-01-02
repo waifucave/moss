@@ -241,7 +241,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     },
     remoteScreen: {
       environments: () => ipcRenderer.invoke("moss:screen-environments", {}),
-      watch: (computer, display, main) => ipcRenderer.invoke("moss:screen-watch", { computer, display, main }),
+      watch: (computer, display, main, codecs) => ipcRenderer.invoke("moss:screen-watch", { computer, display, main, codecs }),
       write: (session, bytes) => ipcRenderer.invoke("moss:screen-write", { session, bytes }),
       consumed: (session, bytes) => ipcRenderer.send("moss:screen-consumed", { session, bytes }),
       stop: (session) => ipcRenderer.invoke("moss:screen-stop", { session }),

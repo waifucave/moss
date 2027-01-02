@@ -2863,8 +2863,8 @@ public actor CoreEngineClient: EngineClient {
     public func computerDisplays(on: String?) async throws -> ComputerDisplays {
         try await screenMapped { try await link().screenDisplays(on: on) }
     }
-    public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
-        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil, on: on) }
+    public func watchScreen(display: UInt32, codecs: [ScreenCodec], on: String?) async throws -> ScreenWatching {
+        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil, codecs: codecs, on: on) }
     }
     /// A screen call an older engine doesn't offer reads as `ScreenNotOffered` (the screens say to update the computer).
     private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {

@@ -65,7 +65,7 @@ public final class TabWatchModel {
     @ObservationIgnored private var page: CGSize?
     /// How often a new picture is asked for (tests set it).
     @ObservationIgnored var pace = Duration.seconds(1)
-    @ObservationIgnored private let decoder = H264TabDecoder()
+    @ObservationIgnored private let decoder = StreamDecoder()
     /// Which start a run belongs to: a run of an earlier start (stopped, then started again) changes nothing.
     @ObservationIgnored private var generation = 0
 
@@ -478,7 +478,8 @@ public final class TabWatchModel {
                 shown()
                 seen = true
             }
-        case .vp8, nil:
+        // (A tab's computer is never told that this phone takes HEVC.)
+        case .hevc, .vp8, nil:
             break
         }
     }

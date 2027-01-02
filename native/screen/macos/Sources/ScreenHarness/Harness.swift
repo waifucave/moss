@@ -57,6 +57,8 @@ enum Harness {
             ChildHarness.standIn(card: card, helper: path, silent: mode == "standin-silent")
         }
         if mode == "all" || mode == "child" { ChildHarness.run(card: card) }
+        // `codecs`: H.264 Baseline, High and HEVC through the helper, each against the same rows (CodecRun.swift).
+        if mode == "codecs" { CodecRun.run(card: card) }
         // `app <launcher> <argument>…`: the helper of MOSS Screen.app, started the way the engine starts it (AppHarness).
         if mode == "app" { AppHarness.run(card: card, launch: Array(CommandLine.arguments.dropFirst(2))) }
         // `long`: the 30-minute stream and its measurements (LongRun.swift; the screen-long workflow).
@@ -109,12 +111,12 @@ enum Harness {
         let w = Int(CGDisplayPixelsWide(CGMainDisplayID())) & ~1
         let h = Int(CGDisplayPixelsHigh(CGMainDisplayID())) & ~1
         let (scale, origin) = onMain { (card.scale, card.origin) }
-        let enc = try H264Encoder(width: w, height: h, bitrate: kbps * 1000, fps: 60)
+        let enc = try VideoEncoder(width: w, height: h, bitrate: kbps * 1000, fps: 60)
         if kbps == 2000 {
             row("encoder_hardware", enc.hardware)
             for (k, v) in enc.propertyStatus.sorted(by: { $0.key < $1.key }) { row("encoder_prop_\(k)", "\(v)") }
         }
-        let dec = H264Decoder { pb, idx, decNs in
+        let dec = VideoDecoder { pb, idx, decNs in
             CVPixelBufferLockBaseAddress(pb, .readOnly)
             defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
             guard let base = CVPixelBufferGetBaseAddress(pb) else { return }

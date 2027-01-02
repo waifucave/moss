@@ -33,7 +33,7 @@ let onData: ((session: string, bytes: Uint8Array) => void) | undefined;
 let onEnd: ((session: string, why: string) => void) | undefined;
 const port: RemoteScreenPort = {
   environments: async () => [],
-  watch: () => api.watch() as Promise<RemoteWatch>,
+  watch: (_computer, _display, _main, codecs) => api.watch(codecs) as Promise<RemoteWatch>,
   write: (session, bytes) => api.write(session, bytes),
   consumed: (session, bytes) => api.consumed(session, bytes),
   // Ending is the window's: when it goes, main ends the session.

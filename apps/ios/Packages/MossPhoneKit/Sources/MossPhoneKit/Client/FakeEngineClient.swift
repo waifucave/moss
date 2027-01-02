@@ -2564,7 +2564,10 @@ public actor FakeEngineClient: EngineClient {
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: screenDisplays ?? FakeScreenSamples.shared, away: FakeScreenSamples.away)
     }
-    public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
+    /// What the phone named with each watch.
+    public private(set) var screenCodecs: [[ScreenCodec]] = []
+    public func watchScreen(display: UInt32, codecs: [ScreenCodec], on: String?) async throws -> ScreenWatching {
+        screenCodecs.append(codecs)
         try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()

@@ -147,6 +147,15 @@
             "minimum": 1,
             "maximum": 8
           },
+          "codecs": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
           "computer": {
             "type": "string",
             "minLength": 1,
@@ -944,6 +953,15 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 8
+          },
+          "codecs": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
           },
           "viewerPlugin": {
             "type": "string",

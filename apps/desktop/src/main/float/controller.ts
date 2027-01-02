@@ -46,7 +46,7 @@ export interface FloatDeps {
   makeWindow(f: Floating, name: string, hooks: FloatHooks): FloatWindow;
   request(method: string, params: unknown, timeoutMs?: number): Promise<unknown>;
   /** This app's way to another environment's screen (`RemoteScreens`). */
-  screens: { watch(computer: string, display?: number): Promise<RemoteWatch | RemoteDisplays>; stop(session: string): Promise<void> };
+  screens: { watch(computer: string, display?: number, main?: true, codecs?: readonly string[]): Promise<RemoteWatch | RemoteDisplays>; stop(session: string): Promise<void> };
   /** The tab as the engine last said it. */
   tab(id: string): { title?: string; viewport: { width: number; height: number } } | undefined;
   /** Whether a card or a question of this session waits for the person. */
@@ -153,10 +153,10 @@ export class FloatingPicture {
   // ---- a screen: the page's viewer speaks to the engine through here ---------------------------------------------------
 
   /** The page watches the screen it was opened for, and no other; a session that began after the window went is ended. */
-  async watch(): Promise<RemoteWatch | RemoteDisplays> {
+  async watch(codecs?: readonly string[]): Promise<RemoteWatch | RemoteDisplays> {
     const live = this.#now;
     if (live === undefined || live.f.of.kind !== "screen" || live.screen !== undefined) return { ok: false, why: "There is no screen to show." };
-    const w = await this.deps.screens.watch(live.f.of.computer, live.f.of.display.id);
+    const w = await this.deps.screens.watch(live.f.of.computer, live.f.of.display.id, undefined, codecs);
     if (!("session" in w)) return w;
     if (this.#now !== live) { await this.deps.screens.stop(w.session); return { ok: false, why: "The window was closed." }; }
     live.screen = w.session;
