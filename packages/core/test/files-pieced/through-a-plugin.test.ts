@@ -159,14 +159,18 @@ describe("a 20 MB file through a plugin's host half", () => {
     const child = Bun.spawn([process.execPath, "-e", reader], { stdio: ["ignore", "pipe", "inherit", "pipe"] });
     ends.push(() => child.kill());
     const link = fdLink(child.stdio[3] as unknown as number);
-    const timers = spyOn(globalThis, "setTimeout");
+    // The link's own timers alone: what else runs in this process has timers of its own, short ones too.
+    const real = globalThis.setTimeout, ofTheLink: unknown[] = [];
+    globalThis.setTimeout = ((...a: Parameters<typeof setTimeout>) => {
+      if (new Error().stack?.includes("plugin-host/link.ts")) ofTheLink.push(a[1]);
+      return real(...a);
+    }) as typeof setTimeout;
     try {
       for (let i = 0; i < lines; i++) link.write(`${line}\n`);
       link.write(`${last}\n`);
       expect(JSON.parse(await new Response(child.stdout).text())).toEqual([lines + 1, true]);
-      // Only the waits of a millisecond or so: what else runs in this process has timers of its own.
-      expect(timers.mock.calls.filter(([, ms]) => ms === undefined || ms <= 5)).toEqual([]);
-    } finally { timers.mockRestore(); }
+      expect(ofTheLink).toEqual([]);
+    } finally { globalThis.setTimeout = real; }
   }, 60_000);
 
   test("a piece of a file leaves the plugin's worker as itself, without the file it is cut from", async () => {
