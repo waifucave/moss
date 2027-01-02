@@ -86,6 +86,28 @@ final class RoutineStartsUITests: XCTestCase {
         }
     }
 
+    /// For one look: what the menu does with and without the keyboard.
+    func testLookAtTheMenu() {
+        for (name, types, waits) in [("plain", false, 0.0), ("typed", true, 0.0), ("typed, waited", true, 3.0), ("focused only", true, -1.0)] {
+            let app = launch("routine-new")
+            let field = app.textFields["routine-name"], starts = app.buttons["What starts it"].firstMatch
+            XCTAssertTrue(starts.waitForExistence(timeout: 40))
+            if types { field.tap(); if waits >= 0 { field.typeText("Tickets") } }
+            if waits > 0 { Thread.sleep(forTimeInterval: waits) }
+            print("IW MENU \(name): keys \(app.keyboards.firstMatch.exists) row \(starts.frame) hit \(starts.isHittable)")
+            starts.tap()
+            let page = app.buttons["When a web page changes"].firstMatch
+            let came = page.waitForExistence(timeout: 6)
+            print("IW MENU \(name): open \(came), keys \(app.keyboards.firstMatch.exists) row \(starts.exists ? "\(starts.frame)" : "gone")")
+            if !came {
+                for line in app.debugDescription.split(separator: "\n") where line.contains("web page") || line.contains("Menu") || line.contains("Schedule") { print("IW MENU \(name) tree: \(line.prefix(220))") }
+                starts.tap()
+                print("IW MENU \(name): second press open \(page.waitForExistence(timeout: 6))")
+            }
+            app.terminate()
+        }
+    }
+
     /// The plugin's no stands under the fields, in its words, and what was typed stays.
     func testARefusalStandsAtTheForm() {
         let app = launch("routine-new-refused:slack")
