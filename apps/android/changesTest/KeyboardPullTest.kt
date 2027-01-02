@@ -13,6 +13,7 @@ import android.view.Window
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -97,7 +98,7 @@ class KeyboardPullTest {
             repeat(repeats) { turn ->
                 // Where the box stands now, as a person taps it. MOSS Code's stands higher while it has the focus, which a keyboard that was pulled away leaves it:
                 // where it stood at first there are its buttons then.
-                if (!keyboardUp()) { box = composer() ?: box; tap(box.exactCenterX(), box.exactCenterY()) }
+                if (!keyboardUp()) { val at = composer() ?: box!!; box = at; tap(at.exactCenterX(), at.exactCenterY()) }
                 SystemClock.sleep(random.nextLong(0, 450))
                 if (keyboardUp()) withKeyboard++
                 // Over the conversation: under its title and above where the box stands with the keyboard up, so no touch begins on a key.
@@ -124,8 +125,17 @@ class KeyboardPullTest {
     private class Keyboard(private val activity: ComponentActivity) {
         data class At(val up: Boolean, val height: Int)
         val touched = CopyOnWriteArrayList<Pair<MotionEvent, At>>()
-        fun now() = ViewCompat.getRootWindowInsets(activity.window.decorView).let { At(it?.isVisible(WindowInsetsCompat.Type.ime()) == true, it?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0) }
+        /** How high it stands while it moves: what the window says of it is where it is to end. */
+        private var moving: Int? = null
+        fun now() = ViewCompat.getRootWindowInsets(activity.window.decorView).let { At(it?.isVisible(WindowInsetsCompat.Type.ime()) == true, moving ?: it?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0) }
         init {
+            ViewCompat.setWindowInsetsAnimationCallback(activity.window.decorView, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                override fun onProgress(insets: WindowInsetsCompat, running: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat {
+                    if (running.any { it.typeMask and WindowInsetsCompat.Type.ime() != 0 }) moving = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                    return insets
+                }
+                override fun onEnd(animation: WindowInsetsAnimationCompat) { if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) moving = null }
+            })
             val before = activity.window.callback
             activity.window.callback = object : Window.Callback by before {
                 override fun dispatchTouchEvent(event: MotionEvent): Boolean { if (event.actionMasked == MotionEvent.ACTION_DOWN) touched += MotionEvent.obtain(event) to now(); return before.dispatchTouchEvent(event) }
