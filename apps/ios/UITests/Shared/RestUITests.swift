@@ -73,6 +73,26 @@ final class RestUITests: XCTestCase {
         XCTAssertLessThan(opened, 45, "it never rested while the menu was open")
         XCTAssertLessThan(closed, 45, "it never rested after the menu was closed")
     }
+    /// The first menu a row of Settings opens in a launch rests while it stands open: nothing of the page is laid out or drawn, and none of the system's own
+    /// animations goes on. Counted by the app itself (`CalmWatch`): a look at it from here would wait for the rest that is asked about.
+    func testARowsMenuRestsWhileItIsOpen() {
+        let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("calm-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        app.launchArguments = ["-screen", "settings", "-scenario", "quiet", "-settingsTab", "plugins|mcp-notes", "-stillMotion", "-calmWatch", file.path]
+        app.launch()
+        let open = app.buttons["Search"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 40))
+        open.tap()
+        Thread.sleep(forTimeInterval: 8)
+        let said = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").suffix(3)
+        XCTAssertTrue(app.buttons["Always block"].firstMatch.exists, "the menu is open")
+        XCTAssertEqual(said.count, 3)
+        for second in said { XCTAssertTrue(second.contains(" open=0"), String(second.prefix(300))) }
+        // (A list may still set its rows once.)
+        XCTAssertTrue(said.contains { $0.contains("layouts=0 changes=0 asks=0 adds=0 open=0") }, said.map { String($0.prefix(300)) }.joined(separator: "\n"))
+        app.terminate()
+    }
     func testTheList() throws {
         try XCTSkipUnless(code, "the list of sessions: MOSS Code has it")
         rests("list", ["-screen", "sessions", "-scenario", "work"], menu: "sessions-more")

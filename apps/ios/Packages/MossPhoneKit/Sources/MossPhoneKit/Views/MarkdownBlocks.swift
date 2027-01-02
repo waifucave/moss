@@ -45,6 +45,21 @@ enum Markdown {
         return parsed
     }
 
+    /// Reads what messages say before their rows are drawn, off the main thread: a page of them comes in with its Markdown and its links read.
+    static func reads(_ messages: [ChatMessage], bubbles: Bool) async {
+        let said = messages.filter { !$0.text.isEmpty }
+        await Task.detached(priority: .userInitiated) {
+            for m in said {
+                switch m.role {
+                case .bot where bubbles && !m.markdownOnly: _ = cachedBlocks(m.withWholeTable.text)
+                case .bot, .agent: _ = cachedBlocks(m.text)
+                case .user where bubbles: _ = Linked.attributed(MessageQuote.split(m.wordsAlone).body)
+                default: break
+                }
+            }
+        }.value
+    }
+
     /// The words of the blocks as they read once drawn, never the Markdown marks. `spoken`: what VoiceOver says, a formula by what it means.
     static func plainText(_ blocks: [MarkdownBlock], spoken: Bool = false) -> String {
         blocks.map { b in

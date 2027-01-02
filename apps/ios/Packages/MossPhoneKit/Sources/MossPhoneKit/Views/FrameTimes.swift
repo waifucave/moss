@@ -11,9 +11,20 @@ final class FrameCount: NSObject {
     private var before: Double?
     private(set) var took: [Double] = []
     private(set) var dropped = 0
+    /// Rows that came in since the last picture, and the most that did for one.
+    var rows = 0
+    private(set) var mostRows = 0
+    /// Rows drawn at all since the last picture (those that came in, and those that were drawn again), and the most.
+    var draws = 0
+    private(set) var mostDraws = 0
+    /// The whole conversation was gone through since the last picture.
+    var whole = false
+    /// The longest frame by what was done in it.
+    private(set) var longest: [String: Double] = [:]
     func start() {
         link?.invalidate()
-        (before, took, dropped) = (nil, [], 0)
+        (before, took, dropped, rows, mostRows, draws, mostDraws) = (nil, [], 0, 0, 0, 0, 0)
+        (whole, longest) = (false, [:])
         let l = CADisplayLink(target: self, selector: #selector(frame))
         l.add(to: .main, forMode: .common)
         link = l
@@ -21,16 +32,21 @@ final class FrameCount: NSObject {
     func stop() { link?.invalidate(); link = nil }
     @objc private func frame(_ l: CADisplayLink) {
         defer { before = l.timestamp }
+        let work = whole ? "the conversation" : rows > 0 ? "rows" : "nothing new"
+        whole = false
+        (mostRows, mostDraws) = (max(mostRows, rows), max(mostDraws, draws))
+        (rows, draws) = (0, 0)
         guard let before, l.duration > 0 else { return }
         took.append(l.timestamp - before)
+        longest[work, default: 0] = max(longest[work, default: 0], l.timestamp - before)
         dropped += max(0, Int(((l.timestamp - before) / l.duration).rounded()) - 1)
     }
     var said: String { "\(dropped) of \(took.count + dropped) frames dropped, the longest \(Int((took.max() ?? 0) * 1000)) ms" }
 }
 
 /// What a page of earlier messages takes, in the app's log: from the press until it is read, from there until it stands on the screen, and the frames from the
-/// press until a second after; how often the whole conversation was drawn anew for it, and how many blocks of rows that were there were taken down and drawn
-/// again. `-pageTimesFile`: a line for each page goes there too.
+/// press until a second after; how often the whole conversation was drawn anew for it, how many blocks of rows that were there were taken down and drawn
+/// again, and how many rows came in for one picture at the most. `-pageTimesFile`: a line for each page goes there too.
 @MainActor
 final class PageTimes {
     static let shared = PageTimes()
@@ -41,7 +57,9 @@ final class PageTimes {
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     func asks() { asked = now; came = nil; frames.start() }
     func arrives(_ sight: BlockSight) { came = now; drawn = 0; blocks = sight.changes }
-    func draws() { drawn += 1 }
+    func draws() { drawn += 1; frames.whole = true }
+    func comes(rows: Int) { frames.rows += rows }
+    func drawsRow() { frames.draws += 1 }
     func stands(of messages: Int, _ sight: BlockSight) {
         guard let came else { frames.stop(); return }
         let stands = now, asked = self.asked
@@ -49,7 +67,7 @@ final class PageTimes {
             try? await Task.sleep(for: .seconds(1))
             guard asked == self.asked else { return }
             frames.stop()
-            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again); \(frames.said)"
+            let said = "earlier messages: read in \(Int((came - asked) * 1000)) ms, on the screen \(Int((stands - came) * 1000)) ms later, \(messages) there now; drawn anew \(drawn) times, blocks taken down \(sight.changes.down - blocks.down), drawn again \(sight.changes.again - blocks.again), most rows that came in for one picture \(frames.mostRows), drawn in one \(frames.mostDraws); \(frames.said): " + frames.longest.sorted { $0.key < $1.key }.map { "with \($0.key) \(Int($0.value * 1000))" }.joined(separator: ", ")
             chatLog.notice("\(said, privacy: .public)")
             guard let file = UserDefaults.standard.string(forKey: "pageTimesFile") else { return }
             lines.append(said)

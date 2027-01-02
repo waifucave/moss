@@ -136,8 +136,9 @@ final class LongConversationUITests: XCTestCase {
         }
     }
 
-    /// A page of earlier messages goes in above what is read, and only that is done: the rows in sight aren't taken down and drawn again for it, and the
-    /// conversation is drawn anew once. (Both were done, and a page took a good third longer.) The app presses by itself: a look at the screen costs it frames.
+    /// A page of earlier messages goes in above what is read, and only that is done: the rows in sight aren't taken down and drawn again for it, the
+    /// conversation is drawn anew once, and no picture has more than a block of rows to lay out. (All of it was done at once, and the screen stood still for
+    /// half a second.) The app presses by itself: a look at the screen costs it frames.
     func testEarlierMessagesLeaveWhatIsReadAlone() {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("pages-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -154,6 +155,7 @@ final class LongConversationUITests: XCTestCase {
             func number(_ after: String) -> Int { page.range(of: after).flatMap { Int(page[$0.upperBound...].prefix { $0.isNumber }) } ?? -1 }
             XCTAssertEqual(number("drawn again "), 0, "rows in sight were taken down: \(page)")
             XCTAssertEqual(number("drawn anew "), 1, page)
+            XCTAssertTrue((2...8).contains(number("most rows that came in for one picture ")), page)
         }
     }
 

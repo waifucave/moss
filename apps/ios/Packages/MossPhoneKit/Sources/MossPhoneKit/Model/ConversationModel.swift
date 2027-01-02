@@ -46,7 +46,38 @@ public final class ConversationModel {
         catch { errorText = (error as? EnvironmentRefused)?.words ?? "Couldn’t start a session in this folder." }
     }
     private var held: [ChatMessage] = [] {
-        didSet { if kind != .bot { projected = drawnRows } }
+        didSet { branchPlaces = nil; if kind != .bot { projected = drawnRows } }
+    }
+    /// From where a new session can go on, as long as nothing of what it hangs on changed.
+    @ObservationIgnored private var branchPlaces: (session: String, running: Bool, from: BranchesFrom, ids: Set<String>)?
+    /// What can be done with a message and hangs on the whole conversation, for its row: another only for the rows it changed for. Asked by each row
+    /// itself, every row was gone through again for each message and each page that came.
+    @MainActor @Observable final class RowMark {
+        fileprivate(set) var branches = false
+        fileprivate(set) var writesAnew = false
+    }
+    struct RowMarks: Equatable { var branches: Set<String> = [], writesAnew: Set<String> = [] }
+    @ObservationIgnored private var rowMarks: [String: RowMark] = [:]
+    @ObservationIgnored private var marked = RowMarks()
+    /// As it is now; the screen asks for it once (`marks`).
+    var rowMarksNow: RowMarks {
+        switch kind {
+        case .bot: RowMarks()
+        default: RowMarks(branches: branchingPlaces, writesAnew: anewPlaces)
+        }
+    }
+    func marks(_ now: RowMarks) {
+        let was = marked
+        marked = now
+        for id in was.branches.symmetricDifference(now.branches) { rowMarks[id]?.branches = now.branches.contains(id) }
+        for id in was.writesAnew.symmetricDifference(now.writesAnew) { rowMarks[id]?.writesAnew = now.writesAnew.contains(id) }
+    }
+    func mark(of id: String) -> RowMark {
+        if let known = rowMarks[id] { return known }
+        let new = RowMark()
+        (new.branches, new.writesAnew) = (marked.branches.contains(id), marked.writesAnew.contains(id))
+        rowMarks[id] = new
+        return new
     }
     /// The newest message but for background tasks that ended after it: what a turn that failed can be tried again from.
     var newest: ChatMessage? { messages.last { !$0.isTasks } }
@@ -364,8 +395,9 @@ public final class ConversationModel {
     }
 
     @ObservationIgnored private var readingEarlier = false
-    /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.
-    public func loadEarlier(arriving: () -> Void = {}) async {
+    /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are. `arrived` right after, before anything
+    /// of it is drawn.
+    public func loadEarlier(arriving: () -> Void = {}, arrived: () -> Void = {}) async {
         guard hasEarlier, !readingEarlier else { return }
         readingEarlier = true
         defer { readingEarlier = false }
@@ -382,6 +414,7 @@ public final class ConversationModel {
                 // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
                 let known = Set(held.map(\.id)), earlier = shown(page.messages.filter { !known.contains($0.id) })
                 held = shown(earlier + held)
+                arrived()
                 hasEarlier = page.hasMore
                 if let begins = page.low { low = begins }
                 if earlier.contains(where: { !$0.isSign }) || low == from { break }
@@ -753,6 +786,8 @@ public final class ConversationModel {
         case .bot(let b): page = try await client.conversation(bot: b.id, before: before, limit: 60, from: from, back: back)
         case .session(let s): page = try await client.history(session: s.id, before: before, limit: 60, from: from, back: back)
         }
+        // (Here, while what changes meanwhile is still written down for it.)
+        if before != nil { await Markdown.reads(page.messages, bubbles: kind == .bot) }
         if page.session == sessionID { for edit in pageChanges[read] ?? [] { edit(&page.messages) } }
         return page
     }
@@ -918,12 +953,16 @@ public final class ConversationModel {
     }
 
     /// In a chat at rest: the person's first message after an answer, and the chat's first.
-    func canWriteAnew(_ m: ChatMessage) -> Bool {
-        guard isChat, !isSideChat, !isRunning, !gone, box != nil, staged.isEmpty, stagedFiles.isEmpty, m.role == .user, m.answersQuestion == nil,
-              seq(of: m.id) != nil, !MessageBox.words(of: m.text).isEmpty, let i = messages.firstIndex(where: { $0.id == m.id }) else { return false }
+    func canWriteAnew(_ m: ChatMessage) -> Bool { anewPlaces.contains(m.id) }
+    private var anewPlaces: Set<String> {
+        guard isChat, !isSideChat, !isRunning, !gone, box != nil, staged.isEmpty, stagedFiles.isEmpty else { return [] }
         // Where the chat goes on above what is read, nobody knows what stood before the first message here.
-        guard let before = messages[..<i].last(where: { [.user, .bot, .agent].contains($0.role) }) else { return !hasEarlier }
-        return before.role != .user
+        var out: Set<String> = [], after = !hasEarlier
+        for m in messages {
+            if m.role == .user, after, m.answersQuestion == nil, seq(of: m.id) != nil, !MessageBox.words(of: m.text).isEmpty { out.insert(m.id) }
+            if [.user, .bot, .agent].contains(m.role) { after = m.role != .user }
+        }
+        return out
     }
     /// The message of each place that has versions, as far as it is read.
     func versions(_ places: [ChatVersions.Place]) -> [String: ChatVersions.Place] {
@@ -1037,9 +1076,16 @@ public final class ConversationModel {
         guard opensSessions, !isSideChat, !gone, box != nil, case .session(let s) = source, s.kind == "coding" else { return nil }
         return agent?.branches
     }
+    private var branchingPlaces: Set<String> {
+        guard let from = branches else { return [] }
+        let all = held, running = isRunning
+        if let was = branchPlaces, was.session == sessionID, was.running == running, was.from == from { return was.ids }
+        let ids = Branches.places(in: all, running: running, from: from) { seq(of: $0.id) }
+        branchPlaces = (sessionID, running, from, ids)
+        return ids
+    }
     func canBranch(_ m: ChatMessage) -> Bool {
-        guard let from = branches else { return false }
-        return Branches.can(m, in: held, running: isRunning, from: from) { seq(of: $0.id) }
+        branchingPlaces.contains(m.id)
     }
     /// A side chat can be begun beside this session, and shown from here.
     var asksBeside: Bool {

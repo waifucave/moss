@@ -21,7 +21,10 @@ final class BranchesTests: XCTestCase {
         let all = [("u1", 1), ("b", 2), ("a1", 3), ("u2", 5), ("b", 6), ("a2", 7), ("u3", 8), ("a3", 9)].map { t, n in
             t == "b" ? ChatMessage.quiet(.began, id: "c#\(n)", at: 0) : ChatMessage(id: "c#\(n)", role: t.hasPrefix("u") ? .user : .agent, text: t, at: 0)
         }
-        func can(_ running: Bool, _ from: BranchesFrom) -> [String] { all.filter { Branches.can($0, in: all, running: running, from: from) { EarlierShown.seq(ofMessage: $0.id) } }.map(\.text) }
+        func can(_ running: Bool, _ from: BranchesFrom) -> [String] {
+            let places = Branches.places(in: all, running: running, from: from) { EarlierShown.seq(ofMessage: $0.id) }
+            return all.filter { places.contains($0.id) }.map(\.text)
+        }
         XCTAssertEqual(can(false, .answer), ["a1", "a3"], "a reply the turn went on after is no place to go on from")
         XCTAssertEqual(can(true, .answer), ["a1"], "a running turn's own aren't finished")
         XCTAssertEqual(can(false, .end), ["a3"], "one that copies its conversation as it stands goes on from its end")
@@ -46,6 +49,21 @@ final class BranchesTests: XCTestCase {
         // Shown beside a bot's conversation there is no way to another session: nothing is offered.
         let beside = try await model("c2", c, opens: false)
         XCTAssertNil(beside.branches); XCTAssertFalse(beside.commands.contains { $0.name == "fork" })
+    }
+
+    /// Each answer's row has a mark of its own, which hears only what changed for it.
+    func testARowHearsOnlyWhatChangedForIt() async throws {
+        let m = try await model("c2", FakeEngineClient(scenario: .branches)), ids = ["c2#4", "c2#10", "c2#16"]
+        XCTAssertEqual(ids.map { m.mark(of: $0).branches }, [false, false, false], "nobody looked yet")
+        m.marks(m.rowMarksNow)
+        XCTAssertEqual(ids.map { m.mark(of: $0).branches }, [true, true, true])
+        XCTAssertEqual(m.messages.filter { m.mark(of: $0.id).branches }.map(\.id), ids)
+        final class Heard: @unchecked Sendable { var of: [String] = [] }
+        let heard = Heard()
+        for id in ids { withObservationTracking { _ = m.mark(of: id).branches } onChange: { heard.of.append(id) } }
+        m.marks(.init(branches: ["c2#4", "c2#10"]))
+        XCTAssertEqual(heard.of, ["c2#16"])
+        XCTAssertEqual(ids.map { m.mark(of: $0).branches }, [true, true, false])
     }
 
     func testForkIsInTheSlashListAndSaysWhereItCant() async throws {

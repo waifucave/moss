@@ -76,11 +76,15 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(Array(more.prefix(2)), Array(first.prefix(2)), "what stood stays")
         XCTAssertEqual(more[2].id, first[2].id)
         let earlier = blocks.of(said(70..<100) + all, whole: false)
-        let before = stride(from: 70, to: 100, by: size).map { "m\($0)" }
+        let before = stride(from: 70, to: 100, by: RowBlocks.early).map { "m\($0)" }
         XCTAssertEqual(earlier.map(\.id), before + first.map(\.id))
         XCTAssertEqual(earlier.flatMap(\.rows), said(70..<100) + all)
         XCTAssertEqual(earlier[before.count + 1], first[1])
-        XCTAssertEqual(RowBlocks().of(all, whole: true).count, 1)
+        // A coding session's is one block after its first rows, which are apart: what comes in before them leaves the long one as it is.
+        let session = RowBlocks(), one = session.of(all, whole: true)
+        XCTAssertEqual(one.map(\.rows.count), [size, size + 3])
+        XCTAssertEqual(session.of(said(70..<100) + all, whole: true).last, one.last)
+        XCTAssertEqual(session.of(said(70..<100) + all + said(200..<230), whole: true).last?.rows.count, size + 33)
         XCTAssertEqual(blocks.of([], whole: false), [])
     }
 
@@ -158,6 +162,47 @@ final class MessageMotionTests: XCTestCase {
         // Another width: every height is another.
         sight.shows(.init(above: 0, height: 390, width: 800))
         XCTAssertTrue(after.allSatisfy { sight.space(for: $0.id, look($0)) == nil })
+    }
+
+    /// A page of earlier messages comes in a block at a time, the nearest to what is read first, in a bot's chat and in a coding session: what was there doesn't
+    /// wait, and what waits is no view and takes no room, not even the gap beside it.
+    @MainActor func testAPageOfEarlierMessagesComesInABlockAtATime() {
+        func said(_ range: Range<Int>) -> [ChatMessage] { range.map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
+        for whole in [false, true] {
+            let rows = RowBlocks(), sight = BlockSight(), old = rows.of(said(60..<120), whole: whole)
+            sight.comes(old)
+            XCTAssertFalse(sight.someWait, "a conversation that opens is there at once")
+            sight.holds(old)
+            let all = rows.of(said(0..<120), whole: whole), new = all.prefix { $0.id != old[0].id }
+            XCTAssertEqual(new.map(\.rows.count), Array(repeating: RowBlocks.early, count: 60 / RowBlocks.early), "whole: \(whole)")
+            XCTAssertEqual(all.map(\.id).suffix(old.count), old.map(\.id)[...], "what was there stays")
+            sight.comes(all)
+            sight.comes(all)
+            struct Row: View, Equatable { var body: some View { Color.clear.frame(width: 10, height: 20) } }
+            func height() -> CGFloat {
+                let stack = VStack(spacing: 4) {
+                    Color.clear.frame(width: 10, height: 20)
+                    ForEach(all) { b in
+                        let look = BlockSight.Look(version: b.version)
+                        BlockPlace(id: b.id, look: look, sight: nil, line: sight, rows: Row())
+                    }
+                }
+                return UIHostingController(rootView: stack).sizeThatFits(in: CGSize(width: 100, height: 10_000)).height
+            }
+            for there in 0..<new.count {
+                XCTAssertEqual(all.filter { !sight.waits($0.id) }.map(\.id), all.suffix(old.count + there).map(\.id))
+                XCTAssertEqual(height(), 20 + 24 * CGFloat(old.count + there))
+                sight.brings()
+            }
+            XCTAssertFalse(sight.someWait)
+            XCTAssertEqual(height(), 20 + 24 * CGFloat(all.count))
+            // One that is gone to is there at once, with all between it and what is read.
+            let more = rows.of(said(-60..<120), whole: whole)
+            sight.holds(all)
+            sight.comes(more)
+            sight.want(more[2].id)
+            XCTAssertEqual(more.filter { sight.waits($0.id) }.map(\.id), more.prefix(2).map(\.id))
+        }
     }
 
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.

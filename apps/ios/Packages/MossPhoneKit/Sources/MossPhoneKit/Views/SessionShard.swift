@@ -174,7 +174,7 @@ struct SessionShard: View {
 
     var body: some View {
         let still = reduce || Motion.stillForTests || (!working && row?.motion != .running)
-        TimelineView(.animation(minimumInterval: 0.25, paused: still || phase != .active || !visible)) { tick in
+        TimelineView(FewPictures(every: 0.25, paused: still || phase != .active || !visible)) { tick in
             ShardFrame(row: row, waiting: waiting, working: working, size: size,
                        time: still ? nil : tick.date.timeIntervalSinceReferenceDate)
         }

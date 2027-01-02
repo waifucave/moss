@@ -3,6 +3,7 @@ import UIKit
 
 extension View {
     /// Tests only (`-restWatch`): of each ten seconds since the start, how much of the processor the app used and what still moved at their end.
+    /// (`-calmWatch <file>`): `CalmWatch`.
     func restWatched() -> some View {
         #if DEBUG
         modifier(RestWatched())
@@ -18,7 +19,7 @@ private struct RestWatched: ViewModifier {
         let asked = ProcessInfo.processInfo.arguments
         if asked.contains("-restWatch") {
             Group { if asked.contains("-emptyPage") { EmptyMenuPage() } else { content } }.overlay(alignment: .top) { RestLabel() }
-        } else { content }
+        } else { content.onAppear { CalmWatch.shared.start() } }
     }
 }
 
