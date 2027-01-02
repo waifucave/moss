@@ -80,7 +80,11 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(earlier.map(\.id), before + first.map(\.id))
         XCTAssertEqual(earlier.flatMap(\.rows), said(70..<100) + all)
         XCTAssertEqual(earlier[before.count + 1], first[1])
-        XCTAssertEqual(RowBlocks().of(all, whole: true).count, 1)
+        // A coding session's is one block after its first rows, which are apart: what comes in before them leaves the long one as it is.
+        let session = RowBlocks(), one = session.of(all, whole: true)
+        XCTAssertEqual(one.map(\.rows.count), [size, size + 3])
+        XCTAssertEqual(session.of(said(70..<100) + all, whole: true).last, one.last)
+        XCTAssertEqual(session.of(said(70..<100) + all + said(200..<230), whole: true).last?.rows.count, size + 33)
         XCTAssertEqual(blocks.of([], whole: false), [])
     }
 

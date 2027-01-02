@@ -32,7 +32,7 @@ final class RowBlocks {
     private var seen: [ChatMessage] = []
     private var blocks: [Block] = []
 
-    /// `whole`: one block, however long it grows (a coding session, whose rows are drawn as they always were); a page that comes in before it is cut all the same.
+    /// `whole`: one block after the first rows, however long it grows (a coding session, whose rows are drawn as they always were); a page that comes in before it is cut all the same.
     func of(_ all: [ChatMessage], whole: Bool) -> [Block] {
         if same(all, seen) { return blocks }
         seen = all
@@ -46,7 +46,10 @@ final class RowBlocks {
         })
         var cuts: [Int] = []
         for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
-        if messages.isEmpty { cuts = [] } else if whole, cuts.isEmpty { cuts = [0] } else {
+        if messages.isEmpty { cuts = [] } else if whole, cuts.isEmpty {
+            // (Its first rows apart: what comes in before them changes how the first one begins, and all in its block are gone through for it.)
+            cuts = messages.count > 2 * Self.size ? [0, Self.size] : [0]
+        } else {
             // Before the first known block (earlier messages were loaded), and after the last one.
             let first = cuts.first ?? messages.count
             cuts.insert(contentsOf: Array(stride(from: 0, to: first, by: cuts.isEmpty ? Self.size : Self.early)), at: 0)

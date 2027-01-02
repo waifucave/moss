@@ -46,8 +46,10 @@ public final class ConversationModel {
         catch { errorText = (error as? EnvironmentRefused)?.words ?? "Couldn’t start a session in this folder." }
     }
     private var held: [ChatMessage] = [] {
-        didSet { if kind != .bot { projected = drawnRows } }
+        didSet { branchPlaces = nil; if kind != .bot { projected = drawnRows } }
     }
+    /// From where a new session can go on, as long as nothing of what it hangs on changed.
+    @ObservationIgnored private var branchPlaces: (session: String, running: Bool, from: BranchesFrom, ids: Set<String>)?
     /// The newest message but for background tasks that ended after it: what a turn that failed can be tried again from.
     var newest: ChatMessage? { messages.last { !$0.isTasks } }
     /// The provider is asked again for the running turn; never read from a page.
@@ -1043,7 +1045,11 @@ public final class ConversationModel {
     }
     func canBranch(_ m: ChatMessage) -> Bool {
         guard let from = branches else { return false }
-        return Branches.can(m, in: held, running: isRunning, from: from) { seq(of: $0.id) }
+        let all = held, running = isRunning
+        if let was = branchPlaces, was.session == sessionID, was.running == running, was.from == from { return was.ids.contains(m.id) }
+        let ids = Branches.places(in: all, running: running, from: from) { seq(of: $0.id) }
+        branchPlaces = (sessionID, running, from, ids)
+        return ids.contains(m.id)
     }
     /// A side chat can be begun beside this session, and shown from here.
     var asksBeside: Bool {

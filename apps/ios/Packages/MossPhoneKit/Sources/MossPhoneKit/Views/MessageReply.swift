@@ -52,6 +52,27 @@ extension VerticalAlignment {
 }
 
 struct MessageActions: ViewModifier {
+    /// What hangs on the whole conversation asks for it in a view of its own: asked in the row's, each message that came, and each page, drew every row's anew.
+    struct BranchOff: View {
+        let message: ChatMessage
+        let model: ConversationModel
+        let sign: Bool
+        var body: some View {
+            if model.canBranch(message) {
+                if sign { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } } else { Button(phoneText(Branches.title)) { model.branch(from: message) } }
+            }
+        }
+    }
+    struct WriteAnew: View {
+        let message: ChatMessage
+        let model: ConversationModel
+        let sign: Bool
+        var body: some View {
+            if model.canWriteAnew(message) {
+                if sign { Button(phoneText("Edit"), moss: .edit) { model.writeAnew(message) } } else { Button("Edit") { model.writeAnew(message) } }
+            }
+        }
+    }
     @Environment(\.workBoard) private var board
     @ViewBuilder private var pinAction: some View {
         if let board, !message.coming, !message.text.isEmpty, message.role == .agent || message.role == .bot {
@@ -79,6 +100,9 @@ struct MessageActions: ViewModifier {
     private func reply(_ piece: HeldPiece? = nil) { if model.keepsReplies(to: message.id) { model.open(threadOf: message.id, answer: true, on: piece?.on) } else { model.reply = MessageQuote(piece?.words ?? words) } }
 
     func body(content: Content) -> some View {
+        #if DEBUG
+        let _ = CalmWatch.drew("actions")
+        #endif
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {
             content
                 .offset(x: reduceMotion ? 0 : offset)
@@ -105,10 +129,10 @@ struct MessageActions: ViewModifier {
             content
                 .contentShape(Rectangle())
                 .contextMenu {
-                    if model.canWriteAnew(message) { Button(phoneText("Edit"), moss: .edit) { model.writeAnew(message) } }
+                    WriteAnew(message: message, model: model, sign: true)
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.string = words }
                 }
-                .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
+                .accessibilityActions { WriteAnew(message: message, model: model, sign: false) }
         } else if model.kind == .codingSession, model.branches == .answer || model.asksBeside || board?.pins != nil || reportAnswer != nil, [.bot, .agent].contains(message.role), !words.isEmpty {
             // The marks stand under the last answer only; a held one has what can be done from any.
             content
@@ -117,13 +141,13 @@ struct MessageActions: ViewModifier {
                     Button(phoneText("Copy"), moss: .copy) { UIPasteboard.general.setItems([Markdown.copied(words)]) }
                     pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about), moss: .chat) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(phoneText(Branches.title), moss: .branch) { model.branch(from: message) } }
+                    BranchOff(message: message, model: model, sign: true)
                     if let reportAnswer { Button(phoneText(AnswerReport.title), moss: .flag) { reportAnswer(words) } }
                 }
                 .accessibilityActions {
                     pinAction
                     if model.asksBeside { Button(phoneText(SideAsk.about)) { model.opens = .ask(about: words) } }
-                    if model.canBranch(message) { Button(phoneText(Branches.title)) { model.branch(from: message) } }
+                    BranchOff(message: message, model: model, sign: false)
                     if let reportAnswer { Button(phoneText(AnswerReport.title)) { reportAnswer(words) } }
                 }
         } else { content }

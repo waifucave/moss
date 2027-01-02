@@ -21,7 +21,10 @@ final class BranchesTests: XCTestCase {
         let all = [("u1", 1), ("b", 2), ("a1", 3), ("u2", 5), ("b", 6), ("a2", 7), ("u3", 8), ("a3", 9)].map { t, n in
             t == "b" ? ChatMessage.quiet(.began, id: "c#\(n)", at: 0) : ChatMessage(id: "c#\(n)", role: t.hasPrefix("u") ? .user : .agent, text: t, at: 0)
         }
-        func can(_ running: Bool, _ from: BranchesFrom) -> [String] { all.filter { Branches.can($0, in: all, running: running, from: from) { EarlierShown.seq(ofMessage: $0.id) } }.map(\.text) }
+        func can(_ running: Bool, _ from: BranchesFrom) -> [String] {
+            let places = Branches.places(in: all, running: running, from: from) { EarlierShown.seq(ofMessage: $0.id) }
+            return all.filter { places.contains($0.id) }.map(\.text)
+        }
         XCTAssertEqual(can(false, .answer), ["a1", "a3"], "a reply the turn went on after is no place to go on from")
         XCTAssertEqual(can(true, .answer), ["a1"], "a running turn's own aren't finished")
         XCTAssertEqual(can(false, .end), ["a3"], "one that copies its conversation as it stands goes on from its end")

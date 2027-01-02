@@ -54,8 +54,29 @@ import UIKit
             window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
             defer { window.isHidden = true; window.rootViewController = nil }
             try await Task.sleep(for: .seconds(1))
-            let drawn = await CalmWatch.pictures(in: .seconds(2))
+            let drawn = try await CalmWatch.pictures { try await Task.sleep(for: .seconds(2)) }
             for mark in ["dots", "title"] { #expect(moves ? drawn[mark, default: 0] > 5 : drawn[mark, default: 0] == 0, "\(mark) \(above) points down: \(drawn)") }
+        }
+    }
+    /// A page of earlier messages draws its own rows, in a coding session too, and no other's: not the row, and not what can be done with it.
+    @Test func anEarlierPageDrawsItsOwnRowsAlone() async throws {
+        UserDefaults.standard.set(true, forKey: "paged")
+        defer { UserDefaults.standard.removeObject(forKey: "paged") }
+        let (model, cards) = try await conversation(.botStepsLong, "c1", code: true)
+        let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        try await Task.sleep(for: .seconds(4))
+        for there in [60, 120] {
+            #expect(model.messages.count == there)
+            let drawn = try await CalmWatch.pictures {
+                await model.loadEarlier()
+                try await Task.sleep(for: .seconds(2))
+            }
+            print("IW RESTING a page before \(there): \(drawn)")
+            #expect(model.messages.count == there + 60)
+            // (The first row of what was there begins anew: it isn't the first any more.)
+            for what in ["row", "actions"] { #expect((60...70).contains(drawn[what, default: 0]), "\(what) with \(there) there: \(drawn)") }
         }
     }
     /// The slow clock: every step of it once, from the one that is on, and one picture while it rests.

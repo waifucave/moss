@@ -54,11 +54,11 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         if !shared.hears { shared.hears = true; listens() }
         return shared.windows.withLock { w in defer { w = [:] }; return w }
     }
-    /// How often each of our views that say so was drawn in this time.
-    @MainActor static func pictures(in time: Duration) async -> [String: Int] {
+    /// How often each of our views that say so was drawn meanwhile.
+    @MainActor static func pictures(of work: () async throws -> Void) async rethrows -> [String: Int] {
         shared.asked.withLock { $0 = true }
         shared.tally.withLock { $0 = Tally() }
-        try? await Task.sleep(for: time)
+        try await work()
         shared.asked.withLock { $0 = false }
         return shared.tally.withLock { $0.drew }
     }
