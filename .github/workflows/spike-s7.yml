@@ -1,28 +1,32 @@
-name: Measure the working face
-# For one measurement on this branch alone: what the display gives the window on a Mac runner and what the face draws of it.
+name: Measure a 20 MB save on Windows
+# For one measurement on this branch alone: a 20 MB file through a plugin's process, over Windows' named pipe and, beside it, a Mac's socket pair.
 on:
   workflow_dispatch:
 permissions:
   contents: read
   packages: read
 jobs:
-  face:
-    name: face ${{ matrix.n }}
-    runs-on: macos-latest
+  save:
+    name: save ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { n: [1, 2] }
+      matrix: { os: [windows-latest, ubuntu-24.04] }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Measure three times
-        working-directory: apps/moss
-        env:
-          MOSS_UI_TESTS: "1"
-        run: for i in 1 2 3; do echo "ROUND $i"; bun test test/ui.test.ts -t "the list rests" || true; done
+      - name: Three times
+        shell: bash
+        working-directory: packages/core
+        run: for i in 1 2 3; do echo "ROUND $i"; bun test test/files-pieced/through-a-plugin.test.ts || true; done
