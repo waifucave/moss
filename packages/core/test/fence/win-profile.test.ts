@@ -41,6 +41,8 @@ test("helpers asked at once each get their own answer, a start that fails is cod
   expect([a.stdout, b.stdout]).toEqual(["a", "b"]);
   expect(absent.code).toBe(1);
   expect(absent.stderr).not.toBe("");
+  // With the system's code: what the caller waits for and asks again (a file another program holds) is told from a program that isn't there.
+  expect([absent.notStarted, a.notStarted, late.notStarted]).toEqual(["ENOENT", undefined, undefined]);
   expect(late.code).not.toBe(0);
   // Only the one that ran out of time says so: a failure is a failure.
   expect([a.timedOut, absent.timedOut, late.timedOut]).toEqual([undefined, undefined, true]);

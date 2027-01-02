@@ -24,6 +24,9 @@ export interface StagingFs {
   hash?(path: string): string;
 }
 
+/** How long a folder's files are copied in one go: some 5,400 files take seconds, and the engine that copies its own next set answers between. */
+const IN_ONE_GO_MS = 40;
+
 const stat = (path: string): Stats | undefined => { try { return lstatSync(path); } catch { return undefined; } };
 
 function sha256(path: string): string {
@@ -76,6 +79,7 @@ export function canLink(from: string, dir: string): boolean {
 export class Staging {
   readonly #path: string;
   readonly #notes: Map<string, Note>;
+  #goes = performance.now();
   /** Whether an earlier try's files may be taken over: false means nothing staged is this copy's, and the caller clears it. */
   readonly goesOn: boolean;
 
@@ -127,6 +131,8 @@ export class Staging {
       for (const e of readdirSync(to)) if (!names.has(e)) yield* this.remove(join(to, e));
     }
     for (const e of entries) {
+      // No wait, only room for whatever else the thread has to do (`runHeldAsync`).
+      if (performance.now() - this.#goes >= IN_ONE_GO_MS) { yield 0; this.#goes = performance.now(); }
       const a = join(from, e.name), b = join(to, e.name), n = `${name}/${e.name}`;
       if (e.isDirectory()) yield* this.folder(n, a, b);
       else if (e.isFile()) yield* this.file(n, a, b);

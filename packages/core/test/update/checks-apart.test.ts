@@ -2,11 +2,11 @@
 // with the engine's loop turning, one after the other, with the answers and refusals of the blocking checks the command line makes, and nothing is put in
 // place before the last one has answered. Temp homes and stand-in files only.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { engineSidecars } from "../../src/bundled-identities";
-import { engineBinaryPath, locateEngineIn, placeEngine, placeEngineAsync, readEngineMarker, verifyBundleEngine, verifyBundleEngineAsync, verifyStagedEngineAsync, verifyStagedSidecarAsync, type CopyPolicy, type RunsLater } from "../../src/update/engine-copy";
+import { engineBinaryPath, locateEngineIn, placeEngine, placeEngineAsync, readEngineMarker, verifyBundleEngine, verifyBundleEngineAsync, verifyStagedEngineAsync, verifyStagedSidecarAsync, type CopyPolicy, type EngineFs, type RunsLater } from "../../src/update/engine-copy";
 import { defaultPlace } from "../../src/update/release-service";
 import { writeSidecars } from "./fixtures/sidecars";
 
@@ -105,6 +105,19 @@ describe("an update's checks, waited for", () => {
     let askedBefore = -1;
     await placeEngineAsync(home, { ...locateEngineIn(dir, "darwin")!, root: dir }, { release: "1.1.0", from: dir }, "darwin", (s) => verifyStagedEngineAsync(s, "1.1.0", policy), (s, f) => verifyStagedSidecarAsync(s, f, policy), async () => { askedBefore = p.asked.length; });
     expect(askedBefore).toBe(2 + FILES.length);
+  });
+
+  test("a big tree is copied with room between its files for whatever else the loop has to do", async () => {
+    const home = homeOf(), dir = bundle("1.1.0", "darwin"), src = { ...locateEngineIn(dir, "darwin")!, root: dir };
+    for (let i = 0; i < 40; i++) writeFileSync(join(src.tree, "x", `${i}.txt`), `${i}`);
+    let turns = 0, on = true;
+    const tick = (): void => { turns++; if (on) setImmediate(tick); };
+    setImmediate(tick);
+    const slow: EngineFs = { rename: renameSync, remove: (p) => rmSync(p, { recursive: true, force: true }), copy: (a, b) => { Bun.sleepSync(5); copyFileSync(a, b); }, pause: (ms) => Bun.sleep(ms) };
+    await placeEngineAsync(home, src, { release: "1.1.0", from: dir }, "darwin", undefined, undefined, undefined, slow);
+    on = false;
+    expect(turns).toBeGreaterThanOrEqual(3);
+    expect(readdirSync(join(home, "bin", "plugins", "x")).length).toBe(41);
   });
 
   test("a check that has no answer yet never lets the command line's own install place a file", () => {

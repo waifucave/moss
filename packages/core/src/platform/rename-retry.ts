@@ -101,7 +101,7 @@ export function runHeld<T>(work: Waits<T>, sleep: (ms: number) => void = (ms) =>
   let r = work.next();
   while (r.done !== true) {
     const wants = r.value;
-    if (typeof wants === "number") { sleep(wants); r = work.next(); continue; }
+    if (typeof wants === "number") { if (wants > 0) sleep(wants); r = work.next(); continue; }
     let answer: unknown;
     try { answer = wants.now(); } catch (e) { r = work.throw(e); continue; }
     r = work.next(answer);

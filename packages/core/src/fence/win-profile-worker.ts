@@ -35,6 +35,15 @@ async function run({ launcher, args, env, deadline }: ProfileRequest): Promise<P
   return spawnToEnd([launcher, ...args], env, undefined, deadline);
 }
 
+/** Why a program couldn't be started, with the system's code. */
+class NotStarted extends Error {
+  readonly code: string;
+  constructor(why: unknown) {
+    super(why instanceof Error ? why.message : String(why));
+    this.code = (why as NodeJS.ErrnoException)?.code ?? "UNKNOWN";
+  }
+}
+
 /** The program run to its end, killed at the deadline. Its end is its own exit, never the end of its output: Windows hands
  *  every program started at that moment, on any thread of the engine, this one's end of the pipes too, so a command that
  *  runs for minutes would keep them open. What an ended program wrote is in the pipe already: it is read until none comes. */
@@ -42,7 +51,7 @@ async function spawnToEnd(argv: string[], env: Record<string, string>, stdin: st
   let child: Bun.Subprocess<"ignore" | "pipe", "pipe", "pipe">;
   try {
     child = Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
-  } catch (e) { return { code: 1, stdout: "", stderr: e instanceof Error ? e.message : String(e), notStarted: (e as NodeJS.ErrnoException)?.code ?? "UNKNOWN" }; }
+  } catch (e) { throw new NotStarted(e); }
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* exited */ } }, Math.max(0, deadline - Date.now()));
   try {
@@ -93,7 +102,7 @@ self.onmessage = ({ data }) => {
   if ("helper" in data) {
     const { helper, argv, env, stdin, deadline } = data;
     void spawnToEnd(argv, env, stdin, deadline)
-      .catch((e: unknown): ProfileResult => ({ code: 1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }))
+      .catch((e: unknown): ProfileResult => ({ code: 1, stdout: "", stderr: e instanceof Error ? e.message : String(e), ...(e instanceof NotStarted ? { notStarted: e.code } : {}) }))
       .then((result) => self.postMessage({ helper, result }));
     return;
   }
