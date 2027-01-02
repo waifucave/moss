@@ -78,42 +78,73 @@ struct HoldToMove: UIGestureRecognizerRepresentable {
 
 /// The system's own menu, opened by us: a hold opens it only once the finger is lifted without having moved. It stands behind its
 /// row only while its menu is up, so at rest there is no second, unnamed button behind a bot.
+///
+/// The menu is SwiftUI's: one that a `UIButton` of ours opens keeps the system's animations going, at every picture of the display, for as long as it stands
+/// open (not each time: in two of six launches). SwiftUI opens one for a finger alone, and the button it makes for that is a `UIButton` too, which can be told to.
 struct MenuDoor: UIViewRepresentable {
     struct Item { let id: String; let title: String; let icon: MossIcon; let act: @MainActor () -> Void }
     let items: [Item]
     let closed: @MainActor () -> Void
 
-    final class Door: UIButton {
+    struct Choices: View {
+        let items: [Item]
+        var body: some View {
+            Menu {
+                ForEach(items, id: \.id) { item in
+                    Button(action: item.act) { Label { Text(verbatim: item.title) } icon: { Image(uiImage: item.icon.template(side: 20).withRenderingMode(.alwaysTemplate)) } }
+                        .accessibilityIdentifier(item.id)
+                }
+            } label: { Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect) }
+                .menuStyle(.button).buttonStyle(.plain)
+        }
+    }
+
+    final class Door: UIView {
         var closed: (@MainActor () -> Void)?
-        private var opened = false
+        private let host: UIHostingController<Choices>
+        private var opens: Task<Void, Never>?
+
+        init(_ items: [Item]) {
+            host = UIHostingController(rootView: Choices(items: items))
+            super.init(frame: .zero)
+            host.safeAreaRegions = []
+            host.view.backgroundColor = .clear
+            host.view.frame = bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(host.view)
+            accessibilityElementsHidden = true
+        }
+        required init?(coder: NSCoder) { nil }
+
+        func offers(_ items: [Item]) {
+            guard items.map({ $0.id + $0.title }) != host.rootView.items.map({ $0.id + $0.title }) else { return }
+            host.rootView = Choices(items: items)
+        }
         /// The menu grows out of the row, so it opens once the door has its place there.
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard !opened, window != nil, !bounds.isEmpty else { return }
-            opened = true
-            DispatchQueue.main.async { [weak self] in self?.performPrimaryAction() }
+            guard opens == nil, window != nil, !bounds.isEmpty else { return }
+            opens = Task { [weak self] in await self?.goes() }
         }
-        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
-                                             animator: (any UIContextMenuInteractionAnimating)?) {
-            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
-            // Taken away only when the menu has gone back into it.
-            if let animator { animator.addCompletion { [closed] in closed?() } } else { closed?() }
+        private func goes() async {
+            // (SwiftUI makes its button, and hands it the menu, as it draws the door for the first time.)
+            for _ in 0..<60 where button(in: host.view)?.menu == nil { host.view.layoutIfNeeded(); try? await Task.sleep(for: .milliseconds(16)) }
+            guard let button = button(in: host.view) else { closed?(); return }
+            button.performPrimaryAction()
+            // Nobody but its own button hears that it closes: it is asked while the menu is up. The door is taken away only when the menu has gone back into it.
+            for _ in 0..<20 where !button.isHeld { try? await Task.sleep(for: .milliseconds(100)) }
+            while button.isHeld, window != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(350))
+            closed?()
+        }
+        private func button(in view: UIView) -> UIButton? {
+            if let it = view as? UIButton { return it }
+            for under in view.subviews { if let it = button(in: under) { return it } }
+            return nil
         }
     }
 
-    func makeUIView(context: Context) -> Door {
-        let door = Door(type: .custom)
-        door.showsMenuAsPrimaryAction = true
-        door.isAccessibilityElement = false
-        return door
-    }
-
-    func updateUIView(_ door: Door, context: Context) {
-        door.closed = closed
-        door.menu = UIMenu(children: items.map { item in
-            let action = UIAction(title: item.title, image: item.icon.template(side: 20).withRenderingMode(.alwaysTemplate)) { _ in item.act() }
-            action.accessibilityIdentifier = item.id
-            return action
-        })
-    }
+    func makeUIView(context: Context) -> Door { Door(items) }
+    func updateUIView(_ door: Door, context: Context) { door.closed = closed; door.offers(items) }
+    static func dismantleUIView(_ door: Door, coordinator: ()) { door.closed = nil }
 }

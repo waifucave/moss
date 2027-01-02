@@ -216,6 +216,10 @@ describe("at the top of its bot's chat", () => {
     // Only what moves it is asked for: the coding sessions' activity is no matter of a bot's own.
     expect([said, m.kinds]).toEqual([[], ["bots"]]);
     await m.say({ names: { expressions: ["thinking", "focused"], motions: [], outfits: [] } });
+    // (Its model is read: nothing of it is drawn yet. When it stands: head.test.tsx.)
+    expect(said).toEqual([]);
+    await m.say({ shape: { columns: 1, rows: 1, cells: "1" } });
+    for (let i = 0; i < 100 && said.length === 0; i++) await act(() => Bun.sleep(20));
     expect(said).toEqual([true]);
     await m.activity(bot("juniper", "thinking", 10));
     expect(m.api.sent.filter((s) => s.point === RENDERER).map((s) => (s.value as { cue?: { name?: string } }).cue?.name).filter((n) => n !== undefined)).toEqual(["thinking"]);
