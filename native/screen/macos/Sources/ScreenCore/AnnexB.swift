@@ -117,11 +117,14 @@ public enum VideoCodec: String, CaseIterable, Sendable {
         // Two bytes of header, one of the layers, then the profile, tier and level: 1 + 4 + 6 + 1.
         guard s.count >= 15 else { return nil }
         let space = ["", "A", "B", "C"][Int(s[3] >> 6)], tier = s[3] & 0x20 != 0 ? "H" : "L", profile = s[3] & 0x1f
-        let flags = (UInt32(s[4]) << 24) | (UInt32(s[5]) << 16) | (UInt32(s[6]) << 8) | UInt32(s[7])
-        let mirrored = (0..<32).reduce(UInt32(0)) { $0 | (((flags >> UInt32($1)) & 1) << UInt32(31 - $1)) }
-        var rest = Array(s[8..<14])
+        // The compatibility flags are written from the last to the first.
+        var flags: UInt32 = 0
+        for bit in 0..<32 where s[4 + bit / 8] & (UInt8(0x80) >> UInt8(bit % 8)) != 0 { flags |= UInt32(1) << UInt32(bit) }
+        var rest: [UInt8] = Array(s[8..<14])
         while let last = rest.last, last == 0 { rest.removeLast() }
-        return (["hev1", "\(space)\(profile)", String(format: "%X", mirrored), "\(tier)\(s[14])"] + rest.map { String(format: "%X", $0) }).joined(separator: ".")
+        var parts: [String] = ["hev1", "\(space)\(profile)", String(format: "%X", flags), "\(tier)\(s[14])"]
+        for b in rest { parts.append(String(format: "%X", b)) }
+        return parts.joined(separator: ".")
     }
 }
 
