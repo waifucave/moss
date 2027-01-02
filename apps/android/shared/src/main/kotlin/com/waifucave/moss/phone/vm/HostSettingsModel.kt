@@ -26,6 +26,8 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
         ?: phoneText("Couldn’t load this list. Check the linked environment.")
     /** The environment serves these pages to a phone. An older one keeps the settings list's own tabs. */
     var offered by mutableStateOf(false); private set
+    /** The pages were asked for and never read since, by an environment that isn't too old for them: they are missing, and nothing else says so. */
+    var unread by mutableStateOf(false); private set
     var plugins by mutableStateOf(emptyList<HostPlugin>()); private set
     var devices by mutableStateOf(emptyList<HostDevice>()); private set
     var rules by mutableStateOf(emptyList<ReadRule>()); private set
@@ -58,7 +60,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
     fun reset() {
         turn++
         readNotes = emptyMap()
-        checked = false; offered = false
+        checked = false; offered = false; unread = false
         features = emptySet(); accounts = emptyMap(); signingIn = emptySet(); onePicks = null
         plugins = emptyList(); devices = emptyList(); rules = emptyList(); bots = emptyMap(); archivedBots = emptyList()
         muted = null; tools = null; waitingTools = emptyList(); secrets = null; providers = null; signIns = emptyMap()
@@ -86,15 +88,15 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp,
             if (mine != turn) return
             plugins = read.first; devices = read.second; rules = read.third
             readNotes = readNotes - "pages"
-            offered = true
+            offered = true; unread = false
         } catch (e: CancellationException) { throw e
         } catch (e: HostSettingsNotOffered) {
             if (mine == turn) {
-                offered = false
+                offered = false; unread = false
                 readNotes = readNotes + ("pages" to (e.message ?: reason(e)))
             }
         } catch (e: Exception) {
-            if (mine == turn) readNotes = readNotes + ("pages" to reason(e))
+            if (mine == turn) { readNotes = readNotes + ("pages" to reason(e)); unread = !offered }
         }
         if (mine != turn) return
         checked = true

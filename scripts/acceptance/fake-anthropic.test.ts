@@ -86,6 +86,25 @@ describe("what the fake records as offered", () => {
   });
 });
 
+test("a wordless turn is an empty text block, whatever an earlier message asked for; what 0.0.174 sent after one is refused, and with the change after the next message it isn't", async () => {
+  const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-b", writeContent: "x" });
+  try {
+    const send = async (...messages: unknown[]) => {
+      const r = await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json", "anthropic-beta": BETA }, body: JSON.stringify({ model: "claude-opus-5-5", max_tokens: 10, messages }) });
+      return { status: r.status, body: await r.json() as { content?: unknown; error?: { message: string } } };
+    };
+    const before = [effort, u("ACCEPTANCE-TAG-FIRST"), a()];
+    const quiet = await send(...before, u("ACCEPTANCE-WORDLESS"), added());
+    expect([quiet.status, quiet.body.content]).toEqual([200, [{ type: "text", text: "" }]]);
+    const refused = await send(...before, u("ACCEPTANCE-WORDLESS"), added(), u("ACCEPTANCE-TAG-NEXT"));
+    expect([refused.status, refused.body.error?.message]).toEqual([400, expect.stringContaining("precede an assistant turn")]);
+    const next = await send(...before, u("ACCEPTANCE-WORDLESS"), u("ACCEPTANCE-TAG-NEXT"), added());
+    expect([next.status, JSON.stringify(next.body.content)]).toEqual([200, expect.stringContaining("ACCEPTANCE-TAG-NEXT")]);
+  } finally {
+    fake.close();
+  }
+});
+
 describe("what the fake records as new", () => {
   test("a note beside the answer to a load, one beside a tool's result and one before the message are each in `news`; what the model read before isn't", async () => {
     const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-b", writeContent: "x" });

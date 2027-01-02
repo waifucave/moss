@@ -126,9 +126,19 @@ async fn settings_list_sends_params_and_decodes_environments() {
         vec![
             ("settings.list".to_string(), json!({})),
             ("settings.list".to_string(), json!({ "computer": "Studio" })),
-            ("settings.list".to_string(), json!({ "look": true })),
+            ("settings.list".to_string(), json!({ "look": true, "whole": true })),
         ]
     );
+}
+
+/// Another environment's list can hold more than the 512 entries one answer was once cut to.
+#[tokio::test]
+async fn a_long_settings_list_comes_whole() {
+    let entries: Vec<_> = (0..700).map(|i| entry(&format!("plugin:test/p{i}.field"), "text")).collect();
+    let m = Mock::new(json!({ "computers": [{ "computer": "Studio", "device": "studio0000000001", "self": false, "online": true, "entries": entries }] }));
+    let all = engine::settings_look(&m).await.unwrap();
+    assert_eq!(all[0].entries.len(), 700);
+    assert_eq!(all[0].entries[699].id, "plugin:test/p699.field");
 }
 
 #[tokio::test]

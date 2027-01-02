@@ -54,6 +54,18 @@ final class PressesUITests: XCTestCase {
         XCTAssertTrue(it.element("settings-secret-home-hub").waitForExistence(timeout: 15))
     }
 
+    /// The environment's own pages weren't read as Settings opened: the first page says that something is missing, and reads it again.
+    func testPagesThatWereNeverReadAreAskedForByTryAgain() {
+        let it = open(["-screen", "settings", "-scenario", "quiet", "-pagesRefused"])
+        let missing = it.text("Some settings didn’t load.")
+        XCTAssertTrue(missing.waitForExistence(timeout: 40))
+        XCTAssertFalse(it.element("settings-tab-privacy").exists)
+        // (It is busy for ten seconds: nothing but the press asks again.)
+        for _ in 0..<12 where missing.exists { it.press("Try again"); _ = missing.waitForNonExistence(timeout: 3) }
+        it.goes("Some settings didn’t load.")
+        XCTAssertTrue(it.element("settings-tab-privacy").waitForExistence(timeout: 15))
+    }
+
     func testABotIsArchived() {
         let it = open(["-screen", "conversation", "-open", "alpha", "-scenario", "quiet", "-settingsTab", "bot", "-refusesOnce"])
         XCTAssertTrue(it.app.segmentedControls.buttons["Conversation"].firstMatch.waitForExistence(timeout: 40))

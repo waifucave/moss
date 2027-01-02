@@ -35,7 +35,7 @@ export function settingsListMethods(list: () => SettingsList | undefined, file?:
     [M.settingsList.name]: handler(M.settingsList, async (p, ctx) => {
       const caller = callerOf(ctx);
       // Another environment is given this one's own list, never what is known here of the others.
-      return { computers: caller.kind === "peer" ? await must().listFor(caller.device) : await must().list(caller, p.computer, p.look) };
+      return { computers: caller.kind === "peer" ? await must().listFor(caller.device, p.whole !== true) : await must().list(caller, p.computer, p.look, p.whole !== true) };
     }),
     [M.settingsChoices.name]: handler(M.settingsChoices, async (p, ctx) => {
       callerOf(ctx);

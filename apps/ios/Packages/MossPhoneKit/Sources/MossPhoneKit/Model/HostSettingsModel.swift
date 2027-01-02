@@ -9,6 +9,8 @@ public final class HostSettingsModel {
     public private(set) var checked = false
     /// The environment serves these pages to a phone. An older one keeps the settings list's own tabs.
     public private(set) var offered = false
+    /// The pages were asked for and never read since, by an environment that isn't too old for them: they are missing, and nothing else says so.
+    private(set) var unread = false
     public private(set) var plugins: [HostPlugin] = []
     public private(set) var devices: [HostDevice] = []
     public private(set) var rules: [ReadRule] = []
@@ -63,7 +65,7 @@ public final class HostSettingsModel {
     func reset() {
         turn += 1
         readNotes = [:]
-        checked = false; offered = false
+        checked = false; offered = false; unread = false
         features = []; accounts = [:]; signingIn = []; onePicks = nil
         plugins = []; devices = []; rules = []; bots = [:]; archivedBots = []
         muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
@@ -89,14 +91,15 @@ public final class HostSettingsModel {
             guard mine == turn else { return }
             (plugins, devices, rules) = read
             readNotes["pages"] = nil
-            offered = true
+            offered = true; unread = false
         } catch is HostSettingsNotOffered {
             guard mine == turn else { return }
-            offered = false
+            offered = false; unread = false
             readNotes["pages"] = phoneText(HostSettingsNotOffered.line)
         } catch {
             guard mine == turn, !Task.isCancelled else { return }
             readNotes["pages"] = reason(error)
+            unread = !offered
             // Offline or reconnecting: the last read stays.
         }
         guard mine == turn else { return }

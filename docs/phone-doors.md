@@ -193,6 +193,8 @@ environment for the whole list (`settings-list/whole.ts`) and says `settings_cha
 Only a page of settings is given whole lists, at most 2 MiB of them in one answer: both apps read the list with `look: true` while one is open (`settingsLook`), a
 bot's settings and a connector's page too. An app from before that doesn't say so. The engine knows its Settings by `reads.list`, which they read after the list, and
 nothing else on a phone reads. Its page for a connector on another environment, and a bot's settings on Android, don't read it: those keep the copy until the app is updated.
+An environment with more than 512 entries gives them all to a page that says `whole: true` beside `look`, as both apps do from the version that reads them; any other reader gets
+512 with the entry `settings.partial`. Where a whole list would be too much for one answer, the page gets those 512, and the copy where not even they fit.
 What needs the phone's own environment alone asks for it by name (`ownSettings`).
 
 The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.

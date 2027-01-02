@@ -292,6 +292,7 @@ public struct SettingsScreen: View {
                     Section { Waits(model: model) }
                 } else if !model.environments.isEmpty {
                     if let line = model.offlineAsOfText(now: nowMs) ?? model.olderEnvironmentText() { Section { Text(line).font(.subheadline).foregroundStyle(Theme.subtle) } }
+                    if model.pagesMissing { Section { ReadAgain(words: phoneText("Some settings didn’t load.")) { await model.host.refresh() } } }
                     if model.tabsReady {
                         ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                             Section {

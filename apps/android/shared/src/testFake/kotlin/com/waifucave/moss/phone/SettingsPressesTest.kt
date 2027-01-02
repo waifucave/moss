@@ -221,6 +221,25 @@ class SettingsPressesTest {
         compose.onNodeWithTag("settings-provider-moss/model-mistral#0").performScrollTo().assertIsDisplayed()
     }
 
+    /** The very first read of the environment's pages failed: the first page says that something is missing, and reads it again. */
+    @Test fun pagesThatWereNeverReadAreAskedForByTryAgain() {
+        val client = show(Scenario.quiet, no = mapOf("reads.list" to "The files are busy."))
+        says("Some settings didn’t load.")
+        compose.onNodeWithTag("settings-tab-privacy").assertDoesNotExist()
+        press("settings-read-again")
+        says("Some settings didn’t load.")
+        client.no.clear()
+        press("settings-read-again")
+        saysNot("Some settings didn’t load.")
+        compose.onNodeWithTag("settings-tab-privacy").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun anEnvironmentTooOldForThePagesIsNotSaidToHaveFailed() {
+        show(Scenario.quiet, prepare = { it.offersHostPages = false })
+        saysNot("Some settings didn’t load.")
+        compose.onNodeWithTag("settings-read-again").assertDoesNotExist()
+    }
+
     /** A connector's sign-in is made on the environment: what the phone has of it is how it stands, and that it can be looked at again. */
     @Test fun theSignInsOfAConnectorAreReadAgain() {
         val client = show(Scenario.connectToken)

@@ -106,3 +106,17 @@ test("all four lines and both disclosures use the Japanese window language", () 
   fireEvent.click(view.querySelector('[data-kind="connection"] button')!);
   expect(view.textContent).toContain("応答がなかったため");
 });
+
+test("where a moved session's things are, and a connection's end, are said in the window's language, line by line", () => {
+  const core = { kind: "core" }, note = (label: string, text: string, from: object = core) => ({ type: "note", from, label, text });
+  const moved = note("Moved to Laptop", "Its folder is now /w/app, on the branch fix/one.\nThese stayed on Studio:\n- /big/data.bin");
+  const said = (e: CoreEvent) => (project([e], coding).items[0] as { text: string }).text;
+  expect(said(moved)).toBe("Moved to Laptop: Its folder is now /w/app, on the branch fix/one.\nThese stayed on Studio:\n- /big/data.bin");
+  setWindowStrings(ja);
+  expect(said(moved)).toBe("Laptopへ移動しました: フォルダは/w/app（ブランチ fix/one）になりました。\nStudioに残したもの：\n- /big/data.bin");
+  expect(said(note("Connected", "Notes"))).toBe("接続しました: Notes");
+  expect(said(note("Finish setup", "Open Settings › Plugins › Google in MOSS. Sign in on Studio."))).toBe("設定を完了してください: MOSSの「設定」→「プラグイン」→「Google」を開いてください。サインインはStudioで行います。");
+  // What an agent or a plugin says stays as it was written.
+  expect(said(note("Background task completed", "Connected"))).toBe("Background task completed: Connected");
+  expect(said(note("Connected", "Notes", { kind: "plugin", pluginId: "pack" }))).toBe("Connected: Notes");
+});

@@ -10,7 +10,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { SessionRecord } from "../../contracts/session-host";
 import { crashNoticeText } from "../../plugin-host/crash-notice";
 import { PACKING_LABEL, packingWords } from "../../agents/move-list";
-import { arrivedWords } from "../../agents/moves";
+import { arrivedWords, chatArrivedWords, projectArrivedWords } from "../../agents/moves";
 import { connectedText, setUpAwayText } from "../../registry/suggest";
 import { HANDBACK_LABEL, pageOpenedText, tabClosedWhileHeldText, tabGivenBackText, tabTakenText } from "../../browser/handback";
 import { SCREEN_LABEL, screenGivenBackText, screenTakenText } from "../../screen/bot-screen";
@@ -263,6 +263,25 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
       expect(event?.text).toContain(fact);
       expect(event?.text).not.toMatch(/Glossary|say what|tell them|you run|check quickly/i);
       expect(projectRecord(saved, { kind: "coding", botsOwn: true })).toMatchObject({ label, text });
+    }
+  });
+
+  test("after a move the person reads where things are, in each kind of session, and the agent all it was told", () => {
+    const m = { from: "Studio", to: "Laptop", root: "/old", packed: { leave: [], note: "Run the tests next." }, looked: { items: [{ path: "/big/data.bin" }], ignored: [] } } as unknown as Parameters<typeof arrivedWords>[0];
+    const there = { path: "/w/My app. v2", branch: "fix/one", files: "/files", scratch: "/s/2", sent: "/sent" }, outside = [{ path: "/notes", rel: "notes" }];
+    const facts = ["Its folder is now /w/My app. v2, on the branch fix/one.", "The scratch folder is now /s/2.", "The files and pictures you sent are in /sent now.", "Files from elsewhere are here now:", "- /notes -> /files/notes", "These stayed on Studio:", "- /big/data.bin"];
+    const project = (lead: boolean) => projectArrivedWords(m, { stays: [{ session: "s_9", title: "Docs (old)", environment: "Attic", why: "elsewhere" }], apart: ["/w/app"] } as unknown as Parameters<typeof projectArrivedWords>[1], { looked: { items: [], ignored: [] } } as unknown as Parameters<typeof projectArrivedWords>[2], there, { files: "/files", list: outside }, [], lead);
+    const waited = (text: string) => `${text}\n\n[This waited for you:\n- Background task: It ended.]`;
+    for (const [text, shown] of [
+      [arrivedWords(m, { outside }, there, []), facts],
+      [project(false), facts],
+      [waited(project(true)), [...facts, "Its sessions moved with it.", "Those that came to Laptop before work in another copy of /w/app.", "These sessions stayed where they were:", '- "Docs (old)" on Attic']],
+      [waited(chatArrivedWords(m, { path: "/c/new", scratch: "/s/2" }, ["/a/b", "/c d"])), ["Its folder is now /c/new.", "The scratch folder is now /s/2.", "The folders you added stayed on Studio: /a/b, /c d."]],
+      [chatArrivedWords(m, { path: "/c/new" }, []), ["Its folder is now /c/new."]],
+    ] as const) {
+      const saved = { type: "input", disposition: "note", seq: 50_000, sessionId: "c_1", ts: 1, input: { from: "notice", label: "Moved to Laptop", text } } as SessionRecord;
+      expect(projectRecord(saved, { kind: "coding" })).toMatchObject({ label: "Moved to Laptop", text: shown.join("\n") });
+      expect(projectRecord(saved, { kind: "coding", botsOwn: true })).toMatchObject({ label: "Moved to Laptop", text });
     }
   });
 

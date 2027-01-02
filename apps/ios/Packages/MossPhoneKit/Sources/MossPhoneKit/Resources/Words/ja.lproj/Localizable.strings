@@ -3092,6 +3092,7 @@
 "Some of it is not priced: the cost is at least this" = "一部の料金が不明なため、実際の費用はこの金額以上です";
 "Some of this card is cut short. Open each \"Show all\" above to allow." = "このカードには省略された箇所があります。許可するには上の「すべて表示」をすべて開いてください。";
 "Some of this card is cut short. Open each “Show all” above to allow." = "このカードには省略された箇所があります。許可するには上の「すべて表示」をすべて開いてください。";
+"Some settings didn’t load." = "一部の設定を読み込めませんでした。";
 "Something else" = "その他";
 "Something lies over macOS's question on {0}." = "{0}でmacOSの質問に別のものが重なっています。";
 "Something lies over macOS's question on %@." = "%1$@でmacOSの質問に別のものが重なっています。";

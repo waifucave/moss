@@ -739,7 +739,7 @@
       }
     },
     "settings.list": {
-      "doc": "Every environment's settings (or one's), each from its own last record (one too long for a record: with `look`, from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
+      "doc": "Every environment's settings (or one's), each from its own last record (one too long for a record: with `look`, from that environment itself, while it can be reached), with each entry's `change` for this caller and when it was published. At most 512 entries of each, the line `settings.partial` among them where there are more; with `whole`, all of them. A client reads it again after `settings_changed`.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [
@@ -759,6 +759,10 @@
             "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
           },
           "look": {
+            "type": "boolean",
+            "const": true
+          },
+          "whole": {
             "type": "boolean",
             "const": true
           }
@@ -800,7 +804,7 @@
                   "maximum": 9007199254740991
                 },
                 "entries": {
-                  "maxItems": 512,
+                  "maxItems": 10000,
                   "type": "array",
                   "items": {
                     "type": "object",
