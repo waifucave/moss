@@ -115,10 +115,12 @@ private struct Way: UIViewRepresentable {
             while let k = c, k != UIButton.self, k != UIView.self {
                 var n: UInt32 = 0
                 let list = class_copyMethodList(k, &n)
-                CalmWatch.note("class \(NSStringFromClass(k)): " + (0..<Int(n)).compactMap { list.map { l in NSStringFromSelector(method_getName(l[$0])) } }.joined(separator: " "))
+                var names: [String] = []
+                if let list { for at in 0..<Int(n) { names.append(NSStringFromSelector(method_getName(list[at]))) } }
+                CalmWatch.note("class \(NSStringFromClass(k)): " + names.joined(separator: " "))
                 free(list); c = class_getSuperclass(k)
             }
-            CalmWatch.note("frame \(b.convert(b.bounds, to: nil)) type \(b.buttonType.rawValue) config \(b.configuration != nil) order \(b.preferredMenuElementOrder.rawValue) menu \(b.menu.map { String(describing: $0).prefix(200) } ?? "none")")
+            CalmWatch.note("frame \(b.convert(b.bounds, to: nil)) type \(b.buttonType.rawValue) config \(b.configuration != nil) order \(b.preferredMenuElementOrder.rawValue) menu \(String(describing: b.menu).prefix(200))")
             for n in 1...2 {
                 CalmWatch.note("opens \(n)"); b.performPrimaryAction()
                 for _ in 0..<5 { try? await Task.sleep(for: .seconds(1)); var seen = false; b.contextMenuInteraction?.updateVisibleMenu { seen = true; return $0 }; CalmWatch.note("visible \(seen) held \(b.isHeld)") }
