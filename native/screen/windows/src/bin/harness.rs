@@ -141,6 +141,70 @@ fn pump_until(secs: f64, mut pred: impl FnMut() -> bool) -> bool {
     }
 }
 
+/// What the desktop shows now, a number for each pixel (the pointer isn't in it). None where it can't be read.
+fn desktop(w: u32, h: u32) -> Option<Vec<u32>> {
+    let mut out = vec![0u32; (w * h) as usize];
+    // SAFETY: the screen's DC and a bitmap of our own, all released again; the buffer holds w*h 32-bit pixels, as the header says.
+    unsafe {
+        let screen = GetDC(None);
+        let mem = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, w as i32, h as i32);
+        let old = SelectObject(mem, HGDIOBJ(bmp.0));
+        let copied = BitBlt(mem, 0, 0, w as i32, h as i32, Some(screen), 0, 0, SRCCOPY).is_ok();
+        SelectObject(mem, old);
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w as i32, biHeight: -(h as i32), biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+            ..Default::default()
+        };
+        let lines = if copied { GetDIBits(mem, bmp, 0, h, Some(out.as_mut_ptr().cast::<c_void>()), &mut info, DIB_RGB_COLORS) } else { 0 };
+        let _ = DeleteObject(HGDIOBJ(bmp.0));
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, screen);
+        if lines != h as i32 {
+            return None;
+        }
+    }
+    for p in &mut out {
+        *p &= 0x00ff_ffff;
+    }
+    Some(out)
+}
+
+/// The rectangle in which two looks at the desktop differ.
+fn moved(a: &[u32], b: &[u32], w: u32) -> Option<String> {
+    let w = w as usize;
+    let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
+    for (i, _) in a.iter().zip(b).enumerate().filter(|(_, (p, q))| p != q) {
+        (x0, y0, x1, y1) = (x0.min(i % w), y0.min(i / w), x1.max(i % w), y1.max(i / w));
+    }
+    (x0 != usize::MAX).then(|| format!("{}x{} at {x0},{y0}", x1 - x0 + 1, y1 - y0 + 1))
+}
+
+/// How many of `count` come in three seconds in which nothing on the desktop changes. The runner's own desktop isn't ours to hold still (its taskbar's clock
+/// goes on at each full minute): where it moved, the row says what did, and it is counted anew after `settle`. None where it never stood still.
+fn while_still(name: &str, screen: &Screen, mut settle: impl FnMut(u32), count: impl Fn() -> usize) -> Option<usize> {
+    for round in 0..5 {
+        settle(round);
+        let before = desktop(screen.px_w, screen.px_h)?;
+        pump(200);
+        let n = count();
+        let end = Instant::now() + Duration::from_secs(3);
+        let mut change = None;
+        while change.is_none() && Instant::now() < end {
+            pump(100);
+            change = moved(&before, &desktop(screen.px_w, screen.px_h)?, screen.px_w);
+        }
+        let Some(change) = change else { return Some(count() - n) };
+        row(&format!("{name}_desktop_moved_by_itself"), change);
+    }
+    None
+}
+
+/// What `while_still` counted, for a row's detail.
+fn said(n: Option<usize>, what: &str) -> String {
+    n.map_or("the desktop never stood still, or can't be read".into(), |n| format!("{n} {what} while nothing changed"))
+}
+
 fn paint(hwnd: HWND, r: u8, g: u8, b: u8) {
     // SAFETY: a window DC of our own window, released again.
     unsafe {
@@ -904,11 +968,23 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     let most = u64::from(screen.px_w) * u64::from(screen.px_h) / 2;
     row("child_still_screen_sharp_after_s", format!("{:.1}, {spent} bytes", 1.8 + sharp.elapsed().as_secs_f64()));
     check("child_still_screen_is_sharp_soon", quiet && spent < most, format!("{spent} bytes, at most {most}"));
-    let n0 = c.st(|s| s.frames.len());
-    pump(3000);
-    let still = c.st(|s| s.frames.len()) - n0;
-    row("child_still_screen_wire_frames_3s", still);
-    check("child_still_screen_costs_nothing", still == 0, format!("{still} frames while nothing changed"));
+    let still = while_still(
+        "child_still_screen",
+        screen,
+        |_| {
+            // A change of the desktop's own is made sharp too: until a second without a frame.
+            for _ in 0..12 {
+                let n = c.st(|s| s.frames.len());
+                pump(1000);
+                if c.st(|s| s.frames.len()) == n {
+                    break;
+                }
+            }
+        },
+        || c.st(|s| s.frames.len()),
+    );
+    row("child_still_screen_wire_frames_3s", said(still, "frames"));
+    check("child_still_screen_costs_nothing", still == Some(0), said(still, "frames"));
     let k0 = c.st(|s| s.frames.iter().filter(|f| f.key).count());
     c.send(json!({"op": "keyframe"}));
     let key = pump_until(2.0, || c.st(|s| s.frames.iter().filter(|f| f.key).count()) > k0);
@@ -1008,22 +1084,27 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     let pic = c.st(|s| s.pictures.first().cloned());
     check("child_stills_picture_is_a_whole_jpeg", pic.as_ref().is_some_and(|p| p.whole && p.dims == Some((screen.px_w / 2, screen.px_h / 2))), format!("{pic:?}"));
     // The picture for the change arrives; the next 3 s are counted, ending before the stills plan's 5 s refresh of a stale view.
-    let p_before = c.st(|s| s.pictures.len());
-    paint(colour, 255, 255, 255);
-    let _ = pump_until(4.0, || c.st(|s| s.pictures.len()) > p_before);
-    // Until a quiet 1.2 s: the pictures that belong to the change have all come.
-    for _ in 0..6 {
-        let n = c.st(|s| s.pictures.len());
-        pump(1200);
-        if c.st(|s| s.pictures.len()) == n {
-            break;
-        }
-    }
-    let p0 = c.st(|s| s.pictures.len());
-    pump(3000);
-    let more = c.st(|s| s.pictures.len()) - p0;
-    row("child_stills_pictures_in_3s_after_the_last_change_before_the_refresh", more);
-    check("child_stills_still_screen_costs_nothing_in_3s_before_the_refresh", more == 0, format!("{more} pictures while nothing changed"));
+    let more = while_still(
+        "child_stills",
+        screen,
+        |round| {
+            let n = c.st(|s| s.pictures.len());
+            let light = if round % 2 == 0 { 255 } else { 200 };
+            paint(colour, light, light, light);
+            let _ = pump_until(4.0, || c.st(|s| s.pictures.len()) > n);
+            // Until a quiet 1.2 s: the pictures that belong to the change have all come.
+            for _ in 0..6 {
+                let n = c.st(|s| s.pictures.len());
+                pump(1200);
+                if c.st(|s| s.pictures.len()) == n {
+                    break;
+                }
+            }
+        },
+        || c.st(|s| s.pictures.len()),
+    );
+    row("child_stills_pictures_in_3s_after_the_last_change_before_the_refresh", said(more, "pictures"));
+    check("child_stills_still_screen_costs_nothing_in_3s_before_the_refresh", more == Some(0), said(more, "pictures"));
     let p1 = c.st(|s| s.pictures.len());
     paint(colour, 0, 0, 0);
     check("child_stills_change_sends_a_picture", pump_until(3.5, || c.st(|s| s.pictures.len()) > p1), "no picture after a change");
