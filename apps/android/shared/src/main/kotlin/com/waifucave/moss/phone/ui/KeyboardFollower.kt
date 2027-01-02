@@ -86,6 +86,8 @@ internal class KeyboardFollower(
 ) : NestedScrollConnection, WindowInsetsAnimationControlListener {
     /** The keyboard is up. */
     var open = false
+    private var since = 0L
+    private fun say(w: String) { android.util.Log.i("KeyboardPull", "follower: $w, ${android.os.SystemClock.uptimeMillis() - since} ms after it asked (left $left)") }
     private var held: WindowInsetsAnimationController? = null
     /** The system was asked and hasn't answered. */
     private var asked = false
@@ -113,6 +115,7 @@ internal class KeyboardFollower(
                 if (!open) return Offset.Zero
                 rest = 0f
                 asked = true
+                since = android.os.SystemClock.uptimeMillis()
                 ask(this)
             }
             return Offset(0f, y)
@@ -138,6 +141,7 @@ internal class KeyboardFollower(
         val down = available.y > 0
         if (asked) {
             if (left == null) left = !down
+            say("the finger left before the answer, speed ${available.y}")
             return if (down) available else Velocity.Zero
         }
         val keyboard = held ?: return Velocity.Zero
@@ -181,12 +185,14 @@ internal class KeyboardFollower(
     private fun letGo(keyboard: WindowInsetsAnimationController, up: Boolean) {
         settling = null
         if (held === keyboard) held = null
+        say("lets go, up $up")
         if (keyboard.isReady) keyboard.finish(up)
     }
 
     override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
         // (The conversation that asked has gone: the keyboard goes back as it stands.)
         if (!asked) { controller.finish(controller.currentInsets != controller.hiddenStateInsets); return }
+        say("given")
         val up = left
         asked = false; left = null
         held = controller
@@ -196,6 +202,7 @@ internal class KeyboardFollower(
     override fun onFinished(controller: WindowInsetsAnimationController) { if (held === controller) lost() }
     override fun onCancelled(controller: WindowInsetsAnimationController?) {
         if (controller != null && held !== controller) return
+        say("given up, before the answer $asked")
         // (It won't be given: a pull that was to put it away does so the plain way.)
         val away = asked && left == false
         lost()

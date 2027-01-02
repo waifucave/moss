@@ -90,6 +90,8 @@ class KeyboardPullTest {
                 instrumentation.runOnMainSync { up = ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true }
                 return up
             }
+            val ups = CopyOnWriteArrayList<Long>(); val whys = linkedMapOf<String, Int>()
+            instrumentation.runOnMainSync { var was = false; activity.window.decorView.viewTreeObserver.addOnPreDrawListener { val up = ViewCompat.getRootWindowInsets(activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true; if (up && !was) ups += SystemClock.uptimeMillis(); was = up; true } }
             val random = Random(repeats)
             var withKeyboard = 0
             var box: Rect? = null
@@ -99,9 +101,10 @@ class KeyboardPullTest {
             repeat(repeats) { turn ->
                 // Where the box stands now, as a person taps it. MOSS Code's stands higher while it has the focus, which a keyboard that was pulled away leaves it:
                 // where it stood at first there are its buttons then.
-                if (!keyboardUp()) { val at = composer() ?: box!!; box = at; tap(at.exactCenterX(), at.exactCenterY()) }
+                var tapped = 0L
+                if (!keyboardUp()) { val at = composer() ?: box!!; box = at; tapped = SystemClock.uptimeMillis(); tap(at.exactCenterX(), at.exactCenterY()) }
                 SystemClock.sleep(random.nextLong(0, 450))
-                if (keyboardUp()) withKeyboard++
+                val isUp = keyboardUp(); if (isUp) withKeyboard++
                 // Over the conversation: under its title and above where the box stands with the keyboard up, so no touch begins on a key.
                 val top = height * .14f + random.nextFloat() * height * .08f
                 val length = height * (.03f + random.nextFloat() * .24f)
@@ -113,9 +116,12 @@ class KeyboardPullTest {
                     2 -> pull(width * .5f, top, top + length, random.nextInt(20, 120))
                 }
                 SystemClock.sleep(random.nextLong(0, 160))
+                val came = ups.firstOrNull { it >= tapped }
+                val why = if (isUp) "up" else if (tapped == 0L) "was up as the turn began, and went" else if (came != null) "came after it was looked for" else "didn't come in the turn"
+                whys.merge(why, 1, Int::plus); Log.i("KeyboardPull", "turn $turn: $why, ${came?.let { it - tapped }} ms after the tap")
                 if (turn % 25 == 0) Log.i("KeyboardPull", "turn $turn of $repeats, keyboard was up in $withKeyboard")
             }
-            Log.i("KeyboardPull", "done $repeats, keyboard was up in $withKeyboard")
+            Log.i("KeyboardPull", "done $repeats, keyboard was up in $withKeyboard; WHY $whys")
             instrumentation.sendStatus(0, Bundle().apply { putString("stream", "KeyboardPull: up in $withKeyboard of $repeats\n") })
             // A run whose keyboard never came up proves nothing.
             assertTrue("the keyboard was up in only $withKeyboard of $repeats turns", withKeyboard > repeats / 4)
