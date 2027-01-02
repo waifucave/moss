@@ -28,6 +28,7 @@ import { InstallAttempts, InstallGate, MOSS_APP_FEED_PREFIX, runsFromImage, star
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
+import { disabledFeatures } from "@waifucave/moss-app-release/chromium-features";
 import { visibleOnXvfb, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { Answers, Leaving } from "@waifucave/moss-app-release/leaving";
@@ -180,6 +181,9 @@ if ((typeof __MOSS_TEST_BUILD__ === "string")) {
 // A GPU that keeps dying must not end in Chromium's "GPU process isn't usable. Goodbye.": after two unexpected GPU exits in a run the next start
 // draws in software (before `ready`); the flag clears itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`moss: ${l}`));
+// On Windows, every connection is made, whichever port it is given (chromium-features.ts).
+const withoutFeatures = disabledFeatures(app.commandLine.getSwitchValue("disable-features"));
+if (withoutFeatures !== undefined) app.commandLine.appendSwitch("disable-features", withoutFeatures);
 // Told to its page and to every open window: bars are opaque while there are no graphics to blur with.
 const drawnPlain = watchDrawing(app, (plain) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("moss:opaque", plain); });
 /** MOSS's one end, whoever asks for it: a Quit, the system, an update; it waits for the answers going out to its own pages (leaving.ts). */

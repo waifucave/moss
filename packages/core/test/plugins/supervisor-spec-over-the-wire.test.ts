@@ -111,6 +111,7 @@ describe("two marketplaces' same-named Tier-2 plugins over the wire (WS-24)", ()
     expect((await c.request(METHODS.pluginEnable, { spec: "p@m2", scope: "user" })).result?.ok).toBe(true);
     expect(supervisor.status("p@m1")).toBe("starting");
     expect(supervisor.status("p@m2")).toBe("starting");
+    for (let i = 0; i < 500 && spawned.length < 2; i++) await Bun.sleep(20); // on a Mac each start waits for its sandbox's profile
     expect(spawned.map((s) => s.id)).toEqual(["p@m1", "p@m2"]);
     expect(spawned[0]!.cwd).not.toBe(spawned[1]!.cwd); // each from its own install
 

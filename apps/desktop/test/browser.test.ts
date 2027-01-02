@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_ASSETS } from "../src/main/browser/assets";
+import { disabledFeatures } from "@waifucave/moss-app-release/chromium-features";
 
 const root = join(import.meta.dir, "..");
 const enabled = process.env.CI === "true" && process.env.MOSS_UI_TESTS === "1";
@@ -46,12 +47,12 @@ describe.if(enabled)("the MOSS Browser in Electron (CI only)", () => {
     const scale = Number(process.env.MOSS_BROWSER_TEST_SCALE ?? "") || undefined;
     if (scale !== undefined) extra.push(`--force-device-scale-factor=${scale}`);
     delete env.ELECTRON_RUN_AS_NODE;
-    // Its own user-data folder, never the real app's; no proxy at start, as the app runs (lane E), and a net log of
+    // Its own user-data folder, never the real app's; no proxy at start and without the features the app starts without, and a net log of
     // everything the process sent.
-    const netlog = join(dir, "netlog.json");
+    const netlog = join(dir, "netlog.json"), without = disabledFeatures("");
     // At its limit it is ended outright: one that is stuck doesn't hear the polite signal, and the wait here holds this test's own limit up too
     // (a stuck one once kept its job for 40 minutes).
-    const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--no-proxy-server", `--log-net-log=${netlog}`, ...extra, built.main], { env, encoding: "utf8", timeout: 300_000, killSignal: "SIGKILL" });
+    const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--no-proxy-server", ...(without === undefined ? [] : [`--disable-features=${without}`]), `--log-net-log=${netlog}`, ...extra, built.main], { env, encoding: "utf8", timeout: 300_000, killSignal: "SIGKILL" });
     const output = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
     expect(existsSync(out), output.slice(-4000)).toBe(true);
     const result = JSON.parse(readFileSync(out, "utf8")) as Result;

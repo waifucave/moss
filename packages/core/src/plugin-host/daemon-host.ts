@@ -18,8 +18,8 @@ import { wrapperOpensNetwork } from "../registry/wrap";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { topPluginIdOf } from "@waifucave/moss-protocol";
-import { fencedCommand, fencedSpawn, personReadDenies, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
-import { pluginFenceProfileApart } from "../registry/plugin-fence-thread";
+import { fencedCommand, fencedSpawn, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
+import { readyToStart } from "../registry/plugin-fence-thread";
 import { blocking } from "../loop-watch";
 import { realPathSync } from "../real-path";
 import { placedViewOf, stagedBundledDir } from "../registry/bundled-stage";
@@ -389,9 +389,6 @@ export function currentPlatform(os: NodeJS.Platform = process.platform, arch: st
   return undefined;
 }
 
-/** How often what a process starts with is read again while it keeps changing. */
-const STARTS_READ_AGAIN = 5;
-
 /** The registry states a plugin's host half may run in: OK'd and on (`running`, `waiting`), or stopped by the crash
  *  rules (`stopped`, which the user's restart starts again). Never `found` (no OK yet), `refused`, `invalid`, `off` or
  *  `blocked`. */
@@ -557,7 +554,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // The fence for one process (2f): its plugin tree's folder (for `moss`, the verified copy of the bundled plugins),
   // its data folder and its own temp folder, with what every host process reads; and for a process of one plugin's own,
   // the socket and data folder of the helper that plugin may use.
-  // It is worked out in two steps: what goes into it here, and the profile of its fence apart from the main thread (`pluginFenceProfileApart`), since that asks
+  // It is worked out in two steps: what goes into it here, and the profile of its fence apart from the main thread (`readyToStart`), since that asks
   // the disk for some 350 places. `launchFolders` are made before, off the loop too: a busy Windows disk took 1.7 s to make one (2027-01-02).
   const fenceTreeOf = (top: string): string | undefined => o.fence === false || !pluginFenceAvailable() ? undefined : top === "moss" ? join(stagedBundledDir(o.home), "moss") : o.registry.get(top)?.folder;
   const launchFolders = async (key: string, top: string, dataOf: string, runsIts: boolean): Promise<void> => {
@@ -674,26 +671,19 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
           throw err;
         }
       });
-      const said = (r: Ready): string => JSON.stringify([r.input.l.env, r.input.fence ?? null, r.input.fence === undefined ? [] : personReadDenies()]);
       const still = (): void => {
         if (closed) throw new ContractError("cancelled", "the plugin host is closing");
         if (host.processOf(pluginId) !== process) throw new ContractError("cancelled", `${pluginId} was stopped as its process started`);
       };
       await launchFolders(key, ofTree, dataOf, process === "own" && programsNow(pluginId) !== undefined);
-      still();
-      let now = ready(), started: ReturnType<typeof spawnHostProcess>;
+      const { ready: now, profile } = await readyToStart<Ready & { fence?: PluginFenceInput }>({
+        what: "plugin host", who: pluginId,
+        read: () => { still(); const r = ready(); return { ...r, ...(r.input.fence === undefined ? {} : { fence: r.input.fence }) }; },
+        also: (r) => r.input.l.env,
+        drop: (r) => r.lease?.release(),
+      });
+      let started: ReturnType<typeof spawnHostProcess>;
       try {
-        let profile: string | undefined;
-        for (let tries = 1; now.input.fence !== undefined; tries++) {
-          const asked = said(now);
-          profile = await pluginFenceProfileApart(now.input.fence);
-          still();
-          const was = now;
-          now = ready();
-          was.lease?.release(); // (taken again above: its helper never ends in between)
-          if (said(now) === asked) break;
-          if (tries === STARTS_READ_AGAIN) throw new ContractError("failed", `what ${pluginId} may reach kept changing as its process started`);
-        }
         const { l, fence } = now.input;
         started = blocking("plugin host: its process started", () => spawnHostProcess({ ...(fence === undefined ? l : fencedLaunch(l, fence, profile!)), onOutput: (line) => log(`[plugin-host ${key}] ${line}`) }));
       } catch (err) {

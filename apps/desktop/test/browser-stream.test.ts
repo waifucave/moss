@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BROWSER_ASSETS } from "../src/main/browser/assets";
+import { disabledFeatures } from "@waifucave/moss-app-release/chromium-features";
 
 const root = join(import.meta.dir, "..");
 const enabled = process.env.CI === "true" && process.env.MOSS_UI_TESTS === "1";
@@ -74,7 +75,8 @@ describe.if(enabled)("the streamed view in Electron (CI only)", () => {
       ELECTRON_ENABLE_LOGGING: "1",
     };
     delete env.ELECTRON_RUN_AS_NODE;
-    const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--no-proxy-server", ...(process.env.MOSS_BROWSER_TEST_ARGS ?? "").split(/\s+/).filter((a) => a !== ""), main], { env, encoding: "utf8", timeout: 300_000, killSignal: "SIGKILL" });
+    const without = disabledFeatures("");
+    const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--no-proxy-server", ...(without === undefined ? [] : [`--disable-features=${without}`]), ...(process.env.MOSS_BROWSER_TEST_ARGS ?? "").split(/\s+/).filter((a) => a !== ""), main], { env, encoding: "utf8", timeout: 300_000, killSignal: "SIGKILL" });
     const output = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
     expect(existsSync(out), output.slice(-4000)).toBe(true);
     const result = JSON.parse(readFileSync(out, "utf8")) as Result;

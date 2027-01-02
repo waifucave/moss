@@ -30,7 +30,7 @@ import { currentUserSid } from "../platform/win-pipe";
 import { systemDirectory } from "../secrets/private-file";
 import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, type Stats } from "node:fs";
 import { RESERVED_ENV } from "@waifucave/moss-plugin-sdk";
-import { fencedCommand, fencedSpawn, pluginFenceAvailable, SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE, toolFence, type ProjectAccess } from "./plugin-fence";
+import { fencedCommand, fencedSpawn, pluginFenceAvailable, SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE, toolFence, type PluginFenceInput, type ProjectAccess } from "./plugin-fence";
 import type { PluginHelperAccess } from "./plugin-helper";
 import { PLUGIN_BUN_FILE, pluginBunRequirement } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
@@ -832,6 +832,20 @@ export interface ServerStart {
   writes?: readonly string[];
   /** The session it runs for, where each session has a process of its own (`process: "session"`). */
   session?: string;
+  /** What it may reach and its sandbox's profile, where both were worked out already (`serverReach`, `readyToStart`); else they are here. */
+  reach?: ServerReach & { profile?: string };
+}
+
+/** What a plugin's stdio server may reach, and the environment that comes with it. */
+export interface ServerReach { fence: PluginFenceInput; env: Record<string, string> }
+
+/** The fence of a plugin's stdio server (2f) as things stand now; none where this computer has none, or it is off. */
+export function serverReach(pluginRoot: string, guard: PluginRunGuard, pluginId?: string, project?: ProjectAccess, o: Pick<ServerStart, "writes"> = {}): ServerReach | undefined {
+  if (guard.fence === false || !pluginFenceAvailable()) return undefined;
+  const open = pluginId !== undefined && guard.openNetwork?.(pluginId) === true;
+  const proxy = pluginId !== undefined && !open ? guard.proxyFor?.(pluginId) : undefined;
+  const { fence, env } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...((o.writes?.length ?? 0) > 0 ? { writes: o.writes! } : {}), ...helperReach(guard, pluginId) });
+  return { fence, env: { ...env, ...(proxy?.env ?? {}) } };
 }
 /** The environment variable that says so: the id every call carries as `_meta["moss/session"]`. */
 export const SESSION_ENV = "MOSS_SESSION";
@@ -859,13 +873,11 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   if (env[homeName] === undefined) env[homeName] = (guard.fence !== false ? guard.fence?.userHome : undefined) ?? homedir();
   const command = isBunCommand(entry.command) ? pluginBun(guard.files.mossHome) : entry.command;
   // Under the fence (2f): the command runs through sandbox-exec with a profile for this plugin.
-  if (guard.fence !== false && pluginFenceAvailable()) {
-    const open = pluginId !== undefined && guard.openNetwork?.(pluginId) === true;
-    const proxy = pluginId !== undefined && !open ? guard.proxyFor?.(pluginId) : undefined;
-    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...((o.writes?.length ?? 0) > 0 ? { writes: o.writes! } : {}), ...helperReach(guard, pluginId) });
-    Object.assign(env, toolEnv, proxy?.env ?? {});
+  const reach = o.reach ?? serverReach(pluginRoot, guard, pluginId, project, o);
+  if (reach !== undefined) {
+    Object.assign(env, reach.env);
     // Started by the runtime, in the folder it chooses; the trampoline makes it its own TCC-responsible process.
-    const spawned = fencedSpawn({ cmd: [command, ...(entry.args ?? [])], env, fence, files: guard.files });
+    const spawned = fencedSpawn({ cmd: [command, ...(entry.args ?? [])], env, fence: reach.fence, files: guard.files, ...(o.reach?.profile !== undefined ? { profile: o.reach.profile } : {}) });
     const [cmd, ...args] = spawned.cmd;
     return { ...entry, command: cmd!, args, env: spawned.env };
   }

@@ -2,8 +2,9 @@ import { noteSpawned } from "../auth/moss-caller";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { mossSharedRoots, ensurePluginRunFiles, isBunCommand, pluginBunCheckReads, pluginBunLaunch, pluginRunFileChecks, verifyPluginBun, type PluginRunFiles, type PluginRunGuard } from "../registry/plugin-run";
-import { fencedSpawn, pluginFenceAvailable, realOrResolved, toolFence } from "../registry/plugin-fence";
+import { mossSharedRoots, ensurePluginRunFiles, isBunCommand, pluginBun, pluginBunCheckReads, pluginBunLaunch, pluginRunFileChecks, verifyPluginBun, type PluginRunFiles, type PluginRunGuard } from "../registry/plugin-run";
+import { fencedSpawn, pluginFenceAvailable, realOrResolved, toolFence, type PluginFenceInput } from "../registry/plugin-fence";
+import { readyToStart } from "../registry/plugin-fence-thread";
 import { checkRunFiles } from "../plugin-host/run-file";
 import type { NewSessionEvent } from "@waifucave/moss-protocol";
 import { blocking } from "../loop-watch";
@@ -800,49 +801,70 @@ export class PluginSupervisor {
 
   /** `spawnFresh`'s start, with the plugin Bun checked for it (`bun`; none: `pluginBun`'s own check). */
   private spawnChecked(config: EligiblePlugin, rt: PluginRuntime, gen: number, bun: string | undefined): void {
-    let proc: SupervisedProcess;
+    const failed = (err: unknown): void => {
+      rt.pid = undefined;
+      rt.proc = undefined;
+      this.failAttempt(config.id, gen, `spawn failed: ${err instanceof Error ? err.message : String(err)}`);
+    };
+    let program: string, dir: string, guard: PluginRunGuard;
     try {
       // A plugin host runs under Bun only, where MOSS's load guard holds it to its folder (#234's check 3); a program
       // that isn't Bun is one a manifest declares (a stdio server, a helper), never a host.
       if (!isBunCommand(config.entry.command)) throw new Error(`a plugin host runs under Bun only, not ${basename(config.entry.command)}`);
-      const token = this.deps.mintToken(config.id);
       // Its folder by its real path (`/var` is `/private/var`): under the fence a folder above it may only be stat'ed, and
       // Bun resolves its modules through the path it's given (measured, 2f).
-      const dir = realOrResolved(config.dir);
+      dir = realOrResolved(config.dir);
+      guard = this.pluginRun ??= this.deps.pluginRun ?? { files: ensurePluginRunFiles(this.deps.runDir, { mossHome: dirname(this.deps.runDir) }) };
+      // The plugin Bun, never the one the manifest's command names (#234's check 5, K1).
+      program = bun ?? pluginBun(guard.files.mossHome);
+    } catch (err) {
+      failed(err);
+      return;
+    }
+    if (guard.fence === false || !pluginFenceAvailable()) {
+      this.spawnWith(config, rt, gen, { guard, dir, program });
+      return;
+    }
+    // Under the fence (2f): a host is Bun and starts no process (`fork: false`, #345's review S3: nothing it starts
+    // could leave its process group, and a plugin's own programs are a stdio server or a helper, which the manifest
+    // declares); it reaches the daemon through its socket alone. Its profile is worked out off the engine's main thread, and what it is worked out from
+    // is read once more right before the start, which an attempt stopped or replaced meanwhile doesn't make.
+    const userHome = guard.fence?.userHome;
+    const reach = () => {
+      // The network: its tree's proxy, or for a wrapper with the grant on its install record, any host (`guard.openNetwork`).
+      const open = guard.openNetwork?.(config.id) === true;
+      const proxy = open ? undefined : guard.proxyFor?.(config.id);
+      const { fence, tmp } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot: dir, pluginId: config.id, ...(userHome ? { userHome } : {}), name: `host-${config.id}`, ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(guard.picked ? { picked: guard.picked(config.id) } : {}) });
+      return { proxyEnv: proxy?.env ?? {}, tmp, fence: { ...fence, read: [...fence.read, program], exec: "plugin" as const, execs: [program], tools: false, fork: false, sockets: [this.deps.socketPath] } };
+    };
+    const current = (): boolean => this.runtimes.get(config.id) === rt && rt.generation === gen && rt.settledGeneration !== gen && rt.status === "starting";
+    readyToStart({ what: "plugin supervisor", who: config.id, read: reach, also: (r) => r.proxyEnv }).then(
+      ({ ready, profile }) => { if (current()) this.spawnWith(config, rt, gen, { guard, dir, program, fenced: { ...ready, ...(profile !== undefined ? { profile } : {}) } }); },
+      (err: unknown) => { if (current()) failed(err); },
+    );
+  }
+
+  /** The start itself, with what it may reach settled. */
+  private spawnWith(config: EligiblePlugin, rt: PluginRuntime, gen: number, o: { guard: PluginRunGuard; dir: string; program: string; fenced?: { fence: PluginFenceInput; proxyEnv: Record<string, string>; tmp: string; profile?: string } }): void {
+    const { guard, dir, program, fenced } = o;
+    let proc: SupervisedProcess;
+    try {
+      const token = this.deps.mintToken(config.id);
       const cwd = config.entry.cwd ? join(dir, config.entry.cwd) : dir;
-      this.pluginRun ??= this.deps.pluginRun ?? { files: ensurePluginRunFiles(this.deps.runDir, { mossHome: dirname(this.deps.runDir) }) };
-      // The plugin Bun, never the one the manifest's command names (#234's check 5, K1): it chooses Bun and the args.
       const launch = pluginBunLaunch(
         config.entry.args ?? [],
         { ...process.env, MOSS_PLUGIN_TOKEN: token, MOSS_SOCKET: this.deps.socketPath, MOSS_PLUGIN_ID: config.id, MOSS_PLUGIN_DIR: dir },
-        { pluginRoot: dir, ...this.pluginRun, ...(bun !== undefined ? { bun } : {}) },
+        { pluginRoot: dir, ...guard, bun: program },
       );
-      const bunCmd = launch.cmd;
-      // Under the fence (2f): a host is Bun and starts no process (`fork: false`, #345's review S3: nothing it starts
-      // could leave its process group, and a plugin's own programs are a stdio server or a helper, which the manifest
-      // declares); it reaches the daemon through its socket alone.
-      const guard = this.pluginRun;
-      let cmd = bunCmd;
-      let env: Record<string, string> = launch.env;
-      let spawnCwd = cwd;
       // The bunfig, the guard it preloads and the spawn trampoline are the ones MOSS wrote, checked last thing before
       // the start (a plugin can write the run folder; #312's review, S1).
-      checkRunFiles(pluginRunFileChecks(this.pluginRun.files), `plugin ${config.id}`);
-      if (guard.fence !== false && pluginFenceAvailable()) {
-        // The network: its tree's proxy, or for a wrapper with the grant on its install record, any host (`guard.openNetwork`).
-        const open = guard.openNetwork?.(config.id) === true;
-        const proxy = open ? undefined : guard.proxyFor?.(config.id);
-        const { fence, tmp } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot: dir, pluginId: config.id, ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `host-${config.id}`, ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(guard.picked ? { picked: guard.picked(config.id) } : {}) });
-        // Through the spawn trampoline: its own TCC-responsible process (the controller's ruling after #345).
-        const spawned = fencedSpawn({
-          cmd: bunCmd, env: { ...launch.env, ...(proxy?.env ?? {}), TMPDIR: tmp }, cwd, files: guard.files,
-          fence: { ...fence, read: [...fence.read, bunCmd[0]!], exec: "plugin", execs: [bunCmd[0]!], tools: false, fork: false, sockets: [this.deps.socketPath] },
-        });
-        cmd = spawned.cmd;
-        env = spawned.env;
-        spawnCwd = spawned.cwd ?? cwd;
-      }
-      proc = this.spawnFn(cmd, { cwd: spawnCwd, env });
+      checkRunFiles(pluginRunFileChecks(guard.files), `plugin ${config.id}`);
+      // Through the spawn trampoline: its own TCC-responsible process (the controller's ruling after #345).
+      const spawned = fenced === undefined ? { cmd: launch.cmd, env: launch.env, cwd } : fencedSpawn({
+        cmd: launch.cmd, env: { ...launch.env, ...fenced.proxyEnv, TMPDIR: fenced.tmp }, cwd, files: guard.files, fence: fenced.fence,
+        ...(fenced.profile !== undefined ? { profile: fenced.profile } : {}),
+      });
+      proc = this.spawnFn(spawned.cmd, { cwd: spawned.cwd ?? cwd, env: spawned.env });
     } catch (err) {
       rt.pid = undefined;
       rt.proc = undefined;

@@ -2750,6 +2750,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // A hook reads its session's project folders, and writes them when its plugin holds `project.write` (the
     // controller's ruling after #345); bundled plugins the same.
     runner: new HookRunner(pluginRun, {
+      // (The index is made anew whenever a plugin is turned on or off.)
+      on: (spec, event) => hookRegistry.hooksFor(event).some((h) => h.pluginId === spec.pluginId && h.command === spec.command && h.cwd === spec.cwd),
       projectFor: (pluginId, sid) => {
         let dirs: string[];
         try { dirs = store.dirs(sid).map((d) => d.path); } catch { return undefined; }
@@ -7656,7 +7658,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // the OS has one, macOS's sandbox-exec, refused there without it): its tree and MOSS's run files to read,
           // its data and temp folders to write, the network only through its tree's proxy (B's 2g). With no run files
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
-          ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
+          ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, on: (id) => registry.entries("hooks").some((c) => c.pluginId === id && c.state === "active"), settings: host.settings }) } : {}),
         })),
         mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: judgedLevel, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: async (signal, ctx) => (await mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal)).filter((p) => partsServe(registry, p.id, { kind: ctx.kind, bot: ctx.botId })).map((p) => p.name), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), waiting: (ctx, id, ask) => pluginWaits(ctx.sessionId, id, ask), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
