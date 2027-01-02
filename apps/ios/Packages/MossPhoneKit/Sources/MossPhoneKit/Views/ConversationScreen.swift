@@ -393,9 +393,9 @@ public struct ConversationScreen: View {
                                    room: room))
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
-                .environment(\.gifFetch, { file, message in await model.fetchReplyFile(file, in: message) })
+                .environment(\.gifFetch, model.doors.gif)
                 .environment(\.connectorPages, model.pages)
-                .environment(\.askForPage) { from in Task { await model.sendPress(from.isEmpty ? "Show me that page again." : "Show me the page from \(from) again.") } }
+                .environment(\.askForPage, model.doors.page)
                 .environment(\.threadHead, head - (topBot == nil || model.reconnecting ? 0 : BotTopBar.foot))
                 .onChange(of: replyTurnNow, initial: true) { _, now in replyTurn.now = now }
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.

@@ -45,6 +45,14 @@ public final class ConversationModel {
         catch is MayHaveReached { errorText = "Check your session list before trying again. The environment didn’t answer." }
         catch { errorText = (error as? EnvironmentRefused)?.words ?? "Couldn’t start a session in this folder." }
     }
+    /// What its rows are handed to call, made once: what is handed down to every row and is another each time the screen is gone through has all that a row is
+    /// made of looked through again.
+    struct Doors {
+        let gif: @MainActor (ChatReplyFile, ChatMessage) async -> URL?
+        let page: (String) -> Void
+    }
+    @ObservationIgnored private(set) lazy var doors = Doors(gif: { [weak self] file, message in await self?.fetchReplyFile(file, in: message) },
+        page: { [weak self] from in Task { @MainActor in await self?.sendPress(from.isEmpty ? "Show me that page again." : "Show me the page from \(from) again.") } })
     private var held: [ChatMessage] = [] {
         didSet { branchPlaces = nil; if kind != .bot { projected = drawnRows } }
     }
