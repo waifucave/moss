@@ -14,9 +14,6 @@ import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.splineBasedDecay
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets as LayoutInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +23,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -39,8 +35,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Velocity
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -57,19 +54,21 @@ internal fun Modifier.keyboardFollowsFinger(open: Boolean, follower: KeyboardFol
  * took the going for the last word, and the box stood there with the focus ([focused]) and no keyboard until it was tapped again. So where none has come half a second after the
  * press, it is asked for once more.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Modifier.bringsKeyboardBack(focused: Boolean): Modifier {
     val follower = LocalKeyboardFollower.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val up by rememberUpdatedState(LayoutInsets.isImeVisible)
+    val view = LocalView.current
     val has by rememberUpdatedState(focused)
     var presses by remember { mutableIntStateOf(0) }
     LaunchedEffect(presses) {
-        // (A keyboard that is up as the box is pressed is there, and where the finger pulls it down next it is to go.)
-        if (presses == 0 || up) return@LaunchedEffect
+        // (What the window says now: Compose's own word comes only once the keyboard has stopped moving.)
+        fun up() = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        // (A keyboard that is up as the box is pressed is there, and one that came may be put away again at once: neither is asked for.)
+        if (presses == 0 || up()) return@LaunchedEffect
         repeat(2) {
-            if (withTimeoutOrNull(KEYBOARD_COMES_MS) { snapshotFlow { up }.first { it } } != null || !has) return@LaunchedEffect
+            repeat(KEYBOARD_COMES_MS / 50) { delay(50); if (up()) return@LaunchedEffect }
+            if (!has) return@LaunchedEffect
             keyboard?.show()
         }
     }
@@ -81,7 +80,7 @@ internal fun Modifier.bringsKeyboardBack(focused: Boolean): Modifier {
         }
     }
 }
-private const val KEYBOARD_COMES_MS = 500L
+private const val KEYBOARD_COMES_MS = 500
 
 @Composable
 internal fun rememberKeyboardFollower(open: Boolean): KeyboardFollower? {
