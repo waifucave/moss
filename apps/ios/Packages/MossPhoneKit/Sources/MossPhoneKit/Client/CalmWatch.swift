@@ -97,20 +97,21 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         guard let state = NSClassFromString("UIViewAnimationState") else { return CalmWatch.note("no animation states to hear of") }
         let starts = NSSelectorFromString("animationDidStart:"), stops = NSSelectorFromString("animationDidStop:finished:")
         if let m = class_getInstanceMethod(state, starts) {
-            typealias Was = @convention(c) (AnyObject, Selector, CAAnimation) -> Void
+            typealias Was = @convention(c) (AnyObject, Selector, CAAnimation?) -> Void
             let was = unsafeBitCast(method_getImplementation(m), to: Was.self)
-            let heard: @convention(block) (AnyObject, CAAnimation) -> Void = { me, a in was(me, starts, a); shared.begins(me, a) }
+            let heard: @convention(block) (AnyObject, CAAnimation?) -> Void = { me, a in was(me, starts, a); shared.begins(me, a) }
             class_replaceMethod(state, starts, imp_implementationWithBlock(heard), method_getTypeEncoding(m))
         }
         if let m = class_getInstanceMethod(state, stops) {
-            typealias Was = @convention(c) (AnyObject, Selector, CAAnimation, Bool) -> Void
+            typealias Was = @convention(c) (AnyObject, Selector, CAAnimation?, Bool) -> Void
             let was = unsafeBitCast(method_getImplementation(m), to: Was.self)
-            let heard: @convention(block) (AnyObject, CAAnimation, Bool) -> Void = { me, a, done in shared.ends(me); was(me, stops, a, done) }
+            let heard: @convention(block) (AnyObject, CAAnimation?, Bool) -> Void = { me, a, done in shared.ends(me); was(me, stops, a, done) }
             class_replaceMethod(state, stops, imp_implementationWithBlock(heard), method_getTypeEncoding(m))
         }
     }
-    private func begins(_ state: AnyObject, _ a: CAAnimation) {
-        let what = ((a as? CAPropertyAnimation)?.keyPath ?? String(describing: type(of: a))) + String(format: "/%.1fs", a.duration) + (a.repeatCount > 0 || a.repeatDuration > 0 ? "/repeats" : "") + (a.isRemovedOnCompletion ? "" : "/kept")
+    private func begins(_ state: AnyObject, _ a: CAAnimation?) {
+        // (The system's own engine of moving parts, which an open menu runs on, names no animation.)
+        let what = a == nil ? "the system's engine" : ((a as? CAPropertyAnimation)?.keyPath ?? "?") + String(format: "/%.1fs", a!.duration) + (a!.repeatCount > 0 || a!.repeatDuration > 0 ? "/repeats" : "") + (a!.isRemovedOnCompletion ? "" : "/kept")
         let now = Self.now
         open.withLockUnchecked { o in if let was = o[ObjectIdentifier(state)] { o[ObjectIdentifier(state)] = Open(count: was.count + 1, what: was.what, since: was.since) } else { o[ObjectIdentifier(state)] = Open(count: 1, what: what, since: now) } }
     }

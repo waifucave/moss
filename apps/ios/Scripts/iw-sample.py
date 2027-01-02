@@ -37,5 +37,6 @@ while True:
         os.remove(ask)
         name = os.path.basename(ask)[:-4]
         r = subprocess.run(["sample", pid, "4" if "page" in name else "2", "1", "-mayDie"], capture_output=True, text=True)
+        print(f"IWS ran {name} pid {pid} rc {r.returncode} out {len(r.stdout)} err {r.stderr[:300]!r} head {r.stdout[:200]!r}", flush=True)
         says(name, r.stdout)
     time.sleep(0.1)
