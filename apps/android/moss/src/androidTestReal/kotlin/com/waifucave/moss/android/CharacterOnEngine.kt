@@ -167,7 +167,8 @@ class CharacterOnEngine(private val compose: ComposeTestRule) {
             }
             touch(MotionEvent.ACTION_UP, down + ms, low.toFloat())
         }
-        fun back(times: Int) = repeat(times) { finger(); SystemClock.sleep(250) }
+        // (Long enough that the list runs on for a while before the next one: a flick of this length takes it 0.7 to 1 s.)
+        fun back(times: Int) = repeat(times) { finger(); SystemClock.sleep(500) }
         fun head() = find("the top of the chat") { it.contentDescription?.toString() == name || it.text?.toString() == name }
         fun stands(says: String?, at: String) { if (says != null) find("her at the top, $at ($says)", 120_000) { it.stateDescription?.toString() == says } }
         /** What the system counts while the chat is read back: the middle frame's time in ms, and how many there were. It counts the pauses between the swipes too, where she

@@ -215,23 +215,23 @@ class KeyboardPullTest {
                 tap(box.exactCenterX(), box.exactCenterY())
                 comesUp("a tap on the box after $way")
             } }
-            // While it is still going, at one moment and another: the box is tapped where it stands then.
-            var going = 0; var others = 0
+            // While it is still going, and just as it has gone: the box is tapped where it stands then.
+            var going = 0; var taken = 0
             fun centre(at: Keyboard.At) = minOf(high.exactCenterY() + full.height - at.height, low.exactCenterY())
-            for (wait in 0L..140L step 20) for (way in listOf("a flick", "a shorter pull")) {
+            for (wait in 0L..450L step 50) for (way in listOf("a flick", "a shorter pull")) {
                 ways.getValue(way)()
                 SystemClock.sleep(wait)
                 keyboard.touched.clear()
-                // (Once it is gone this is a tap on the box at rest again.)
-                now().let { if (it.height > 0) tap(high.exactCenterX(), centre(it)) }
-                SystemClock.sleep(100)
+                val aimed = now()
+                tap(high.exactCenterX(), centre(aimed))
+                SystemClock.sleep(150)
                 val came = keyboard.touched.firstOrNull()
-                val hit = came != null && came.second.height in 1 until full.height && abs(came.first.y - centre(came.second)) < high.height() / 2
-                Log.i("KeyboardPull", "$wait ms after $way the box is tapped: ${came?.let { "at ${it.first.y.toInt()}, the keyboard at ${it.second.height} and the box at ${centre(it.second).toInt()}" } ?: "the leaving keyboard took it"}")
-                if (hit) { going++; comesUp("a tap on the box $wait ms after $way") }
-                else { others++; val n = rests(way).first; if (!n.up) { val b = composer()!!; tap(b.exactCenterX(), b.exactCenterY()) }; comesUp("a tap on the box after $way") }
+                val said = "a tap on the box $wait ms after $way, the keyboard at ${aimed.height} as it was aimed"
+                if (came != null && abs(came.first.y - centre(came.second)) < high.height() / 2) { going++; comesUp("$said and at ${came.second.height} as it came") }
+                // (A keyboard on its way out still takes what falls where it stood: that is Android's, in every app. And the box may have moved on from under the finger.)
+                else { taken++; Log.i("KeyboardPull", "$said: ${if (came == null) "the leaving keyboard took it" else "the box had moved on"}"); val (n, b) = rests(way); if (!n.up) tap(b.exactCenterX(), b.exactCenterY()); comesUp("a tap on the box after $way") }
             }
-            Log.i("KeyboardPull", "tapped ${ways.size * 3} times at rest, $going while it was going ($others came too late or to the keyboard itself), missed ${missed.size}")
+            Log.i("KeyboardPull", "tapped ${ways.size * 3} times at rest, $going while it was going ($taken more the leaving keyboard took, or the box had moved on), missed ${missed.size}")
             assertTrue("${missed.size} taps brought no keyboard:\n${missed.joinToString("\n")}", missed.isEmpty())
             instrumentation.sendStatus(0, Bundle().apply { putString("stream", "KeyboardPull: up after ${ways.size * 3} taps at rest and $going on the way\n") })
         }
