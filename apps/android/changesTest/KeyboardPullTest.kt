@@ -157,19 +157,18 @@ class KeyboardPullTest {
             var height = 0f
             app.onActivity { keyboard = Keyboard(it); width = it.window.decorView.width.toFloat(); height = it.window.decorView.height.toFloat() }
             fun now(): Keyboard.At { lateinit var n: Keyboard.At; instrumentation.runOnMainSync { n = keyboard.now() }; return n }
-            // As a screen's glass gives it: every 8 ms, whether or not the app is through with the last. (One that waits for a slow app is a finger that has stopped.)
+            // As a screen's glass gives it: every 8 ms by its own clock, whether or not the app is through with the last. (One that waits for a slow app is a finger that has
+            // stopped.)
             fun finger(vararg way: Float, millis: Int) {
                 val down = SystemClock.uptimeMillis()
                 fun send(action: Int, at: Long, y: Float) { val e = MotionEvent.obtain(down, at, action, width * .5f, y, 0); e.source = InputDevice.SOURCE_TOUCHSCREEN; instrumentation.uiAutomation.injectInputEvent(e, false); e.recycle() }
                 send(MotionEvent.ACTION_DOWN, down, way[0])
-                do {
-                    SystemClock.sleep(8)
-                    val at = SystemClock.uptimeMillis(); val part = ((at - down).toFloat() / millis).coerceAtMost(1f) * (way.size - 1)
-                    val leg = part.toInt().coerceAtMost(way.size - 2)
-                    val y = way[leg] + (way[leg + 1] - way[leg]) * (part - leg)
-                    send(MotionEvent.ACTION_MOVE, at, y)
-                    if (at - down >= millis) send(MotionEvent.ACTION_UP, at, y)
-                } while (at - down < millis)
+                for (at in 8..millis step 8) {
+                    SystemClock.sleep((down + at - SystemClock.uptimeMillis()).coerceAtLeast(0))
+                    val part = at.toFloat() / millis * (way.size - 1); val leg = part.toInt().coerceAtMost(way.size - 2)
+                    send(MotionEvent.ACTION_MOVE, down + at, way[leg] + (way[leg + 1] - way[leg]) * (part - leg))
+                }
+                send(MotionEvent.ACTION_UP, down + millis, way.last())
             }
             /** The keyboard as it stands, and the box with it: both the same for most of a second. Null: not so in [within] ms. */
             fun stands(within: Long = 15_000, fits: (Keyboard.At) -> Boolean = { true }): Pair<Keyboard.At, Rect>? {
@@ -204,6 +203,8 @@ class KeyboardPullTest {
             val ways = linkedMapOf<String, () -> Unit>(
                 "a slow pull all the way" to { finger(top, height * .93f, millis = 600) },
                 "a flick" to { finger(top, top + height * .2f, millis = 60) },
+                // (Over before the system has given the app the keyboard.)
+                "a flick of a moment" to { finger(top, top + height * .12f, millis = 24) },
                 "a shorter pull" to { finger(top, top + height * .3f, millis = 300) },
                 "down, up a little and down" to { finger(top, height * .7f, height * .6f, height * .8f, millis = 700) },
                 "a tap on the conversation" to { tap(6f, top) })

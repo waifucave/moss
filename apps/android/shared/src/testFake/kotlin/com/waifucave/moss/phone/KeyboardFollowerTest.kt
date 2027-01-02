@@ -1,7 +1,6 @@
 package com.waifucave.moss.phone
 
 import android.graphics.Insets
-import android.os.CancellationSignal
 import android.os.Looper
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimationControlListener
@@ -43,14 +42,14 @@ class KeyboardFollowerTest {
         override fun isCancelled() = false
     }
 
-    private val questions = mutableListOf<Pair<CancellationSignal, WindowInsetsAnimationControlListener>>()
+    private val questions = mutableListOf<WindowInsetsAnimationControlListener>()
     private var hides = 0
-    private val follower = KeyboardFollower({ signal, listener -> questions += signal to listener }, { hides++ }, { from, speed -> from + speed / 4 }).also { it.open = true }
+    private val follower = KeyboardFollower({ questions += it }, { hides++ }, { from, speed -> from + speed / 4 }).also { it.open = true }
 
     private fun pull(y: Float) = follower.onPreScroll(Offset(0f, y), UserInput)
     private fun leave(speed: Float = 0f) = runBlocking { follower.onPreFling(Velocity(0f, speed)) }.also { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) }
     /** Pulled by a first touch, and given by the system. */
-    private fun given() = Keyboard().also { pull(10f); questions.last().second.onReady(it, WindowInsets.Type.ime()) }
+    private fun given() = Keyboard().also { pull(10f); questions.last().onReady(it, WindowInsets.Type.ime()) }
 
     @Test fun itFollowsTheFingerDownAndUpAndGoesAllTheWayWhereItWasLeft() {
         val low = given()
@@ -108,35 +107,41 @@ class KeyboardFollowerTest {
         assertEquals(1, questions.size)
     }
 
-    /** The system takes its time: the finger is gone before the keyboard is given. */
-    @Test fun aQuestionDoesNotOutliveTheFinger() {
-        pull(200f)
-        leave(2_000f)
-        assertTrue("taken back", questions.single().first.isCanceled)
-        assertEquals("the pull put the keyboard away all the same", 1, hides)
-        questions.single().second.onCancelled(null)
-        // Given after all: back it goes at once, and the next pull asks anew.
-        val late = Keyboard()
-        questions.single().second.onReady(late, WindowInsets.Type.ime())
-        assertEquals(true, late.left)
+    /** The system takes its time: the finger is gone before the keyboard is given. What was asked is never taken back (Android 11 keeps a keyboard then that nobody sees and that
+     *  takes every touch), and how the finger left it is done as it comes. */
+    @Test fun aFingerThatLeavesBeforeTheKeyboardIsGivenIsStillObeyed() {
+        fun late(speed: Float, meanwhile: () -> Unit = {}): Keyboard { pull(200f); leave(speed); meanwhile(); return Keyboard().also { questions.last().onReady(it, WindowInsets.Type.ime()); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)) } }
+        late(2_000f).let { assertEquals("a flick puts it away", false to 0, it.left to it.height) }
+        late(0f).let { assertEquals("a finger that only lifts leaves it", true to 1_000, it.left to it.height) }
+        late(2_000f) { follower.wanted() }.let { assertEquals("the box was pressed meanwhile", true to 1_000, it.left to it.height) }
+        late(2_000f) { assertEquals("another pull is the conversation's until the answer", Offset.Zero, pull(50f)) }.let { assertEquals(false, it.left) }
+        assertEquals("one question for each", 4, questions.size)
+        assertEquals(0, hides)
+        // It isn't given at all.
+        pull(200f); leave(2_000f)
+        questions.last().onCancelled(null)
+        assertEquals("the pull puts it away all the same", 1, hides)
         pull(10f)
-        assertEquals(2, questions.size)
+        assertEquals("and the next one asks anew", 6, questions.size)
     }
 
     @Test fun theConversationGoesAtAnyMomentAndWhatComesAfterwardsEndsNothing() {
         // While it waits.
         pull(200f)
         follower.end()
-        assertTrue(questions.single().first.isCanceled)
-        repeat(2) { questions.single().second.onCancelled(null) }
+        // (Given all the same, it goes back as it stands.)
+        val late = Keyboard()
+        questions.single().onReady(late, WindowInsets.Type.ime())
+        assertEquals(true, late.left)
+        repeat(2) { questions.single().onCancelled(null) }
         // While the finger holds the keyboard.
         follower.open = true
         val held = given()
         pull(300f)
         follower.end()
         assertEquals(true, held.left)
-        questions.last().second.onFinished(held)
-        questions.last().second.onCancelled(held)
+        questions.last().onFinished(held)
+        questions.last().onCancelled(held)
         // While it settles.
         follower.open = true
         val settling = given()
@@ -152,7 +157,7 @@ class KeyboardFollowerTest {
         val keyboard = given()
         pull(100f)
         keyboard.left = true
-        questions.last().second.onCancelled(keyboard)
+        questions.last().onCancelled(keyboard)
         assertEquals("nothing left to settle", Velocity.Zero, leave(3_000f))
         assertEquals(0, hides)
         given()

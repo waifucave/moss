@@ -5,7 +5,6 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Insets
 import android.os.Build
-import android.os.CancellationSignal
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimationControlListener
 import android.view.WindowInsetsAnimationController
@@ -57,8 +56,9 @@ internal fun rememberKeyboardFollower(open: Boolean): KeyboardFollower? {
     val follower = remember(view, density) {
         val decay = splineBasedDecay<Float>(density)
         KeyboardFollower(
-            ask = { signal, listener -> view.windowInsetsController?.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1, null, signal, listener) },
-            hide = { view.windowInsetsController?.hide(WindowInsets.Type.ime()) },
+            ask = { listener -> view.windowInsetsController?.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1, null, null, listener) ?: listener.onCancelled(null) },
+            // (Not at once: it is asked for as the system gives a question up, and it takes no other until it is through with that.)
+            hide = { view.post { view.windowInsetsController?.hide(WindowInsets.Type.ime()) } },
             comesToRest = { from, speed -> decay.calculateTargetValue(from, speed) },
         )
     }
@@ -70,13 +70,16 @@ internal fun rememberKeyboardFollower(open: Boolean): KeyboardFollower? {
 /**
  * What moves the keyboard under the finger. Compose has one of its own (`imeNestedScroll`), which ends the app when it is thrown away while it
  * waits to be given the keyboard: it answers a suspended wait as it goes, and once more when the system then gives its question up. Here nothing
- * is suspended, so whatever the system says and whenever, there is nothing to answer twice. And no question outlives the finger: one that is
- * still open as the finger leaves is taken back, so none stands in the keyboard's way when it is wanted again.
+ * is suspended, so whatever the system says and whenever, there is nothing to answer twice.
+ *
+ * A question is never taken back. Android 11 counts the keyboard as gone from the moment it is asked for, and where the question is taken back it stays so: nothing is seen
+ * of the keyboard, but it is still there, takes every touch in the lower part of the screen, and neither a hide nor a tap on the box changes that. So a finger that leaves
+ * before the answer leaves word of how the keyboard is to stand, and that is done as it is given.
  */
 @RequiresApi(Build.VERSION_CODES.R)
 internal class KeyboardFollower(
     /** Asks the system for the keyboard; the answer comes to the listener. */
-    private val ask: (CancellationSignal, WindowInsetsAnimationControlListener) -> Unit,
+    private val ask: (WindowInsetsAnimationControlListener) -> Unit,
     private val hide: () -> Unit,
     /** Where a height let go of at this speed (pixels a second, up is more) would come to rest. */
     private val comesToRest: (Float, Float) -> Float,
@@ -84,7 +87,10 @@ internal class KeyboardFollower(
     /** The keyboard is up. */
     var open = false
     private var held: WindowInsetsAnimationController? = null
-    private var asked: CancellationSignal? = null
+    /** The system was asked and hasn't answered. */
+    private var asked = false
+    /** The finger left before the answer: whether the keyboard is to be up then. */
+    private var left: Boolean? = null
     private var settling: ValueAnimator? = null
     /** What of the finger's way is less than a pixel. */
     private var rest = 0f
@@ -101,12 +107,13 @@ internal class KeyboardFollower(
         stopSettling()
         val keyboard = held
         if (keyboard == null) {
-            if (asked == null) {
+            // (What another finger asked is still to be answered: this pull is the conversation's.)
+            if (left != null) return Offset.Zero
+            if (!asked) {
                 if (!open) return Offset.Zero
                 rest = 0f
-                val signal = CancellationSignal()
-                asked = signal
-                ask(signal, this)
+                asked = true
+                ask(this)
             }
             return Offset(0f, y)
         }
@@ -129,12 +136,8 @@ internal class KeyboardFollower(
     /** The finger left: the keyboard goes all the way, down or up. */
     override suspend fun onPreFling(available: Velocity): Velocity {
         val down = available.y > 0
-        val question = asked
-        if (question != null) {
-            // Not given to us yet. A pull that was meant to put the keyboard away does so the plain way.
-            asked = null
-            question.cancel()
-            if (down && open) hide()
+        if (asked) {
+            if (left == null) left = !down
             return if (down) available else Velocity.Zero
         }
         val keyboard = held ?: return Velocity.Zero
@@ -146,7 +149,11 @@ internal class KeyboardFollower(
 
     /** The person pressed the box while the keyboard goes: it turns round. (Android shows no keyboard that an app is moving, and says nothing of it: the press would be lost,
      *  and the keyboard gone a moment later.) */
-    fun wanted() { val keyboard = held; if (settling != null && keyboard != null && keyboard.isReady) settle(keyboard, up = true) }
+    fun wanted() {
+        if (left != null) left = true
+        val keyboard = held
+        if (settling != null && keyboard != null && keyboard.isReady) settle(keyboard, up = true)
+    }
 
     private fun settle(keyboard: WindowInsetsAnimationController, up: Boolean) {
         stopSettling()
@@ -178,20 +185,28 @@ internal class KeyboardFollower(
     }
 
     override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
-        // (An answer to a question that was taken back: the keyboard goes back as it stands.)
-        if (asked == null) { controller.finish(controller.currentInsets != controller.hiddenStateInsets); return }
-        asked = null
+        // (The conversation that asked has gone: the keyboard goes back as it stands.)
+        if (!asked) { controller.finish(controller.currentInsets != controller.hiddenStateInsets); return }
+        val up = left
+        asked = false; left = null
         held = controller
+        if (up != null) settle(controller, up)
     }
 
     override fun onFinished(controller: WindowInsetsAnimationController) { if (held === controller) lost() }
-    override fun onCancelled(controller: WindowInsetsAnimationController?) { if (controller == null || held === controller) lost() }
-    private fun lost() { asked = null; held = null; stopSettling() }
+    override fun onCancelled(controller: WindowInsetsAnimationController?) {
+        if (controller != null && held !== controller) return
+        // (It won't be given: a pull that was to put it away does so the plain way.)
+        val away = asked && left == false
+        lost()
+        if (away) hide()
+    }
+    private fun lost() { asked = false; left = null; held = null; stopSettling() }
 
     /** The conversation goes. */
     fun end() {
         open = false
-        asked?.let { asked = null; it.cancel() }
+        asked = false; left = null
         stopSettling()
         held?.let { letGo(it, it.isReady && it.currentInsets != it.hiddenStateInsets) }
     }
