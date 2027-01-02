@@ -237,20 +237,29 @@ struct TranscriptGlass: UIViewRepresentable {
 }
 
 struct ChatHeader: View {
-    @Environment(\.pageBounds) private var bounds
-    @State private var topClearance: CGFloat = 0
     let bar: BotTopBar
     let reconnecting: Bool
 
     var body: some View {
-        let safe = bounds
         VStack(spacing: 0) {
             bar
             if reconnecting { ReconnectingBar() }
         }
-        .padding(.top, topClearance)
-        .onGeometryChange(for: CGFloat.self, of: { geo in
-            safe.isEmpty ? 0 : max(0, safe.minY - geo.frame(in: .global).minY)
-        }) { topClearance.moves(to: $0) }
+    }
+}
+
+/// What stands at a page's top where the page goes up behind the clock: it begins under it.
+struct UnderTheClock: ViewModifier {
+    @Environment(\.pageBounds) private var bounds
+    @State private var clearance: CGFloat = 0
+
+    /// Never more than the clock's own room. Where the page holds more than it has room for, its top is pushed up over the screen's: room given for that too made the page higher still, which
+    /// pushed it further up.
+    nonisolated static func clearance(top: CGFloat, safe: CGRect) -> CGFloat { safe.isEmpty ? 0 : min(max(0, safe.minY), max(0, safe.minY - top)) }
+
+    func body(content: Content) -> some View {
+        let safe = bounds
+        content.padding(.top, clearance)
+            .onGeometryChange(for: CGFloat.self, of: { Self.clearance(top: $0.frame(in: .global).minY, safe: safe) }) { clearance.moves(to: $0) }
     }
 }

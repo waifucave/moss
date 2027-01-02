@@ -48,6 +48,8 @@ public struct ConversationScreen: View {
     /// Where the bar over the conversation ends, on the screen.
     @State private var head: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
+    /// How high the bar over the conversation is by itself, wherever it stands.
+    @State private var headNeeds: CGFloat = 0
     /// Until when nothing makes room: the conversation is on its way to its end from further up.
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
@@ -376,6 +378,8 @@ public struct ConversationScreen: View {
                             ProjectMembers(project: project, controls: controls, cards: cards)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headNeeds.grows(to: $0) }
+                    .modifier(UnderTheClock())
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { head = $0.maxY; headerHeight = $0.height }
                     .background {
                         if sessionControls?.row.codingProject != nil {
@@ -630,7 +634,7 @@ public struct ConversationScreen: View {
                         #endif
                     }
                 }
-                .environment(\.transcriptEdges, edges).environment(\.chatHead, head)
+                .environment(\.transcriptEdges, edges).environment(\.chatHead, headNeeds)
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
           // ChatHeader and PhoneBar measure the window insets. Keep keyboard avoidance active.

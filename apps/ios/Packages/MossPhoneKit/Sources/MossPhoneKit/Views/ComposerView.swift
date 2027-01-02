@@ -98,6 +98,8 @@ struct ComposerView: View {
     @State private var sliderOpen = false
     /// The open card and its model and effort label, in window points: where the slider is drawn and what its title grows from.
     @State private var cardFrame: CGRect = .zero
+    /// How high the box is, for the photos under it.
+    @State private var cardHeight: CGFloat = 0
     /// How high everything stands that is over the photos: the message box and what it carries.
     @State private var overPhotos: CGFloat = 0
     /// The photos' search has the keys.
@@ -234,7 +236,7 @@ struct ComposerView: View {
             }
             VStack(spacing: 0) {
                 composerBody
-                if photosUp { Color.clear.frame(height: 0).onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("composer")).minY } action: { overPhotos = $0 } }
+                if photosUp { Color.clear.frame(height: 0).onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("composer")).minY } action: { overPhotos.grows(to: $0) } }
                 if photosUp { photoPanel.transition(.move(edge: .bottom)) }
             }
         }
@@ -328,7 +330,7 @@ struct ComposerView: View {
                maxHeight: asking != nil || tall || grows || spoken || textSize.isAccessibilitySize ? nil : resting)
         // While the box folds back, the card that leaves is cut to it.
         .clipShape(.rect(cornerRadius: tall ? 28 : 23, style: .continuous))
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0; cardHeight.grows(to: $0.height) }
         // At accessibility sizes the scrolling card needs its corners even with the keys down.
         // Keep the ordinary resting pill and the open composer as they were.
         .background {
@@ -879,7 +881,7 @@ struct ComposerView: View {
         PhotoPanel(picked: model.pickedPhotos, most: model.photosMost,
                    pick: { [model, attachmentMotion] now in withAnimation(attachmentMotion) { model.pick(now) }; return model.pickedPhotos },
                    photo: { [model] in model.photo($0, from: $1) },
-                   tint: accent.flatMap { $0 == CardPalette.neutral ? nil : CardPalette.bubble($0) } ?? .blue, box: max(cardFrame.height, overPhotos - ComposerMetrics.lift), looks: $looksForPhotos,
+                   tint: accent.flatMap { $0 == CardPalette.neutral ? nil : CardPalette.bubble($0) } ?? .blue, box: max(cardHeight, overPhotos - ComposerMetrics.lift), looks: $looksForPhotos,
                    camera: cameraAvailable ? { openCamera() } : nil) { closePhotos() }
     }
 
