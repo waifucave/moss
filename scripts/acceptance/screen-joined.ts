@@ -949,8 +949,8 @@ async function main(): Promise<void> {
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
     // The best video the panel's own decoder says it takes at the size of a large display is the one it is sent: HEVC, High, else Baseline.
-    const video = (await cdp.evaluate(page, `Promise.all(["hev1.1.6.L153.B0", "avc1.640034"].map((codec) => VideoDecoder.isConfigSupported({ codec, codedWidth: 3840, codedHeight: 2160 }).then((r) => r.supported === true, () => false))).then(([hevc, high]) => ({ hevc, high, came: window.__joined.codec ?? "none" }))`)) as { hevc: boolean; high: boolean; came: string };
-    check("watch_best_video_it_can_decode", video.came.startsWith(video.hevc ? "hev1." : video.high ? "avc1.64" : "avc1.42"), J(video));
+    const best = (await cdp.evaluate(page, `Promise.all(["hev1.1.6.L153.B0", "avc1.640034"].map((codec) => VideoDecoder.isConfigSupported({ codec, codedWidth: 3840, codedHeight: 2160 }).then((r) => r.supported === true, () => false))).then(([hevc, high]) => ({ hevc, high, came: window.__joined.codec ?? "none" }))`)) as { hevc: boolean; high: boolean; came: string };
+    check("watch_best_video_it_can_decode", best.came.startsWith(best.hevc ? "hev1." : best.high ? "avc1.64" : "avc1.42"), J(best));
     row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
     row("watch_plugins_started", startedSince([alpha, beta], watchedFrom));
     row("watch_panel_says", await numbersOf(page));
