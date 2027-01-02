@@ -283,6 +283,7 @@ public struct ConversationScreen: View {
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         #if DEBUG
         let _ = PageTimes.shared.draws()
+        let _ = CalmWatch.drew("conversation")
         #endif
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -387,9 +388,8 @@ public struct ConversationScreen: View {
                                    room: room))
                 .environment(\.replyInterface, replyInterface)
                 .environment(\.keptFiles, model.keptFiles)
-                .environment(\.gifFetch, model.doors.gif)
+                .environment(\.shownConversation, model)
                 .environment(\.connectorPages, model.pages)
-                .environment(\.askForPage, model.doors.page)
                 .environment(\.threadHead, head - (topBot == nil || model.reconnecting ? 0 : BotTopBar.foot))
                 .onChange(of: replyTurnNow, initial: true) { _, now in replyTurn.now = now }
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.

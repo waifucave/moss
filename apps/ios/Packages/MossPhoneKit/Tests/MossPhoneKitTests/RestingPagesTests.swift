@@ -81,12 +81,28 @@ import UIKit
             for what in ["row", "actions"] { #expect((60...70).contains(drawn[what, default: 0]), "\(what) with \(there) there: \(drawn)") }
         }
     }
-    /// What every row is handed to call is the very same each time it is asked for: another one has all that the rows are made of looked through again.
-    @Test func theRowsAreHandedTheSameDoors() {
-        let model = ConversationModel(source: .bot(SampleData.bots[0]), client: FakeEngineClient(scenario: .quiet))
-        func bits<F>(_ f: F) -> [UInt8] { withUnsafeBytes(of: f) { Array($0) } }
-        #expect(bits(model.doors.gif) == bits(model.doors.gif))
-        #expect(bits(model.doors.page) == bits(model.doors.page))
+    /// What is handed down to the rows is the same each time the conversation is gone through: a picture of it is not drawn again as a message is sent. (The
+    /// control: a closure is another one each time, and whoever asks for it is drawn again.)
+    @Test func theRowsAreHandedNothingNew() async throws {
+        func host(_ view: some View) -> UIWindow {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            window.rootViewController = UIHostingController(rootView: view); window.isHidden = false; window.layoutIfNeeded()
+            return window
+        }
+        let steps = Steps(), control = host(Hands(steps: steps))
+        try await Task.sleep(for: .milliseconds(300))
+        let again = try await CalmWatch.pictures { for _ in 0..<3 { steps.n += 1; try await Task.sleep(for: .milliseconds(200)) } }
+        control.isHidden = true; control.rootViewController = nil
+        #expect(again["hands"] == 3 && again["closure"] == 3 && again["reference"] == nil, "\(again)")
+
+        let (model, cards) = try await conversation(.keptFiles, "alpha", code: false)
+        var window: UIWindow?
+        let first = try await CalmWatch.pictures { window = host(ConversationScreen(model: model, cards: cards)); try await Task.sleep(for: .seconds(3)) }
+        #expect(first["gif", default: 0] > 0, "it holds pictures: \(first)")
+        let sent = try await CalmWatch.pictures { model.draft = "A short note"; _ = await model.send(); try await Task.sleep(for: .seconds(1)) }
+        #expect(sent["conversation", default: 0] > 0, "\(sent)")
+        #expect(sent["gif"] == nil, "\(sent)")
+        window?.isHidden = true; window?.rootViewController = nil
     }
     /// The slow clock: every step of it once, from the one that is on, and one picture while it rests.
     @Test func theSlowClockStepsEvenly() {
@@ -122,5 +138,30 @@ import UIKit
             #expect(drawn > 0, "\(name) was never laid out")
             #expect(did == 0, "\(name) on \(phone.name) at \(letters) never rests")
         }
+    }
+}
+
+@MainActor @Observable private final class Steps { var n = 0 }
+private extension EnvironmentValues {
+    @Entry var handedClosure: ((Int) -> Void)? = nil
+    @Entry var handedReference: Steps? = nil
+}
+/// Hands a closure and a reference down to two views that read nothing else.
+private struct Hands: View {
+    let steps: Steps
+    private struct Closure: View, Equatable {
+        @Environment(\.handedClosure) private var handed
+        nonisolated static func == (a: Self, b: Self) -> Bool { true }
+        var body: some View { let _ = CalmWatch.drew("closure"); Text(verbatim: handed == nil ? "-" : "1") }
+    }
+    private struct Reference: View, Equatable {
+        @Environment(\.handedReference) private var handed
+        nonisolated static func == (a: Self, b: Self) -> Bool { true }
+        var body: some View { let _ = CalmWatch.drew("reference"); Text(verbatim: handed == nil ? "-" : "1") }
+    }
+    var body: some View {
+        let _ = CalmWatch.drew("hands")
+        let n = steps.n
+        VStack { Closure().equatable(); Reference().equatable() }.environment(\.handedClosure) { steps.n = n + $0 }.environment(\.handedReference, steps)
     }
 }
