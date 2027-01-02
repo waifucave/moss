@@ -143,7 +143,7 @@ const WATCH_AGAIN_MS = 1_000;
 
 /** A call's arguments as they leave the worker: a piece cut from a larger array goes as an array of its own. (A message copies the whole
  *  memory a piece is part of: a 20 MB file sent in pieces of 32 KB was copied 640 times over.) */
-export const ownBytes = (args: readonly unknown[]): unknown[] => args.map((a) => (a instanceof Uint8Array && a.byteLength < a.buffer.byteLength ? new Uint8Array(a) : a));
+const ownBytes = (args: readonly unknown[]): unknown[] => args.map((a) => (a instanceof Uint8Array && a.byteLength < a.buffer.byteLength ? new Uint8Array(a) : a));
 
 /** The calls that move a stream's bytes: they carry no caller (see `#streamsOf`). */
 const STREAM_DATA_CALLS: ReadonlySet<string> = new Set(["streams.write", "streams.end", "streams.cancel", "streams.ack"]);
@@ -341,13 +341,18 @@ export class HostRuntime {
     }
   }
 
+  /** One call of the plugin API, on its way to the daemon: inside the open call `invocation`, if any. */
+  #ask(pluginId: string, call: string, args: readonly unknown[], invocation: string | undefined): Promise<unknown> {
+    return this.#o.peer.request("pluginHost.api", { pluginId, callId: `api_${++this.#apiSeq}`, call, args: ownBytes(args), ...(invocation === undefined ? {} : { invocation }) });
+  }
+
   /** A points stream's handler answered: its bytes go into the stream the daemon made, through `streams.write` (each
    *  piece awaited: the daemon's back-pressure), then `streams.end`. A `Uint8Array` is one piece, an async iterable or a
    *  `ReadableStream` gives many; anything else, a piece that isn't bytes, or a stream the reader cancelled throws, and
    *  the call fails with why (the daemon cancels the stream with it). The source is let go when the pump stops early. */
   async #pumpStream(pluginId: string, callId: string, streamId: string, out: unknown, signal: AbortSignal, who: string): Promise<void> {
     const api = (call: string, args: unknown[]) =>
-      this.#o.peer.request("pluginHost.api", { pluginId, callId: `api_${++this.#apiSeq}`, call, args, invocation: callId })
+      this.#ask(pluginId, call, args, callId)
         .then((r) => (r as { result: unknown }).result, (err: unknown) => { throw apiFailure(err, call); });
     const write = async (bytes: unknown) => {
       if (!(bytes instanceof Uint8Array)) throw new ContractError("invalid", `${who} gave a piece that isn't bytes: a stream handler gives Uint8Array pieces`);
@@ -404,7 +409,7 @@ export class HostRuntime {
     const peer = this.#o.peer;
     // A stream's own calls (`write`, `end`, `cancel`, `ack`) act as the plugin and never as a caller (`streamsApi` reads none), so a
     // stream a tool call opened goes on after that call: a live picture outlives the tool call that opened it.
-    const request = (call: string, args: unknown[]) => peer.request("pluginHost.api", { pluginId, callId: `api_${++this.#apiSeq}`, call, args: ownBytes(args), ...(inside === undefined || STREAM_DATA_CALLS.has(call) ? {} : { invocation: inside }) });
+    const request = (call: string, args: unknown[]) => this.#ask(pluginId, call, args, STREAM_DATA_CALLS.has(call) ? undefined : inside);
     return {
       call: (call, args) => request(call, args).then((r) => (r as { result: unknown }).result, (err: unknown) => { throw apiFailure(err, call); }),
       watch: (call, args, at) => {
@@ -578,8 +583,8 @@ export class HostRuntime {
           if (call === "pictures.publish") return publishPicture(this.#streamsOf(pluginId, inside), args[0], args[1] as never);
           if (call === "points.stream") return pointStream(this.#streamsOf(pluginId, inside), args[0] as string, args[1], args[2] as string, args[3], args[4] as never, args[5] as never);
           const listeners = args.filter((a) => typeof a === "function");
-          const wire = ownBytes(args).map((a) => (typeof a === "function" ? { [LISTENER_ARG]: true } : a));
-          const ask = () => peer.request("pluginHost.api", { pluginId, callId: `api_${++this.#apiSeq}`, call, args: wire, ...(inside === undefined ? {} : { invocation: inside }) });
+          const wire = args.map((a) => (typeof a === "function" ? { [LISTENER_ARG]: true } : a));
+          const ask = () => this.#ask(pluginId, call, wire, inside);
           if (listeners.length === 0) return ask().then((r) => (r as { result: unknown }).result, (err: unknown) => { throw apiFailure(err, call); });
           // A watch: the listener stays here and the Unsubscribe is returned at once.
           const listener = listeners[0] as (v: unknown) => void;

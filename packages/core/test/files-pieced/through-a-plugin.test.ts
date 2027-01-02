@@ -18,8 +18,9 @@ import { MossFence } from "../../src/fence/fence";
 import { createApiRouter, type ApiCallContext, type ApiHandler, type ApiHandlers } from "../../src/plugin-host/api/router";
 import { CorePluginHost, type HostedRecord } from "../../src/plugin-host/core-host";
 import { HOST_PROCESS_ENTRY, spawnHostProcess } from "../../src/plugin-host/launch";
-import { fdLink } from "../../src/plugin-host/link";
-import { ownBytes } from "../../src/plugin-host/runtime";
+import type { HostModule } from "../../src/contracts/sdk-types";
+import { fdLink, type RpcHandler, type RpcPeer } from "../../src/plugin-host/link";
+import { HostRuntime } from "../../src/plugin-host/runtime";
 import { streamsApi } from "../../src/streams/api";
 import { StreamHub } from "../../src/streams/hub";
 import { Cluster } from "../tree/cluster-support";
@@ -163,14 +164,36 @@ describe("a 20 MB file through a plugin's host half", () => {
       for (let i = 0; i < lines; i++) link.write(`${line}\n`);
       link.write(`${last}\n`);
       expect(JSON.parse(await new Response(child.stdout).text())).toEqual([lines + 1, true]);
-      expect(timers.mock.calls.length).toBe(0);
+      // Only the waits of a millisecond or so: what else runs in this process has timers of its own.
+      expect(timers.mock.calls.filter(([, ms]) => ms === undefined || ms <= 5)).toEqual([]);
     } finally { timers.mockRestore(); }
   }, 60_000);
 
-  test("a piece of a file leaves the plugin's worker as itself, without the file it is cut from", () => {
-    const file = new Uint8Array(4 * 1024 * 1024).fill(7);
-    const [id, piece, whole] = ownBytes(["pw_1", file.subarray(1024 * 1024, 1024 * 1024 + 32 * 1024), file]) as [string, Uint8Array, Uint8Array];
-    expect([id, piece.length, piece.buffer.byteLength, piece[0]]).toEqual(["pw_1", 32 * 1024, 32 * 1024, 7]);
-    expect(whole).toBe(file); // one that is its own memory isn't copied
+  test("a piece of a file leaves the plugin's worker as itself, without the file it is cut from", async () => {
+    const size = 1024 * 1024, piece = 32 * 1024, file = new Uint8Array(size).fill(7);
+    // What the worker's end of the link is given to send: a message copies the whole memory of each array in it.
+    const handlers = new Map<string, RpcHandler>(), sent: { call: string; bytes: Uint8Array }[] = [];
+    const peer: RpcPeer = {
+      closed: false, notify() {}, onClose() {}, close() {},
+      handle: (method, fn) => void handlers.set(method, fn),
+      async request(_method, p) {
+        const { call, args } = p as { call: string; args: unknown[] };
+        for (const a of args) if (a instanceof Uint8Array) sent.push({ call, bytes: a });
+        return { result: null };
+      },
+    };
+    const pieces = async (_args: unknown, ctx: { api: { files: { writePiece(h: string, b: Uint8Array, at: number): Promise<unknown> } } }) => {
+      for (let at = 0; at < size; at += piece) await ctx.api.files.writePiece("pw_1", file.subarray(at, at + piece), at);
+      await ctx.api.files.writePiece("pw_1", file, 0);
+    };
+    new HostRuntime({ peer, computer: "Studio", load: () => ({ pieces, stream: () => file }) as unknown as HostModule });
+    await handlers.get("pluginHost.start")!({ pluginId: ID, folder: "/", entry: "x.js", runtime: "bun", dataFolder: "/", process: "own" });
+    for (const [callId, handler, more] of [["c1", "pieces", {}], ["c2", "stream", { streamId: "strm_1" }]] as const) {
+      await handlers.get("pluginHost.invoke")!({ callId, pluginId: ID, handler, args: null, caller: USER, timeoutMs: 10_000, ...more });
+    }
+    const whole = sent.filter((m) => m.bytes === file); // one that is its own memory isn't copied
+    const cut = sent.filter((m) => m.bytes !== file);
+    expect([whole.length, cut.filter((m) => m.call === "files.writePiece").length, cut.filter((m) => m.call === "streams.write").length]).toEqual([1, size / piece, size / piece]);
+    expect(cut.filter((m) => m.bytes.length !== piece || m.bytes.buffer.byteLength !== piece || m.bytes[0] !== 7)).toEqual([]);
   });
 });
