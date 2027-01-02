@@ -74,9 +74,15 @@ import UIKit
         let host = UIHostingController(rootView: ConversationScreen(model: model, cards: cards)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil }
-        try await Task.sleep(for: .seconds(4))
         for there in [60, 120] {
             #expect(model.messages.count == there)
+            // What the page still draws as it comes up isn't the earlier page's: a Mac with much to do is at it for longer.
+            var still = [String: Int]()
+            for _ in 0..<30 {
+                still = try await CalmWatch.pictures { try await Task.sleep(for: .seconds(1)) }
+                if still["row", default: 0] + still["actions", default: 0] == 0 { break }
+            }
+            #expect(still["row", default: 0] + still["actions", default: 0] == 0, "it never rested with \(there) there: \(still)")
             let drawn = try await CalmWatch.pictures {
                 await model.loadEarlier()
                 try await Task.sleep(for: .seconds(2))

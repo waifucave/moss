@@ -86,6 +86,23 @@ final class RoutineStartsUITests: XCTestCase {
         }
     }
 
+    /// What starts it has its row to itself: the menu opens wherever the row is pressed, at the largest letters too.
+    func testTheMenuOpensWhereverItsRowIsPressed() {
+        for (letters, size) in [("L", []), ("the largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] as [(String, [String])] {
+            for across in [0.12, 0.5, 0.85] {
+                let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+                app.launchArguments = ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "routine-new", "-stillMotion"] + size
+                app.launch()
+                let starts = app.buttons["What starts it"].firstMatch
+                XCTAssertTrue(starts.waitForExistence(timeout: 40), letters)
+                reach(app, starts)
+                starts.coordinate(withNormalizedOffset: CGVector(dx: across, dy: 0.5)).tap()
+                XCTAssertTrue(app.buttons["When a web page changes"].firstMatch.waitForExistence(timeout: 15), "\(letters), pressed at \(across) of \(starts.exists ? starts.frame : .zero)")
+                app.terminate()
+            }
+        }
+    }
+
     /// The plugin's no stands under the fields, in its words, and what was typed stays.
     func testARefusalStandsAtTheForm() {
         let app = launch("routine-new-refused:slack")

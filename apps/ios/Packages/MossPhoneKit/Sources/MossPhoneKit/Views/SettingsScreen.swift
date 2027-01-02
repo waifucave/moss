@@ -1088,7 +1088,8 @@ struct FadingMenuPicker: View {
                 .fixedSize()
                 .accessibilityHidden(true)
         }
-        .frame(minWidth: 44, minHeight: 44, alignment: leading ? .leading : .trailing)
+        // With the row to itself it opens wherever the row is pressed: a list gives a row's one button the whole row, and VoiceOver presses its middle.
+        .frame(minWidth: 44, maxWidth: leading ? .infinity : nil, minHeight: 44, alignment: leading ? .leading : .trailing)
         .accessibilityHidden(true)
         .overlay {
             SystemMenuOverlay(
