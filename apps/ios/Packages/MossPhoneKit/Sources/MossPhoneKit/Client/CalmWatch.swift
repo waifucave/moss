@@ -73,8 +73,33 @@ final class CalmWatch: NSObject, @unchecked Sendable {
         var line = String(format: "t=%.0f cpu=%.1f ", now - began, (cpu - used) * 100) + "turns=\(t.turns) layouts=\(all(t.layouts)) changes=\(all(t.changes)) asks=\(all(t.asks)) adds=\(all(t.adds)) open=\(waiting.reduce(0) { $0 + $1.count })"
         line += most("drew", t.drew) + most("laid", t.layouts) + most("changed", t.changes) + most("asked", t.asks) + most("began", t.adds)
         if !waiting.isEmpty { line += " waits[" + Dictionary(grouping: waiting, by: \.what).map { "\($0.key)x\($0.value.count) \(String(format: "%.0f", now - ($0.value.map(\.since).min() ?? now)))s" }.sorted().prefix(6).joined(separator: ",") + "]" }
+        line += Self.threads()
         used = cpu
         lines?.write(Data((line + "\n").utf8))
+    }
+    static func note(_ s: String) { shared.lines?.write(Data(("note " + s + "\n").utf8)) }
+    /// Temporary: each thread's time since the last second, in hundredths of a core: user+system.
+    nonisolated(unsafe) private static var before: [UInt64: (Double, Double)] = [:]
+    private static func threads() -> String {
+        var list: thread_act_array_t?, n = mach_msg_type_number_t()
+        guard task_threads(mach_task_self_, &list, &n) == KERN_SUCCESS, let list else { return "" }
+        var now: [UInt64: (Double, Double)] = [:], out: [(Double, String)] = []
+        for i in 0..<Int(n) {
+            let t = list[i]
+            var id = thread_identifier_info(), c = mach_msg_type_number_t(MemoryLayout<thread_identifier_info>.size / 4)
+            _ = withUnsafeMutablePointer(to: &id) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { thread_info(t, thread_flavor_t(THREAD_IDENTIFIER_INFO), $0, &c) } }
+            var e = thread_extended_info(); c = mach_msg_type_number_t(MemoryLayout<thread_extended_info>.size / 4)
+            _ = withUnsafeMutablePointer(to: &e) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { thread_info(t, thread_flavor_t(THREAD_EXTENDED_INFO), $0, &c) } }
+            let name = withUnsafeBytes(of: e.pth_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            let u = Double(e.pth_user_time) / 1e9, s = Double(e.pth_system_time) / 1e9, was = before[id.thread_id] ?? (0, 0)
+            now[id.thread_id] = (u, s)
+            let d = (u - was.0 + s - was.1) * 100
+            if d > 4 { out.append((d, "\(i == 0 ? "main" : name.isEmpty ? "worker" : name)#\(String(id.thread_id, radix: 16)):\(Int((u - was.0) * 100))+\(Int((s - was.1) * 100))")) }
+            mach_port_deallocate(mach_task_self_, t)
+        }
+        vm_deallocate(mach_task_self_, vm_address_t(UInt(bitPattern: list)), vm_size_t(Int(n) * MemoryLayout<thread_t>.stride))
+        before = now
+        return " threads=\(n)[" + out.sorted { $0.0 > $1.0 }.prefix(8).map(\.1).joined(separator: ",") + "]"
     }
     /// The app's own processor time, in seconds.
     private static func processor() -> Double {

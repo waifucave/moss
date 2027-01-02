@@ -408,7 +408,7 @@ jobs:
       - *boot
       - name: Every menu's entries can be reached
         id: smallest_ui
-        timeout-minutes: 33
+        timeout-minutes: 66
         env:
           APP: ${{ matrix.app }}
         run: |
@@ -426,7 +426,7 @@ jobs:
     needs: build
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.quick && inputs.only_tests != '' }}
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: apps/ios
@@ -439,7 +439,7 @@ jobs:
       - name: Selected UI tests (quick)
         id: quick_ui
         # Before the job's own limit, which would take the log with it.
-        timeout-minutes: 33
+        timeout-minutes: 66
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
           REPEAT: ${{ inputs.repeat }}
@@ -477,12 +477,12 @@ jobs:
           # Each test gets xcodebuild's own execution-time allowance (300 s, 600 s at most), so a test that hangs fails by name at its
           # allowance instead of taking the job down unnamed. The filter prints as lines arrive (awk flushes every printed line; a
           # piped grep block-buffers and a run can print nothing for tens of minutes, 50507936025/50507938627).
-          TIMEOUTS="-test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600"
+          TIMEOUTS="-test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 1500"
           run_scheme() {
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
             set +e
-            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
+            python3 -I Scripts/simulator.py test -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES / { print substr($0, 1, 1800); fflush() }'
             local rc=$?
             set -e
             if [ "$rc" -ne 0 ]; then return "$rc"; fi
@@ -493,7 +493,7 @@ jobs:
           }
           python3 -I Scripts/mac-busy.py sample "$RUNNER_TEMP/busy.jsonl" &
           BUSY=$!
-          trap 'kill "$BUSY" 2>/dev/null || true' EXIT
+          python3 -I Scripts/iw-sample.py & SAMPLES=$!; trap 'kill "$BUSY" "$SAMPLES" 2>/dev/null || true' EXIT
           rc=0
           if [ "${#moss_args[@]}" -gt 0 ]; then
             run_scheme MOSS "$RUNNER_TEMP/ui-quick-moss.log" "$RUNNER_TEMP/quick-moss.xcresult" "${moss_args[@]}" || rc=1

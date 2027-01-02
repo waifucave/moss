@@ -19,7 +19,7 @@ private struct RestWatched: ViewModifier {
         let asked = ProcessInfo.processInfo.arguments
         if asked.contains("-restWatch") {
             Group { if asked.contains("-emptyPage") { EmptyMenuPage() } else { content } }.overlay(alignment: .top) { RestLabel() }
-        } else { content.onAppear { CalmWatch.shared.start() } }
+        } else { Group { if asked.contains("-emptyPage") { if let way = UserDefaults.standard.string(forKey: "menuWay") { WaysPage(way: way) } else { EmptyMenuPage() } } else { content } }.onAppear { CalmWatch.shared.start() } }
     }
 }
 
@@ -64,6 +64,74 @@ private struct EmptyMenuPage: View {
             Button("Two") {}
         }
     }
+}
+
+/// Temporary: a menu opened by the app itself, each way there is.
+private struct WaysPage: View {
+    let way: String
+    var body: some View { VStack { Text(verbatim: "Empty"); Way(way: way).frame(width: 200, height: 56) } }
+}
+private struct Way: UIViewRepresentable {
+    let way: String
+    final class Plain: UIButton {
+        var way = ""
+        override func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? {
+            switch way {
+            case "nil", "nils": return nil
+            case "apart": return UITargetedPreview(view: UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1)), parameters: UIPreviewParameters(), target: UIPreviewTarget(container: self, center: CGPoint(x: bounds.midX, y: bounds.midY)))
+            default: return super.contextMenuInteraction(i, configuration: c, highlightPreviewForItemWithIdentifier: id)
+            }
+        }
+        override func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? {
+            way == "nils" ? nil : super.contextMenuInteraction(i, configuration: c, dismissalPreviewForItemWithIdentifier: id)
+        }
+        override func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+            super.contextMenuInteraction(i, willEndFor: c, animator: animator); CalmWatch.note("closed")
+        }
+    }
+    struct Hosted: View {
+        var body: some View {
+            Menu { Button("One") {}.onAppear { CalmWatch.note("content appears") }.onDisappear { CalmWatch.note("content disappears") }; Button("Two") {} } label: { Color.clear.contentShape(.rect) }.menuStyle(.button).buttonStyle(.plain)
+        }
+    }
+    func makeUIView(context: Context) -> UIView {
+        let box = UIView(), menu = UIMenu(children: [UIAction(title: "One") { _ in }, UIAction(title: "Two") { _ in }])
+        box.frame = CGRect(x: 0, y: 0, width: 200, height: 56)
+        let inner: UIView
+        if way == "hosted" { let h = UIHostingController(rootView: Hosted()); context.coordinator.keep = h; h.view.backgroundColor = .clear; inner = h.view }
+        else {
+            let b = Plain(type: way == "system" ? .system : .custom); b.way = way; b.menu = menu; b.showsMenuAsPrimaryAction = true
+            if way == "glass" { b.configuration = .glass() }
+            if way == "borderless" { b.configuration = .borderless() }
+            if way == "fixed" { b.preferredMenuElementOrder = .fixed }
+            if way == "noanim" { b.configurationUpdateHandler = { _ in }; b.isPointerInteractionEnabled = false; b.adjustsImageWhenHighlighted = false }
+            inner = b
+        }
+        inner.frame = box.bounds; inner.autoresizingMask = [.flexibleWidth, .flexibleHeight]; box.addSubview(inner)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            guard let b = Self.button(box) else { CalmWatch.note("no button"); return }
+            var c: AnyClass? = type(of: b)
+            while let k = c, k != UIButton.self, k != UIView.self {
+                var n: UInt32 = 0
+                let list = class_copyMethodList(k, &n)
+                CalmWatch.note("class \(NSStringFromClass(k)): " + (0..<Int(n)).compactMap { list.map { l in NSStringFromSelector(method_getName(l[$0])) } }.joined(separator: " "))
+                free(list); c = class_getSuperclass(k)
+            }
+            CalmWatch.note("frame \(b.convert(b.bounds, to: nil)) type \(b.buttonType.rawValue) config \(b.configuration != nil) order \(b.preferredMenuElementOrder.rawValue) menu \(b.menu.map { String(describing: $0).prefix(200) } ?? "none")")
+            for n in 1...2 {
+                CalmWatch.note("opens \(n)"); b.performPrimaryAction()
+                for _ in 0..<5 { try? await Task.sleep(for: .seconds(1)); var seen = false; b.contextMenuInteraction?.updateVisibleMenu { seen = true; return $0 }; CalmWatch.note("visible \(seen) held \(b.isHeld)") }
+                b.contextMenuInteraction?.dismissMenu()
+                for _ in 0..<3 { try? await Task.sleep(for: .milliseconds(700)); var seen = false; b.contextMenuInteraction?.updateVisibleMenu { seen = true; return $0 }; CalmWatch.note("after: visible \(seen) held \(b.isHeld)") }
+            }
+        }
+        return box
+    }
+    final class Coordinator { var keep: UIViewController? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    static func button(_ v: UIView) -> UIButton? { if let b = v as? UIButton { return b }; for s in v.subviews { if let b = button(s) { return b } }; return nil }
+    func updateUIView(_ v: UIView, context: Context) {}
 }
 
 private struct RestLabel: View {
